@@ -60,6 +60,12 @@ pub fn lobbynet_line() -> String {
     won::protocol_live::lobbynet_line()
 }
 
+/// The game's client connected to an Internet game's host, or not (the launch waits for it).
+#[cfg(not(test))]
+pub fn internet_connect_status(connected: bool) {
+    won::internet_launch::connect_status(connected);
+}
+
 /// The Internet lobby service behind its screens (once, at the network start-up).
 pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
     #[cfg(not(test))]
