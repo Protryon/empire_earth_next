@@ -40,6 +40,14 @@ pub struct Wall {
     pub marked_direction: Option<i64>,
 }
 
+/// The three preview slots and the first wall on the cursor tile must
+/// agree with the direction used by the recorded gate geometry query.
+pub struct GateSite {
+    pub ghosts: [u64; 3],
+    pub marked: Option<i64>,
+    pub points: Vec<[i32; 2]>,
+}
+
 /// Operations that can reenter gameplay take copied values. Ghost edits
 /// operate only on the checked record and must not reenter the simulation.
 pub trait GhostHost {
@@ -84,18 +92,18 @@ pub trait GhostHost {
     fn space_site_open(&self, g: u64) -> bool;
     fn space_yaw(&self, g: u64) -> f32;
     fn facing(&self, tile: [i32; 2], airport: bool) -> usize;
-    fn overlaps(&mut self, g: u64, unit: u64) -> bool;
-    fn units(&self, x: i32, y: i32) -> Vec<u64>;
+    fn mining_site(&mut self, g: u64) -> (Placement, bool);
     fn in_view(&self) -> bool;
     fn ground(&mut self) -> (bool, [f32; 3]);
     fn land_building(&self, class: Class) -> bool;
     fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
+    /// Resolve the final projected tile and disallow placement over holes.
     fn locate(&mut self, g: u64, position: [f32; 3]);
     fn pick(&self) -> u64;
     fn wall(&self, unit: u64) -> Option<Wall>;
     fn release(&mut self, unit: u64);
     fn cursor_tile(&self) -> [i32; 2];
-    fn gate_tiles(&self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
+    fn gate_site(&self, tile: [i32; 2], direction: i64) -> Option<GateSite>;
     fn turn_gate(&mut self, g: u64, direction: i32, part: i32);
 }
 
@@ -178,14 +186,12 @@ fn square(p: Placement) -> [i64; 4] {
     [x - d, y - d, x + d, y + d].map(|v| i64::from(v as i32))
 }
 
-fn fill_inner<H: GhostHost + ?Sized>(h: &mut H, g: u64, [left, bottom, right, top]: [i64; 4], value: bool) {
-    h.edit(g, |o| {
-        for i in left + 1..right {
-            for j in bottom + 1..top {
-                o.footprint(i - left - 1, j - bottom - 1, value);
-            }
+fn paint(o: &mut GhostObj, [left, bottom, right, top]: [i64; 4], value: bool) {
+    for i in left + 1..right {
+        for j in bottom + 1..top {
+            o.footprint(i - left - 1, j - bottom - 1, value);
         }
-    });
+    }
 }
 
 pub fn fill_dock_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
@@ -207,7 +213,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
         valid = h.space_site_open(g);
         if valid {
             border = 2;
-            fill_inner(h, g, sq, true);
+            h.edit(g, |o| paint(o, sq, true));
         }
     } else {
         for x in left..=right {
@@ -237,7 +243,7 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
         0.
     };
     if border < if space { 2 } else { 3 } {
-        fill_inner(h, g, sq, false);
+        h.edit(g, |o| paint(o, sq, false));
         valid = false;
     }
     h.edit(g, |o| {
@@ -249,12 +255,11 @@ fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
 }
 
 pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
-    let [x, y] = p.tile;
-    h.edit(g, |o| o.fields.mCanPlace = false);
-    let can = h.units(x.wrapping_sub(1), y.wrapping_sub(1)).into_iter().any(|unit| h.overlaps(g, unit));
-    h.edit(g, |o| o.fields.mCanPlace = can);
-    fill_inner(h, g, square(p), can);
+    let (p, can) = h.mining_site(g);
+    h.edit(g, |o| {
+        o.fields.mCanPlace = can;
+        paint(o, square(p), can);
+    });
 }
 
 pub fn fill_volcano_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
@@ -386,10 +391,6 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
             fill_square(h, g);
         }
         h.locate(g, position);
-        let [gx, gy] = h.placement(g).tile;
-        if h.terrain(gx.into(), gy.into()).is_none() {
-            h.edit(g, |o| o.fields.mCanPlace = false);
-        }
         i += 1;
     }
 }
@@ -408,17 +409,12 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
     if unit != 0 {
         h.release(unit);
     }
-    let (_, [left, middle, right]) = h.parts(0);
-    let [x, y] = tile;
-    if h.terrain(x.into(), y.into()).is_none() {
+    let Some(GateSite { ghosts: [left, middle, right], marked, points }) = h.gate_site(tile, *direction) else {
         return;
-    }
-    let marked =
-        h.units(x, y).into_iter().take_while(|&u| u != 0).find_map(|u| h.wall(u)).and_then(|w| w.marked_direction);
+    };
     if let Some(d) = marked {
         *direction = d;
     }
-    let points = h.gate_tiles(tile, *direction as i32);
     for (g, part) in [(middle, 2), (left, 0), (right, 4)] {
         h.turn_gate(g, *direction as i32, part as i32);
         let [tx, ty] = points[part];

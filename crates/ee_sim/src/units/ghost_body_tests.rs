@@ -138,12 +138,12 @@ impl GhostHost for Mock {
     fn facing(&self, _: [i32; 2], _: bool) -> usize {
         0
     }
-    fn overlaps(&mut self, _: u64, u: u64) -> bool {
-        self.overlap_queries += 1;
-        u == 40
-    }
-    fn units(&self, _: i32, _: i32) -> Vec<u64> {
-        self.units.clone()
+    fn mining_site(&mut self, g: u64) -> (Placement, bool) {
+        let can = self.units.iter().any(|&unit| {
+            self.overlap_queries += 1;
+            unit == 40
+        });
+        (self.placement(g), can)
     }
     fn in_view(&self) -> bool {
         !self.hidden
@@ -157,8 +157,12 @@ impl GhostHost for Mock {
     fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
         crate::units::uu_tiles::slot_tile(tile, direction)
     }
-    fn locate(&mut self, _: u64, position: [f32; 3]) {
+    fn locate(&mut self, g: u64, position: [f32; 3]) {
         self.located.push(position);
+        let [x, y] = self.placement(g).tile;
+        if self.terrain(x.into(), y.into()).is_none() {
+            self.edit(g, |o| o.fields.mCanPlace = false);
+        }
     }
     fn pick(&self) -> u64 {
         31
@@ -172,8 +176,16 @@ impl GhostHost for Mock {
     fn cursor_tile(&self) -> [i32; 2] {
         [0, 0]
     }
-    fn gate_tiles(&self, [x, y]: [i32; 2], _: i32) -> Vec<[i32; 2]> {
-        (0..5).map(|i| [x + i, y]).collect()
+    fn gate_site(&self, [x, y]: [i32; 2], _: i64) -> Option<GateSite> {
+        self.terrain(x.into(), y.into())?;
+        let marked = self
+            .units
+            .iter()
+            .copied()
+            .take_while(|&u| u != 0)
+            .find_map(|u| self.wall(u))
+            .and_then(|w| w.marked_direction);
+        Some(GateSite { ghosts: self.parts(0).1, marked, points: (0..5).map(|i| [x + i, y]).collect() })
     }
     fn turn_gate(&mut self, _: u64, d: i32, p: i32) {
         self.turns.push((d, p));
@@ -285,6 +297,9 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     assert_eq!(h.turns, [(3, 2), (3, 0), (3, 4)]);
     assert!(h.records.iter().all(|(_, g)| g.fields.mCanPlace && g.fields.mFootprint[0][0]));
     assert_eq!(h.placement(2).position(), [5.5, 4.5, 0.]);
+    h.units = vec![0, 31];
+    preview_gate(&mut h, &mut d);
+    assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));
     h.units = vec![30, 31];
     preview_gate(&mut h, &mut d);
     assert!(h.records.iter().all(|(_, g)| !g.fields.mCanPlace));

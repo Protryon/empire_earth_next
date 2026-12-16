@@ -66,8 +66,32 @@ impl Window<'_> {
         self.slots.first().and_then(|id| self.world.ghost(*id)).is_some_and(|g| g.fields.mCanPlace)
     }
     #[cfg(not(test))]
-    pub(crate) fn pose_source(&self) -> Option<(Placement, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
-        Some((self.placement()?, self.world.shared.graphics.clone()))
+    pub(crate) fn pose_source(
+        &self,
+        turn: impl FnOnce(&crate::World, &mut ee_base::math::types::GeTransformation) -> i32,
+    ) -> Option<(Placement, i32, Arc<crate::geom::graphic_store::GraphicLibrary>)> {
+        let mut placement = self.placement()?;
+        let index = turn(self.world, &mut placement.transformation);
+        Some((placement, index, self.world.shared.graphics.clone()))
+    }
+    pub(crate) fn mining_site(&self) -> (Placement, bool) {
+        let Some(id) = self.slots.first() else { return Default::default() };
+        let Some(p) = self.placement() else { return Default::default() };
+        let [x, y] = p.tile.map(|coord| i64::from(coord.wrapping_sub(1)));
+        let can = self.world.map().and_then(|m| m.tile(x, y)).is_some_and(|tile| {
+            let set = self.world.ghost(*id).map_or(0, |o| o.fields.mUnitSet) as u32 as usize;
+            tile.units().iter().any(|&unit| {
+                crate::units::rec::unit_in(self.world, unit)
+                    .and_then(|u| self.world.class(u.unit.mUnitClass?))
+                    .is_some_and(|c| crate::app::unit_sets::contains_in(self.world, set, c.fields.mUnitType))
+            })
+        });
+        (p, can)
+    }
+    pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(u64, u64, i32)> {
+        let p = self.placement().filter(|p| p.class.handle != 0)?;
+        let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+        Some((p.player, tile, p.class.kind as i32))
     }
     #[cfg(not(test))]
     pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {
@@ -96,6 +120,14 @@ pub fn locate(world: &mut crate::World, id: GhostId, position: [f32; 3]) -> Opti
     Some(tile)
 }
 
+/// The active map can have a hole at a valid projected coordinate.
+pub(crate) fn finish_location(world: &mut crate::World, id: GhostId, position: [f32; 3]) {
+    let Some([x, y]) = locate(world, id, position) else { return };
+    if world.map().and_then(|map| map.tile(x.into(), y.into())).is_none() {
+        world.ghost_mut(id).expect("just located").fields.mCanPlace = false;
+    }
+}
+
 fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Option<[i32; 2]> {
     use crate::units::{kinds::class_kinds_of, ucg_sea::Projection};
     let fields = &world.ghost(id)?.fields;
@@ -116,7 +148,7 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     }))
 }
 
-pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl Fn(Window<'_>) -> R) -> R {
+pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
     owner.inspect(|world| {
         let handle;
         let slots = match key {
@@ -193,6 +225,14 @@ impl MediaStep {
                 continue;
             }
             if let Some(p) = Placement::read(w, id.to_raw()) {
+                // The preload check only appends warnings to the player. Run it
+                // during registration, before handing off to reentrant media.
+                #[cfg(not(test))]
+                if let Self::Create { kind, player } = self {
+                    if p.free_camera {
+                        crate::units::player_rest::media_check(w, player, kind as i32, false);
+                    }
+                }
                 return Some(GhostMedia { id, placement: p, owner: Arc::clone(&w.shared) });
             }
             if matches!(self, Self::Create { .. }) {
@@ -299,6 +339,52 @@ mod tests {
         }
         assert_eq!(locate(&mut world, stale, [2.; 3]), None);
         assert_eq!(locate(&mut world, current, [2.; 3]), Some([9, 14]));
+    }
+
+    #[test]
+    fn placement_borrows_only_its_own_map_and_checks_the_ghost_generation() {
+        use crate::ids::ClassId;
+        let mut world = crate::World::new();
+        let class = ClassId::new(1);
+        let mut fields = crate::world::UnitClass::new();
+        fields.fields.mUnitType = 1;
+        world.unit_classes_mut().insert(class, fields);
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (index, tile) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        map.tile_mut(0, 0).unwrap().add_unit_raw(handle);
+        world.install_map(map);
+        let mut set = [0u8; 184];
+        set[0x68] = 1;
+        crate::app::unit_sets::load_record_in(&mut world, &set);
+        let id = world.register_ghost(Default::default());
+        let ghost = world.ghost_mut(id).unwrap();
+        ghost.tile(1, 1);
+        ghost.fields.mUnitClass = Some(class);
+        ghost.fields.mCanPlace = true;
+        let slots = [id];
+        let list = Window { world: &world, count: 1, slots: &slots };
+        assert!(list.mining_site().1);
+        assert_eq!(list.blocking_inputs([0, 0]), Some((0, tile, 1)));
+        assert_eq!(list.blocking_inputs([0, 1]), Some((0, 0, 1)));
+        assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(handle));
+        world.ghost_mut(id).unwrap().fields.mUnitClass = None;
+        finish_location(&mut world, id, [0.; 3]);
+        assert!(!world.ghost(id).unwrap().fields.mCanPlace);
+        world.remove_ghost(id).unwrap();
+        let replacement = world.register_ghost(Default::default());
+        world.ghost_mut(replacement).unwrap().fields.mCanPlace = true;
+        finish_location(&mut world, id, [0.; 3]);
+        assert!(world.ghost(replacement).unwrap().fields.mCanPlace);
+        let list = Window { world: &world, count: 1, slots: &slots };
+        assert!(!list.mining_site().1);
+        assert_eq!(list.blocking_inputs([0, 0]), None);
     }
 
     #[test]

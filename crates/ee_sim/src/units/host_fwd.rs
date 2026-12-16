@@ -339,6 +339,7 @@ use crate::units::goal_calls;
 /// the shared graphics catalog and releasing the old model happen afterwards.
 #[derive(Clone, Copy)]
 enum ModelSource {
+    Farm,
     Scaled(u64),
     Animation,
     Part(u64, usize),
@@ -352,18 +353,27 @@ enum ModelAsset {
     Main(u64),
 }
 
+struct ModelTarget {
+    id: crate::ids::UnitId,
+    handle: u64,
+    current: Option<crate::geom::model_handle::ModelHandle>,
+    asset: ModelAsset,
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
 impl super::cu_records::RecordQuery for ModelSource {
-    type Value = Option<(
-        crate::ids::UnitId,
-        Option<crate::geom::model_handle::ModelHandle>,
-        ModelAsset,
-        std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    )>;
+    type Value = Option<ModelTarget>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let id = world.units().id_of_handle(unit)?;
+        let (id, handle) = if matches!(self, Self::Farm) {
+            let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
+            (complex, world.units().handle_of(complex)?)
+        } else {
+            (world.units().id_of_handle(unit)?, unit)
+        };
         let u = world.units().get(id)?;
         let class = || world.class(u.unit.mUnitClass?);
         let asset = match self {
+            Self::Farm => ModelAsset::Direct(0),
             Self::Scaled(raw) => ModelAsset::Direct(raw),
             Self::Animation => ModelAsset::Part(
                 super::uu_body::linked_graphic(world, u, class()).raw() as u64,
@@ -375,13 +385,13 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some((id, u.physical_model.model, asset, world.shared.clone()))
+        Some(ModelTarget { id, handle, current: u.physical_model.model, asset, assets: world.shared.clone() })
     }
 }
 impl ModelSource {
     fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
-        let Some((id, cur, asset, assets)) = self.live_in(owner, unit) else { return };
+        let Some(ModelTarget { id, handle, current, asset, assets }) = self.live_in(owner, unit) else { return };
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
@@ -389,10 +399,20 @@ impl ModelSource {
         };
         // Revalidate the generation after collision cleanup and publish the
         // model together with its frame or scale.
-        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, cur, model);
-        UnitStep::for_owner(owner, unit, |step| change.install(step, id, placement));
+        let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, current, model);
+        UnitStep::for_owner(owner, handle, |step| change.install(step, id, placement));
     }
 }
+/// Read the complex owner and its old model together. Releasing that model
+/// can reenter gameplay, so publish scale and geometry only to the original generation.
+pub fn place_farm(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    volumes: Option<crate::world::unit::ModelVolumes>,
+) {
+    ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes));
+}
+
 /// Mutate only after the influence lookup releases the World and table view.
 pub(super) fn update_influence_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
