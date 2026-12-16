@@ -68,12 +68,15 @@ impl ContainerHost for Mock {
     fn target_continent(&mut self, _: u64) -> u64 {
         panic!("no target supplied")
     }
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
-        self.rest.continents.push(xy);
-        7
-    }
-    fn land_continent(&mut self, _: u64) -> bool {
-        self.rest.land.pop_front().unwrap()
+    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+        choose_approach(
+            target,
+            tiles.into_iter().rev().map(|xy| {
+                self.rest.continents.push(xy);
+                let tile = self.tile_at(xy);
+                (7, tile != 0 && self.rest.land.pop_front().unwrap() && self.ground_type(tile) != TERRAIN_CLIFF)
+            }),
+        )
     }
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
         self.log.push((-6, class, unit as i64, 0));
@@ -670,4 +673,13 @@ fn gate_links_resolve_once_in_display_order_and_lock_only_the_doors() {
     assert_eq!(gate_parts(&world, gate), [0, 0, gate, 0, gate]);
     set_gate_lock(&mut world, gate, false);
     assert!(!world.units().get(links[0].0).unwrap().complex.mIsLocked);
+}
+
+#[test]
+fn approach_prefers_matching_land_and_keeps_the_first_tile_on_failure() {
+    let candidates = [(3, true), (5, false), (7, true), (11, false)];
+    assert_eq!(choose_approach(7, candidates.into_iter()), 7);
+    assert_eq!(choose_approach(5, candidates.into_iter()), 11);
+    assert_eq!(choose_approach(0, candidates.into_iter()), 3);
+    assert_eq!(choose_approach(0, std::iter::empty()), 0);
 }

@@ -79,6 +79,36 @@ impl TrafficLoad {
     }
 }
 
+/// Resolve the producer's capacity and produced class together. Query the
+/// live airport's free weight only if its recorded load fits.
+pub enum Boarding {
+    Local { capacity: i32, room: i32 },
+    Airport(TrafficLoad),
+}
+
+impl Boarding {
+    fn read(world: &crate::World, unit: u64, made: u64) -> Option<Self> {
+        let product = world.unit_classes().by_handle(made)?;
+        let producer = crate::units::rec::unit_and_class_in(world, unit);
+        let base = producer.and_then(|(_, class)| class);
+        let category = i64::from(product.fields.mCategory);
+        let missile =
+            category == CATEGORY_MISSILE && base.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_MISSILE_BASE);
+        if !missile && !crate::units::cls_dispatch::is_aircraft(product) && category != CATEGORY_PROJECTILE {
+            return None;
+        }
+        let traffic = product.fields.mAirTrafficType;
+        Some(if traffic != 0 {
+            Self::Airport(TrafficLoad::read(world, unit, traffic))
+        } else {
+            Self::Local {
+                capacity: base.map_or(0, |c| c.fields.mTransportCapacity),
+                room: producer.map_or(0, |(u, _)| u.complex.mCargoRoom),
+            }
+        })
+    }
+}
+
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn population_limit(&mut self, unit: u64) -> i32;
     fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
@@ -115,10 +145,8 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
-    fn is_aircraft(&mut self, class: u64) -> bool;
-    fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad;
+    fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding>;
     fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32;
-    fn transport_capacity(&mut self, unit: u64) -> i32;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
@@ -140,24 +168,19 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut have_goal_point = false;
     // GetExtraPopulation grants one slot for every type.
     let limit = h.population_limit(unit).wrapping_add(1);
-    let needed = h.production_population(unit).wrapping_add(h.class_profile(made).weight);
+    let population = h.production_population(unit);
+    let product = h.class_profile(made);
+    let needed = population.wrapping_add(product.weight);
     if needed > limit {
         return false;
     }
-    let category = h.class_profile(made).category;
-    let aircraft = (h.unit_type_id(unit) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
-        || h.is_aircraft(made)
-        || category == CATEGORY_PROJECTILE;
-    if aircraft {
-        let aircraft = h.class_profile(made);
-        let traffic = aircraft.traffic;
-        let can_load = if traffic != 0 {
-            let TrafficLoad { control, used, capacity } = h.traffic_load(unit, traffic);
-            used.wrapping_add(aircraft.weight) <= capacity && h.free_weight(unit, control) >= aircraft.weight
-        } else {
-            let capacity = h.transport_capacity(unit);
-            let weight = aircraft.weight;
-            weight.wrapping_sub(h.cargo_room(unit)).wrapping_add(capacity) <= capacity
+    if let Some(boarding) = h.boarding(unit, made) {
+        let weight = product.weight;
+        let can_load = match boarding {
+            Boarding::Airport(TrafficLoad { control, used, capacity }) => {
+                used.wrapping_add(weight) <= capacity && h.free_weight(unit, control) >= weight
+            }
+            Boarding::Local { capacity, room } => weight.wrapping_sub(room).wrapping_add(capacity) <= capacity,
         };
         if can_load {
             placement[0][3] = -10000.0;
@@ -172,11 +195,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             success = false;
         }
     } else {
-        queue = if h.class_profile(made).family == FAMILY_HELICOPTER && h.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD {
-            2
-        } else {
-            1
-        };
+        queue = if product.family == FAMILY_HELICOPTER && h.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD { 2 } else { 1 };
         let rings = if !h.human_owner(unit) { 5 } else { 1 };
         let queued = h.first_queued_goal(unit, queue);
         if queued != 0 {
@@ -472,17 +491,8 @@ pub(crate) mod game {
                 });
             crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
         }
-        fn is_aircraft(&mut self, class: u64) -> bool {
-            self.records.owner.inspect(|w| crate::units::cu_fwd_view::is_aircraft_in(w, class))
-        }
-        fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
-            self.records
-                .owner
-                .inspect(|world| {
-                    crate::units::player_units::UnitQuery::Unit(unit)
-                        .read_in(world, |world, producer| TrafficLoad::read(world, producer, traffic))
-                })
-                .unwrap_or_default()
+        fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding> {
+            self.records.owner.inspect(|world| Boarding::read(world, unit, made))
         }
         fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
             control.map_or(0, |id| {
@@ -492,12 +502,6 @@ pub(crate) mod game {
                     std::ptr::with_exposed_provenance_mut(unit as usize),
                 )
             })
-        }
-        fn transport_capacity(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.map_or(0, |c| c.fields.mTransportCapacity)
-            })
-            .unwrap_or_default()
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {
             crate::units::cu_cargo::load_cargo(

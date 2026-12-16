@@ -242,10 +242,6 @@ pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
     Ge3DPoint { x, y, z }
 }
 
-pub fn goal_location_point_any_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Ge3DPoint {
-    owner.inspect(|w| goal_location_point_any_in(w, goal))
-}
-
 pub fn goal_location_point_any_in(world: &crate::World, goal: u64) -> Ge3DPoint {
     let [x, y, z] = crate::units::location::movement_in(world, goal).location;
     Ge3DPoint { x, y, z }

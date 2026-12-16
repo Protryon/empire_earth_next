@@ -149,20 +149,21 @@ impl Production for Mock {
     fn production_population(&mut self, _: u64) -> i32 {
         self.population
     }
-    fn is_aircraft(&mut self, _: u64) -> bool {
-        self.aircraft
-    }
-    fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
+    fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding> {
+        if !self.aircraft {
+            return None;
+        }
+        let traffic = self.class_profile(made).traffic;
+        if traffic == 0 {
+            return Some(Boarding::Local { capacity: 8, room: self.cargo_room(unit) });
+        }
         assert_eq!((unit, traffic), (1, 2));
-        TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 }
+        Some(Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 }))
     }
     fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
         assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
         self.free_checks += 1;
         3
-    }
-    fn transport_capacity(&mut self, _: u64) -> i32 {
-        8
     }
     fn load_aircraft(&mut self, unit: u64, created: u64) {
         self.loaded.push((unit, created))
@@ -383,4 +384,26 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     world.atcs_mut().insert(atc::EeUnitsAtc { max_cargo: 77, ..Default::default() });
     let stale = TrafficLoad::read(&world, producer, 2);
     assert_eq!((stale.control, stale.used, stale.capacity), (Some(control), 0, 0));
+}
+
+#[test]
+fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
+    use crate::{
+        ids::ClassId,
+        world::{Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let mut base = UnitClass::new();
+    base.fields.mTransportCapacity = 14;
+    let id = ClassId::new(1);
+    world.unit_classes_mut().insert(id, base);
+    let mut u = Box::new(Unit::new(true));
+    u.unit.mUnitClass = Some(id);
+    u.complex.mCargoRoom = 5;
+    let (_, producer) = world.units_mut().insert(u, true);
+    let mut product = UnitClass::new();
+    product.fields.mCategory = 9;
+    let made = world.unit_classes_mut().insert(ClassId::new(2), product);
+    assert!(matches!(Boarding::read(&world, producer, made), Some(Boarding::Local { capacity: 14, room: 5 })));
+    assert!(Boarding::read(&world, producer, 0).is_none());
 }
