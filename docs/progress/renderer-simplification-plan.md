@@ -2422,6 +2422,71 @@ Base `cdfbbd1081` (round 2 merged), then `origin/idiomatic-render` `46e4caab89` 
   (`EeGfxObjectLayout`'s `gobj_*` offsets: `Gobj`'s reads in `effect_reads.rs` could become row reads the same way);
   `raster_direct::scene`'s test thread-local (effect_batch.rs's tests).
 
+### R4 dx7 lane, round 2: the rasterizer record, activation, render target, viewport (`r4-dx7`, 2026-12-16)
+
+Base `46e4caab89`.
+
+- The effect line's alpha test. The classic device drew the marching-order line under the scene's alpha test
+  (`kCompareGreater`, on since start-up) with the effect's reference: `dbgraphics.csv` `marching_line` has
+  `mAlphaReference` 50, i.e. 0.5. So the classic line ended where its alpha fell through 0.5, about 5/7 of the way
+  along, and round 1's world2d line (no alpha test) drew the faint tail. `World2dLine` now carries the scene's
+  alpha test (`SceneState::alpha_test`) and `alpha_tested` cuts the line at the bound (position, colour and uv
+  interpolated) before the vertices are built; unit test `an_alpha_tested_line_keeps_only_the_part_that_passes`.
+- `gRasterizer`'s two-pointer record: the repr(C) `CppRasterizer` / `GeRasterizerCxx` read by field offset is gone.
+  The record is r4-ge's `RasterizerRecord { rust, dx7 }` (round 2's `GeStart`), without `repr(C)` or the unchecked
+  `from_owner`: `ge/startup.rs` keeps the address it handed out (`TNL`), and `game_rasterizer(address)` returns
+  the record only for that address (the GE host's `activate`, `rast.rs`, `app_direct_ops.rs`).
+- `EeGeRasterizer::activate(&mut self)`: the GE host's `activate` no longer re-enters the GE rasterizer through a
+  raw self to add screens; the DX7 plug-in's `activate_rasterizer` returns the screens it found and the GE side adds
+  them (`RasterizerHost::activate -> (status, Vec<EeGeRastScreen>)`: the host wraps them as screen records and
+  `add_screen` is gone).
+- The render target: `begin_scene(&mut self, screen)` targets the screen's own secondary surface
+  (`target_secondary`: release the old target, reference the new one), so no surface address comes from the
+  caller and `set_render_target` (`unsafe`) is gone. The C++ entry asserts the address it is given is that surface.
+- The game viewport: the byte-storage `gViewport` global (`viewport_ref`, `game_viewport_ref`, its `global_objects`
+  entry) is a `GAME_VIEWPORT: RwLock<GeViewport>` in `rast.rs`; readers take a copy (`game_viewport()`), writers
+  one closure (`update_game_viewport`). `set_world_camera` no longer takes the viewport; `RoCmd::VolumesVisible`
+  and `rear_clipping` were inlined.
+- The map terrain helpers (`terrain_of`, `terrain_of_mut`, `world_terrain`) left `rast.rs` for the map modules
+  (`rts::map::terrain` / `terrain_mut`, `gamecpp::map::world_terrain`). They still borrow through the maps'
+  transitional handles: that ends with the World-owns-state work, not here.
+- `scrobj_replay.rs` (after r4-gx round 3): the untyped `impl ReplayGx` twin is gone; the typed GX surface methods
+  trace as the driver's `gx_surface_*` did themselves, the fill and the copy through one `blt`. The golden
+  digests (`golden_scrobj.txt`, sequences 1..300) are unchanged. Its 58 `unsafe` blocks are the calls into the
+  screen and surface objects (`EeDx7Screen`, `EeDx7Surface`, the `EeDx7ObjOp` host): they go when r4-gx types those.
+- After r4-gx round 4 and r4-ge round 2 (the coordinator's list):
+  - the `Gx` trait's untyped `dd_*` / `device_*` calls are gone: `raster.rs` and `rastobj.rs` call
+    `create_display`, `direct3d`, `create_device`, `begin_scene`, `clear_device`, ... with `GxDisplay`, `GxDevice`
+    and `GxSurface`; the typed calls are required methods, RawGx's adapters went, and the recorder and the screen
+    replay trace the typed calls under the old lines (`golden_raster.txt`, `golden_scrobj.txt` unchanged);
+  - `ScreenState` holds `Option<GxDisplay>` / `Option<GxDevice>`; `EeDx7Screen` keeps a `GxDisplay` (no `dd`);
+    `raster::show_scene` takes typed surfaces;
+  - `EeDx7Surface`'s by-pointer wrappers (`clear`, `copy_to`, `copy_with_filter`, `allocated_size`, `attach`,
+    `detach`, `destroy`) are gone; callers use `fill`, `blit_to`, `filter_to`, `size_in_bytes`, `attach_surface`,
+    `detach_surface`, `delete`;
+  - the rasterizer's objects, the surfaces' host calls and the game's glue (`rast.rs`, `mod.rs`, `db_media.rs`) go
+    through `ScreenShell`, `SurfaceShell`, `Shared` and `TextureShell`; cppobj's `reference`, `release`,
+    `reference_count`, `surface_logical_size` and `CppScreen` are deleted. `counted` and `plain` stay: the path
+    objects (`EeFsPath`, through `mod.rs`'s `cppobj_counted`), the windows (`EeGeWin`: `rastobj.rs`, `surfobj.rs`,
+    `gfxops_direct.rs`) and the texture managers have no typed shell yet.
+- Counts (the same scan, 11 files + `ge/startup.rs`, `ge/rastobj.rs`, `46e4caab89` -> tip): `unsafe {` 100 -> 95,
+  raw pointers 105 -> 74, `unsafe fn` 28 -> 23, `fn ee_` 3 -> 0, `repr(C)` 2 -> 0, lines 8406 -> 8382 (the tip
+  includes the other lanes' rounds in these files). Census: `--ratchet origin/idiomatic-render`
+  PASS (the `Vec<*mut c_void>` the first activate change added went with the screen records).
+- Checks, on the final tip `6dade2d98e` (after merging r4-gx rounds 3 and 4, r4-gfx round 2 and r4-ge round 2):
+  both builds link; `rust_build.py gate` PASS; census `--ratchet origin/idiomatic-render` PASS; oracle seed 2 PASS
+  (106 digests, 4 without a golden); `gates.sh` GATES PASS (tour; ai-game PT 10570, units [5, 30, 30],
+  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 2838/2836). The two earlier tips of the round passed the
+  same set. render_compare `core`: the round-1 baseline (`A-base`, in the base worktree) had been deleted in the
+  disk clean-up, so run `20261216-134419-R5` was compared with round 1's final run `20261216-095028-B4` (itself 0%
+  against `A-base` but the strip): 0% on every shot but the row-814 strip (x 0-241, 0.0202%), which takes one of
+  two fixed contents per session (both appear within B4 and within each later run), so it is run-to-run and not
+  this lane's. No core shot differs elsewhere, so none shows a
+  marching line; the alpha cut is covered by its unit test only.
+- Remaining: `scrobj_replay.rs`'s object calls (above); `ScreenState::screen` and the GE screen records' surface
+  addresses (`GEScreen*` / `GESurface*` handles); typed shells for windows, texture managers and path objects
+  (then `cppobj::counted` / `plain` go); the maps' handles behind `terrain_mut`.
+
 ### R4, lane r4-gx round 4: typed display and device calls, typed DX7 surface methods (2026-12-16, branch `r4-gx`)
 
 Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` (r4-gfx round 2) merged in.

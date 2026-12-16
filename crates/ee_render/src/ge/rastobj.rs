@@ -88,7 +88,7 @@ pub struct EeGeRastScreen {
 impl EeGeRastScreen {
     /// `GERScreenState(inScreen)`: a default viewport and fog, no surfaces, zero statistics, waiting for the vertical
     /// sync. The render states and the alpha reference the original left unset are 0.
-    fn new(screen: *mut c_void) -> EeGeRastScreen {
+    pub(crate) fn new(screen: *mut c_void) -> EeGeRastScreen {
         EeGeRastScreen {
             viewport: GeViewport::default(),
             fog: EeGeRastFog { color: WHITE, kind: 0, density: 1.0, start: 0.0, end: 1.0, scale: 1.0 },
@@ -143,8 +143,9 @@ pub trait RasterizerHost: Sync {
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
     fn lock_destroy(&self, lock: usize);
-    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status.
-    fn activate(&self, owner: usize) -> isize;
+    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
+    /// (`AddValidScreen`'s), in their order, as fresh screen records.
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>);
     /// `surface->Dereference()`.
     fn surface_release(&self, surface: usize);
     /// `texture->Dereference()` (GETexture's own).
@@ -152,9 +153,7 @@ pub trait RasterizerHost: Sync {
 }
 
 /// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
-/// (`startup::tnl_rasterizer`); repr(C) because the game's glue (gamecpp rast.rs `GeRasterizerCxx`) reads the same
-/// two fields from `gRasterizer`.
-#[repr(C)]
+/// (`startup::tnl_rasterizer`) and finds it again by its address (`startup::game_rasterizer`).
 #[derive(Debug)]
 pub struct RasterizerRecord {
     /// `mRust`.
@@ -168,16 +167,6 @@ pub struct RasterizerRecord {
 pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
 #[cfg(test)]
 pub type RecordDx7 = c_void;
-
-impl RasterizerRecord {
-    /// The record at a rasterizer's owner handle.
-    ///
-    /// # Safety
-    /// `owner` is a live record (the records live for the program).
-    pub unsafe fn from_owner(owner: usize) -> &'static Self {
-        &*(owner as *const Self)
-    }
-}
 
 /// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
@@ -200,15 +189,13 @@ impl RasterizerHost for GameRasterizerHost {
         // SAFETY: the lock `lock_create` made, at its last use
         unsafe { ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection) }
     }
-    fn activate(&self, owner: usize) -> isize {
-        // SAFETY: `owner` is the rasterizer's record
-        let dx7 = unsafe { RasterizerRecord::from_owner(owner) }.dx7;
-        if dx7.is_null() {
-            0
-        } else {
-            // SAFETY: the record's live plug-in
-            unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize }
-        }
+    fn activate(&self, owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+        let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
+            return (0, Vec::new());
+        };
+        // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
+        let (status, screens) = unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(game.dx7) };
+        (status, screens.into_iter().map(EeGeRastScreen::new).collect())
     }
     fn surface_release(&self, surface: usize) {
         // SAFETY: a surface a screen record holds referenced
@@ -376,16 +363,14 @@ impl EeGeRasterizer {
         })
     }
 
-    /// `Activate()`: the plug-in's `ActivateRasterizer`, then activated (and the active rasterizer) on success.
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed: the plug-in's activation reaches the rasterizer again.
-    pub unsafe fn activate(p: *mut Self) -> isize {
-        let (host, owner) = ((*p).host, (*p).owner);
-        let result = host.activate(owner);
+    /// `Activate()`: the plug-in's `ActivateRasterizer`, its valid screens added, then activated (and the active
+    /// rasterizer) on success.
+    pub fn activate(&mut self) -> isize {
+        let (result, screens) = self.host.activate(self.owner);
+        self.screens.extend(screens.into_iter().map(Box::new));
         let activated = result == ERROR_OK;
-        (*p).is_activated = activated;
-        ACTIVE.store(if activated { owner } else { 0 }, Ordering::SeqCst);
+        self.is_activated = activated;
+        ACTIVE.store(if activated { self.owner } else { 0 }, Ordering::SeqCst);
         result
     }
 
@@ -468,10 +453,6 @@ impl EeGeRasterizer {
 
     pub fn screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         &mut self.screens[screen as usize]
-    }
-
-    pub(crate) fn add_screen(&mut self, screen: *mut c_void) {
-        self.screens.push(Box::new(EeGeRastScreen::new(screen)));
     }
 }
 

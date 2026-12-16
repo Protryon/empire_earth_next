@@ -37,7 +37,7 @@ impl OpacityHost for Opacity {
         ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
     }
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        super::rast::world_terrain().mesh_z(x, y)
+        crate::gamecpp::map::world_terrain().mesh_z(x, y)
     }
 }
 
@@ -51,7 +51,7 @@ pub(super) fn unit_opacity(
     show_hidden: i32,
     opacity: &mut f32,
 ) -> bool {
-    let viewport = super::rast::game_viewport_ref();
+    let viewport = super::rast::game_viewport();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
@@ -63,7 +63,7 @@ pub(super) fn unit_opacity(
         || camera.free(),
         cinematic,
         orthographic,
-        viewport,
+        &viewport,
         &mut Opacity,
         opacity,
     )

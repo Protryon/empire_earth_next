@@ -1029,21 +1029,21 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_valid_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
+        crate::gamecpp::map::world_terrain().is_valid_tile(l(a[0]) as u32, l(a[1]) as u32) as i64
     }
 
     /// `MeshIsSpaceMap`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        rast::world_terrain().is_space_map() as i64
+        crate::gamecpp::map::world_terrain().is_space_map() as i64
     }
 
     /// `ViewportInverseApply`.
     #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let inverse = rast::game_viewport_ref().camera_inverse;
+        let inverse = rast::game_viewport().camera_inverse;
         *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
         0
     }
@@ -1340,14 +1340,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn mesh_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().mesh_z(f[0], f[1]))
+        f64::from(crate::gamecpp::map::world_terrain().mesh_z(f[0], f[1]))
     }
 
     /// `MeshGetZ`.
     #[allow(unused_variables)]
     pub(crate) fn mesh_get_z_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(rast::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
+        f64::from(crate::gamecpp::map::world_terrain().z(l(a[0]) as u32, l(a[1]) as u32))
     }
 
     /// `AeRadius`.

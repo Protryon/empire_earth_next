@@ -585,10 +585,12 @@ mod live {
 
     pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
         with_renderer(|r| {
+            // drawn in the scene's states as the effect left them: its graphic object's alpha test
+            let alpha_test = r.scene_state_mut().alpha_test();
             let Some(frame) = r.frame_mut() else { return };
             // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
             frame.world2d.viewport = Some(frame.effects.models.viewport);
-            frame.world2d.push_effect_line(start, end, opacity);
+            frame.world2d.push_effect_line(start, end, opacity, alpha_test);
         });
         crate::rts::frame::flush_world2d();
     }

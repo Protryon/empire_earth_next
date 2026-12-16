@@ -103,28 +103,28 @@ impl MapGame for RmapWorld<'_> {
         rec::at_head_mut::<EeGameTerrain>(db_media::terrain_get(texture), 0).members.mUnitClasses[index as usize] as i32
     }
     fn mesh_z(&self, x: u32, y: u32) -> f32 {
-        super::rast::terrain_of_mut(self.map).z(x, y)
+        crate::rts::map::terrain_mut(self.map).z(x, y)
     }
     fn mesh_set_z(&self, x: u32, y: u32, z: f32) {
-        super::rast::terrain_of_mut(self.map).set_z(x, y, z);
+        crate::rts::map::terrain_mut(self.map).set_z(x, y, z);
     }
     fn mesh_valid_point(&self, x: u32, y: u32) -> bool {
-        super::rast::terrain_of_mut(self.map).is_valid_point(x, y)
+        crate::rts::map::terrain_mut(self.map).is_valid_point(x, y)
     }
     fn mesh_valid_tile(&self, x: u32, y: u32) -> bool {
-        super::rast::terrain_of_mut(self.map).is_valid_tile(x, y)
+        crate::rts::map::terrain_mut(self.map).is_valid_tile(x, y)
     }
     fn mesh_set_water_color_set(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).set_water_color_set(x, y);
+        crate::rts::map::terrain_mut(self.map).set_water_color_set(x, y);
     }
     fn mesh_vertex_normal(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).compute_vertex_normal(x, y);
+        crate::rts::map::terrain_mut(self.map).compute_vertex_normal(x, y);
     }
     fn mesh_set_is_water(&self, x: u32, y: u32, is_water: bool) {
-        super::rast::terrain_of_mut(self.map).set_is_water(x, y, is_water);
+        crate::rts::map::terrain_mut(self.map).set_is_water(x, y, is_water);
     }
     fn mesh_shorelines(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).compute_shorelines(x, y);
+        crate::rts::map::terrain_mut(self.map).compute_shorelines(x, y);
     }
     fn max_starting_citizens(&self, player: usize) -> i32 {
         if player == 0 {

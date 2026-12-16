@@ -181,9 +181,11 @@ mod imp {
     }
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_sim::world::camera_targets::CameraTargets, rect: &GeRectangle) {
-        let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
-        vp.set_orthographic_rectangle(rect);
-        rast::publish_projection(camera, vp);
+        let vp = rast::update_game_viewport(|vp| {
+            vp.set_orthographic_rectangle(rect);
+            *vp
+        });
+        rast::publish_projection(camera, &vp);
     }
 
     pub(crate) fn create_surface(

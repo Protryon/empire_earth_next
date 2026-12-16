@@ -91,7 +91,7 @@ pub(crate) fn native(
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize| ee_sim::units::cls_dispatch::class_is_land_building(class as u64);
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
-    let terrain = || crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
+    let terrain = || crate::rts::map::terrain_mut(crate::gamecpp::map::world_map());
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
     let cell = match owner {
         Some(owner) => owner,

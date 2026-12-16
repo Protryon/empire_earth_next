@@ -29,7 +29,7 @@ struct Cursor<'a>(Ge2DPoint, &'a crate::sim_world::WorldCell);
 
 impl PlacementQueries for Cursor<'_> {
     fn in_view(&self) -> bool {
-        let r = super::rast::game_viewport_ref().view_rectangle;
+        let r = super::rast::game_viewport().view_rectangle;
         let pt = self.0;
         pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom
     }

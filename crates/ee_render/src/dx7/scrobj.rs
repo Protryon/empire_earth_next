@@ -30,7 +30,7 @@ pub struct EeDx7Screen {
     /// `mName` (a C++ `UString*`).
     pub name: H,
     /// `mDirectDraw`.
-    pub dd: H,
+    display: GxDisplay,
     /// `mMonitor` (always NULL).
     pub monitor: H,
     /// `mCurrentModeIndex`.
@@ -176,9 +176,9 @@ impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
 }
 
 impl EeDx7Screen {
-    /// The screen's display (`mDirectDraw`; the field stays a handle while `rastobj.rs` reads it).
+    /// The screen's display (`mDirectDraw`).
     pub fn display(&self) -> GxDisplay {
-        GxDisplay::of(self.dd).expect("a screen over a GX display")
+        self.display
     }
 
     fn callbacks(&self) -> ScreenRef<()> {
@@ -196,7 +196,7 @@ impl EeDx7Screen {
         host: EeDx7ObjHostFn,
         owner: H,
         monitor: H,
-        dd: H,
+        display: GxDisplay,
         name: H,
         attached_to_desktop: bool,
         shares_primary: bool,
@@ -209,7 +209,7 @@ impl EeDx7Screen {
             modes: Vec::new(),
             desktop: [0.0; 4],
             name,
-            dd,
+            display,
             monitor,
             current_mode: 0,
             attached_to_desktop,

@@ -293,7 +293,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::release(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").release();
                 0
             }
             HostCmd::ReferenceCounted(p) => {
@@ -308,8 +308,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
-                use ee_render::dx7::surfobj::EeDx7Surface;
-                let surface = &*ee_render::ge::cppobj::counted::<EeDx7Surface>(surf);
+                let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
                 surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
                 0
             }
@@ -800,10 +799,11 @@ pub(crate) fn viewport_set_view_rect(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     rect: &ee_base::math::types::GeRectangle,
 ) {
-    let vp =
-        records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
-    vp.set_view_rectangle(rect);
-    rast::publish_projection(camera, vp);
+    let vp = rast::update_game_viewport(|vp| {
+        vp.set_view_rectangle(rect);
+        *vp
+    });
+    rast::publish_projection(camera, &vp);
 }
 
 pub(crate) enum ColorTarget {

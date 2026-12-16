@@ -317,16 +317,14 @@ mod imp {
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const EeUStringObj;
+                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const EeUStringObj;
                     let dst =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
                     (*dst).assign_bytes((*rname).bytes());
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const EeUStringObj;
+                    let rname = (*crate::gamecpp::rast::rasterizer_objects().0).name() as *const EeUStringObj;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
                     let a_ptr = (*rname).string();
@@ -339,8 +337,7 @@ mod imp {
                     i64::from(eq)
                 }
                 AppCmd::RastActivateScreen(full, format) => {
-                    let rast = g::get!(gRasterizer) as *const [*mut c_void; 2];
-                    let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
+                    let dx7 = crate::gamecpp::rast::rasterizer_objects().1;
                     let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));

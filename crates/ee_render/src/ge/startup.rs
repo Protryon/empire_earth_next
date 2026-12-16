@@ -30,6 +30,18 @@ pub trait GeStart {
 #[cfg(not(test))]
 pub struct GameStart;
 
+/// The T&L rasterizer's record (its address is the rasterizer's name in the engine's list and `gRasterizer`).
+#[cfg(not(test))]
+static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// The rasterizer at `rasterizer`: the T&L one, the only one the start-up makes; None for any other address (and
+/// before the start-up made it).
+#[cfg(not(test))]
+pub fn game_rasterizer(rasterizer: usize) -> Option<&'static RasterizerRecord> {
+    // SAFETY: the record `tnl_rasterizer` leaked for the program
+    TNL.get().filter(|&&made| made == rasterizer).map(|&made| unsafe { &*(made as *const RasterizerRecord) })
+}
+
 #[cfg(not(test))]
 impl GeStart for GameStart {
     fn fonts_register_builtin(&mut self) -> bool {
@@ -46,7 +58,6 @@ impl GeStart for GameStart {
 
     fn tnl_rasterizer(&mut self) -> &'static RasterizerRecord {
         use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
-        static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         let record = *TNL.get_or_init(|| {
             let mut name = ee_base::ustring::EeUStringObj::from_str_bytes("Direct3D Hardware TnL");
             let record =
@@ -64,13 +75,12 @@ impl GeStart for GameStart {
             }
             owner as usize
         });
-        // SAFETY: the record made above, leaked for the program
-        unsafe { RasterizerRecord::from_owner(record) }
+        game_rasterizer(record).expect("the T&L rasterizer's record")
     }
 
     fn activate(&mut self, rasterizer: &RasterizerRecord) -> i32 {
-        // SAFETY: the record's live Rust rasterizer
-        unsafe { crate::ge::rastobj::EeGeRasterizer::activate(rasterizer.rust) as i32 }
+        // SAFETY: the record's live Rust rasterizer, not borrowed elsewhere during the start-up
+        unsafe { (*rasterizer.rust).activate() as i32 }
     }
 
     fn screen_count(&mut self, rasterizer: &RasterizerRecord) -> u32 {

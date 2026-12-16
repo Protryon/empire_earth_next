@@ -57,7 +57,7 @@ impl<'a> MiniMapIoHost<'a> {
     }
 
     fn terrain(&self) -> &TerrainField {
-        super::rast::terrain_of(self.map)
+        crate::rts::map::terrain(self.map)
     }
 }
 
@@ -191,7 +191,7 @@ pub fn ee_gamecpp_minimap_refresh() {
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     with_map_mut(|map, _| {
         let view = ee_render::gfx::minimap::view_trapezoid(
-            super::rast::game_viewport_ref(),
+            &super::rast::game_viewport(),
             orthographic,
             &map.layers.map_to_pixel,
         );
