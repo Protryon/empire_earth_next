@@ -295,10 +295,11 @@ fn between_units(
     let (from, to, g) = (args.unit, args.to_unit, args.graphic_effect);
     if let Geometry::Beam { tag } = geometry {
         attach(token, e, from, g, kind, false);
+        let units = obj::effect_units(e);
         // SAFETY: a live effect
         unsafe {
             (*e).target = to;
-            (*e).target_id = if to == 0 { None } else { (world().unit_reference)(to) };
+            (*e).target_id = if to == 0 { None } else { units.retain(to) };
         }
         if to != 0 {
             rec(e).tracer.target_point = pick_point(to);

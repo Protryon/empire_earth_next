@@ -146,6 +146,7 @@ pub(crate) struct Effect {
     pub head: EeGfxEffectHead,
     pub parts: Vec<Part>,
     media: Option<EffectMedia>,
+    units: &'static dyn EffectUnits,
     pub regions: Vec<(i64, i64)>,
 }
 
@@ -183,13 +184,17 @@ pub struct EeGfxEffectAsk {
     pub(crate) pending_queues: Option<std::cell::RefCell<Vec<(u32, u64)>>>,
 }
 
-/// The C++ world the effects call into, registered once (`EEEffectHost.cpp`).
+/// An effect retains its original unit arena across swaps, save repair
+/// and final release, even if a later game changes the registered world.
+pub trait EffectUnits: Sync {
+    fn retain(&self, unit: u64) -> Option<UnitId>;
+    fn release(&self, unit: u64);
+    fn by_id(&self, id: u32) -> u64;
+}
+
+/// The game services registered for new effects.
 pub struct EeGfxEffectWorld {
-    /// `EEUnit::Reference` / `Dereference`
-    pub unit_reference: fn(unit: u64) -> Option<UnitId>,
-    pub unit_release: fn(unit: u64),
-    /// `gWorld.GetUnit(id)` (an `EEUnit*`; 0: none)
-    pub unit_by_id: fn(id: u32) -> u64,
+    pub units: &'static dyn EffectUnits,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
     pub media_unload: fn(object: u64),
@@ -316,6 +321,10 @@ fn obj<'a>(e: EffectPtr) -> &'a mut Effect {
     unsafe { &mut *(e as *mut Effect) }
 }
 
+pub(super) fn effect_units(e: EffectPtr) -> &'static dyn EffectUnits {
+    obj(e).units
+}
+
 fn rec<'a>(e: EffectPtr) -> &'a mut EeGfxEffectRecord {
     // SAFETY: a live effect's record; as `obj`
     unsafe { &mut *(*e).record }
@@ -329,7 +338,12 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
 /// reference.
 pub fn ee_gfx_effect_new() -> EffectPtr {
+    new_effect(world().units)
+}
+
+fn new_effect(units: &'static dyn EffectUnits) -> EffectPtr {
     let e = Box::new(Effect {
+        units,
         head: EeGfxEffectHead {
             record: Box::into_raw(Box::new(EeGfxEffectRecord::new(0))),
             unit: 0,
@@ -401,9 +415,10 @@ pub fn ee_gfx_effect_attach(
     keeps_unit: bool,
 ) {
     let w = world();
+    let units = effect_units(e);
     rec(e).init();
     head(e).unit = unit;
-    head(e).unit_id = if unit == 0 { None } else { (w.unit_reference)(unit) };
+    head(e).unit_id = if unit == 0 { None } else { units.retain(unit) };
     head(e).graphic_effect = graphic_effect;
     if graphic_effect != 0 {
         obj(e).media = Some(EffectMedia::retain(token, graphic_effect as usize));
@@ -443,6 +458,7 @@ pub unsafe fn ee_gfx_effect_release(e: EffectPtr) {
 /// ends), the 2D parts and plane model (`EEEffect2D` 0x1042cf), then the base's.
 unsafe fn destroy(e: EffectPtr) {
     let w = world();
+    let units = effect_units(e);
     let k = rec(e).kind;
     if k == kind::MARCHING_LINE {
         remove_regions(e);
@@ -482,15 +498,15 @@ unsafe fn destroy(e: EffectPtr) {
     }
     let h = head(e);
     if h.target != 0 && h.target != NO_TARGET_SAVED {
-        (w.unit_release)(h.target);
+        units.release(h.target);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
     if h.from_unit != 0 && !h.unit_is_saved_id {
-        (w.unit_release)(h.from_unit);
+        units.release(h.from_unit);
     }
     if h.to_unit != 0 && !h.unit_is_saved_id {
-        (w.unit_release)(h.to_unit);
+        units.release(h.to_unit);
     }
     release_model(std::mem::take(&mut h.volcano_model));
     for &m in &models[1..] {
@@ -513,7 +529,7 @@ unsafe fn destroy(e: EffectPtr) {
 /// The base's release (`EEEffect`'s destructor 0x102600 and `ReleaseResources` 0x102e61): the graphic effect unloaded
 /// and released, the map region left, the unit released (not a failed load's saved id).
 fn release_base(e: EffectPtr) {
-    let w = world();
+    let units = effect_units(e);
     let g = head(e).graphic_effect;
     if g != 0 {
         drop(obj(e).media.take());
@@ -525,7 +541,7 @@ fn release_base(e: EffectPtr) {
     }
     let h = head(e);
     if h.unit != 0 && !h.unit_is_saved_id {
-        (w.unit_release)(h.unit);
+        units.release(h.unit);
     }
     h.unit = 0;
     h.unit_id = None;
@@ -815,7 +831,7 @@ pub fn ee_gfx_effect_set_location(e: EffectPtr, at: Ge3DPoint) {
 /// `ReplaceUnit`: the effect on `old` moves to `new` unless it keeps its unit; the marching line's ends and the
 /// tracer beam's target (unless it keeps its unit) too; the farm's is empty.
 pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
-    let w = world();
+    let units = effect_units(e);
     let k = rec(e).kind;
     if k == kind::FARM {
         return;
@@ -823,9 +839,9 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
     let keeps = rec(e).keeps_unit;
     let h = head(e);
     if h.unit == old && !keeps {
-        (w.unit_release)(h.unit);
+        units.release(h.unit);
         h.unit = new;
-        h.unit_id = (w.unit_reference)(h.unit);
+        h.unit_id = units.retain(h.unit);
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -835,9 +851,9 @@ pub fn ee_gfx_effect_replace_unit(e: EffectPtr, old: u64, new: u64) {
             _ => &mut h.target,
         };
         if moves && old == *end {
-            (w.unit_release)(*end);
+            units.release(*end);
             *end = new;
-            let held = (w.unit_reference)(new);
+            let held = units.retain(new);
             if i == 2 {
                 h.target_id = held;
             }
@@ -1014,7 +1030,7 @@ pub unsafe fn ee_gfx_effect_save(
 /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
 /// glow's set-up again.
 pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
-    let w = world();
+    let units = effect_units(e);
     let k = rec(e).kind;
     if k == kind::CONFIRMATION {
         return crate::gfx::effect_obj::ee_gfx_effect_call_arg(token, e, EeGfxEffect3DOp::Repair, std::ptr::null_mut());
@@ -1026,13 +1042,13 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
         head(e).unit = 0;
         head(e).unit_id = None;
     } else {
-        let u = (w.unit_by_id)(id);
+        let u = units.by_id(id);
         head(e).unit = u;
         head(e).unit_id = if u == 0 {
             res = REMOVE;
             None
         } else {
-            (w.unit_reference)(u)
+            units.retain(u)
         };
     }
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
@@ -1046,12 +1062,12 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     if k == kind::TRACER_BEAM {
         let h = head(e);
         if res == 0 && h.target != NO_TARGET_SAVED {
-            h.target = (w.unit_by_id)(h.target as u32);
+            h.target = units.by_id(h.target as u32);
             h.target_id = if h.target == 0 {
                 res = REMOVE;
                 None
             } else {
-                (w.unit_reference)(h.target)
+                units.retain(h.target)
             };
         } else {
             h.target = 0;
@@ -1063,10 +1079,10 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
         let h = head(e);
         if res == 0 {
             if h.from_unit as u32 > 0 {
-                h.from_unit = (w.unit_by_id)(h.from_unit as u32);
+                h.from_unit = units.by_id(h.from_unit as u32);
             }
             if h.to_unit as u32 > 0 {
-                h.to_unit = (w.unit_by_id)(h.to_unit as u32);
+                h.to_unit = units.by_id(h.to_unit as u32);
             }
         } else {
             // port: a failed repair drops the effect; its ends are ids, not units

@@ -81,7 +81,7 @@ pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, powe
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
-pub(crate) fn world_unit_in(w: &World, id: u32) -> u64 {
+pub fn world_unit_in(w: &World, id: u32) -> u64 {
     let Some(view) = crate::world::WorldView::from_world(w) else { return 0 };
     world_unit_in_view(w, view, id)
 }

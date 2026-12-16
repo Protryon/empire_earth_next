@@ -89,17 +89,20 @@ impl ee_sim::world::effects::Effects for GameEffects {
     }
 }
 
-fn unit_reference(u: u64) -> Option<ee_sim::ids::UnitId> {
-    ee_sim::units::cu_fwd_view::unit_reference(u)
+impl ee_render::gfx::effect_obj::EffectUnits for crate::sim_world::WorldCell {
+    fn retain(&self, unit: u64) -> Option<ee_sim::ids::UnitId> {
+        ee_sim::units::cu_fwd_view::unit_reference_in(self, unit)
+    }
+    fn release(&self, unit: u64) {
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(self, unit);
+    }
+    fn by_id(&self, id: u32) -> u64 {
+        self.inspect(std::panic::Location::caller(), |world| ee_sim::units::uu_cases::world_unit_in(world, id))
+    }
 }
-fn unit_release(u: u64) {
-    super::unit_dereference(u as P);
-}
-fn unit_by_id(id: u32) -> u64 {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
-}
+
 enum FwCmd<'a> {
-    Init(&'a EeGfxObjectLayout),
+    Init(&'static crate::sim_world::WorldCell, &'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
     ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
 }
@@ -108,9 +111,9 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
     // SAFETY: live GE model and gfx effect manager handles
     unsafe {
         match cmd {
-            FwCmd::Init(layout) => {
+            FwCmd::Init(owner, layout) => {
                 ee_gfx_object_layout_set(layout);
-                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
+                ee_gfx_effect_world_set(Box::leak(Box::new(world(owner))));
                 ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
                 0
             }
@@ -276,11 +279,9 @@ fn glow_rows(_: *mut c_void) -> u32 {
     super::gfxops_direct::glow_rows()
 }
 
-fn world() -> EeGfxEffectWorld {
+fn world(owner: &'static crate::sim_world::WorldCell) -> EeGfxEffectWorld {
     EeGfxEffectWorld {
-        unit_reference,
-        unit_release,
-        unit_by_id,
+        units: owner,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,
@@ -417,7 +418,7 @@ pub(crate) fn register_gfx_layout(owner: &'static crate::sim_world::WorldCell) {
         gobj_shadow_texture: offset_of!(Go, mShadowTexture) as u64,
         gobj_bar: offset_of!(Go, mBar) as u64,
     };
-    exec_fw(FwCmd::Init(&layout));
+    exec_fw(FwCmd::Init(owner, &layout));
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
