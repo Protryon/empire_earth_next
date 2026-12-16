@@ -591,13 +591,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn dereference_sound(&mut self, unit: u64) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
-            audio::voice(self.world_owner(), id, audio::VoiceAction::Release);
+            audio::release(self.world_owner(), id);
         }
     }
     fn reference_sound(&mut self, unit: u64) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
-            audio::voice(self.world_owner(), id, audio::VoiceAction::Retain);
+            audio::retain(self.world_owner(), id);
         }
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {

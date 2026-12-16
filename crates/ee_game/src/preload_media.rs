@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
@@ -14,7 +14,7 @@ use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
 use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 use ee_sim::ids::SoundInstanceHandle;
-use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction, VoiceProperty};
+use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
@@ -337,20 +337,26 @@ fn is_none32(value: i64) -> bool {
 pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
+    sample: AtomicU32,
     usage: EeDataMediaUse,
 }
 
 impl Sound {
     fn new(filename: Box<[u8]>, fields: EeDataSoundFields) -> Self {
-        Self { filename, record: Arc::new(SoundRecord::new(fields)), usage: EeDataMediaUse::default() }
+        Self {
+            filename,
+            record: Arc::new(SoundRecord::new(fields)),
+            sample: AtomicU32::new(0),
+            usage: EeDataMediaUse::default(),
+        }
     }
 
     pub(crate) fn fields(&self) -> EeDataSoundFields {
-        self.record.snapshot().0
+        self.record.snapshot()
     }
 
     pub(crate) fn sample(&self) -> u32 {
-        self.record.snapshot().1
+        self.sample.load(Ordering::Acquire)
     }
 
     fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> Option<u32> {
@@ -358,7 +364,7 @@ impl Sound {
             return None;
         }
         let id = load(&self.filename, self.fields());
-        self.record.set_sample(id);
+        self.sample.store(id, Ordering::Release);
         (id != u32::MAX).then_some(id)
     }
 
@@ -375,7 +381,7 @@ impl Sound {
     fn unload_with(&self, unload: impl FnOnce(u32)) {
         ee_data::media::release(&self.usage, &rust_media_lock(), || {
             unload(self.sample());
-            self.record.set_sample(0);
+            self.sample.store(0, Ordering::Release);
             true
         });
     }
@@ -410,7 +416,7 @@ impl SoundTable {
     fn publish(&self, sounds: &ee_sim::units::audio::Sounds) {
         sounds.replace(self.rows.iter().map(|row| {
             let sample = Arc::downgrade(&row.record);
-            (Arc::as_ptr(row) as usize, sample)
+            (Arc::as_ptr(row) as usize, sample, row.filename.as_ref())
         }));
     }
 
@@ -607,8 +613,7 @@ impl Sound {
 #[cfg(not(test))]
 pub(crate) fn play_default(sound: usize) {
     if let Some(row) = sound_obj(sound) {
-        let (fields, sample) = row.record.snapshot();
-        row.play(sample, [fields.mVolume, 0., 1.], false);
+        row.play(row.sample(), [row.fields().mVolume, 0., 1.], false);
     }
 }
 
@@ -616,52 +621,40 @@ impl Sound {
     fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
         managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, looping);
     }
-    fn referenced(
-        &self,
-        sample: u32,
-        [volume, pan, pitch]: [f32; 3],
-        looping: bool,
-    ) -> Option<(SoundInstanceHandle, Arc<Playing>)> {
-        let node = managerobj::ee_sound_manager_play_node(sound_manager(), sample, volume, pan, pitch, looping);
-        let id = SoundInstanceHandle::from_raw(node)?;
-        Some((id, Arc::new(Playing(id))))
+    fn referenced(&self, [volume, pan, pitch]: [f32; 3], looping: bool) -> Option<Arc<Playing>> {
+        let node = managerobj::ee_sound_manager_play_node(sound_manager(), self.sample(), volume, pan, pitch, looping);
+        std::num::NonZeroUsize::new(node).map(|node| Arc::new(Playing(node)))
     }
 }
 
 #[derive(Debug)]
-struct Playing(SoundInstanceHandle);
+struct Playing(std::num::NonZeroUsize);
 
 impl Playing {
-    fn retain(&self) -> Arc<Playing> {
-        ee_audio::sound::objects::ee_sound_node_reference(self.0.raw());
-        Arc::new(Self(self.0))
-    }
-    fn instance(&self) -> u32 {
-        managerobj::ee_sound_manager_node_instance_id(sound_manager(), self.0.raw())
-    }
-    fn sample(&self) -> u32 {
-        managerobj::ee_sound_manager_node_sample_id(sound_manager(), self.0.raw())
+    fn active(&self) -> bool {
+        managerobj::ee_sound_manager_node_instance_id(sound_manager(), self.0.get()) != u32::MAX
     }
     fn looping(&self) -> bool {
-        managerobj::ee_sound_manager_node_is_looping(sound_manager(), self.0.raw())
+        managerobj::ee_sound_manager_node_is_looping(sound_manager(), self.0.get())
     }
     fn stop(&self, immediate: bool) {
-        managerobj::ee_sound_manager_stop_node(sound_manager(), self.0.raw(), immediate);
+        managerobj::ee_sound_manager_stop_node(sound_manager(), self.0.get(), immediate);
     }
     fn parameters(&self, [volume, pan, pitch]: [f32; 3]) {
-        managerobj::ee_sound_manager_node_set_parameters(sound_manager(), self.0.raw(), volume, pan, pitch);
+        managerobj::ee_sound_manager_node_set_parameters(sound_manager(), self.0.get(), volume, pan, pitch);
     }
 }
 
 impl Drop for Playing {
     fn drop(&mut self) {
-        ee_audio::sound::objects::ee_sound_node_dereference(self.0.raw());
+        ee_audio::sound::objects::ee_sound_node_dereference(self.0.get());
     }
 }
 
-/// One native reference per entry. Never call the sound manager (including
+/// One native reference per logical voice. The simulation counts unit holders.
+/// Never call the sound manager (including
 /// dropping a reference) under the map lock. Playback can reenter the game.
-struct VoicePool<T>(Mutex<BTreeMap<SoundInstanceHandle, Vec<Arc<T>>>>);
+struct VoicePool<T>(Mutex<BTreeMap<SoundInstanceHandle, Arc<T>>>);
 
 impl<T> Default for VoicePool<T> {
     fn default() -> Self {
@@ -671,21 +664,14 @@ impl<T> Default for VoicePool<T> {
 
 impl<T> VoicePool<T> {
     fn add(&self, id: SoundInstanceHandle, node: Arc<T>) {
-        self.0.lock().unwrap().entry(id).or_default().push(node);
+        let old = self.0.lock().unwrap().insert(id, node);
+        drop(old);
     }
     fn get(&self, id: SoundInstanceHandle) -> Option<Arc<T>> {
-        self.0.lock().unwrap().get(&id)?.last().cloned()
+        self.0.lock().unwrap().get(&id).cloned()
     }
     fn release(&self, id: SoundInstanceHandle) {
-        let node = {
-            let mut map = self.0.lock().unwrap();
-            let Some(nodes) = map.get_mut(&id) else { return };
-            let node = nodes.pop();
-            if nodes.is_empty() {
-                map.remove(&id);
-            }
-            node
-        };
+        let node = self.0.lock().unwrap().remove(&id);
         drop(node);
     }
     fn clear(&self) {
@@ -730,33 +716,35 @@ impl Voices {
                     sound.play_once(params);
                 }
             }
-            Audio::Play { handle, sample, params, looping, reply } => {
+            Audio::Play { handle, params, looping, voice } => {
                 let Some(sound) = row(handle) else { return };
-                if let Some(reply) = reply {
-                    let id = sound.referenced(sample, params, looping).map(|(id, node)| {
+                if let Some(id) = voice {
+                    // On a recurring frame, reuse a live loop. If the device
+                    // refused the previous start, try again on this frame.
+                    if let Some(node) = self.0.get(id) {
+                        if node.active() && node.looping() {
+                            node.parameters(params);
+                            return;
+                        }
+                        self.0.release(id);
+                    }
+                    if let Some(node) = sound.referenced(params, looping) {
                         self.0.add(id, node);
-                        id
-                    });
-                    reply.set(id).expect("single playback");
+                    }
                 } else {
-                    sound.play(sample, params, looping);
+                    sound.play(sound.sample(), params, looping);
                 }
             }
             Audio::Voice { id, action: VoiceAction::Release } => self.0.release(id),
             Audio::Voice { id, action } => {
                 let Some(node) = self.0.get(id) else { return };
                 match action {
-                    VoiceAction::Retain => self.0.add(id, node.retain()),
                     VoiceAction::Release => unreachable!(),
                     VoiceAction::Stop { unless_looping } => node.stop(unless_looping && !node.looping()),
-                    VoiceAction::Parameters(params) => node.parameters(params),
-                    VoiceAction::Inspect(property, reply) => {
-                        let value = match property {
-                            VoiceProperty::Instance => node.instance(),
-                            VoiceProperty::Sample => node.sample(),
-                            VoiceProperty::Looping => u32::from(node.looping()),
-                        };
-                        reply.set(value).expect("single voice query");
+                    VoiceAction::Parameters(params) => {
+                        if node.active() {
+                            node.parameters(params);
+                        }
                     }
                 }
             }
@@ -1206,7 +1194,7 @@ mod tests {
         assert!(playing.fields().mLooping);
         drop(playing);
         assert!(weak.upgrade().is_none()); // a metadata reader does not pin the sample
-        assert_eq!(pinned.snapshot().0.mVolume, 0.75);
+        assert_eq!(pinned.snapshot().mVolume, 0.75);
         drop(pinned);
         assert!(weak.upgrade().is_none());
         assert!(sounds.record(key).is_none());
@@ -1224,8 +1212,10 @@ mod tests {
         let id = SoundInstanceHandle::from_raw(7).unwrap();
         pool.add(id, Arc::new(Probe(Arc::downgrade(&pool))));
         pool.add(id, Arc::new(Probe(Arc::downgrade(&pool))));
-        pool.release(id);
         assert!(pool.get(id).is_some());
+        pool.release(id);
+        assert!(pool.get(id).is_none());
+        pool.add(id, Arc::new(Probe(Arc::downgrade(&pool))));
         pool.clear();
         assert!(pool.get(id).is_none());
         pool.release(id);
