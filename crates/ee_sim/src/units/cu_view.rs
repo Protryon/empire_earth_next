@@ -379,9 +379,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn model_frame(&mut self, unit: u64) -> u32 {
         crate::units::host_fwd::unit_frame(self.world_owner(), unit)
     }
-    fn unit_player(&mut self, unit: u64) -> u64 {
-        LocalOwnership.live_in(self.world_owner(), unit).owner
-    }
+
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
