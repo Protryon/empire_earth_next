@@ -9,7 +9,6 @@ use std::sync::Mutex;
 pub enum RestoreRecord {
     World(crate::units::world_save::Pending),
     Terrain(Vec<i32>),
-    Technologies(Vec<Vec<i32>>),
     Areas(crate::tech::area_effect_save::EeAreaEffectRunning),
     Dump(String),
 }
@@ -54,6 +53,32 @@ impl LoadQueue {
         }));
     }
 
+    /// Saved lists contain the disallowed node IDs in ascending order.
+    pub fn restore_technologies(&self, lists: Vec<Vec<i32>>) {
+        self.after_load_world(Box::new(move |world| {
+            for (slot, disabled) in lists.iter().enumerate() {
+                let player = match crate::world::WorldView::from_world(world) {
+                    Some(view) if slot < view.num_players() as usize => view
+                        .player(slot)
+                        .and_then(|p| world.player_id_of_addr(p.handle() as usize))
+                        .and_then(|id| world.player(id)),
+                    Some(_) => break,
+                    None => crate::ids::PlayerId::from_index(slot).and_then(|id| world.player(id)),
+                };
+                let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
+                let nodes: Vec<_> = world
+                    .tech()
+                    .node_keys(tree, None)
+                    .filter_map(|id| Some((id, world.tech().tree_get(tree, id)?)))
+                    .collect();
+                for (id, node) in nodes {
+                    world.tech_mut().fields_mut(node).mIsAllowed = disabled.binary_search(&id).is_err();
+                }
+            }
+        }));
+    }
+
+    #[cfg(not(test))]
     pub fn restore_computer(&self, block: crate::cp::player_game::LoadedCpBlock) {
         use crate::cp::player_game::{apply_loaded_zones, LoadedCpBlock};
         self.after_load_world(Box::new(move |w| match block {
@@ -67,6 +92,7 @@ impl LoadQueue {
 
     /// A final release may reenter gameplay. Keep ghost records available
     /// until every temporary reference has been released.
+    #[cfg(not(test))]
     pub fn release_ghosts(&self) {
         self.queue(WorldFixup::Then(Box::new(|world| {
             let release = crate::units::world_save::take_ghost_references(world);

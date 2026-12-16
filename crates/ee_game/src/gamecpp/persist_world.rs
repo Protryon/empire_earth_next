@@ -452,7 +452,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(file, ctx.fixups());
+                return load_tile_types(ctx.owner(), file, ctx.fixups());
             }
             save_tile_types(ctx.owner(), file);
             0
@@ -772,25 +772,12 @@ fn save_tech_allowed(file: Pf) -> i64 {
 pub(crate) fn restore_record(owner: &'static crate::sim_world::WorldCell, record: RestoreRecord) {
     match record {
         RestoreRecord::World(pending) => restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending),
-        RestoreRecord::Technologies(lists) => apply_tech_allowed(&lists),
         RestoreRecord::Terrain(types) => restore_terrain(owner, map() as u64, &types),
+        #[cfg(test)]
+        RestoreRecord::Areas(_) => unreachable!("test builds skip the area save chunk"),
+        #[cfg(not(test))]
         RestoreRecord::Areas(state) => crate::screens::civ_whole_ffi::restore_areas(owner, &state),
         RestoreRecord::Dump(path) => crate::sim_driver::dump::dump_state(&path),
-    }
-}
-
-fn apply_tech_allowed(lists: &[Vec<i32>]) {
-    let players = num_players() as usize;
-    for (p, off) in lists.iter().enumerate().take(players) {
-        let (tree, ids) = tree_ids(player(p as u64));
-        if tree == 0 {
-            continue;
-        }
-        for &id in &ids {
-            if let Some(node) = crate::tech_tree::objects::get(tree, id as i32) {
-                crate::tech_tree::objects::set_allowed(node, off.binary_search(&id).is_err());
-            }
-        }
     }
 }
 
@@ -817,7 +804,7 @@ fn load_tech_allowed(file: Pf, fixups: &LoadQueue) -> i64 {
     if r != PF_OK {
         return r;
     }
-    fixups.restore(RestoreRecord::Technologies(lists));
+    fixups.restore_technologies(lists);
     PF_OK
 }
 
@@ -837,7 +824,7 @@ fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
     r
 }
 
-fn load_tile_types(file: Pf, fixups: &LoadQueue) -> i64 {
+fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf, fixups: &LoadQueue) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
     if r != PF_OK {

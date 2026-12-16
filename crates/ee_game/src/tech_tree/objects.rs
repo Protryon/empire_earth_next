@@ -232,10 +232,6 @@ pub(crate) fn allowed(node: TechNodeId) -> bool {
     nf(node).mIsAllowed
 }
 
-pub(crate) fn set_allowed(node: TechNodeId, value: bool) {
-    write_tech(|w| w.tech_mut().fields_mut(node).mIsAllowed = value);
-}
-
 #[cfg(not(test))]
 pub(crate) fn tree_depends(tree: TechTreeId, pair: (i32, i32)) -> bool {
     read_tech(|world| {
