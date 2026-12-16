@@ -448,7 +448,7 @@ pub mod game {
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(
-                &mut crate::units::group_host::GameGroups,
+                &mut crate::units::group_host::GameGroups::for_owner(self.scene.owner()),
                 self.world().player(index as usize).map(|p| p.handle()).unwrap_or(0),
             );
         }

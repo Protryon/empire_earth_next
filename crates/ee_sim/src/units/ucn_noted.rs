@@ -347,10 +347,18 @@ pub fn ee_units_ucn_find_storage(
 }
 
 /// `HasGatherPoint` (note 45).
-pub fn ee_units_ucn_has_gather_point(class: u64, unit: u64, resource: u64) -> bool {
+pub fn ee_units_ucn_has_gather_point(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    class: u64,
+    unit: u64,
+    resource: u64,
+) -> bool {
     let mut n = note(45);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, resource);
-    let r = crate::units::citizen_host::ee_units_cz_has_gather_point(unit, resource) != 0;
+    let r = match owner {
+        Some(owner) => crate::units::citizen_host::has_gather_point_in(owner, unit, resource),
+        None => crate::units::citizen_host::ee_units_cz_has_gather_point(unit, resource) != 0,
+    };
     n.i(i64::from(r));
     done(n);
     r

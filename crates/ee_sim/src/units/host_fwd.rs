@@ -761,13 +761,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         invoke(g, crate::units::rust_goal::GoalAction::Checksum, (0, 0)) as i32
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
-        let (player, radius) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
-            let Some(view) = target.view() else { return (0, 0.0) };
-            let player = view.player_in(target.world).map_or(0, |p| p.handle());
-            (player, crate::units::unit_geom::line_of_sight(&view))
-        });
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        let (player, radius) =
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
+                let Some(view) = target.view() else { return (0, 0.0) };
+                let player = view.player_in(target.world).map_or(0, |p| p.handle());
+                (player, crate::units::unit_geom::line_of_sight(&view))
+            });
         use crate::units::tile_sight_host as ts;
-        ts::with_player(player, |game| {
+        ts::with_player_in(owner, player, |game| {
             ts::circle(
                 game,
                 crate::app::sight_capture::Sight::CircleMove,

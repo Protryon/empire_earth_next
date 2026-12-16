@@ -176,7 +176,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         self.scene.owner().inspect(|world| super::world_views::capture_placed_after(world, previous))
     }
     fn unit_checksum(&mut self, unit: u64) -> u32 {
-        crate::units::unit_calls::game::checksum(unit, 3) as u32
+        crate::units::unit_calls::game::checksum(self.scene.owner(), unit, 3) as u32
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         self.scene.saved_unit(id as i32, |_, unit| unit)

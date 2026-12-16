@@ -932,7 +932,7 @@ pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
     });
     if let Some((selected, active)) = groups {
         crate::units::group_obj::copy_selection(
-            &mut crate::units::group_host::GameGroups,
+            &mut crate::units::group_host::GameGroups::for_owner(scene.owner()),
             selected.cast(),
             active.cast(),
         );

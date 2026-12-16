@@ -1341,7 +1341,7 @@ pub mod game {
 
         fn copy_from(&mut self, unit: u64, source: u64) {
             let owner = self.owner;
-            crate::units::unit_calls::game::copy_from(unit, source, |other, owners| {
+            crate::units::unit_calls::game::copy_from(owner, unit, source, |other, owners| {
                 let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
                 let mut child = Game { owner, commands: &mut *self.commands, lifecycle: crate::units::eu_more::Game };
@@ -1486,7 +1486,8 @@ pub mod game {
             crate::units::goals::ee_units_unit_drop_unsuited_goals(unit, 0);
         }
         fn remove(&mut self, unit: u64, reason: Removal) {
-            crate::units::unit_calls::game::kill(
+            crate::units::unit_calls::game::kill_for(
+                self.owner,
                 unit,
                 false,
                 reason == Removal::Replaced,

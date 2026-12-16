@@ -286,7 +286,7 @@ impl Shot<'_> {
         crate::units::ucn_noted::ee_units_ucn_fire_shot(self.class, self.unit);
     }
     pub(super) fn sight_here(&self, add: bool) {
-        crate::units::unit_calls::game::sight_here(self.unit, add);
+        crate::units::unit_calls::game::sight_here_in(self.world_owner(), self.unit, add);
     }
     pub(super) fn clear_health(&self) {
         crate::units::eu_body::game::set_hit_points(self.unit, 0);

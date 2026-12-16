@@ -1461,7 +1461,7 @@ impl Update {
         };
         for i in (0..kills).rev() {
             let unit = resolve(i);
-            crate::units::unit_calls::game::kill(unit, true, false, false);
+            crate::units::unit_calls::game::kill_for(Some(scripts.owner), unit, true, false, false);
             let unit = resolve(i);
             crate::units::unit_calls::shims::dereference(unit as usize);
         }

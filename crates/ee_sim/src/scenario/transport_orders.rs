@@ -280,16 +280,21 @@ mod live {
         }
         fn move_rejected(&mut self, tile: [i32; 2]) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            group_obj::finish(&mut group_host::GameGroups, state.mGroup);
+            group_obj::finish(&mut group_host::GameGroups::for_owner(self.scene.owner()), state.mGroup);
             for i in 0..state.lists().rejected.len() {
                 let unit = state.lists().rejected[i];
-                group_obj::add_member(&mut group_host::GameGroups, state.mGroup, unit, true);
+                group_obj::add_member(
+                    &mut group_host::GameGroups::for_owner(self.scene.owner()),
+                    state.mGroup,
+                    unit,
+                    true,
+                );
             }
             self.group_keep_mobile();
             let goal = location(self.scene.owner(), tile.map(|v| v as f32), true);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = goal;
-            plan_group::<G>(state, kActionPrepareToMove as i32);
+            plan_group::<G>(self.scene.owner(), state, kActionPrepareToMove as i32);
         }
         fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool) {
             let scene = self.scene;

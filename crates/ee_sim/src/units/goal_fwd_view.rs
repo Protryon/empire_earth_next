@@ -218,15 +218,20 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::TransportCanLoad => i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(class_of(a), a, b)),
-            GoalOp::GroupNumUnits => crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64,
+            GoalOp::GroupNumUnits => {
+                world_owner.inspect(|w| crate::units::group_obj::len(w, a as usize as *mut _) as u32 as i64)
+            }
             GoalOp::GroupClear => {
-                crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, a as usize as *mut _);
+                crate::units::group_obj::clear(
+                    &mut crate::units::group_host::GameGroups::for_owner(world_owner),
+                    a as usize as *mut _,
+                );
                 0
             }
             GoalOp::CitizenFindStorage => {
                 crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
             }
-            GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(a, b) as i64,
+            GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(world_owner, a, b) as i64,
             GoalOp::SetAttackGoal => {
                 let goal = crate::units::uai_fwd_view::new_attack(a, b, io.i[0] != 0);
                 crate::units::goals::ee_units_unit_set_goal(a, goal as u64, true, 0);
@@ -264,11 +269,11 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::LoadMedia => {
-                crate::units::unit_calls::game::load_media(a, false);
+                crate::units::unit_calls::game::load_media(Some(world_owner), a, false);
                 0
             }
             GoalOp::NearestSite => crate::units::player_body::nearest_construction_site(
-                &mut crate::units::group_host::GameGroups,
+                &mut crate::units::group_host::GameGroups::for_owner(world_owner),
                 cu_fwd_view::owner(a),
                 a,
             ) as i64,
@@ -297,7 +302,7 @@ pub(crate) fn goal_fwd(
             GoalOp::TakeHit => {
                 let damage =
                     ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live(b)) as i32 as i64;
-                crate::units::eu_hit::game::ee_units_eu_take_hit(p(a), p(b), damage, 0, 1);
+                crate::units::eu_hit::game::ee_units_eu_take_hit(owner, p(a), p(b), damage, 0, 1);
                 0
             }
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
@@ -427,7 +432,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::RestoreTarget { complex } => {
-                crate::units::world_save::restore_goal_target(a as u32, complex) as i64
+                crate::units::world_save::restore_goal_target(owner, a as u32, complex) as i64
             }
             _ => return None,
         })

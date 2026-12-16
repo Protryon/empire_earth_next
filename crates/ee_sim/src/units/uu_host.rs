@@ -362,8 +362,12 @@ mod cm_lookup {
 }
 
 /// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
-pub(crate) fn has_gather_point(unit: u64, resource: u64) -> bool {
-    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|t| {
+pub(crate) fn has_gather_point(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+    resource: u64,
+) -> bool {
+    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for_owner(owner, |t| {
         let cls = t
             .unit()
             .and_then(|u| u.unit.mUnitClass)
@@ -371,7 +375,7 @@ pub(crate) fn has_gather_point(unit: u64, resource: u64) -> bool {
             .map_or(0, crate::world::UnitClass::as_handle);
         crate::units::host_fwd::class_of_kind_in(t.world, cls, crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN)
     });
-    crate::units::ucn_noted::ee_units_ucn_has_gather_point(class, unit, resource)
+    crate::units::ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource)
 }
 
 pub(super) struct Ops;

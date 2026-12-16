@@ -73,13 +73,6 @@ impl<'t> SightScope<'t> for OwnedGame<'t> {
     }
 }
 
-impl Game<'_> {
-    /// Both visibility paths update the minimap before the matching terrain reference.
-    pub(super) fn show_tile(&mut self, x: i32, y: i32, on: bool) {
-        self.show_scope_tile(x, y, on);
-    }
-}
-
 impl<'t, S: SightScope<'t>> SightWorld for S {
     fn tile(&mut self, x: i64, y: i64) -> u64 {
         if let Some(view) = self.read_token().view() {
@@ -208,15 +201,6 @@ pub(super) fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(
     });
     let token = publication.read();
     f(&mut OwnedGame { owner, token: &token });
-}
-
-pub(super) fn with_player(player: u64, f: impl FnOnce(&mut Game<'_>)) {
-    let publication = (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld).inspect(|world| {
-        let p = world.player_by_handle(player).map(PlayerView::from_player);
-        crate::world::view::WorldPublication::for_player(p)
-    });
-    let token = publication.read();
-    f(&mut Game { token: &token });
 }
 
 pub(super) fn tile<'t>(g: &mut impl SightScope<'t>, on: bool, tile: u64, player: u64) {
@@ -370,11 +354,6 @@ pub fn sight_near_in(owner: &dyn GameWorld, player: u64, [x, y]: [f32; 2], radiu
             crate::app::map::sight(&mut near, x, y, radius, shared, add);
         })
     });
-}
-
-/// EEMap::AddSight and RemoveSight. Keep TSGT around the walk and MAPS after it.
-pub fn sight_near(player: u64, [x, y]: [f32; 2], radius: f32, shared: bool, add: bool) {
-    sight_near_in(&crate::astar::world_view::RegisteredWorld, player, [x, y], radius, shared, add);
 }
 
 #[cfg(test)]

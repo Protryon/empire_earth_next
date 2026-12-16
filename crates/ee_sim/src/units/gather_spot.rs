@@ -166,11 +166,10 @@ pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 mod game {
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::world::RecordRead;
+    use crate::world::game_hooks::GameWorld;
 
     struct World<'t> {
         owner: &'t dyn crate::world::game_hooks::GameWorld,
-        t: &'t RecordRead,
     }
 
     fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
@@ -180,15 +179,16 @@ mod game {
     impl SpotWorld for World<'_> {
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::resource_spots(resource, &mut tiles);
+            crate::units::uu_ffi::resource_spots_in(self.owner, resource, &mut tiles);
             tiles
         }
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
-            // SAFETY: the goal's live unit
-            let u = crate::units::rec::unit_view(self.t, unit).expect("a live gatherer");
-            let l = u.location();
-            let (x, y) = u.tile_xy();
-            ([l[0], l[1]], [x as i32, y as i32])
+            self.owner.inspect(|world| {
+                let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live gatherer");
+                let l = u.location();
+                let (x, y) = u.tile_xy();
+                ([l[0], l[1]], [x as i32, y as i32])
+            })
         }
         fn resource_sub_sector(&mut self, resource: u64) -> u64 {
             crate::astar::cm_queries::sub_sector_at(cm(), resource)
@@ -224,15 +224,17 @@ mod game {
             use crate::units::rec;
             // The placement search re-enters simulation code. Copy the height and
             // gatherer class together before calling it, resolving both anew on retry.
-            let (height, class) = rec::MapSource::Published.read(|world, map| {
+            let (height, class) = self.owner.inspect(|world| {
+                let map = rec::MapSource::Published.select(world)?;
                 let height = map.tile(x.into(), y.into())?.height();
                 let class = rec::unit_in(world, unit)
                     .and_then(|u| u.unit.mUnitClass)
                     .and_then(|id| world.class(id))
                     .map_or(0, |c| c.as_handle());
                 Some((height, class))
-            })??;
-            crate::units::uu_ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, io).then_some(height)
+            })?;
+            crate::units::uu_ffi::find_place_on_tile_in(self.owner, (unit, class), [x, y], 1, [x, y], 1, io)
+                .then_some(height)
         }
     }
 
@@ -272,25 +274,36 @@ mod game {
     }
 
     /// The goal host's `GATHER_SPOT`.
-    pub fn game_find_spot(unit: u64, resource: u64) -> Option<[f32; 3]> {
-        RecordRead::scope(|t| {
-            find_spot(&mut World { owner: &crate::astar::world_view::RegisteredWorld, t }, unit, resource)
-        })
+    pub fn game_find_spot(owner: Option<&dyn GameWorld>, unit: u64, resource: u64) -> Option<[f32; 3]> {
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        find_spot(&mut World { owner }, unit, resource)
     }
 
     /// The goal host's `ACCESSIBLE`.
-    pub fn game_accessible(unit: u64, resource: u64) -> bool {
-        let (category, terrain) = crate::world::RecordRead::scope(|t| {
-            let category = crate::units::rec::unit_view(t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
-            let terrain =
-                crate::units::rec::unit_view(t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));
+    pub fn game_accessible(owner: Option<&dyn GameWorld>, unit: u64, resource: u64) -> bool {
+        let facts = |world: &crate::World| {
+            let category = crate::world::UnitView::from_world_handle(world, unit)
+                .and_then(|u| u.class_in(world))
+                .map_or(0, |c| c.category());
+            let terrain = crate::world::UnitView::from_world_handle(world, resource)
+                .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
             (category, terrain)
-        });
+        };
+        let (category, terrain) = match owner {
+            Some(owner) => owner.inspect(facts),
+            None => crate::world::RecordRead::scope(|t| {
+                let category =
+                    crate::units::rec::unit_view(t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
+                let terrain =
+                    crate::units::rec::unit_view(t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));
+                (category, terrain)
+            }),
+        };
         accessible(
             category,
             terrain,
             &mut || crate::astar::cm_queries::in_same_continent(cm(), unit, resource),
-            &mut || crate::units::uu_host::has_gather_point(unit, resource),
+            &mut || crate::units::uu_host::has_gather_point(owner, unit, resource),
         )
     }
 }
