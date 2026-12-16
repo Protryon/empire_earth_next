@@ -1341,17 +1341,10 @@ pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     set_link(h, unit, other, Query::Holder, Link::Holder);
 }
 
-/// `SetMine(other)`: the unit's mine (reference counted).
-pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    set_link(h, unit, other, Query::Mine, Link::Mine);
-}
-
 pub(super) fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
     #[cfg(not(test))]
-    replace_link(h.world_owner(), unit, |world| LinkChange {
-        previous: get.get(world, unit) as u64,
-        next: other,
-        link: set,
+    replace_link(h.world_owner(), unit, |world, unit| {
+        Some(LinkChange { previous: get.get(world, unit) as u64, next: other, link: set })
     });
     #[cfg(test)]
     {
@@ -1410,18 +1403,22 @@ impl PendingLink {
     }
 }
 
+/// Resolve the candidate and start the reference transfer in the same
+/// borrow. No candidate leaves the old link intact. A final release may
+/// reenter the simulation, so resume against the original owner handle.
 #[cfg(not(test))]
-fn replace_link(
+pub(super) fn replace_link(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    read: impl FnOnce(&crate::World) -> LinkChange,
+    unit: impl Into<super::step::StepUnit>,
+    read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
 ) {
     use super::step::UnitStep;
     let pending = UnitStep::for_owner(owner, unit, |step| {
-        let change = read(step.world);
-        PendingLink::begin(step, change)
+        let unit = step.handle;
+        let change = read(step.world, unit)?;
+        PendingLink::begin(step, change).map(|(link, last)| (unit, link, last))
     });
-    if let Some((link, last)) = pending {
+    if let Some((unit, link, last)) = pending {
         last.finish(owner);
         UnitStep::for_owner(owner, unit, |step| link.finish(step));
     }
@@ -1467,7 +1464,7 @@ impl LinkChange {
 
     pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
         #[cfg(not(test))]
-        replace_link(h.world_owner(), unit, |_| self);
+        replace_link(h.world_owner(), unit, |_, _| Some(self));
         #[cfg(test)]
         {
             if self.unchanged() {

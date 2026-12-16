@@ -158,15 +158,42 @@ impl BombLaunch {
     }
 }
 
-/// The first slot determines whether taking off can proceed. Thereafter
-/// skip unmatched slots in this borrow and resume only after set_home.
-fn next_airport(world: &crate::World, control: AtcId, mut index: u32, unit: u64) -> Option<(u32, u64, u64)> {
-    loop {
-        let (airport, container) = super::atc::airport_slot(world, control, index, unit)?;
-        if index == 0 || airport == container {
-            return Some((index, airport, container));
+#[derive(Clone, Copy)]
+pub enum AirportChoice {
+    Holding,
+    Takeoff,
+}
+
+/// The first slot, even when no slot matches the plane's container,
+/// permits a takeoff attempt. Only stop scanning for a home link change.
+/// A destructor may have changed the controller or the current container
+/// when the next call resumes.
+struct AirportScan {
+    choice: AirportChoice,
+    index: u32,
+    done: bool,
+}
+
+impl AirportScan {
+    fn new(choice: AirportChoice) -> Self {
+        Self { choice, index: 0, done: false }
+    }
+    fn select(&mut self, mut slot: impl FnMut(u32) -> Option<(u64, u64)>) -> Option<u64> {
+        while !self.done {
+            let Some((base, container)) = slot(self.index) else {
+                self.done = true;
+                return None;
+            };
+            self.index += 1;
+            if matches!(self.choice, AirportChoice::Holding) || (self.index == 1 && container == 0) {
+                self.done = true;
+                return Some(base);
+            }
+            if container == base {
+                return Some(base);
+            }
         }
-        index += 1;
+        None
     }
 }
 
@@ -195,7 +222,6 @@ pub trait UcaRust: UcHost {
     fn tile_xy(&mut self, unit: u64) -> [i32; 2];
 
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
-    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32;
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool);
     fn airfield(&mut self, unit: u64) -> Airfield;
     fn remove_plane(&mut self, field: Airfield, unit: u64);
@@ -214,7 +240,7 @@ pub trait UcaRust: UcHost {
     fn set_goal(&mut self, unit: u64, goal: u64);
     fn goal_action(&mut self, goal: u64) -> i32;
     fn action_changed(&mut self, class: u64, unit: u64);
-    fn next_airport(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u32, u64, u64)>;
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool;
     fn kill(&mut self, unit: u64);
     fn return_to_airport(&mut self, class: u64, unit: u64);
     fn take_off_runway(&mut self, class: u64, unit: u64, dir: (i32, i32));
@@ -271,16 +297,6 @@ pub fn fly_to_goal<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, from: 
     h.path_toward(unit, from, target, true);
 }
 
-/// `GetGroundHeight(point, out)`: the ground height under a point (the closest tile's off the map; 0 under water).
-pub fn ground_height<H: UcaRust + ?Sized>(h: &mut H, _class: u64, p: [f32; 3]) -> f32 {
-    let height = h.terrain_height([floor(p[0]) as i32, floor(p[1]) as i32], p);
-    if height < 0.0 {
-        0.0
-    } else {
-        height
-    }
-}
-
 #[cfg(not(test))]
 pub(crate) fn approach_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64), landing: bool) {
     h.approach_carrier(class, unit, landing)
@@ -320,18 +336,7 @@ pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64))
     let field = h.airfield(unit);
     let control = field.control;
     if field.home == 0 {
-        if let Some((_, first, container)) = h.next_airport(control, 0, unit) {
-            if container == 0 {
-                h.set_home(unit, first);
-            } else {
-                let mut current = Some((0, first, container));
-                while let Some((index, base, container)) = current {
-                    if container == base {
-                        h.set_home(unit, base);
-                    }
-                    current = h.next_airport(control, index + 1, unit);
-                }
-            }
+        if h.assign_airport(control, unit, AirportChoice::Takeoff) {
             h.return_to_airport(class, unit);
         } else {
             h.kill(unit);
@@ -673,12 +678,8 @@ pub fn spaceship_holding<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     let atc = field.control;
     let m = &field.transform.m;
     let position = [m[0][3], m[1][3], m[2][3]];
-    if field.home == 0 {
-        if let Some((_, base, _)) = h.next_airport(atc, 0, unit) {
-            h.set_home(unit, base);
-        } else {
-            h.kill(unit);
-        }
+    if field.home == 0 && !h.assign_airport(atc, unit, AirportChoice::Holding) {
+        h.kill(unit);
     }
     let home = h.home(unit);
     if home == 0 {

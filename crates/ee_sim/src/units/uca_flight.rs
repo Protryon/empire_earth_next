@@ -108,16 +108,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
         crate::units::landing::find_landing_point_in(self.records.owner, unit, target);
     }
-    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
-        self.map_records(|world| {
-            if let Some((_, tile)) = crate::units::uc_body::placement_tile(world, xy) {
-                return tile.height();
-            }
-            let map = rec::MapSource::Published.select(world).expect("terrain map");
-            let (tile, _, _) = crate::terrain::ground::closest_tile_in(map, point);
-            rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
-        })
-    }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
     }
@@ -185,9 +175,24 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed_in(self.records.owner, class, unit);
     }
-    fn next_airport(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u32, u64, u64)> {
-        let control = control?;
-        self.map_records(|world| super::next_airport(world, control, index, unit))
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool {
+        use crate::units::{
+            cu_records::{Link, Query},
+            cu_world,
+        };
+        let Some(control) = control else { return false };
+        let mut scan = AirportScan::new(choice);
+        while !scan.done {
+            cu_world::replace_link(self.records.owner, unit, |world, aircraft| {
+                let next = scan.select(|index| atc::airport_slot(world, control, index, aircraft))?;
+                Some(cu_world::LinkChange {
+                    previous: Query::HomeBase.get(world, aircraft) as u64,
+                    next,
+                    link: Link::HomeBase,
+                })
+            });
+        }
+        scan.index != 0
     }
     fn kill(&mut self, unit: u64) {
         crate::units::cu_body::kill(

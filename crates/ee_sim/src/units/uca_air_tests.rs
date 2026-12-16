@@ -11,7 +11,6 @@ enum Event {
     Explore,
     Step,
     Map([i32; 2]),
-    TileHeight([i32; 2], [f32; 3]),
     Traffic,
     Remove,
     Load,
@@ -148,10 +147,6 @@ impl UcaRust for Flight {
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
     }
-    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
-        self.events.push(TileHeight(xy, point));
-        -2.
-    }
     fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
         unreachable!()
     }
@@ -215,9 +210,15 @@ impl UcaRust for Flight {
     fn action_changed(&mut self, _: u64, _: u64) {
         self.events.push(Changed);
     }
-    fn next_airport(&mut self, control: Option<AtcId>, index: u32, _: u64) -> Option<(u32, u64, u64)> {
-        control?;
-        Some((index, *self.slots.get(index as usize)?, self.container))
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool {
+        if control.is_none() {
+            return false;
+        }
+        let mut scan = AirportScan::new(choice);
+        while let Some(base) = scan.select(|index| Some((*self.slots.get(index as usize)?, self.container))) {
+            self.set_home(unit, base)
+        }
+        scan.index != 0
     }
     fn kill(&mut self, _: u64) {
         self.events.push(Kill);
@@ -310,13 +311,6 @@ fn an_attack_on_a_simple_unit_flies_to_its_footprint_centre() {
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, target: 30, size: 2, tile: [10, 20], ..Default::default() };
     fly_to_goal(&mut h, 1, 2, [0.; 3]);
     assert_eq!(h.events, [Landing([11., 21., 0.]), Path([11., 21., 0.], true)]);
-}
-
-#[test]
-fn ground_height_is_never_below_sea_level() {
-    let mut h = Flight::default();
-    assert_eq!(ground_height(&mut h, 1, [-1.5, 2.5, 0.]), 0.);
-    assert_eq!(h.events, [TileHeight([-2, 2], [-1.5, 2.5, 0.])]);
 }
 
 #[test]
@@ -577,10 +571,12 @@ fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));
-    assert_eq!(next_airport(&world, control, 1, aircraft), None);
+    let mut scan = AirportScan::new(AirportChoice::Takeoff);
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), Some(first));
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(b);
     assert_eq!(atc::airport_slot(&world, control, 1, aircraft), Some((second, second)));
-    assert_eq!(next_airport(&world, control, 1, aircraft), Some((1, second, second)));
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), Some(second));
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), None);
     world.units_mut().remove(b);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, 0)));
     world.atcs_mut().remove(control);
@@ -705,4 +701,14 @@ fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
     };
     choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.events, [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(60), Start(0), Changed]);
+}
+
+#[test]
+fn holding_takes_the_first_base_and_unmatched_takeoff_still_returns() {
+    let mut flight = Flight { traffic: true, container: 60, slots: vec![50, 51], ..Default::default() };
+    takeoff(&mut flight, (1, 2));
+    assert_eq!(flight.events, [Traffic, Return]);
+    flight.events.clear();
+    spaceship_holding(&mut flight, 1, 2);
+    assert_eq!(flight.events, [Traffic, Home(50)]);
 }

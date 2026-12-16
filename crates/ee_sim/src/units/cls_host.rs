@@ -282,24 +282,7 @@ impl TrHost for ClsGame<'_> {
 
 impl AirHost for ClsGame<'_> {
     fn plain(&mut self, obj: u64) -> air::Plain {
-        rec::with_unit_and_class_in(self.owner, obj, |w, u, cls| {
-            let mut p = air::Plain {
-                tile: crate::units::rec::tile_handle_in(w, u.rts.mTile),
-                velocity: u.complex.mVelocity,
-                arrived: u.complex.mHasArrived,
-                flight_time: u.complex.mFlightTime,
-                clearance: u.complex.mIsClearanceGranted,
-                hit_points: u.unit.mHitPoints,
-                ..Default::default()
-            };
-            if let Some(c) = cls {
-                p.domains = c.fields.mDomains;
-                p.traffic = c.fields.mAirTrafficType as i32;
-                p.category = c.fields.mCategory;
-            }
-            p
-        })
-        .unwrap_or_default()
+        rec::with_unit_and_class_in(self.owner, obj, air::Plain::read).unwrap_or_default()
     }
     fn location(&mut self, unit: u64) -> GeTransformation {
         self.queries.location(unit)
@@ -386,11 +369,23 @@ impl FlightHost for ClsGame<'_> {
     fn waypoints(&mut self, unit: u64) -> i32 {
         rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref().map_or(0, |l| l.len())).unwrap_or(0) as i32
     }
-    fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
-        self.next_flight_point(unit).unwrap_or_default()
-    }
-    fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| air::flight_target(world, u?)).map(point)
+    fn flight_turn(&mut self, unit: u64) -> Option<air::FlightTurn> {
+        use super::uu::PlacementReader;
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
+            let speeds = turn_speeds_in(world, u);
+            let unit_record = u?;
+            let target = unit_record
+                .waypoints
+                .as_deref()
+                .and_then(|l| l.front())
+                .map(|w| w.location)
+                .or_else(|| air::flight_target(world, unit_record))?;
+            Some(air::FlightTurn {
+                speeds,
+                target: point(target),
+                location: super::uu_cases::View(world).transform(unit),
+            })
+        })
     }
     fn drop_path(&mut self, unit: u64) {
         waypoints::drop_path(self.owner, unit);
@@ -471,22 +466,8 @@ impl BuildingHost for super::uu_cases::View<'_> {
 }
 
 impl ConditionHost for ClsGame<'_> {
-    fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref()?.front().map(|w| point(w.location))).flatten()
-    }
-    fn position(&mut self, unit: u64) -> Ge3DPoint {
-        let p = self.queries.position(unit);
-        Ge3DPoint { x: p[0], y: p[1], z: p[2] }
-    }
-    fn ground_height(&mut self, point: Ge3DPoint) -> f32 {
-        #[cfg(not(test))]
-        return crate::units::uca_air::ground_height(
-            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-            0,
-            [point.x, point.y, point.z],
-        );
-        #[cfg(test)]
-        point.x
+    fn waypoint_state(&mut self, unit: u64, check: air::AltitudeCheck) -> air::WaypointState {
+        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |source| air::WaypointState::read(source, check))
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_bomb_on_target(self.owner, class, unit)
