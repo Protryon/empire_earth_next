@@ -10,9 +10,9 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::uc_rest::base_sound;
 use crate::world::view::ClassView;
 
-pub(super) fn erupt_at(unit: u64, position: [f32; 3]) {
-    let goal = crate::units::goal_calls::attack_ground(false, position);
-    crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
+    let goal = crate::units::goal_calls::attack_ground_in(owner, false, position);
+    crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { index: 0, goal }, false);
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`

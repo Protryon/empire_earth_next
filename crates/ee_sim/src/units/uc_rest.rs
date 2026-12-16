@@ -862,7 +862,7 @@ pub mod game {
             );
         }
         fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
-            crate::units::uc_host_fwd::erupt_at(unit, point);
+            crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
         }
 
         fn volcano_site(&mut self, unit: u64) -> VolcanoSite {

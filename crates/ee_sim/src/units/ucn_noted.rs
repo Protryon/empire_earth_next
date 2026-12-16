@@ -1,26 +1,27 @@
 //! TEST ONLY notes around the unit classes' bodies (UCBD; the units' lane, round 10): each `ee_units_ucn_*` is an
 //! `EEUnitClass` member's (or a building helper's) note and its body, the words in the order the C++ wrapper wrote
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
-//! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`W`]).
+//! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`NoteViews`]).
 
 use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::combat::cg_query::CaptureScope;
-use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld};
-use crate::world::RecordRead;
+use crate::world::{game_hooks::GameWorld, UnitView};
 
 /// The views a note reads.
-struct W;
+struct NoteViews<'a>(&'a dyn GameWorld);
 
-impl NoteWorld for W {
+impl NoteWorld for NoteViews<'_> {
     fn unit_id(&mut self, unit: u64) -> u32 {
-        RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.id()))
+        self.0.inspect(|world| UnitView::from_world_handle(world, unit).map_or(0, |u| u.id()))
     }
     fn class_type(&mut self, class: u64) -> u32 {
-        crate::units::uu_host::class_read(class, |c| c.unit_type() as u32)
+        self.0.inspect(|world| {
+            crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| c.unit_type() as u32)
+        })
     }
     fn path(&mut self, unit: u64) -> Vec<[f32; 5]> {
-        crate::units::waypoints::with_list(unit, |list| {
+        crate::units::waypoints::with_list_in(self.0, unit, |list| {
             (0..list.len())
                 .filter_map(|i| list.get(i))
                 .map(|w| [w.location[0], w.location[1], w.location[2], w.distance, w.start_distance])
@@ -29,39 +30,40 @@ impl NoteWorld for W {
         .unwrap_or_default()
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
-        RecordRead::scope(|t| unit_view(t, unit).map_or([0.0; 3], |u| u.location()))
+        self.0.inspect(|world| UnitView::from_world_handle(world, unit).map_or([0.0; 3], |u| u.location()))
     }
     fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
-        let goal = RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.goal_handle()));
-        if goal == 0 {
-            return None;
-        }
-        let kind = RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(0, |g| g.0));
-        // EEGoalHasLocation: a location goal or a heal goal
-        let point = (kind == crate::units::location::GOAL_LOCATION || kind == crate::combat::goal_heal::GOAL_HEAL_UNIT)
-            .then(|| {
-                let p = crate::units::goal_calls::ee_units_goal_location_point_any(goal);
-                [p.x, p.y, p.z]
-            });
-        Some((kind, point))
+        self.0.inspect(|world| {
+            let view = UnitView::from_world_handle(world, unit)?;
+            let goal = view.goal_handle();
+            if goal == 0 {
+                return None;
+            }
+            let kind = view.goal_in(world).map_or(0, |g| g.0);
+            // EEGoalHasLocation: a location goal or a heal goal
+            let point = (kind == crate::units::location::GOAL_LOCATION
+                || kind == crate::combat::goal_heal::GOAL_HEAL_UNIT)
+                .then(|| {
+                    let p = crate::units::goal_calls::goal_location_point_any_in(world, goal);
+                    [p.x, p.y, p.z]
+                });
+            Some((kind, point))
+        })
     }
     fn home_base(&mut self, unit: u64) -> u64 {
-        RecordRead::scope(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
+        self.0.inspect(|world| UnitView::from_world_handle(world, unit).map_or(0, |u| u.home_base_handle()))
     }
     fn resource(&mut self, unit: u64) -> (i32, u32) {
-        RecordRead::scope(|t| {
-            unit_view(t, unit).map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
+        self.0.inspect(|world| {
+            UnitView::from_world_handle(world, unit)
+                .map_or((0, 0), |u| (u.resource_amount() as i32, u.resource_type() as u32))
         })
     }
 }
 
-fn note(kind: u32) -> Note {
-    // Geometry can run without a session. Keep just the active stream and
-    // recording handles across callbacks, so a reset can replace diagnostics.
-    RecordRead::scope(|read| {
-        read.inspect(|world| Some(Note::for_session(kind, &world.unit_diagnostics, &world.shared.recording)))
-    })
-    .unwrap_or_else(|| Note::begin(None, kind))
+fn note(owner: &dyn GameWorld, kind: u32) -> Note {
+    // Retain just the stream and recording across callbacks.
+    owner.inspect(|world| Note::for_session(kind, &world.unit_diagnostics, &world.shared.recording))
 }
 
 fn done(n: Note) {
@@ -73,15 +75,10 @@ use crate::units::uck_kinds as k;
 // ---- EEUnitClassKinds.cpp's dispatchers
 
 /// `CanUnloadAt` (note 2).
-pub fn ee_units_ucn_can_unload_at(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    x: i32,
-    y: i32,
-) -> bool {
-    let mut n = note(2);
-    n.c(&mut W, class).u(&mut W, transport).i(i64::from(x)).i(i64::from(y));
+pub fn ee_units_ucn_can_unload_at(owner: &dyn GameWorld, class: u64, transport: u64, x: i32, y: i32) -> bool {
+    let mut n = note(owner, 2);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, transport).i(i64::from(x)).i(i64::from(y));
     let r = crate::units::cls_host::ee_units_tr_can_unload_at(owner, class, transport, x, y);
     n.i(i64::from(r));
     done(n);
@@ -90,30 +87,32 @@ pub fn ee_units_ucn_can_unload_at(
 
 /// `FilterLoadable` (note 6) over Rust lists (units round 22: the uh host's lists were C++ vectors).
 pub fn filter_loadable_list(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     units: &mut Vec<u64>,
     transport: u64,
     rejected: &mut Vec<u64>,
 ) {
-    let mut n = note(6);
-    n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport).ul(&mut W, rejected);
+    let mut n = note(owner, 6);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).ul(&mut views, units).u(&mut views, transport).ul(&mut views, rejected);
     crate::units::cls_host::tr_filter_loadable_list(owner, class, units, transport, rejected);
-    n.ul(&mut W, units).ul(&mut W, rejected);
+    n.ul(&mut views, units).ul(&mut views, rejected);
     done(n);
 }
 
 /// `FindBoardingLocation` (note 32).
 pub fn ee_units_ucn_boarding_location(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     unit: u64,
     transport: u64,
     at: &[f32; 3],
     out: &mut [f32; 3],
 ) -> bool {
-    let mut n = note(32);
-    n.c(&mut W, class).u(&mut W, unit).u(&mut W, transport).p(*at);
+    let mut n = note(owner, 32);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, unit).u(&mut views, transport).p(*at);
     let r = crate::units::uck_kinds::game::boarding_location_at(owner, [class, unit, transport], *at, out);
     n.i(i64::from(r));
     n.p(*out);
@@ -123,15 +122,16 @@ pub fn ee_units_ucn_boarding_location(
 
 /// `FindRendezvousTiles` (note 4).
 pub fn ee_units_ucn_rendezvous_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     units: &[u64],
     transport: u64,
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let mut n = note(4);
-    n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport);
+    let mut n = note(owner, 4);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).ul(&mut views, units).u(&mut views, transport);
     crate::units::cls_host::ee_units_tr_rendezvous_tiles(owner, class, units, transport, out_transport, out_unit);
     n.t(*out_transport).t(*out_unit);
     done(n);
@@ -139,7 +139,7 @@ pub fn ee_units_ucn_rendezvous_tiles(
 
 /// `FindUnloadTiles` (note 5).
 pub fn ee_units_ucn_unload_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     transport: u64,
     destination: [i32; 2],
@@ -147,8 +147,9 @@ pub fn ee_units_ucn_unload_tiles(
     out_first: &mut [i32; 2],
     out_tile: &mut [i32; 2],
 ) {
-    let mut n = note(5);
-    n.c(&mut W, class).u(&mut W, transport).t(destination);
+    let mut n = note(owner, 5);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, transport).t(destination);
     crate::units::cls_host::ee_units_tr_unload_tiles(
         owner,
         class,
@@ -170,7 +171,7 @@ enum ClassNote {
     HasGatherPoint = 45,
 }
 
-fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: ClassNote, class: u64, unit: u64) -> Note {
+fn class_unit_note(owner: &dyn GameWorld, kind: ClassNote, class: u64, unit: u64) -> Note {
     owner.inspect(|w| {
         let mut note = Note::for_session(kind as u32, &w.unit_diagnostics, &w.shared.recording);
         if note.is_on() {
@@ -186,14 +187,7 @@ fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: ClassN
     })
 }
 /// `GetHeightAt` (note 11).
-pub fn ee_units_ucn_height_at_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    x: f32,
-    y: f32,
-    z: f32,
-) -> f32 {
+pub fn ee_units_ucn_height_at_in(owner: &dyn GameWorld, class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
     let mut n = class_unit_note(owner, ClassNote::HeightAt, class, unit);
     n.p([x, y, z]);
     let r = crate::units::cls_host::ee_units_cls_height_at(owner, class, unit, x, y, z);
@@ -204,7 +198,7 @@ pub fn ee_units_ucn_height_at_in(
 
 /// `GetSurroundingTiles` (note 31) records the caller’s tiles before and after the body.
 pub fn ee_units_ucn_surrounding_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     unit: u64,
     tiles: &mut Vec<[i32; 2]>,
@@ -219,8 +213,8 @@ pub fn ee_units_ucn_surrounding_tiles(
 }
 
 /// `HasArrived` (note 7).
-pub fn ee_units_ucn_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
-    let mut n = owner.inspect(|w| Note::for_session(7, &w.unit_diagnostics, &w.shared.recording));
+pub fn ee_units_ucn_has_arrived(owner: &dyn GameWorld, unit: u64, value: f32) -> bool {
+    let mut n = note(owner, 7);
     let r = k::game::has_arrived(owner, unit, value, &mut n);
     n.i(i64::from(r));
     done(n);
@@ -228,14 +222,10 @@ pub fn ee_units_ucn_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld,
 }
 
 /// `HasRoom` (note 10).
-pub fn ee_units_ucn_has_room(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    cargo: u64,
-) -> bool {
-    let mut n = note(10);
-    n.c(&mut W, class).u(&mut W, unit).u(&mut W, cargo);
+pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
+    let mut n = note(owner, 10);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, unit).u(&mut views, cargo);
     let r = k::game::has_room(owner, class, unit, cargo);
     n.i(i64::from(r));
     done(n);
@@ -243,9 +233,10 @@ pub fn ee_units_ucn_has_room(
 }
 
 /// `SelectUnitToRelease` (note 30).
-pub fn ee_units_ucn_select_to_release(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = note(30);
-    n.c(&mut W, class).u(&mut W, unit);
+pub fn ee_units_ucn_select_to_release(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
+    let mut n = note(owner, 30);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, unit);
     let r = k::game::select_to_release(owner, class, unit);
     n.i(i64::from(r));
     done(n);
@@ -255,29 +246,32 @@ pub fn ee_units_ucn_select_to_release(owner: &dyn crate::world::game_hooks::Game
 // ---- EEUnitClassAir.cpp: the landable's flight
 
 /// `LandableReturnToAirport` (note 19).
-pub fn ee_units_ucn_return_to_airport(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = note(19);
-    n.c(&mut W, class).s(&mut W, unit);
+pub fn ee_units_ucn_return_to_airport(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
+    let mut n = note(owner, 19);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit);
     let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit) != 0;
     n.i(i64::from(r));
-    n.s(&mut W, unit);
+    n.s(&mut views, unit);
     done(n);
     r
 }
 
 /// `RouteDockWaypoint` (note 20).
-pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    let mut n = note(20);
-    n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
+pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn GameWorld, class: u64, unit: u64) {
+    let mut n = note(owner, 20);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).home(&mut views, unit);
     crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(owner, unit);
-    n.s(&mut W, unit);
+    n.s(&mut views, unit);
     done(n);
 }
 
 /// `IsBombOnTarget` (note 17).
-pub fn ee_units_ucn_bomb_on_target(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = note(17);
-    n.c(&mut W, class).s(&mut W, unit);
+pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
+    let mut n = note(owner, 17);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit);
     let r =
         crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
     n.i(i64::from(r));
@@ -286,34 +280,32 @@ pub fn ee_units_ucn_bomb_on_target(owner: &dyn crate::world::game_hooks::GameWor
 }
 
 /// `ApproachCarrier` (note 13).
-pub fn ee_units_ucn_approach_carrier(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    steep: bool,
-) {
-    let mut n = note(13);
-    n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(steep));
+pub fn ee_units_ucn_approach_carrier(owner: &dyn GameWorld, class: u64, unit: u64, steep: bool) {
+    let mut n = note(owner, 13);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).home(&mut views, unit).i(i64::from(steep));
     crate::units::cls_carrier_host::ee_units_cr_approach_carrier(owner, class, unit, u8::from(steep));
-    n.s(&mut W, unit);
+    n.s(&mut views, unit);
     done(n);
 }
 
 /// `TakeOffFromCarrier` (note 14): the unit's state and its model's scale after.
-pub fn ee_units_ucn_take_off_from_carrier(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    let mut n = note(14);
-    n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
+pub fn ee_units_ucn_take_off_from_carrier(owner: &dyn GameWorld, class: u64, unit: u64) {
+    let mut n = note(owner, 14);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).home(&mut views, unit);
     crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(owner, class, unit);
     // SAFETY: the live complex unit
-    let scale = RecordRead::scope(|t| unit_view(t, unit).map_or(0.0, |u| u.model_scale()));
-    n.s(&mut W, unit).f(scale);
+    let scale = owner.inspect(|world| UnitView::from_world_handle(world, unit).map_or(0.0, |u| u.model_scale()));
+    n.s(&mut views, unit).f(scale);
     done(n);
 }
 
 /// `GetNextFlightState` (note 12).
-pub fn ee_units_ucn_next_flight_state(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> u32 {
-    let mut n = note(12);
-    n.c(&mut W, class).s(&mut W, unit);
+pub fn ee_units_ucn_next_flight_state(owner: &dyn GameWorld, class: u64, unit: u64) -> u32 {
+    let mut n = note(owner, 12);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit);
     let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit);
     n.i(i64::from(r));
     done(n);
@@ -321,39 +313,30 @@ pub fn ee_units_ucn_next_flight_state(owner: &dyn crate::world::game_hooks::Game
 }
 
 /// `ApproachRunway` (note 15).
-pub fn ee_units_ucn_approach_runway(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    dx: i32,
-    dy: i32,
-) {
-    let mut n = note(15);
-    n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
+pub fn ee_units_ucn_approach_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
+    let mut n = note(owner, 15);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).home(&mut views, unit).i(i64::from(dx)).i(i64::from(dy));
     crate::units::cls_host::ee_units_cls_approach_runway(owner, class, unit, dx, dy);
-    n.s(&mut W, unit);
+    n.s(&mut views, unit);
     done(n);
 }
 
 /// `TakeOffFromRunway` (note 16).
-pub fn ee_units_ucn_take_off_from_runway(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    dx: i32,
-    dy: i32,
-) {
-    let mut n = note(16);
-    n.c(&mut W, class).s(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
+pub fn ee_units_ucn_take_off_from_runway(owner: &dyn GameWorld, class: u64, unit: u64, dx: i32, dy: i32) {
+    let mut n = note(owner, 16);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).i(i64::from(dx)).i(i64::from(dy));
     crate::units::cls_host::ee_units_cls_take_off_from_runway(owner, class, unit, dx, dy);
-    n.s(&mut W, unit);
+    n.s(&mut views, unit);
     done(n);
 }
 
 /// `IsAwayFromGoal` (note 18).
-pub fn ee_units_ucn_away_from_goal(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = note(18);
-    n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
+pub fn ee_units_ucn_away_from_goal(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
+    let mut n = note(owner, 18);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).s(&mut views, unit).home(&mut views, unit);
     let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(owner, unit) != 0;
     n.i(i64::from(r));
     done(n);
@@ -365,7 +348,7 @@ pub fn ee_units_ucn_away_from_goal(owner: &dyn crate::world::game_hooks::GameWor
 /// `FindResourceOfKind` (note 41), excluding units already taken by this goal.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_ucn_resource_of_kind(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     category: u32,
     unit: u64,
@@ -376,39 +359,36 @@ pub fn ee_units_ucn_resource_of_kind(
     units: &[u64],
     farms: bool,
 ) -> u64 {
-    let mut n = note(41);
-    n.c(&mut W, class).u(&mut W, unit).u(&mut W, center).u(&mut W, wanted).i(i64::from(range)).i(i64::from(kind));
-    n.ul(&mut W, units).i(i64::from(farms));
+    let mut n = note(owner, 41);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class)
+        .u(&mut views, unit)
+        .u(&mut views, center)
+        .u(&mut views, wanted)
+        .i(i64::from(range))
+        .i(i64::from(kind));
+    n.ul(&mut views, units).i(i64::from(farms));
     let r = crate::units::citizen_host::find_resource_of_kind_in(
         owner, category, unit, center, wanted, range, kind, units, farms,
     );
-    n.u(&mut W, r);
+    n.u(&mut views, r);
     done(n);
     r
 }
 
 /// `FindStorage` (note 43).
-pub fn ee_units_ucn_find_storage(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    any_storage: bool,
-) -> u64 {
-    let mut n = note(43);
-    n.c(&mut W, class).u(&mut W, unit).i(i64::from(any_storage)).resource(&mut W, unit);
+pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
+    let mut n = note(owner, 43);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, unit).i(i64::from(any_storage)).resource(&mut views, unit);
     let r = crate::units::citizen_host::find_storage_in(owner, unit, any_storage);
-    n.u(&mut W, r).resource(&mut W, unit);
+    n.u(&mut views, r).resource(&mut views, unit);
     done(n);
     r
 }
 
 /// `HasGatherPoint` (note 45).
-pub fn ee_units_ucn_has_gather_point(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    resource: u64,
-) -> bool {
+pub fn ee_units_ucn_has_gather_point(owner: &dyn GameWorld, class: u64, unit: u64, resource: u64) -> bool {
     let mut n = class_unit_note(owner, ClassNote::HasGatherPoint, class, unit);
     if n.is_on() {
         let id = if resource == 0 {
@@ -427,14 +407,10 @@ pub fn ee_units_ucn_has_gather_point(
 // ---- EEUnitClassTransports.cpp
 
 /// `CanLoad` (note 8).
-pub fn ee_units_ucn_can_load(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    unit: u64,
-) -> bool {
-    let mut n = note(8);
-    n.c(&mut W, class).u(&mut W, transport).u(&mut W, unit);
+pub fn ee_units_ucn_can_load(owner: &dyn GameWorld, class: u64, transport: u64, unit: u64) -> bool {
+    let mut n = note(owner, 8);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, transport).u(&mut views, unit);
     let r = crate::units::cls_host::ee_units_tr_can_load(owner, class, transport, unit);
     n.i(i64::from(r));
     done(n);
@@ -443,7 +419,7 @@ pub fn ee_units_ucn_can_load(
 
 /// `CanUnloadNear` (note 9).
 pub fn ee_units_ucn_can_unload_near(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     class: u64,
     transport: u64,
     cargo: u64,
@@ -451,26 +427,21 @@ pub fn ee_units_ucn_can_unload_near(
     first: [i32; 2],
     destination: [i32; 2],
 ) -> bool {
-    let mut n = note(9);
-    n.c(&mut W, class).u(&mut W, transport).u(&mut W, cargo).t(unload).t(first).t(destination);
+    let mut n = note(owner, 9);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, transport).u(&mut views, cargo).t(unload).t(first).t(destination);
     let r =
         crate::units::cls_host::ee_units_tr_can_unload_near(owner, class, transport, cargo, unload, first, destination);
     n.i(i64::from(r));
-    n.s(&mut W, cargo);
+    n.s(&mut views, cargo);
     done(n);
     r
 }
 
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
-fn record_facing(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    tag: u32,
-    x: i32,
-    y: i32,
-    compute: impl FnOnce() -> i32,
-) -> i32 {
-    let mut n = owner.inspect(|w| Note::for_session(tag, &w.unit_diagnostics, &w.shared.recording));
+fn record_facing(owner: &dyn GameWorld, tag: u32, x: i32, y: i32, compute: impl FnOnce() -> i32) -> i32 {
+    let mut n = note(owner, tag);
     n.i(i64::from(x)).i(i64::from(y));
     let facing = compute();
     n.i(i64::from(facing));
@@ -478,41 +449,38 @@ fn record_facing(
     facing
 }
 
-pub fn dock_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+pub fn dock_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
     record_facing(owner, 23, x, y, || crate::units::cls_host::ee_units_cls_dock_facing(owner, x as u32, y as u32))
 }
 
-pub fn navy_yard_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+pub fn navy_yard_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
     record_facing(owner, 22, x, y, || crate::units::cls_host::ee_units_cls_navy_yard_facing(owner, x as u32, y as u32))
 }
 
-pub fn facing_quarter(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
+pub fn facing_quarter(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
     record_facing(owner, 21, x, y, || crate::units::cls_host::ee_units_cls_facing_quarter(owner, x, y))
 }
 
 /// `FindNearestTargetBuilding` (note 35).
-pub fn ee_units_ucn_nearest_target_building(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-) -> u64 {
+pub fn ee_units_ucn_nearest_target_building(owner: &dyn GameWorld, class: u64, unit: u64) -> u64 {
     let mut n = class_unit_note(owner, ClassNote::NearestTargetBuilding, class, unit);
     let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::OwnedGate(owner), class, unit);
-    n.u(&mut W, r);
+    let mut views = NoteViews(owner);
+    n.u(&mut views, r);
     done(n);
     r
 }
 
 /// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
 pub fn ee_units_ucn_wall_gate_fit(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     x: i32,
     y: i32,
     direction: i32,
     unit_type: u32,
     units: &mut Vec<u64>,
 ) -> bool {
-    let mut n = owner.inspect(|w| Note::for_session(25, &w.unit_diagnostics, &w.shared.recording));
+    let mut n = note(owner, 25);
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
     let r = crate::units::ucb_gate::game::fit(owner, [x, y], direction, unit_type, units);
     n.i(i64::from(r));
@@ -535,14 +503,14 @@ pub fn ee_units_ucn_wall_gate_fit(
 
 /// `EEGetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
 /// EEGhostUnit.cpp's `sGhostPoints`).
-pub(crate) fn wall_gate_tiles_into(x: i32, y: i32, direction: i32, tiles: &mut Vec<[i32; 2]>) {
+pub(crate) fn wall_gate_tiles_into(owner: &dyn GameWorld, x: i32, y: i32, direction: i32, tiles: &mut Vec<[i32; 2]>) {
     fn list(n: &mut Note, tiles: &[[i32; 2]]) {
         n.i(tiles.len() as i64);
         for t in tiles {
             n.t(*t);
         }
     }
-    let mut n = note(33);
+    let mut n = note(owner, 33);
     n.t([x, y]).i(i64::from(direction));
     list(&mut n, tiles);
     tiles.extend(crate::units::cls_building::wall_gate_tiles([x, y], direction));
@@ -551,14 +519,10 @@ pub(crate) fn wall_gate_tiles_into(x: i32, y: i32, direction: i32, tiles: &mut V
 }
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
-pub fn ee_units_ucn_gate_near(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    passers: bool,
-) -> bool {
-    let mut n = note(if passers { 28 } else { 27 });
-    n.c(&mut W, class).u(&mut W, unit);
+pub fn ee_units_ucn_gate_near(owner: &dyn GameWorld, class: u64, unit: u64, passers: bool) -> bool {
+    let mut n = note(owner, if passers { 28 } else { 27 });
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, unit);
     let r = crate::units::cls_host::ee_units_cls_gate_near(owner, unit, passers);
     n.i(i64::from(r));
     done(n);
@@ -566,8 +530,8 @@ pub fn ee_units_ucn_gate_near(
 }
 
 /// `EEAreTilesLevel` (note 26) over a tile list.
-pub(crate) fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[[i32; 2]]) -> bool {
-    let mut n = owner.inspect(|w| Note::for_session(26, &w.unit_diagnostics, &w.shared.recording));
+pub(crate) fn tiles_level(owner: &dyn GameWorld, tiles: &[[i32; 2]]) -> bool {
+    let mut n = note(owner, 26);
     n.i(tiles.len() as i64);
     for t in tiles {
         n.t(*t);
@@ -581,13 +545,7 @@ pub(crate) fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles
 // ---- EEUnitClass.cpp: the facing test's host-read record
 
 /// FacesTarget owns the query record, including its nested FacesPoint.
-pub fn ee_units_ucn_faces_target(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    target: u64,
-    tolerance: bool,
-) -> bool {
+pub fn ee_units_ucn_faces_target(owner: &dyn GameWorld, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
     use crate::units::uc_body::game::Game;
     let capture = CaptureScope::default().in_query();
     let mut host = Game::for_owner(owner);
@@ -608,19 +566,12 @@ pub fn ee_units_ucn_faces_target(
 }
 
 /// Standalone point queries record the point and tolerance.
-pub fn ee_units_ucn_faces_point(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    x: f32,
-    y: f32,
-    tolerance: bool,
-) -> bool {
+pub fn ee_units_ucn_faces_point(owner: &dyn GameWorld, class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
     faces_point(owner, CaptureScope::default(), class, unit, x, y, tolerance)
 }
 
 pub(crate) fn faces_point(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     scope: CaptureScope,
     class: u64,
     unit: u64,
@@ -647,7 +598,7 @@ pub(crate) fn faces_point(
 }
 
 /// FindImpactUnit records the result after the query has completed.
-pub fn ee_units_ucn_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+pub fn ee_units_ucn_impact_unit(owner: &dyn GameWorld, unit: u64) -> u64 {
     let found = crate::combat::cg_query::cgq_impact_unit(owner, unit);
     crate::combat::capture_units::game::capture_impact(owner, unit, found);
     found
@@ -657,8 +608,13 @@ pub fn ee_units_ucn_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld,
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
 /// yaw (`SetOrientationYPR(yaw, 0, 0)`).
-pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction: i32, index: i32) -> i32 {
-    let mut n = note(24);
+pub fn turn_gate_part(
+    owner: &dyn GameWorld,
+    t: &mut ee_base::math::types::GeTransformation,
+    direction: i32,
+    index: i32,
+) -> i32 {
+    let mut n = note(owner, 24);
     n.i(i64::from(direction)).i(i64::from(index));
     let (action, turn) = crate::units::cls_building::gate_part_turn(direction, index);
     if let Some(yaw) = turn {
@@ -671,23 +627,24 @@ pub fn turn_gate_part(t: &mut ee_base::math::types::GeTransformation, direction:
 
 /// `EEUnitClass::GetPart(gate, index)` (note 29): piece 0..4 of a gate along its linked chain (2 the gate itself, 4
 /// the last linked, 0 the one before it, 3 and 1 the fourth and second parts; 0 for another index).
-pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
+pub fn ee_units_ucn_gate_part(owner: &dyn GameWorld, class: u64, gate: u64, index: i32) -> u64 {
     use crate::units::uc_rest as r;
-    let mut n = note(29);
-    n.c(&mut W, class).u(&mut W, gate).i(i64::from(index));
+    let mut n = note(owner, 29);
+    let mut views = NoteViews(owner);
+    n.c(&mut views, class).u(&mut views, gate).i(i64::from(index));
     let part = match index {
-        4 => r::game::last_linked(gate),
-        3 => r::game::fourth_part(gate),
+        4 => r::game::last_linked(owner, gate),
+        3 => r::game::fourth_part(owner, gate),
         2 => gate,
-        1 => r::game::second_part(gate),
+        1 => r::game::second_part(owner, gate),
         // GetLastLinkedCarrier: the last linked part's previous part
         0 => {
-            let last = r::game::last_linked(gate);
-            RecordRead::scope(|t| unit_view(t, last).map_or(0, |u| u.previous_part_handle()))
+            let last = r::game::last_linked(owner, gate);
+            owner.inspect(|world| UnitView::from_world_handle(world, last).map_or(0, |u| u.previous_part_handle()))
         }
         _ => 0,
     };
-    n.u(&mut W, part);
+    n.u(&mut views, part);
     done(n);
     part
 }
@@ -696,7 +653,7 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
-pub fn ee_units_ucn_fire_shot(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
     let target = q::shot_target_for(owner, unit);
@@ -706,7 +663,7 @@ pub fn ee_units_ucn_fire_shot(owner: &dyn crate::world::game_hooks::GameWorld, c
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
 /// from before it (0: none).
-pub fn ee_units_ucn_attacked(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
     let before = owner.inspect(|world| {
         let units = world.units();
