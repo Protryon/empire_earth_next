@@ -28,7 +28,7 @@ BOUNDARIES = (
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ("for_owner",)),
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
-                                   "with_unit_class_in", "read", "edit", "edit_surface")),
+                                   "with_unit_class_in", "read")),
     ("world/outputs.rs", None, "media", ("submit",)),
     ("scenario/world_views.rs", None, "scenario", ("records", "edit")),
     ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
