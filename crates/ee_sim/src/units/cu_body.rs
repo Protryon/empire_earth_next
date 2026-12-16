@@ -1648,22 +1648,30 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
     !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
 }
 
-struct ActionRecipient {
-    id: u32,
-    linked: bool,
+#[derive(Clone, Copy)]
+enum ActionRecipient {
+    Order { id: u32, linked: bool },
+    Actor(u64),
+}
+
+impl super::unit_queries::UnitAddress for ActionRecipient {
+    fn handle(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            Self::Actor(unit) => unit,
+        }
+    }
 }
 
 impl ActionRecipient {
-    fn change(&self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
-        let handle = super::ffi::UnitLookup::Live.resolve_in(world, self.id) as u64;
-        if handle == 0 {
-            return None;
+    fn change(self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
+        use super::unit_queries::UnitAddress;
+        let handle = self.handle(world);
+        match self {
+            Self::Order { .. } if handle == 0 => None,
+            Self::Order { linked: true, .. } => Some(super::uck_kinds::ActionChange::for_part(world, handle)),
+            _ => Some(super::uck_kinds::ActionChange::for_unit(world, handle)),
         }
-        Some(if self.linked {
-            super::uck_kinds::ActionChange::for_part(world, handle)
-        } else {
-            super::uck_kinds::ActionChange::for_unit(world, handle)
-        })
     }
 }
 
@@ -1673,19 +1681,42 @@ pub(super) fn start_order_action(
     id: u32,
     request: super::uh_body::OrderAction,
 ) {
-    use super::uh_body::OrderAction;
+    let recipient = ActionRecipient::Order { id, linked: matches!(request, super::uh_body::OrderAction::Linked(_)) };
+    start_notified(owner, recipient, request);
+}
+
+/// Waypoints stay attached to their original handle when camouflage changes
+/// the live order registry. Re-read the class after installing the command.
+#[cfg(not(test))]
+pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    start_notified(
+        owner,
+        ActionRecipient::Actor(unit),
+        super::uh_body::OrderAction::Explicit(super::location::ACTION_PREPARE_TO_MOVE),
+    );
+}
+
+#[cfg(not(test))]
+fn start_notified(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    recipient: ActionRecipient,
+    request: super::uh_body::OrderAction,
+) {
     enum Decision {
         Start { unit: u64, action: i32 },
         Notify(super::uck_kinds::ActionChange),
         Missing,
     }
-    let recipient = ActionRecipient { id, linked: matches!(request, OrderAction::Linked(_)) };
-    let decision = super::unit_queries::UnitQueries::order(id).inspect_target_for(owner, |target| {
-        if target.handle == 0 {
+    let query = super::unit_queries::UnitQueries { unit: recipient, class: 0 };
+    let decision = query.inspect_target_for(owner, |target| {
+        if matches!(recipient, ActionRecipient::Order { .. }) && target.handle == 0 {
             return Decision::Missing;
         }
-        let unit =
-            if recipient.linked { super::rec::complex_handle_in(target.world, target.handle) } else { target.handle };
+        let unit = if matches!(recipient, ActionRecipient::Order { linked: true, .. }) {
+            super::rec::complex_handle_in(target.world, target.handle)
+        } else {
+            target.handle
+        };
         let action = request.resolve(|| target.stats().map_or(0., |stats| stats.mMaxVelocity)) as i32;
         let current = CurrentCommand::ForAction.resolve(target.world, unit);
         if accepts_action(current, action as u32) {
@@ -1713,8 +1744,8 @@ fn commit_action(
     action: i32,
     recipient: Option<ActionRecipient>,
 ) {
-    // Camouflage can re-enter. Install on the original actor but dispatch
-    // the notification to the current live registration, as separate orders did.
+    // Camouflage can re-enter. Install on the original actor, then resolve
+    // the recipient according to the source of the command.
     let change = super::step::UnitStep::for_owner(owner, unit, |mut step| {
         step.install_command(action);
         recipient?.change(step.world)

@@ -461,3 +461,36 @@ fn retrieving_the_next_point_keeps_original_presence_across_completion() {
         Answer(false)
     );
 }
+
+#[test]
+fn found_path_finishes_before_the_location_callback_and_detours_wait_for_reset() {
+    use crate::astar::path_splice::EePathPoint;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(crate::units::location::GOAL_LOCATION, false, 0);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.complex.mGoalState = Some(goal);
+    actor.complex.mIsPathDone = false;
+    actor.waypoints = Some(Box::default());
+    let (id, unit) = world.units_mut().insert(actor, false);
+    let initial = [EePathPoint { x: 5., y: 3., z: 0. }];
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Found(&initial)),
+        Snap::Location(_)
+    ));
+    assert!(world.units().get(id).unwrap().complex.mIsPathDone);
+    let detour = [EePathPoint { x: 6., y: 4., z: 0. }];
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Detour { points: &detour, replace: true }),
+        Snap::Ready(None)
+    ));
+    assert_eq!(world.units().get(id).unwrap().waypoints.as_ref().unwrap().locations(), [[6., 4., 0.]]);
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
+    assert!(matches!(UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::AfterReset), Snap::Ready(None)));
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+    UnitStep::for_tick(&mut world, unit).drop_path();
+    assert!(matches!(
+        UnitStep::for_tick(&mut world, unit).publish_path(PathDelivery::Failed(&[])),
+        Snap::Ready(Some(_))
+    ));
+}
