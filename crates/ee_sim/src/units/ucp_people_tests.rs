@@ -461,11 +461,11 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     world.shared.clock.publish();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
     world.shared.clock.update(|tick| tick.mGameTime = 2);
-    let (step, levels) = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
+    let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);
     assert_eq!(step.input.tick_seconds, 0.25);
     assert!(std::sync::Arc::ptr_eq(&step.random, &world.shared.random));
-    assert!(levels.is_none());
+    assert_eq!(step.input.adaptation, 0);
     let _removed = world.units_mut().remove(id).unwrap();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
 }

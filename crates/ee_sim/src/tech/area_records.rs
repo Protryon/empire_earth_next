@@ -530,12 +530,11 @@ impl AreaRecords {
         let (at, player) = (e.mLocation, e.mPlayer);
         ae::recount(&mut Owner { world: owner, unit: e.mUnit }, &mut e, &t, at, |area| {
             use crate::units::uu_ffi::{collect_matching_in, RegionFilter};
-            // Release the rules lock before inspecting any simulation records.
-            let types = crate::tech::civ::rules().combat.morale_buildings.clone();
+            let data = owner.inspect(|world| world.data.clone());
             collect_matching_in(
                 owner,
                 area.rect,
-                RegionFilter::Morale { slot: player as usize, area: &area, types: &types },
+                RegionFilter::Morale { slot: player as usize, area: &area, types: &data.rules.combat.morale_buildings },
                 &mut Vec::new(),
             )
         });

@@ -139,41 +139,9 @@ pub enum UpgradePhase {
     AfterPower,
 }
 
-pub struct UpgradeSnapshot {
-    record: Bytes,
-    power: Option<PowerSnapshot>,
-}
-
-struct PowerSnapshot {
-    media_count: u32,
-    purchased: Vec<u32>,
-    tree: Vec<u8>,
-}
-
-impl UpgradeSnapshot {
-    /// The rules are accessed after releasing the world borrow.
-    pub fn bytes(mut self) -> Vec<u8> {
-        if let Some(power) = self.power {
-            self.record.u32(power.media_count);
-            let rules = civ::rules();
-            // Flaming Arrows through the two IDs after Just In Time Manufacturing.
-            for id in 0x26..=0x3c + 2 {
-                self.record.u32(civ::has_power(&rules, &power.purchased, id) as u32);
-            }
-            self.record.0.extend(power.tree);
-        }
-        self.record.0
-    }
-}
-
 /// CVAP. The first half includes the class count and IDs. The second
 /// reuses those exact IDs even if the upgrade changed their slots.
-pub fn civilization_upgrades(
-    world: &crate::World,
-    player: usize,
-    types: &[u32],
-    phase: UpgradePhase,
-) -> UpgradeSnapshot {
+pub fn civilization_upgrades(world: &crate::World, player: usize, types: &[u32], phase: UpgradePhase) -> Vec<u8> {
     let p = world.player_by_handle(player as u64);
     let mut r = Bytes(civilization_fields(p).0);
     if phase == UpgradePhase::Before {
@@ -194,15 +162,17 @@ pub fn civilization_upgrades(
             r.u32(0);
         }
     }
-    let power = p.filter(|_| phase == UpgradePhase::AfterPower).map(|p| {
+    if let Some(p) = p.filter(|_| phase == UpgradePhase::AfterPower) {
         let lists = p.lists.as_deref().expect("live player for mLists");
-        PowerSnapshot {
-            media_count: lists[crate::units::player_lists::PlayerList::Media].len() as u32,
-            purchased: p.civilization.mPurchasedUpgrades.as_slice().to_vec(),
-            tree: civilization_tree(world, player),
+        r.u32(lists[crate::units::player_lists::PlayerList::Media].len() as u32);
+        let purchased = p.civilization.mPurchasedUpgrades.as_slice();
+        // Flaming Arrows through the two IDs after Just In Time Manufacturing.
+        for id in 0x26..=0x3c + 2 {
+            r.u32(civ::has_power(&world.data.rules, purchased, id) as u32);
         }
-    });
-    UpgradeSnapshot { record: r, power }
+        r.0.extend(civilization_tree(world, player));
+    }
+    r.0
 }
 
 /// CVAP preserves both the per-epoch keys and missing catalogue entries.
@@ -365,8 +335,7 @@ fn find_key(t: &civ::CivTables, rules: &ee_data::rules::Rules, key: &[u8]) -> (b
     }
 }
 
-fn civ_manager_bytes(t: &civ::CivTables) -> (Bytes, Vec<EeTechCivEntry>) {
-    let rules = civ::rules();
+fn civ_manager_bytes(t: &civ::CivTables, rules: &ee_data::rules::Rules) -> (Bytes, Vec<EeTechCivEntry>) {
     let mut r = Bytes::default();
     let count = t.category_count();
     r.u32(count);
@@ -420,27 +389,27 @@ fn civ_manager_bytes(t: &civ::CivTables) -> (Bytes, Vec<EeTechCivEntry>) {
         r.i32(t.extra_cost(u) as i64);
         r.i32(some.iter().filter(|&&x| x >> 16 == u >> 16).count() as i64);
         some.push(u);
-        let (keyed, key) = match t.upgrade_key(&rules, u) {
+        let (keyed, key) = match t.upgrade_key(rules, u) {
             Some(k) => (true, k),
             None => (false, Vec::new()),
         };
         r.u32(keyed as u32);
         text(&mut r, &key);
-        let (ok, back) = find_key(t, &rules, &key);
+        let (ok, back) = find_key(t, rules, &key);
         r.u32(ok as u32).u32(back);
         let (fits, legacy) = civ::to_legacy(u);
         r.u32(fits as u32).u32(legacy).u32(civ::from_legacy(legacy));
     }
     // keys that are not upgrades
     for key in [&b""[..], b".", b"nokey", b"special_powers.", b".attack", b"x.attack", b"special_powers.x"] {
-        let (ok, back) = find_key(t, &rules, key);
+        let (ok, back) = find_key(t, rules, key);
         r.u32(ok as u32).u32(back);
     }
     // the levels: names, powers
     for level in 0..=0x50u32 {
-        r.i32(civ::level_name_id(&rules, level) as i64);
-        r.u32(civ::is_power_level(&rules, level) as u32);
-        r.u32(civ::power_level(&rules, level));
+        r.i32(civ::level_name_id(rules, level) as i64);
+        r.u32(civ::is_power_level(rules, level) as u32);
+        r.u32(civ::power_level(rules, level));
         r.u32(t.power_upgrade(level));
         r.u32(((level & 7) << 16).wrapping_add(level & 0xffff));
     }
@@ -463,11 +432,12 @@ fn civ_manager_bytes(t: &civ::CivTables) -> (Bytes, Vec<EeTechCivEntry>) {
 pub struct CivilizationFiles {
     owner: std::sync::Arc<capture::Recording>,
     tables: std::sync::Arc<civ::CivTables>,
+    data: std::sync::Arc<ee_data::tables::SimulationData>,
 }
 
 impl CivilizationFiles {
     pub fn from_world(world: &crate::World) -> Self {
-        Self { owner: world.shared.recording.clone(), tables: world.tech().civ.clone() }
+        Self { owner: world.shared.recording.clone(), tables: world.tech().civ.clone(), data: world.data.clone() }
     }
 
     /// CVMG's head, once per recording. The caller appends the premade files.
@@ -475,10 +445,13 @@ impl CivilizationFiles {
         if !self.owner.claim_civ_manager() {
             return None;
         }
-        let (head, entries) = civ_manager_bytes(&self.tables);
+        let (head, entries) = civ_manager_bytes(&self.tables, self.rules());
         Some((head.0, entries))
     }
 
+    pub fn rules(&self) -> &ee_data::rules::Rules {
+        &self.data.rules
+    }
     pub fn tables(&self) -> &civ::CivTables {
         &self.tables
     }
@@ -500,14 +473,18 @@ mod tests {
     }
 
     #[test]
-    fn civilization_files_hold_the_original_tables_and_stream_across_reload() {
+    fn civilization_files_hold_the_original_rules_tables_and_stream_across_reload() {
         let mut world = crate::World::new();
         let files = CivilizationFiles::from_world(&world);
         let owner = world.shared.recording.clone();
         world.tech_mut().civ_mut().eras.push(44);
+        std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.clear();
+        let upgrades = [civ::make_upgrade(2, 49)];
+        assert!(civ::has_power(files.rules(), &upgrades, 0x31));
         assert!(files.tables().eras.is_empty());
         let changed = CivilizationFiles::from_world(&world);
         assert_eq!(changed.tables().eras, [44]);
+        assert!(!civ::has_power(changed.rules(), &upgrades, 0x31));
         drop(world);
         assert!(std::ptr::eq(files.recording(), owner.as_ref()));
         assert!(std::ptr::eq(changed.recording(), files.recording()));
@@ -522,12 +499,12 @@ mod tests {
         p.fields.mMiningLimit = 9;
         assert!(civilization_fields(Some(&p)).1);
         let player = world.register_unplaced_player(Box::new(p)) as usize;
-        let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before).bytes());
+        let before = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::Before));
         assert_eq!(before[0], 4);
         assert_eq!(&before[7..], &[9, 2, 1, 0, -1, 0]);
-        let after = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::After).bytes());
+        let after = words(&civilization_upgrades(&world, player, &[1, u32::MAX], UpgradePhase::After));
         assert_eq!(&after[7..], &[9, 0, 0]);
-        assert_eq!(words(&civilization_upgrades(&world, 0, &[1], UpgradePhase::After).bytes()), [-1, 0]);
+        assert_eq!(words(&civilization_upgrades(&world, 0, &[1], UpgradePhase::After)), [-1, 0]);
     }
 
     #[test]
@@ -638,7 +615,7 @@ mod tests {
                 && civ::ee_tech_civ_era_count() == 0
         };
         assert!(empty());
-        let (r, entries) = civ_manager_bytes(&civ::catalog());
+        let (r, entries) = civ_manager_bytes(&civ::catalog(), &ee_data::rules::Rules::default());
         assert!(entries.is_empty());
         assert_eq!(words(&r.0[..4])[0] as u32, civ::ee_tech_civ_category_count());
         assert!(r.0.len() >= 4 + 0x51 * 20 + 4 + 0x23 * (4 + std::mem::size_of::<EeTechCivPower>()));
@@ -647,8 +624,8 @@ mod tests {
         let mut b = Bytes::default();
         text(&mut b, b"ab\0cd");
         assert_eq!(b.0, [2, 0, 0, 0, b'a', b'b']);
-        assert_eq!(find_key(&civ::catalog(), &civ::rules(), b"nokey"), (false, 0xdeadbeef));
-        let (Bytes(p), premade) = civ_manager_bytes(&civ::catalog());
+        assert_eq!(find_key(&civ::catalog(), &ee_data::rules::Rules::default(), b"nokey"), (false, 0xdeadbeef));
+        let (Bytes(p), premade) = civ_manager_bytes(&civ::catalog(), &ee_data::rules::Rules::default());
         assert!(premade.is_empty());
         assert!(empty());
         assert_eq!(p, r.0);

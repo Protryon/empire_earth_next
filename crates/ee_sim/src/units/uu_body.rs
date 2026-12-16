@@ -141,7 +141,7 @@ pub struct AdaptationSource {
     random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
-/// Copy the purchased list once, then resolve its powers outside the world borrow.
+/// Resolve the purchased upgrades and their powers together in the owning world.
 #[derive(Default, Clone)]
 pub struct Purchases {
     powers: Vec<i32>,
@@ -149,12 +149,12 @@ pub struct Purchases {
     points: u32,
 }
 impl Purchases {
-    fn copy_from(civ: &crate::units::player_civ::EeGameCivFields) -> Self {
-        Self {
-            upgrades: civ.mPurchasedUpgrades.as_slice().to_vec(),
-            points: civ.mAvailablePoints,
-            ..Default::default()
-        }
+    fn copy_from(world: &crate::World, civ: &crate::units::player_civ::EeGameCivFields) -> Self {
+        use crate::tech::civ::{level_powers, LEVEL_MASK};
+        let upgrades = civ.mPurchasedUpgrades.as_slice().to_vec();
+        let powers =
+            upgrades.iter().flat_map(|upgrade| level_powers(&world.data.rules, upgrade & LEVEL_MASK)).collect();
+        Self { upgrades, powers, points: civ.mAvailablePoints }
     }
 
     fn has(&self, power: i64) -> bool {
@@ -168,7 +168,7 @@ struct ConversionSource(u64);
 impl crate::units::player::PlayerQuery for ConversionSource {
     type Output = (u64, Option<Purchases>, ClassSummary);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let purchases = world.player_by_handle(player).map(|p| Purchases::copy_from(&p.civilization));
+        let purchases = world.player_by_handle(player).map(|p| Purchases::copy_from(world, &p.civilization));
         let class = crate::units::rec::unit_in(world, self.0)
             .and_then(|u| world.class(u.unit.mUnitClass?))
             .map(ClassSummary::read)
@@ -1351,16 +1351,6 @@ pub mod game {
         update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
     }
 
-    impl Purchases {
-        fn resolve_powers(mut self) -> Self {
-            use crate::tech::civ;
-            let rules = civ::rules();
-            self.powers =
-                self.upgrades.iter().flat_map(|upgrade| civ::level_powers(&rules, upgrade & civ::LEVEL_MASK)).collect();
-            self
-        }
-    }
-
     impl<C: FnMut(UnitAction)> ConstructionHost for Game<'_, &mut C> {
         fn create(&mut self, request: Creation) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
@@ -1378,29 +1368,27 @@ pub mod game {
             let (player, purchases, class) = self.owner.inspect(|w| {
                 ConversionSource(unit).query_in(w, crate::units::player_units::Roster::Slot(index as usize))
             });
-            (player, purchases.map(Purchases::resolve_powers).unwrap_or_default(), class)
+            (player, purchases.unwrap_or_default(), class)
         }
         fn purchases(&self, player: u64) -> Purchases {
-            crate::units::player_objects::with_player_civ(self.owner, player, |_, civ| Purchases::copy_from(civ))
-                .map(Purchases::resolve_powers)
-                .unwrap_or_default()
+            self.inspect_world(|world| {
+                crate::units::player::with_player_in(world, player, |p| Purchases::copy_from(world, &p.civilization))
+                    .unwrap_or_default()
+            })
         }
         fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-            let mut source = self
-                .query_unit(crate::units::player_units::UnitQuery::Unit(unit), |world, handle| {
-                    let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
-                    let player = world.player(owner)?;
-                    let tables = &world.tech().civ;
-                    Some(AdaptationSource {
-                        purchases: Purchases::copy_from(&player.civilization),
-                        power_count: tables.powers.len() as u32,
-                        category: tables.powers_category,
-                        random: world.shared.random.clone(),
-                    })
+            self.query_unit(crate::units::player_units::UnitQuery::Unit(unit), |world, handle| {
+                let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
+                let player = world.player(owner)?;
+                let tables = &world.tech().civ;
+                Some(AdaptationSource {
+                    purchases: Purchases::copy_from(world, &player.civilization),
+                    power_count: tables.powers.len() as u32,
+                    category: tables.powers_category,
+                    random: world.shared.random.clone(),
                 })
-                .flatten()?;
-            source.purchases = source.purchases.resolve_powers();
-            Some(source)
+            })
+            .flatten()
         }
         fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
@@ -1409,18 +1397,23 @@ pub mod game {
             use crate::tech::civ;
             match kind {
                 Acquisition::Power { power, category } => {
-                    let upgrade = civ::make_upgrade(category, civ::ee_tech_civ_power_level(power));
+                    let upgrade = civ::make_upgrade(
+                        category,
+                        self.inspect_world(|world| civ::power_level(&world.data.rules, power)),
+                    );
                     (upgrade, resource((power as i32).wrapping_add(32780)).unwrap_or_default())
                 }
                 Acquisition::Upgrade(upgrade) => {
                     let (category, level) = split_upgrade(upgrade);
-                    let info = self.inspect_world(|world| world.tech().civ_tables().upgrade_info(category, level));
+                    let (info, data) = self.inspect_world(|world| {
+                        (world.tech().civ_tables().upgrade_info(category, level), world.data.clone())
+                    });
                     let name = info.map_or_else(Vec::new, |info| {
                         upgrade_text(
                             info.level.mValue,
                             resource(info.name_id),
-                            || resource(civ::ee_tech_civ_level_name_id(level)),
-                            || civ::ee_tech_civ_is_power_level(level),
+                            || resource(civ::level_name_id(&data.rules, level)),
+                            || civ::is_power_level(&data.rules, level),
                         )
                     });
                     (upgrade, name)

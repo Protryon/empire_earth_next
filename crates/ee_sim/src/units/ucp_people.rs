@@ -320,16 +320,19 @@ impl ConversionEffects {
 }
 
 /// Everything needed to run and trace one attempt after releasing the world.
-/// A rule lookup may acquire a separate lock, so copy the purchased levels
-/// only for a fully resistant town centre with an eligible priest.
 struct ConversionStep {
     input: EeCombatConversionIn,
     random: std::sync::Arc<ee_base::random::RandomStream>,
     trace: FormulaTrace,
 }
 
+fn has_adaptation(world: &crate::World, player: &crate::world::Player) -> bool {
+    let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
+    crate::tech::civ::has_power(&world.data.rules, player.civilization.mPurchasedUpgrades.as_slice(), power)
+}
+
 impl ConversionStep {
-    fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<(Self, Option<Vec<u32>>)> {
+    fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<Self> {
         use crate::units::cu_records::{FloatField, RecordQuery};
         use crate::units::unit_queries::UnitQueries;
 
@@ -356,27 +359,21 @@ impl ConversionStep {
                 .unit()
                 .and_then(|u| world.class(u.unit.mUnitClass?))
                 .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
-        let levels = if eligible {
-            priest
+        let adaptation = eligible
+            && priest
                 .rts
                 .mPlayer
                 .and_then(|id| world.player_by_handle(world.player_handle(id)))
-                .map(|p| p.civilization.mPurchasedUpgrades.as_slice().to_vec())
-        } else {
-            None
-        };
+                .is_some_and(|p| has_adaptation(world, p));
         let input = EeCombatConversionIn {
             work_timer: priest.complex.mWorkTimer,
             tick_seconds: tick.map_or(0., |p| p.mTickSeconds),
             resistance,
-            adaptation: 0,
+            adaptation: i32::from(adaptation),
             rate: source.stats().map_or(0., |s| s.mConversionRate),
             factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor),
         };
-        Some((
-            Self { input, random: world.shared.random.clone(), trace: FormulaTrace::for_session(&world.shared) },
-            levels,
-        ))
+        Some(Self { input, random: world.shared.random.clone(), trace: FormulaTrace::for_session(&world.shared) })
     }
 }
 
@@ -769,13 +766,7 @@ pub mod game {
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep> {
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
-            let (mut step, levels) =
-                queries.inspect_target_for(self.records.owner, |source| ConversionStep::prepare(source, target))?;
-            if let Some(levels) = levels {
-                let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
-                step.input.adaptation = i32::from(crate::tech::civ::ee_tech_civ_has_power(&levels, power));
-            }
-            Some(step)
+            queries.inspect_target_for(self.records.owner, |source| ConversionStep::prepare(source, target))
         }
         fn available(&self, target: u64) -> bool {
             // The random draw can call the trace hook. Read the target again afterwards.
@@ -865,8 +856,8 @@ pub mod game {
         fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
             let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_and_trace(self.records.owner, priest);
             let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
-            // Copy both participants before the rule and effect lookups reenter simulation code.
-            let levels = self.records.records(|world| {
+            // Read both participants and their rules before the effect lookup reenters simulation code.
+            let present = self.records.records(|world| {
                 let p = crate::world::UnitView::from_world_handle(world, priest);
                 let u = crate::world::UnitView::from_world_handle(world, target);
                 let pc = p.as_ref().and_then(|v| v.class_in(world));
@@ -883,12 +874,12 @@ pub mod game {
                 if let Some(u) = &u {
                     [i.target_x, i.target_y, i.target_z] = u.location();
                 }
-                let (Some(p), Some(u)) = (p, u) else { return None };
+                let (Some(p), Some(u)) = (p, u) else { return false };
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
                 i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
                 let (owner, other) = (p.player_in(world), u.player_in(world));
-                let levels = owner.as_ref().map(|x| x.player().civilization.mPurchasedUpgrades.as_slice().to_vec());
+                i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
                 i.same_player =
                     i32::from(owner.as_ref().map_or(0, |x| x.handle()) == other.as_ref().map_or(0, |x| x.handle()));
                 if let (Some(owner), Some(other)) = (&owner, &other) {
@@ -924,11 +915,9 @@ pub mod game {
                         .is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                Some(levels)
+                true
             });
-            if let Some(levels) = levels {
-                let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
-                i.adaptation = i32::from(levels.is_some_and(|v| crate::tech::civ::ee_tech_civ_has_power(&v, power)));
+            if present {
                 let mut host = cu_body::game::Game::for_owner(self.records.owner);
                 i.shielded = i32::from(crate::units::u12a_small::has_effect(&mut host, target, 4));
             }
