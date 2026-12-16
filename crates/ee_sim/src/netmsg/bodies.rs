@@ -46,9 +46,7 @@ pub enum UnitCommand {
     Jit,
     JitToggle,
     RemoveResearch { technology: i64 },
-    LockGate { locked: bool },
     RallyTime { queue: i64 },
-    Behavior { index: i64 },
     Replant { player: u64 },
     HomeBase { base: u64 },
     Land,
@@ -488,26 +486,6 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
-    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
-        // Network commands can reenter, so retain the original group walks.
-        match edit {
-            SelectionEdit::Gate { locked } => {
-                if self.first(group) != 0 {
-                    self.each_unit(group, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked }));
-                }
-            }
-            SelectionEdit::Behavior { index } => self.each_selected(
-                group,
-                true,
-                |v, u| v.can_change_behavior(u),
-                |b, u, can_change| {
-                    if can_change {
-                        b.h.unit_command(u, UnitCommand::Behavior { index });
-                    }
-                },
-            ),
-        }
-    }
     fn sender(&mut self) -> u64 {
         self.h.sender(self.message)
     }
@@ -853,11 +831,6 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
 
 /// The bodies over the sender's selected units.
 fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
-    if let Some(edit) = SelectionEdit::decode(&b.m) {
-        let (_, group) = b.selection();
-        b.edit_selection(group, edit);
-        return true;
-    }
     match message_type {
         // EEMDisband (0x4bd82a): the living, disbandable units refunded 75% of their cost scaled by health, killed;
         // the cash register for the local player
@@ -1093,7 +1066,7 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
 }
 
 /// These two orders only change fields. Neither can change selection
-/// membership or call back into the game on the direct AI path.
+/// membership or call back into the game. AI and network orders share this walk.
 #[derive(Clone, Copy)]
 enum SelectionEdit {
     Gate { locked: bool },
@@ -1119,7 +1092,12 @@ impl SelectionEdit {
             match self {
                 Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),
                 Self::Behavior { index } => {
-                    if View(world).can_change_behavior(unit) {
+                    let changeable = world
+                        .units()
+                        .get_by_handle(unit)
+                        .and_then(|u| world.class(u.unit.mUnitClass?))
+                        .is_some_and(|class| class.fields.mCanChangeBehavior);
+                    if changeable {
                         let behavior = crate::world::unit_fields::behavior_id_from_index(world, index as usize);
                         world.units_mut().get_by_handle_mut(unit).expect("selected unit").complex.mBehavior = behavior;
                     }
@@ -1468,6 +1446,7 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, player: u64, check: 
 enum PlayerOrder {
     Exchange { sender: u64 },
     Formation { sender: u64 },
+    Selection { group: u64, edit: SelectionEdit },
     Attack { slot: usize, defend: bool },
     Stock { player: u64 },
     Tribute { from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
@@ -1479,6 +1458,7 @@ impl PlayerOrder {
         match *self {
             Self::Exchange { sender } => crate::ai::command_trade::exchange_in(world, sender, record),
             Self::Formation { sender } => record.formation().apply_in(world, sender),
+            Self::Selection { group, edit } => edit.apply_in(world, group),
             Self::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
             Self::Stock { player } => {
                 let (amount, resource, add) = (record.u32(1), record.i32(3), record.u8(4));
@@ -1533,7 +1513,11 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let order = tribute_order(b, &amounts, false);
             PlayerOrder::Tribute { from, to, amounts, order }
         }
-        _ => return lobby_and_world(b, message_type),
+        _ => {
+            let Some(edit) = SelectionEdit::decode(&b.m) else { return lobby_and_world(b, message_type) };
+            let (_, group) = b.selection();
+            PlayerOrder::Selection { group, edit }
+        }
     };
     b.h.simulation_owner().update(|world| order.apply_in(world, &b.m));
     if let PlayerOrder::Tribute { from, to, amounts, .. } = order {
@@ -1872,7 +1856,6 @@ pub trait Simulation {
     fn packed_class(&mut self, handle: u64) -> u64;
     fn flight_time(&mut self, handle: u64) -> i32;
     fn death_spawn(&mut self, handle: u64) -> bool;
-    fn can_change_behavior(&mut self, handle: u64) -> bool;
     fn complex(&mut self, handle: u64) -> u64;
     fn has_tile(&mut self, handle: u64) -> bool;
     fn owner(&mut self, handle: u64) -> u64;
@@ -2012,13 +1995,6 @@ impl Simulation for View<'_> {
             .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.links.mDeathSpawnClass.is_some()))
             .unwrap_or_default()
     }
-    fn can_change_behavior(&mut self, handle: u64) -> bool {
-        self.0
-            .units()
-            .get_by_handle(handle)
-            .and_then(|u| Some(self.0.class(u.unit.mUnitClass?)?.fields.mCanChangeBehavior))
-            .unwrap_or_default()
-    }
     fn complex(&mut self, handle: u64) -> u64 {
         self.0.units().get_by_handle(handle).map_or(0, |u| self.0.units().handle_of_opt(u.unit.mComplexUnit))
     }
@@ -2127,7 +2103,6 @@ mod tests {
         PackedClass,
         FlightTime,
         DeathSpawn,
-        CanChangeBehavior,
         Complex,
         TileNode,
         Owner,
@@ -2278,9 +2253,6 @@ mod tests {
         }
         fn death_spawn(&mut self, _handle: u64) -> bool {
             self.answer(Question::Unit(UnitField::DeathSpawn)) != 0
-        }
-        fn can_change_behavior(&mut self, _handle: u64) -> bool {
-            self.answer(Question::Unit(UnitField::CanChangeBehavior)) != 0
         }
         fn complex(&mut self, _handle: u64) -> u64 {
             self.answer(Question::Unit(UnitField::Complex)) as u64
@@ -2838,20 +2810,37 @@ mod tests {
     }
 
     #[test]
-    fn gates_and_behavior_orders_visit_the_selected_units_in_order() {
-        let mut h = selected_pair().on(Question::Unit(UnitField::CanChangeBehavior), 1);
+    fn network_orders_lock_the_group_but_change_only_permitted_behaviors() {
+        let h = Script::default();
+        let (group, a, b) = h.simulation_owner().update(|world| {
+            let mut data = ee_data::tables::SimulationData::default();
+            data.behaviors.resize(4, None);
+            data.behaviors[3] = Some((0x1000, Default::default()));
+            world.install_data(data.into());
+            let class_id = crate::ids::ClassId::new(1);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mCanChangeBehavior = true;
+            world.unit_classes_mut().insert(class_id, class);
+            let mut first = Box::new(crate::world::Unit::new(true));
+            first.unit.mUnitClass = Some(class_id);
+            let (a, first) = world.units_mut().insert(first, false);
+            let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let group =
+                world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+            (group.to_raw(), a, b)
+        });
+        let mut h = h.on(Question::Sender, 0x50).on(Question::Group, group as i64);
         run(&mut h, t::LOCK_UNLOCK, &mut record(t::LOCK_UNLOCK, &[(1, &[1])]), &[]);
         let mut stance = record(t::SET_UNIT_BEHAVIOR, &[(1, &3i32.to_le_bytes())]);
         run(&mut h, t::SET_UNIT_BEHAVIOR, &mut stance, &[]);
-        assert_eq!(
-            h.commands,
-            [
-                (0x11, UnitCommand::LockGate { locked: true }),
-                (0x22, UnitCommand::LockGate { locked: true }),
-                (0x11, UnitCommand::Behavior { index: 3 }),
-                (0x22, UnitCommand::Behavior { index: 3 }),
-            ]
-        );
+        assert!(h.commands.is_empty());
+        h.simulation_owner().inspect(|world| {
+            let first = &world.units().get(a).unwrap().complex;
+            let second = &world.units().get(b).unwrap().complex;
+            assert!(first.mIsLocked && second.mIsLocked);
+            assert_eq!(first.mBehavior, Some(crate::ids::BehaviorId::new(3)));
+            assert!(second.mBehavior.is_none());
+        });
     }
 
     #[test]
