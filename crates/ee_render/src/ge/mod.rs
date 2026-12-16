@@ -27,18 +27,10 @@
     clippy::needless_range_loop
 )]
 
-pub mod bitmap;
-pub mod bmpobj;
 pub mod cppobj;
-#[cfg(test)]
-mod fbobj;
-pub mod font;
-pub mod font_ffi;
 pub mod game_hosts;
 #[cfg(test)]
 mod golden;
-#[cfg(test)]
-mod golden_font;
 #[cfg(test)]
 mod golden_model_geom;
 #[cfg(test)]

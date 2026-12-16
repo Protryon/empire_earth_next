@@ -322,31 +322,10 @@ pub mod owned {
     }
 }
 
-/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
-/// destructor). A bitmap is a [`CppCounted`] of kind `GeBitmap` over its Rust bitmap (its last `Dereference` frees it
-/// through [`bitmap_free`], registered with the kind); a text is its Rust text's pointer in a box. The owner the
-/// game's hosts are handed is unused by them, so it is the C++ object.
+/// The GE shells Rust allocates: vertex arrays, textures, surfaces and screens.
 pub mod made {
     use super::*;
-    use crate::ge::bmpobj::EeGeBitmap;
-    use crate::ge::game_hosts::ee_ge_game_bmp_new;
     use ee_base::util::refcount::{ee_ref_kind_rust, EeRefKind};
-
-    /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
-    unsafe fn bitmap_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::bmpobj::EeGeBitmap::destroy(b.rust.cast::<EeGeBitmap>());
-    }
-
-    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
-    pub fn ee_ge_bitmap_make() -> *mut c_void {
-        // SAFETY: the deletion frees exactly what this makes
-        let kind = unsafe { ee_ref_kind_rust(EeRefKind::GeBitmap, bitmap_free) };
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        // SAFETY: the box is live until its last reference
-        unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
-        b.cast()
-    }
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
 
