@@ -46,28 +46,37 @@ fn record(op: u32, p: [usize; 3]) -> Option<i32> {
 }
 
 /// Keep raw name bytes for the selector models.
-pub(crate) fn scenario_names(kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
+pub(crate) fn scenario_names(
+    owner: &crate::sim_world::WorldCell,
+    kind: ee_sim::scenario::lists::NameList,
+) -> Vec<Vec<u8>> {
     use ee_sim::scenario::lists::names;
     let manager = current_manager().expect("live manager");
-    names(crate::sim_world::cell(), manager, kind)
+    names(owner, manager, kind)
 }
 
-pub(crate) fn display_names(kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
-    scenario_names(kind).into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+pub(crate) fn display_names(
+    owner: &crate::sim_world::WorldCell,
+    kind: ee_sim::scenario::lists::NameList,
+) -> Vec<String> {
+    scenario_names(owner, kind).into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
 }
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
-pub(crate) fn scenario_entry(list: ee_sim::scenario::lists::ScenarioElementKind, index: u32) -> usize {
-    scenario_element(list, index).map_or(0, |id| id.to_raw() as usize)
+pub(crate) fn scenario_entry(
+    owner: &crate::sim_world::WorldCell,
+    list: ee_sim::scenario::lists::ScenarioElementKind,
+    index: u32,
+) -> usize {
+    scenario_element(owner, list, index).map_or(0, |id| id.to_raw() as usize)
 }
 
 pub(crate) fn scenario_element(
+    owner: &crate::sim_world::WorldCell,
     list: ee_sim::scenario::lists::ScenarioElementKind,
     index: u32,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
-    ee_sim::scenario::store::current_lists(crate::sim_world::cell(), |lists| {
-        lists.list(list).get(index as usize).copied()
-    })
+    ee_sim::scenario::store::current_lists(owner, |lists| lists.list(list).get(index as usize).copied())
 }
 
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
@@ -123,18 +132,20 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     let lists = || LiveLists::for_owner(owner, current_manager().expect("live manager"));
     Some(match op {
         // ee_screenscpp_seetx: the elements and their texts
-        EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(ScenarioElementKind::Objects, index(i[0]))),
+        EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(owner, ScenarioElementKind::Objects, index(i[0]))),
         EE_SCREENS_SEETX_OBJECT_NAME => {
             let b = store::with_object(owner, eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(ScenarioElementKind::Triggers, index(i[0]))),
+        EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(owner, ScenarioElementKind::Triggers, index(i[0]))),
         EE_SCREENS_SEETX_TRIGGER_NAME => {
             let b = store::with_trigger(owner, eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)
         }
-        EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(ScenarioElementKind::Effects, index(i[0]))),
-        EE_SCREENS_SEETX_CONDITION_ENTRY => call.found(scenario_entry(ScenarioElementKind::Conditions, index(i[0]))),
+        EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(owner, ScenarioElementKind::Effects, index(i[0]))),
+        EE_SCREENS_SEETX_CONDITION_ENTRY => {
+            call.found(scenario_entry(owner, ScenarioElementKind::Conditions, index(i[0])))
+        }
         EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
             let mut b = Vec::new();
             with_effect_text(op - EE_SCREENS_SEETX_EFFECT_TEXT, &mut |s| b.extend_from_slice(&s.bytes_vec()));
@@ -284,7 +295,7 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             0
         }
         // ee_screenscpp_searx: the area
-        EE_SCREENS_SEARX_AREA => call.found(scenario_entry(ScenarioElementKind::Areas, i[0] as u32)),
+        EE_SCREENS_SEARX_AREA => call.found(scenario_entry(owner, ScenarioElementKind::Areas, i[0] as u32)),
         EE_SCREENS_SEARX_NAME => {
             let b = store::with_area(owner, eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
             call.write(&b)

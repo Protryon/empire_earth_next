@@ -31,7 +31,7 @@ impl SeplHost for DetailHost<'_> {
     }
 
     fn target_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<Vec<u8>> {
-        super::editor_trigx_ffi::scenario_names(kind)
+        super::editor_trigx_ffi::scenario_names(self.owner, kind)
     }
 
     fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -62,7 +62,7 @@ impl ConditionPage {
         owner: &'static crate::sim_world::WorldCell,
         graphics: Arc<GraphicEffects>,
     ) -> Self {
-        Self(ConditionScreen::new(index, model), graphics, owner)
+        Self(ConditionScreen::new(owner, index, model), graphics, owner)
     }
     pub(super) fn call(&self, what: u32, selection: i32) {
         self.0.call(&mut DetailHost { condition: true, graphics: &self.1, owner: self.2 }, what, selection);
@@ -77,7 +77,7 @@ impl EffectPage {
         graphics: Arc<GraphicEffects>,
     ) -> Self {
         Self(
-            EffectScreen::new(&mut DetailHost { condition: false, graphics: &graphics, owner }, index, model),
+            EffectScreen::new(owner, &mut DetailHost { condition: false, graphics: &graphics, owner }, index, model),
             graphics,
             owner,
         )

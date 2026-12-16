@@ -86,7 +86,7 @@ fn the_records_text_and_report() {
     // trigger 3 of 2: none
     let mut r = Rec::new(|op, _| if op == EE_SCREENS_SEFMX_SM_COUNT { 2 } else { 0 });
     let (mut i, mut f) = ([EE_SCREENS_SEFM_LIST_TRIGGERS, 3, 0, 8], [0.0; 4]);
-    let got = r.run(|x| scenario_text(x, EE_SCREENS_SEFM_LIST_TRIGGERS, 3, false));
+    let got = r.run(|x| scenario_text(crate::sim_world::cell(), x, EE_SCREENS_SEFM_LIST_TRIGGERS, 3, false));
     assert_eq!(got, None);
     // the report's save: made, named, created, opened, saved (OK), closed, freed
     let mut r = Rec::new(makes);

@@ -1027,17 +1027,17 @@ pub fn sm() -> usize {
 }
 
 /// The scenario manager's name list `which` (GetNames).
-pub fn sm_names(which: ee_sim::scenario::lists::NameList) -> Vec<String> {
+pub fn sm_names(owner: &crate::sim_world::WorldCell, which: ee_sim::scenario::lists::NameList) -> Vec<String> {
     #[cfg(test)]
     {
-        let _ = which;
+        let _ = (owner, which);
         Vec::new()
     }
     #[cfg(not(test))]
     {
         use ee_sim::scenario::lists::names;
         let mid = ee_sim::ids::ScenarioManagerId::from_raw(sm() as u64).expect("live manager");
-        let names = names(mid, which);
+        let names = names(owner, mid, which);
         names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
     }
 }

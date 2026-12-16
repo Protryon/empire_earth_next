@@ -364,7 +364,13 @@ pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>) -> usize {
     }
 }
 
-pub(crate) fn scenario_text(x: &mut Sefmx, list_id: i32, index: usize, description: bool) -> Option<Vec<u8>> {
+pub(crate) fn scenario_text(
+    owner: &crate::sim_world::WorldCell,
+    x: &mut Sefmx,
+    list_id: i32,
+    index: usize,
+    description: bool,
+) -> Option<Vec<u8>> {
     let l = list(list_id);
     let index = i32::try_from(index).ok()?;
     if !exists(x, l, index) {
@@ -374,9 +380,9 @@ pub(crate) fn scenario_text(x: &mut Sefmx, list_id: i32, index: usize, descripti
     let raw = mk(x, which, [0; 3], [0, index, 0, 0], [0.0; 4]) as u64;
     let id = ee_sim::ids::ScenarioElementId::from_raw(raw)?;
     if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
-        ee_sim::scenario::store::with_trigger(crate::sim_world::cell(), id, |t| t.mText.bytes_vec())
+        ee_sim::scenario::store::with_trigger(owner, id, |t| t.mText.bytes_vec())
     } else {
-        Some(ee_sim::scenario::store::element_name_bytes(crate::sim_world::cell(), id))
+        Some(ee_sim::scenario::store::element_name_bytes(owner, id))
     }
 }
 
