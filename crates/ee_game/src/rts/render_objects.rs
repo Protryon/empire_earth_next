@@ -60,12 +60,12 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (EFFECTS, 0) => render_object::ee_gamecpp_ro_queue_effects(session),
+        (EFFECTS, 0) => render_object::ee_gamecpp_ro_queue_effects(owner, session),
         (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
-        (TERRAIN, 0) => ro_views::ee_gamecpp_te_frame_starting(session),
+        (TERRAIN, 0) => ro_views::ee_gamecpp_te_frame_starting(owner, session),
         (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro),
         (GROUND_SHADOWS, 0) => {
-            render_object::ee_gamecpp_ro_fn10c036(&session.camera);
+            render_object::ee_gamecpp_ro_fn10c036(owner, &session.camera);
             render_object::ee_gamecpp_ro_fill_render_lists(owner, session);
         }
         (GROUND_SHADOWS, 2) => ro_views::ee_gamecpp_gs_render_scene(),
@@ -74,9 +74,9 @@ pub fn pass(
         (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(&session.camera),
         (WATER, 0) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`)
-            crate::gamecpp::rast::world_render_terrain_mut().update_water_animation(ee_base::time::ee_time_get())
+            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::ee_time_get())
         }
-        (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(),
+        (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(owner),
         (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(),
         (USER_INTERFACE, 1) => ro_views::ee_gamecpp_gu_scene_starting(&session.camera),
         _ => {}

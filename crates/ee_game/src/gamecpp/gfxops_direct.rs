@@ -292,7 +292,8 @@ mod imp {
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {
-        let render = rast::world_render_terrain();
+        let world = crate::gamecpp::records::PublishedWorld::capture();
+        let render = world.owner.expect("effect terrain owner").terrain_views.read(world.map);
         if dims {
             render.visible_tile_size()
         } else {
@@ -301,7 +302,8 @@ mod imp {
     }
     /// The visible tile row count.
     pub(crate) fn glow_rows() -> u32 {
-        rast::world_render_terrain().visible_rows().len() as u32
+        let world = crate::gamecpp::records::PublishedWorld::capture();
+        world.owner.expect("effect terrain owner").terrain_views.read(world.map).visible_rows().len() as u32
     }
     pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
         exec(GfxCmd::GobjFrameCount(gobj, idx)) as u32

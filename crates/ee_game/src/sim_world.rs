@@ -133,6 +133,7 @@ impl RwGate {
 pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
+    pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
@@ -199,6 +200,7 @@ impl WorldCell {
             calamity_classes: Default::default(),
             #[cfg(not(test))]
             alerts: Default::default(),
+            terrain_views: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -223,6 +225,7 @@ impl WorldCell {
             gate: RwGate::new(),
             farms: Default::default(),
             calamity_classes: Default::default(),
+            terrain_views: Default::default(),
             session: OnceLock::new(),
             world: Some(access),
             shared: Some(shared),
@@ -942,6 +945,24 @@ mod tests {
         assert!(has_teams());
         with_world_mut(ee_sim::app::teams_ffi::clear_in);
         assert!(!has_teams());
+    }
+
+    #[test]
+    fn deleting_a_staged_map_releases_only_its_terrain_resources() {
+        use crate::gamecpp::map_more::{map_delete, map_new_empty};
+
+        let owner = WorldCell::isolated();
+        let other = WorldCell::isolated();
+        let active = map_new_empty(&owner);
+        let staged = map_new_empty(&owner);
+        owner.terrain_views.write(active as usize).set_space_cliff_textures(&[None]);
+        assert_eq!(owner.terrain_views.read(staged as usize).space_cliff_texture_count(), 0);
+        assert!(!other.terrain_views.contains(active as usize));
+        map_delete(&owner, staged);
+        assert!(!owner.terrain_views.contains(staged as usize));
+        assert_eq!(owner.terrain_views.read(active as usize).space_cliff_texture_count(), 1);
+        map_delete(&owner, active);
+        assert!(!owner.terrain_views.contains(active as usize));
     }
 
     #[test]
