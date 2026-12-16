@@ -90,7 +90,7 @@ pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, uni
 }
 
 /// `LandUnitCreated(unit)`: a new land unit with its class's resource; the radio man's power.
-pub fn land_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn land_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
     if h.unit_type_id(unit) == UNIT_TYPE_RADIO_MAN {
@@ -134,7 +134,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
-pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);

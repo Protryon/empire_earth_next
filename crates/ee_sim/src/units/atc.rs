@@ -339,8 +339,7 @@ fn release_slot<'a, H: AtcHost<'a> + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 }
 
 /// `AddCargoWeight` (0x54e9a8).
-pub fn add_cargo_weight(world: &mut crate::World, p: AtcRef, h: &(impl PlaneRecords + ?Sized), unit: Unit) {
-    let weight = h.weight(world, unit);
+pub fn add_cargo_weight(world: &mut crate::World, p: AtcRef, weight: i32) {
     let a = p.control_mut(world);
     a.used_cargo = a.used_cargo.wrapping_add(weight);
 }
@@ -1048,8 +1047,14 @@ pub(super) fn delete(owner: &dyn GameWorld, player: u64, index: usize) {
 
 // ---- internal methods over the live units
 
-pub fn host_add_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
-    owner.update(|world| add_cargo_weight(world, AtcRef(p), &Live(owner), unit))
+#[cfg(not(test))]
+pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
+    if let Some(id) =
+        crate::world::UnitView::from_world_handle(world, unit).as_ref().and_then(super::uc_view::air_traffic)
+    {
+        let weight = super::atc_views::plane_weight(world, unit as Unit);
+        add_cargo_weight(world, AtcRef(id), weight);
+    }
 }
 pub fn host_remove_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
     remove_cargo_weight(AtcRef(p), &mut Live(owner), unit);

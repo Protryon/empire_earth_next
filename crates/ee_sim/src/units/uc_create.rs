@@ -166,17 +166,18 @@ fn add_pending(world: &mut crate::World, player: u64, unit: u64, place_after: Op
 
 #[cfg(not(test))]
 impl CreationEvent {
-    pub(super) fn apply(self, records: &mut impl UnitRecords, class: u64) {
+    pub(super) fn apply(self, host: &mut crate::units::uc_body::game::ClassGame<impl UnitRecords>, class: u64) {
+        let records = &mut host.records;
         use crate::units::{
             cu_fwd_view, uc_host_fwd,
             uck_dispatch::game::{simple_unit_created, unit_created},
         };
         match self {
             Self::SimpleCreated(unit) => {
-                simple_unit_created(class, unit);
+                simple_unit_created(host, class, unit);
             }
             Self::ComplexCreated(unit) => {
-                unit_created(class, unit);
+                unit_created(host, class, unit);
             }
             Self::Pending { player, unit, place_after } => {
                 records.records(|w| add_pending(w, player, unit, place_after))

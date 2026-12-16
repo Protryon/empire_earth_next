@@ -1848,7 +1848,7 @@ pub(crate) mod game {
             self.records.session_owner()
         }
         fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
-            event.apply(&mut self.records, class);
+            event.apply(self, class);
         }
 
         fn advance_trail(&mut self, unit: u64) -> bool {

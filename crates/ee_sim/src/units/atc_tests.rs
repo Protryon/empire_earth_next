@@ -369,9 +369,18 @@ fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
 fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
     let (mut w, p) = world();
     w.unit(u(12)).weight = 20; // no airport has room for it
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(10)));
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(11)));
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(12)));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(11));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(12));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 0);
     queue_request(p, &mut w, u(1), u(11), 1);
     p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
@@ -411,7 +420,10 @@ fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
 #[test]
 fn replaced_planes_hand_over_their_entries_and_weight() {
     let (mut w, p) = world();
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(10)));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 1);
     queue_request(p, &mut w, u(2), u(10), 0);
     w.unit(u(11)).weight = 3;
@@ -546,7 +558,8 @@ fn equal_controller_ids_keep_aircraft_load_and_routing_in_the_supplied_world() {
         AtcRef::new(first.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(1))], max_cargo: 4, used_cargo: 0 }));
     let other = second.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(2))], max_cargo: 8, used_cargo: 0 });
     assert_eq!(control.id(), other);
-    add_cargo_weight(&mut first, control, &planes, u(10));
+    let weight = planes.weight(&first, u(10));
+    add_cargo_weight(&mut first, control, weight);
     assert_eq!(control.control(&first).used_cargo, 2);
     assert_eq!(control.control(&second).used_cargo, 0);
     assert_eq!(free_cargo_weight(&first, control, &planes, u(1)), 4);

@@ -77,7 +77,6 @@ pub trait UcaRust: UcHost {
     fn velocity(&mut self, unit: u64) -> f32;
     fn range(&mut self, unit: u64) -> f32;
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32;
-    fn add_weight(&mut self, unit: u64);
     fn transform(&mut self, unit: u64) -> GeTransformation;
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3];
     fn bomb_parameters(&mut self, class: u64, unit: u64) -> [f32; 3];
@@ -320,9 +319,14 @@ fn secondary_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, goal:
 }
 
 /// `LandableUnitCreated(unit)`: the plane's weight on its air traffic control, on the ground.
-pub fn landable_created<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+#[cfg(not(test))]
+pub(super) fn landable_created<R: crate::units::eu_more::UnitRecords>(
+    h: &mut crate::units::uc_body::game::ClassGame<R>,
+    class: u64,
+    unit: u64,
+) {
     base_unit_created(&mut *h, class, unit);
-    h.add_weight(unit);
+    h.records.records(|world| crate::units::atc::register_plane_weight(world, unit));
     h.edit_unit(unit, UnitEdit::FlightHeight(0.));
 }
 

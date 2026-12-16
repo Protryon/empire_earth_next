@@ -38,7 +38,7 @@ fn update_clearance(plane: &mut crate::world::Unit, requested: bool) -> bool {
 fn complex(world: &crate::World, unit: Unit) -> Option<crate::world::UnitView<'_>> {
     crate::world::UnitView::from_world_handle(world, unit as u64).filter(|u| u.is_complex())
 }
-fn plane_weight(world: &crate::World, unit: Unit) -> i32 {
+pub(super) fn plane_weight(world: &crate::World, unit: Unit) -> i32 {
     world
         .units()
         .get_by_handle(unit as u64)

@@ -312,11 +312,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::cgq_hit_distance_squared(unit, enemy, -10000., -10000.)
     }
-    fn add_weight(&mut self, unit: u64) {
-        if let Some(id) = self.traffic(unit) {
-            atc::host_add_cargo_weight(self.records.owner, id, p(unit));
-        }
-    }
     fn transform(&mut self, unit: u64) -> GeTransformation {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
     }
