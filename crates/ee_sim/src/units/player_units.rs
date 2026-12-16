@@ -910,10 +910,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player(*handle, |pl| f(&pl.saved))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| crate::units::player::with_player_in(w, *handle, |pl| f(&pl.saved)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&saved.borrow()),
             #[cfg(not(test))]
@@ -922,10 +924,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.saved))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .update(|w| crate::units::player::with_player_mut_in(w, *handle, |pl| f(&mut pl.saved)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&mut saved.borrow_mut()),
             #[cfg(not(test))]
@@ -934,10 +938,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn fields_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => {
-                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.fields))
-                    .expect("player_units: player handle not in World")
-            }
+            crate::units::player::PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .update(|w| crate::units::player::with_player_mut_in(w, *handle, |pl| f(&mut pl.fields)))
+                .expect("player_units: player handle not in World"),
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut()),
             #[cfg(not(test))]
@@ -1183,7 +1189,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn recount_population(&mut self) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => RecountRoster(std::slice::from_ref(handle)).apply(),
+            PlayerBacking::World(handle) => {
+                self.h.live().owner.update(|w| RecountRoster(std::slice::from_ref(handle)).apply_in(w))
+            }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut result = Population::default();
@@ -1208,7 +1216,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn recount_heroes_and_teleporters(&mut self) {
         use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => RecountHeroes(*handle).apply(),
+            PlayerBacking::World(handle) => self.h.live().owner.update(|w| RecountHeroes(*handle).apply_in(w)),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
                 let mut counts = HeroCounts::default();
@@ -1253,7 +1261,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
         use super::player::{PlayerBacking, PlayerQuery};
         match &self.backing {
-            PlayerBacking::World(handle) => super::player_views::TotalPopulation { pending, garrisoned }.query(*handle),
+            PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| super::player_views::TotalPopulation { pending, garrisoned }.query_in(w, *handle)),
             #[cfg(test)]
             PlayerBacking::Test { saved, .. } => {
                 let mut result = saved.borrow().mPopulationCount;
@@ -1551,8 +1563,8 @@ pub struct ShareView {
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
 #[cfg(not(test))]
-pub fn share_bonus(remove: bool) {
-    crate::units::player_native::PlayerEdit::ShareBonus { remove }.apply();
+pub fn share_bonus(owner: &dyn crate::world::game_hooks::GameWorld, remove: bool) {
+    owner.update(|w| crate::units::player_native::PlayerEdit::ShareBonus { remove }.apply_in(w));
 }
 
 /// `EEWorld::ApplyShareBonus`'s balance for player `i` of `players` (indexed by player id; `None`: no player): 1

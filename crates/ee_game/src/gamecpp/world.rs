@@ -1270,7 +1270,7 @@ pub fn ee_gamecpp_world_set_count(
             crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
-    super::player_hosts::share_bonus(false);
+    super::player_hosts::share_bonus(owner, false);
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).

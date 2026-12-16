@@ -1335,7 +1335,7 @@ pub mod game {
                     upgrade_media::game::destroy_player_upgrade(player, index);
                 }
                 fn upgrades_clear(&mut self, player: u64) {
-                    player_upgrades::clear(player);
+                    player_upgrades::clear(self.world_owner(),player);
                 }
                 type TreeGame = std::sync::Arc<dyn crate::tech::nodes::TechGame>;
                 fn create_tech_tree(&mut self, player: u64, game: Self::TreeGame) {

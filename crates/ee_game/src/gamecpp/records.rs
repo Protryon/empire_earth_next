@@ -695,7 +695,7 @@ pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
 
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
 pub fn player_upgrade(player: P, unit_type: u32) -> P {
-    ee_sim::units::player_upgrades::at(player as u64, unit_type as usize) as P
+    ee_sim::units::player_upgrades::at(crate::sim_world::cell(), player as u64, unit_type as usize) as P
 }
 
 /// An `EEUnitClassUpgrade`'s pointer members.
