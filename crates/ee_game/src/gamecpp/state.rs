@@ -661,7 +661,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
         tail(st).mNumPlayersMade = 3;
     }
     let mine = crate::gamecpp::records::state_options_ptr(st);
-    super::options::ee_gamecpp_options_assign(mine as *mut c_void, opt as *const c_void);
+    super::options::ee_gamecpp_options_assign(owner, mine as *mut c_void, opt as *const c_void);
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
         if engines[i] >= 0 {

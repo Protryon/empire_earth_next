@@ -159,7 +159,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
 /// the host; on failure the game exits and shows the error.
 fn load_game(owner: &crate::sim_world::WorldCell, thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
     let error = crate::gamecpp::wstr::WStr::new();
-    let options = crate::gamecpp::global_objects::copy_lobby_options();
+    let options = crate::gamecpp::global_objects::copy_lobby_options(owner);
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
     let priority = thread.priority(&PlatHost);
     thread.set_priority(&PlatHost, PRIORITY_ABOVE_NORMAL);

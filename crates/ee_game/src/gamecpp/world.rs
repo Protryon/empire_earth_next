@@ -745,6 +745,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::ts_lock(sf(st).mLock as P).read_lock(&ee_base::ts::PlatHost);
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     super::options::ee_gamecpp_options_assign(
+        owner,
         super::records::world_options_ptr(w) as *mut c_void,
         super::records::state_options_ptr(core::ptr::addr_of!(super::global_objects::gGameState) as P) as *const c_void,
     );

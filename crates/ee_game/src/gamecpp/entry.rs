@@ -352,7 +352,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
-fn load_game(name: &[u8]) {
+fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     super::comm_delete(false);
     super::session_objs::clear_communications();
     let name_c = cstr(name);
@@ -370,7 +370,10 @@ fn load_game(name: &[u8]) {
     let file = file_ptr as P;
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
-        super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
+        super::options::ee_gamecpp_options_set_defaults(
+            owner,
+            super::records::lobby_options_ptr() as *mut std::ffi::c_void,
+        );
         super::records::lobby_options().mLoadType = 2;
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
@@ -416,7 +419,7 @@ pub fn ee_gamecpp_entry_parse_command_line(
                 super::saved_games::ee_gamecpp_update_saved_games(owner, session);
                 result = false;
             }
-            EntryCommand::LoadGame(name) => load_game(name),
+            EntryCommand::LoadGame(name) => load_game(owner, name),
             EntryCommand::Balancer => {}
         }
     }
@@ -606,7 +609,7 @@ pub fn run(command_line: &str) -> i32 {
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
-            let loaded = super::preferences::load_g_prefs(&session.shared.graphic_effects) as i64;
+            let loaded = super::preferences::load_g_prefs(world, &session.shared.graphic_effects) as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {
                 sim_preferences();

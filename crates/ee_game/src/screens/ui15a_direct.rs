@@ -205,7 +205,7 @@ pub(crate) fn open_civ_builder() {
 pub(crate) fn options_from_last_game() {
     let dst = r::lobby_options_ptr() as *mut c_void;
     let src = (gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS) as *const c_void;
-    options::ee_gamecpp_options_assign(dst, src);
+    options::ee_gamecpp_options_assign(r::user_interface().owner, dst, src);
 }
 
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
@@ -456,7 +456,11 @@ pub(crate) fn lobby_copy_new() {
 }
 
 pub(crate) fn lobby_copy_from_options() {
-    options::ee_gamecpp_options_assign(es_direct::lobby_copy() as *mut c_void, r::lobby_options_ptr() as *const c_void);
+    options::ee_gamecpp_options_assign(
+        r::user_interface().owner,
+        es_direct::lobby_copy() as *mut c_void,
+        r::lobby_options_ptr() as *const c_void,
+    );
 }
 
 pub(crate) fn lobby_copy_clear_load_type() {
@@ -464,7 +468,11 @@ pub(crate) fn lobby_copy_clear_load_type() {
 }
 
 pub(crate) fn options_from_lobby_copy() {
-    options::ee_gamecpp_options_assign(r::lobby_options_ptr() as *mut c_void, es_direct::lobby_copy() as *const c_void);
+    options::ee_gamecpp_options_assign(
+        r::user_interface().owner,
+        r::lobby_options_ptr() as *mut c_void,
+        es_direct::lobby_copy() as *const c_void,
+    );
 }
 
 pub(crate) fn lobby_header_options(header: usize) -> usize {
@@ -488,6 +496,7 @@ pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimTex
 
 pub(crate) fn ll_options_from_header(header: usize) {
     options::ee_gamecpp_options_assign(
+        r::user_interface().owner,
         options_slot(&LOBBY_OPTIONS) as *mut c_void,
         persist_parts::hdr_options(header) as *const c_void,
     );
@@ -508,6 +517,7 @@ pub(crate) fn ll_check_start(header: usize) -> bool {
 
 pub(crate) fn ll_current_from_game() {
     options::ee_gamecpp_options_assign(
+        r::user_interface().owner,
         options_slot(&CURRENT_OPTIONS) as *mut c_void,
         r::lobby_options_ptr() as *const c_void,
     );

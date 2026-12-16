@@ -453,7 +453,10 @@ fn hdr_strings(header: P) -> [*mut EeUStringObj; 4] {
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
     let mut record = Box::<HeaderM>::default();
-    super::options::ee_gamecpp_options_init(core::ptr::from_mut(&mut record.options).cast());
+    super::options::ee_gamecpp_options_init(
+        ee_sim::tech::tech_ids::epoch_count_in(crate::sim_world::cell()),
+        core::ptr::from_mut(&mut record.options).cast(),
+    );
     let header = Box::into_raw(record) as P;
     hdr_init(header);
     header as *mut c_void
@@ -625,8 +628,13 @@ fn load_body(header: P, file: Pf) -> i64 {
             let f = hdr_mut(header);
             (f.mMajorVersion, f.mMinorVersion)
         };
-        r = super::options::ee_gamecpp_options_load(hdr_options(header) as *mut c_void, maj, min, file.0 as *mut c_void)
-            as i64;
+        r = super::options::ee_gamecpp_options_load(
+            crate::sim_world::cell(),
+            hdr_options(header) as *mut c_void,
+            maj,
+            min,
+            file.0 as *mut c_void,
+        ) as i64;
     }
     if r == PF_OK {
         r = file.read_ulong(&mut hdr_mut(header).mNumPlayers);
