@@ -91,14 +91,10 @@ pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> 
 /// # Safety
 /// `file` is a live `FSFileSpec`.
 pub unsafe fn write_dump(file: usize, text: &[u8]) {
-    extern "C" {
-        fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
-    }
-    let stream = unsafe { ee_base::fs::CppFile::from_raw(file as *mut std::ffi::c_void) }.as_file().as_spec().stream;
-    if !stream.is_null() {
-        let text = c_string(text);
-        fputs(text.as_ptr().cast(), stream);
-    }
+    let mut file = unsafe { ee_base::fs::CppFile::from_raw(file as *mut std::ffi::c_void) };
+    let text = c_string(text);
+    // fputs: the text before its terminator
+    file.as_file_mut().into_spec().write_stream(&text[..text.len() - 1]);
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);

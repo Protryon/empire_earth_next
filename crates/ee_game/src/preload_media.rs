@@ -322,10 +322,9 @@ pub(crate) fn print(file: P, line: &[u8]) {
     if file == 0 {
         return;
     }
-    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
-    let stream = file.as_file().as_spec().stream;
+    let mut file = unsafe { CppFile::from_raw(file as *mut c_void) };
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
-    crate::gamecpp::fwrite_bytes(stream as P, text);
+    file.as_file_mut().as_spec_mut().write_stream(text);
 }
 
 /// `UIsNone32`: the sound manager's "none".

@@ -1422,12 +1422,9 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
     [x * size, 0.0, -(y * size)]
 }
 
+/// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
 fn dump_file_bytes(file: P, bytes: &[u8]) {
-    // SAFETY: `file` is a live `FSFileSpec*`
-    let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
-    if !fp.is_null() {
-        super::fwrite_bytes(fp as usize, bytes);
-    }
+    super::fwrite_bytes(file, bytes);
 }
 
 fn delete_environment(w: P) {

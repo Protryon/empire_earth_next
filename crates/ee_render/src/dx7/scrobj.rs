@@ -446,7 +446,11 @@ mod ffi {
                 std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
             unsafe {
                 (self.error)(message.as_ptr());
-                ee_base::error::record_native_error(ee_base::plat_sys::thread::last_error());
+                // Windows: the system's last error (POSIX has none to record)
+                #[cfg(windows)]
+                ee_base::error::record_native_error(
+                    std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
+                );
             }
             ee_base::error::native_error();
         }

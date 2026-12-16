@@ -156,9 +156,8 @@ impl Host for MusicHost {
     fn request_stop(&mut self) {
         self.signals.stop.set();
     }
-    fn last_error(&mut self) {
-        let _ = ee_base::plat_sys::thread::last_error();
-    }
+    // The original read `PlatGetLastError` and dropped it; there is no last-error global any more.
+    fn last_error(&mut self) {}
     fn current_epoch(&mut self) -> Option<i32> {
         if !crate::sim_world::try_read_lock() {
             return None;

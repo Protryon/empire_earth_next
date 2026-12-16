@@ -355,9 +355,7 @@ fn scavenger(m: &Arc<EeSoundManager>) {
                 m.locked(|s, h| s.scavenge(h, muted));
                 sys::sleep(1);
             }
-            sys::WaitAny::Failed => {
-                sys::PlatGetLastError();
-            }
+            sys::WaitAny::Failed => {}
         }
     }
     sys::event_set(&m.finished);

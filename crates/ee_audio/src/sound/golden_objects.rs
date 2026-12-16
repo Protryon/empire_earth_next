@@ -120,7 +120,7 @@ pub(crate) mod fakes {
         ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new,
         event_set, event_wait, event_wait_any, first_module, general_midi_set, load_spim, locked, module_is_valid,
         module_unload, next_module, read_plat_file, section_free, section_new, sleep, thread_free, thread_set_name,
-        thread_spawn, Event, PlatGetLastError, Section, Thread,
+        thread_spawn, Event, Section, Thread,
     };
 }
 
@@ -220,10 +220,6 @@ pub(crate) fn thread_set_name(th: &Thread, name: &str) {
 // ---- the platform, the engine's leaves
 pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
-}
-#[allow(non_snake_case)]
-pub(crate) fn PlatGetLastError() -> u32 {
-    0
 }
 pub(crate) fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
     let s = std::str::from_utf8(path.strip_suffix(b"\0").unwrap_or(path)).ok()?;

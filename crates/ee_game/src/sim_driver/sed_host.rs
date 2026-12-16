@@ -1081,12 +1081,9 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
     if spec == 0 {
         return;
     }
-    let file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
-    let stream = file.as_file().as_spec().stream;
-    if !stream.is_null() {
-        let first = text.split(|&b| b == 0).next().unwrap_or_default();
-        gc::fwrite_bytes(stream as usize, first);
-    }
+    let mut file = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut _) };
+    let first = text.split(|&b| b == 0).next().unwrap_or_default();
+    file.as_file_mut().as_spec_mut().write_stream(first);
 }
 
 /// A memory file's position.

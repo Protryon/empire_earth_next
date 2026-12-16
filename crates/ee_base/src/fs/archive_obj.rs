@@ -12,16 +12,12 @@ use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::*;
 use crate::fs::status;
+use crate::plat_sys::game_file::MappedFile;
 
 /// cbindgen:ignore
 mod code {
     pub const NATIVE_ERROR: i32 = 1;
     pub const ALREADY_EXISTS: i32 = 2;
-}
-
-/// cbindgen:ignore
-mod sys {
-    pub use crate::plat_sys::file::imp::{file_map, file_unmap};
 }
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
@@ -40,37 +36,7 @@ pub struct EeFsArchiveObj {
     /// `mTable`: the file and tag tables
     table: Archive,
     /// `mMapping`, `mView`, `mViewLength`: the open archive file mapped
-    view: Option<MappedView>,
-}
-
-/// A file mapped read-only (`PlatFileMap`): its bytes until it drops (`PlatFileUnmap`).
-struct MappedView {
-    mapping: *mut crate::plat_sys::file::imp::PlatFileMapping,
-    view: *const u8,
-    length: usize,
-}
-
-impl MappedView {
-    /// The open file `spec` mapped, `length` bytes of it; None (the platform's error left) when it cannot be.
-    fn map(spec: &EeFsSpec, length: u32) -> Option<Self> {
-        let (mapping, view) = sys::file_map(spec.handle.cast());
-        (!mapping.is_null()).then(|| Self { mapping, view: view.cast(), length: length as usize })
-    }
-
-    fn bytes(&self) -> &[u8] {
-        if self.view.is_null() {
-            &[]
-        } else {
-            // SAFETY: the mapping is live, `length` bytes from `view`, until `self` drops
-            unsafe { std::slice::from_raw_parts(self.view, self.length) }
-        }
-    }
-}
-
-impl Drop for MappedView {
-    fn drop(&mut self) {
-        sys::file_unmap(self.mapping, self.view.cast());
-    }
+    view: Option<MappedFile>,
 }
 
 /// The archive file as an `FSFile` for the tables' readers and writers.
@@ -255,7 +221,7 @@ impl EeFsArchiveObj {
     }
 
     fn view_bytes(&self) -> &[u8] {
-        self.view.as_ref().map_or(&[], MappedView::bytes)
+        self.view.as_ref().map_or(&[], MappedFile::bytes)
     }
 
     /// `operator=`: closed, then the other archive's file name (not its contents).
@@ -304,12 +270,15 @@ impl EeFsArchiveObj {
             result = table.read_tags(&mut SpecFile(archive_file));
         }
         if result == status::OK {
+            // GetLength, then PlatFileMap of the whole file
             let mut length: u32 = 0;
             self.archive_file.0.get_length(&mut length);
-            self.view = MappedView::map(&self.archive_file.0, length);
-            if self.view.is_none() {
-                record_native();
-                result = code::NATIVE_ERROR;
+            match self.archive_file.0.map() {
+                Ok(view) => self.view = Some(view),
+                Err(e) => {
+                    record_native(&e);
+                    result = code::NATIVE_ERROR;
+                }
             }
         }
         if result != status::OK {
