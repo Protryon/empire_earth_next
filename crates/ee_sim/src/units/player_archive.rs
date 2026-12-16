@@ -395,7 +395,7 @@ impl UnitArchive for PlayerFile<'_> {
         });
         unit_calls::game::repair_pointers(self.owner, unit, self.file.major, self.file.minor);
         unit_calls::game::clear(self.owner, unit);
-        unit_calls::shims::dereference(unit as usize);
+        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
         result
     }
     fn unit_kind(&self) -> (u32, bool, bool) {

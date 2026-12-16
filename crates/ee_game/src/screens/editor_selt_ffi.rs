@@ -158,13 +158,15 @@ fn statement(
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(op, p, a).or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer)).unwrap_or(0),
+        _ => world(owner, op, p, a)
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
+            .unwrap_or(0),
     }
 }
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
+fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
@@ -231,7 +233,12 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_RELEASE_PENDING => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_units::release_pending_units(player as u64);
+            ee_sim::units::player_units::release_pending_units(
+                owner
+                    .or_else(|| super::editor_form_ffi::editor_owner(0))
+                    .or_else(|| super::ui_objects::ui().map(|ui| ui.owner))?,
+                player as u64,
+            );
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();

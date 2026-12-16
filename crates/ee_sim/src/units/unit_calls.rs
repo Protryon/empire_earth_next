@@ -178,22 +178,4 @@ pub mod shims {
     pub fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, unit: usize, first: u32, second: u32) {
         game::repair_pointers(owner, unit as u64, first, second)
     }
-
-    fn ref_op(unit: usize, add: bool) {
-        if add {
-            crate::units::cu_fwd_view::add_unit_ref(unit as u64);
-        } else {
-            crate::units::cu_fwd_view::release_unit_ref(unit as u64);
-        }
-    }
-
-    /// `unit->Reference()`
-    pub fn reference(unit: usize) {
-        ref_op(unit, true)
-    }
-
-    /// `unit->Dereference()`
-    pub fn dereference(unit: usize) {
-        ref_op(unit, false)
-    }
 }

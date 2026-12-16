@@ -661,7 +661,7 @@ pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNIT_STRANDED);
     s.u(unit);
-    crate::units::unit_calls::shims::reference(unit as usize);
+    crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
     let id = cp.read_unit(unit, |_, u| u.id()).unwrap_or(0xffff_ffff);
     cp.edit_fields(|f| f.lists_mut().kill.push(id));
 }
@@ -1328,7 +1328,7 @@ impl Update {
             let unit = resolve(i);
             crate::units::unit_calls::game::kill_for(Some(scripts.owner), unit, true, false, false);
             let unit = resolve(i);
-            crate::units::unit_calls::shims::dereference(unit as usize);
+            crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
         }
         if profiled {
             // A debug handler may observe the schedule. Keep its old cursor

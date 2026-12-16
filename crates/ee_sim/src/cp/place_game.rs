@@ -293,10 +293,10 @@ impl PlaceHost for Game<'_> {
         });
     }
     fn unit_reference(&mut self, unit: u64) {
-        crate::units::unit_calls::shims::reference(unit as usize);
+        crate::units::cu_fwd_view::add_unit_ref_in(self.owner, unit);
     }
     fn unit_dereference(&mut self, unit: u64) {
-        crate::units::unit_calls::shims::dereference(unit as usize);
+        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
     }
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
@@ -787,7 +787,7 @@ impl PlayerHost for Game<'_> {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
-        crate::units::unit_calls::game::kill(unit, true, false, false);
+        crate::units::unit_calls::game::kill_for(Some(self.owner), unit, true, false, false);
     }
     fn is_transport(&mut self, unit: u64) -> bool {
         self.read_unit(unit, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_transport()))

@@ -195,8 +195,8 @@ mod rts {
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
-    pub fn release_pending(pl: P) {
-        ee_sim::units::player_units::release_pending_units(pl as u64);
+    pub fn release_pending(owner: &crate::sim_world::WorldCell, pl: P) {
+        ee_sim::units::player_units::release_pending_units(owner, pl as u64);
     }
 }
 
@@ -215,7 +215,7 @@ mod rts {
     pub fn remove_killed(_: P) {
         panic!("no host in the tests")
     }
-    pub fn release_pending(_: P) {
+    pub fn release_pending(_: &crate::sim_world::WorldCell, _: P) {
         panic!("no host in the tests")
     }
 }
@@ -513,7 +513,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
     owner.update(std::panic::Location::caller(), |world| pending.queue_in(world, m as u64, false));
-    rts_release_pending(new);
+    rts_release_pending(owner, new);
     super::app_direct_ops::tech_apply_saved(tech);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
         load_foundations(new);
@@ -1066,7 +1066,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             owner.update(std::panic::Location::caller(), |world| ee_sim::units::placement::queue_in(world, unit, 0));
         }
         if sf(st).mIsLoadedGame {
-            rts_release_pending(pl);
+            rts_release_pending(owner, pl);
         } else {
             super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         }

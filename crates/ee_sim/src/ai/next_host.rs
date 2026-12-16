@@ -158,13 +158,13 @@ pub(super) fn danger_erase(owner: &dyn crate::world::game_hooks::GameWorld, me: 
 
 fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reference: bool, set_goal: impl FnOnce()) {
     if reference {
-        crate::units::unit_calls::shims::reference(unit as usize);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
     }
     pw::clear_goals(unit);
     set_goal();
     pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE);
     if reference {
-        crate::units::unit_calls::shims::dereference(unit as usize);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
 }
 
