@@ -1828,27 +1828,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    if !case_ops::clear_selection(g.world_owner(), &g.me) {
-        return;
-    }
-    let n = s.with(|st| st.ids2.len());
-    for k in 0..n {
-        let c = s.read(|world, st| g.own_in(world, st, st.ids2[k]));
-        if let Some(c) = c {
-            // Re-read the group each time. Group updates can call back into the game.
-            let group = g.me.player().objects.mActiveGroup.cast();
-            crate::units::group_obj::add(
-                &mut crate::units::group_host::GameGroups::for_owner(g.world_owner()),
-                group,
-                c.handle(),
-            );
-            if take_them {
-                take(s, &c);
-            }
-        }
-    }
-    let m = *m;
-    case_ops::exec(g, &m);
+    case_ops::exec(g, s, m, Some(CommandSelection::new(s.key, take_them)));
 }
 
 /// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
@@ -2423,7 +2403,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }
-    case_ops::exec(&g, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]));
+    case_ops::exec(&g, s, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]), None);
     trace_cmd(&g, s, "replant", OK, 1, id, 0);
     result(l, OK, 1, 0)
 }
