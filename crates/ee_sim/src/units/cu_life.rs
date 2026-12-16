@@ -330,11 +330,13 @@ impl CopyPair<'_> {
 
 #[cfg(not(test))]
 fn copy_records<H: CuHost + ?Sized, R>(
-    _: &mut H,
+    host: &mut H,
     [unit, source]: [u64; 2],
     edit: impl FnOnce(&mut CopyPair<'_>) -> R,
 ) -> R {
-    super::step::UnitStep::live(unit, |destination| edit(&mut CopyPair { destination, source }))
+    super::step::UnitStep::for_owner(host.world_owner(), unit, |destination| {
+        edit(&mut CopyPair { destination, source })
+    })
 }
 
 /// Preserve the individual statements in the test recorder.
@@ -557,14 +559,17 @@ impl PendingModelRelease {
     /// A model or verification callback can retire the original generation.
     /// Only continue destruction if its node was actually released.
     #[cfg(not(test))]
-    pub(super) fn free(self, unit: u64, last: bool) -> bool {
+    pub(super) fn free(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, last: bool) -> bool {
         use super::{eu_more, step::UnitStep};
         let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
-        match UnitStep::live(unit, |step| self.finish_free_node(step, cleared, last)) {
+        match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
             Ok(released) => released,
             Err(id) => {
-                eu_more::verify_release(&mut eu_more::game::Game, unit, id);
-                !last || UnitStep::live(unit, |step| step.key == Some(id) && step.world.units_mut().set_holders(id, 0))
+                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id);
+                !last
+                    || UnitStep::for_owner(owner, unit, |step| {
+                        step.key == Some(id) && step.world.units_mut().set_holders(id, 0)
+                    })
             }
         }
     }
@@ -725,7 +730,8 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
     }
     #[cfg(not(test))]
     {
-        super::step::UnitStep::live(unit, PendingModelRelease::free_parts).free(unit, false);
+        let owner = _h.world_owner();
+        super::step::UnitStep::for_owner(owner, unit, PendingModelRelease::free_parts).free(owner, unit, false);
     }
 }
 
@@ -742,18 +748,16 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         AnimationModel { handle: new },
     );
     #[cfg(not(test))]
-    let (state, frame, old, new) = super::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| {
-            let record = world.units().get_by_handle(handle);
-            let model = |handle| AnimationModel { handle, assets: world.shared.clone() };
-            (
-                record.map_or(0, |u| i64::from(u.complex.mAnimation)),
-                record.map_or(0, |u| u.physical_model.frame),
-                model(old),
-                model(new),
-            )
-        })
-        .expect("graphic swap requires a live simulation");
+    let (state, frame, old, new) = s.h.world_owner().inspect(|world| {
+        let record = world.units().get_by_handle(unit);
+        let model = |handle| AnimationModel { handle, assets: world.shared.clone() };
+        (
+            record.map_or(0, |u| i64::from(u.complex.mAnimation)),
+            record.map_or(0, |u| u.physical_model.frame),
+            model(old),
+            model(new),
+        )
+    });
     let old_start = s.h.graphic_start_frame(&old, state);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state) as f32;
@@ -777,7 +781,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
     #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             u.complex.mNextFrame = frame as i32;
         }
@@ -792,7 +796,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         s.h.update_life(unit, change);
     }
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             for change in changes {
                 change.apply(&mut u.complex);
