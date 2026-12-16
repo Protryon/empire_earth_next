@@ -183,7 +183,7 @@ impl EeDx7Rasterizer {
     }
 
     fn device_of(&self, screen: u32) -> H {
-        self.screens[screen as usize].mDevice
+        self.screens[screen as usize].device
     }
 
     // ---- activation -------------------------------------------------------------------------------------------------
@@ -199,7 +199,7 @@ impl EeDx7Rasterizer {
 
     /// `AddValidScreen`: a fresh DX7 record, then the base's.
     fn add_valid_screen(&mut self, screen: H) {
-        self.screens.push(ScreenState { mScreen: screen, ..Default::default() });
+        self.screens.push(ScreenState { screen, ..Default::default() });
         // SAFETY: `self.base` is live
         unsafe { (*self.base).add_screen(screen) };
     }
@@ -227,7 +227,7 @@ impl EeDx7Rasterizer {
         let state = &mut self.screens[screen as usize];
         // SAFETY: the screen and the surface are the activation's own, live through it
         let (target, dd, (width, height)) = unsafe {
-            (objects::surface_gx(secondary), objects::screen_direct_draw(state.mScreen), objects::surface_size(secondary))
+            (objects::surface_gx(secondary), objects::screen_direct_draw(state.screen), objects::surface_size(secondary))
         };
         raster::activate_the_screen(&mut RawGx, &mut RawHost, state, dd, target, width, height, flavor)
     }
@@ -253,19 +253,19 @@ impl EeDx7Rasterizer {
     /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
     pub fn deactivate(&mut self) {
         for state in &mut self.screens {
-            if !state.mDevice.is_null() {
+            if !state.device.is_null() {
                 // the device's lights (`RemoveAllLights`): the renderer's scene lights
                 crate::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
-                RawGx.device_release(state.mDevice);
-                state.mDevice = NULL;
+                RawGx.device_release(state.device);
+                state.device = NULL;
             }
-            if !state.mDirect3D.is_null() {
-                RawGx.dd_release(state.mDirect3D);
-                state.mDirect3D = NULL;
+            if !state.direct3d.is_null() {
+                RawGx.dd_release(state.direct3d);
+                state.direct3d = NULL;
             }
-            if !state.mScreen.is_null() {
+            if !state.screen.is_null() {
                 // SAFETY: the screen this rasterizer made (`screen_new`), deleted once
-                unsafe { objects::screen_delete(state.mScreen) };
+                unsafe { objects::screen_delete(state.screen) };
             }
         }
         self.screens.clear();
@@ -299,7 +299,7 @@ impl EeDx7Rasterizer {
     /// `GetTotalVideoMemory`: the bytes, or the error when the card's memory cannot be read.
     pub fn total_video_memory(&self, screen: u32) -> Result<u32, i32> {
         // SAFETY: the screen's record names its live screen
-        let dd = unsafe { objects::screen_direct_draw(self.screens[screen as usize].mScreen) };
+        let dd = unsafe { objects::screen_direct_draw(self.screens[screen as usize].screen) };
         match raster::video_memory(&mut RawGx, dd) {
             (K_OK, total, _) => Ok(total),
             (error, _, _) => Err(error),
@@ -308,7 +308,7 @@ impl EeDx7Rasterizer {
 
     /// `GetCanModulateTextureAlpha`.
     pub fn can_modulate_texture_alpha(&self, screen: u32) -> bool {
-        self.screens[screen as usize].mCanModulateTextureAlpha
+        self.screens[screen as usize].can_modulate_texture_alpha
     }
 
     // ---- target, viewport ------------------------------------------------------------------------------------------

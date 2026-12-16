@@ -27,25 +27,24 @@ pub struct Viewport {
 
 /// `DX7RScreenState`: what the activation, the clears, the target and the presentation still read.
 #[derive(Clone, Copy)]
-#[allow(non_snake_case)]
 pub struct ScreenState {
-    pub mViewport: Viewport,
-    pub mDirect3D: *mut c_void,
-    pub mDevice: *mut c_void,
-    pub mScreen: *mut c_void,
-    pub mCanModulateTextureAlpha: bool,
-    pub mDirtyRectangleSupport: bool,
+    pub viewport: Viewport,
+    pub direct3d: *mut c_void,
+    pub device: *mut c_void,
+    pub screen: *mut c_void,
+    pub can_modulate_texture_alpha: bool,
+    pub dirty_rectangle_support: bool,
 }
 
 impl Default for ScreenState {
     fn default() -> Self {
         Self {
-            mViewport: Viewport::default(),
-            mDirect3D: core::ptr::null_mut(),
-            mDevice: core::ptr::null_mut(),
-            mScreen: core::ptr::null_mut(),
-            mCanModulateTextureAlpha: false,
-            mDirtyRectangleSupport: false,
+            viewport: Viewport::default(),
+            direct3d: core::ptr::null_mut(),
+            device: core::ptr::null_mut(),
+            screen: core::ptr::null_mut(),
+            can_modulate_texture_alpha: false,
+            dirty_rectangle_support: false,
         }
     }
 }

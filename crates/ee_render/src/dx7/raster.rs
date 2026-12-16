@@ -59,27 +59,27 @@ pub fn activate_the_screen<G: Gx>(
         let (create_error, device) = gx.dd_create_device(direct3d, iid, target);
         error = create_error;
         if error == GX_OK {
-            state.mDirect3D = direct3d;
-            state.mDevice = device;
-            state.mViewport.dwX = 0;
-            state.mViewport.dwY = 0;
-            state.mViewport.dwWidth = width as u32;
-            state.mViewport.dwHeight = height as u32;
-            state.mViewport.dvMinZ = 0.0;
-            state.mViewport.dvMaxZ = 1.0;
-            gx.device_set_viewport(device, &state.mViewport);
+            state.direct3d = direct3d;
+            state.device = device;
+            state.viewport.dwX = 0;
+            state.viewport.dwY = 0;
+            state.viewport.dwWidth = width as u32;
+            state.viewport.dwHeight = height as u32;
+            state.viewport.dvMinZ = 0.0;
+            state.viewport.dvMaxZ = 1.0;
+            gx.device_set_viewport(device, &state.viewport);
             match flavor {
                 Flavor::Hal => {
                     let (_, identifier) = gx.dd_get_device_identifier(dd);
                     // the C++ read GetTotalVideoMemory's out-parameter uninitialised when the query failed
                     let (_, total, _) = video_memory(gx, dd);
                     let upper: Vec<u8> = identifier.description.to_ascii_uppercase();
-                    state.mCanModulateTextureAlpha =
+                    state.can_modulate_texture_alpha =
                         !contains(&upper, b"RAGE") || !contains(&upper, b"PRO") || total > 0x80_0000;
-                    state.mDirtyRectangleSupport = !((identifier.vendor == 0x1002 && identifier.device == 0x5046)
+                    state.dirty_rectangle_support = !((identifier.vendor == 0x1002 && identifier.device == 0x5046)
                         || (identifier.vendor == 0x121a && identifier.device == 9));
                 }
-                Flavor::Tnl => state.mCanModulateTextureAlpha = true,
+                Flavor::Tnl => state.can_modulate_texture_alpha = true,
             }
             return K_OK;
         }
@@ -240,22 +240,22 @@ pub fn view_and_projection(v: &crate::ge::viewport::GeViewport, mode: u32) -> (G
 
 /// `DX7Rasterizer::SetRenderTarget` after the reference counting: the device target and the viewport size.
 pub fn set_render_target<G: Gx>(gx: &mut G, state: &mut ScreenState, target: H, width: u32, height: u32) {
-    gx.device_set_render_target(state.mDevice, target);
-    state.mViewport.dwWidth = width as u32;
-    state.mViewport.dwHeight = height as u32;
-    gx.device_set_viewport(state.mDevice, &state.mViewport);
+    gx.device_set_render_target(state.device, target);
+    state.viewport.dwWidth = width as u32;
+    state.viewport.dwHeight = height as u32;
+    gx.device_set_viewport(state.device, &state.viewport);
 }
 
 /// `DX7Rasterizer::SetViewport` after the base class: `rect` is (left, top, right, bottom); `near`, `far` the depth range.
 pub fn set_viewport<G: Gx>(gx: &mut G, state: &mut ScreenState, rect: [f32; 4], near: f32, far: f32) {
     let r = round_rect(rect);
-    state.mViewport.dwX = um_floor_unsigned(r[0]) as u32;
-    state.mViewport.dwY = um_floor_unsigned(r[1]) as u32;
-    state.mViewport.dwWidth = um_floor_unsigned(r[2] - r[0]) as u32;
-    state.mViewport.dwHeight = um_floor_unsigned(r[3] - r[1]) as u32;
-    state.mViewport.dvMinZ = near;
-    state.mViewport.dvMaxZ = far;
-    gx.device_set_viewport(state.mDevice, &state.mViewport);
+    state.viewport.dwX = um_floor_unsigned(r[0]) as u32;
+    state.viewport.dwY = um_floor_unsigned(r[1]) as u32;
+    state.viewport.dwWidth = um_floor_unsigned(r[2] - r[0]) as u32;
+    state.viewport.dwHeight = um_floor_unsigned(r[3] - r[1]) as u32;
+    state.viewport.dvMinZ = near;
+    state.viewport.dvMaxZ = far;
+    gx.device_set_viewport(state.device, &state.viewport);
 }
 
 /// The statistics `ShowScene` keeps (`GERScreenState`): frames, polys, texture changes and the rates.
@@ -576,7 +576,7 @@ mod tests {
     use std::rc::Rc;
 
     fn fresh_state(dd: H) -> ScreenState {
-        ScreenState { mScreen: dd, ..Default::default() }
+        ScreenState { screen: dd, ..Default::default() }
     }
 
     const DD: H = 100 as H;
@@ -600,9 +600,9 @@ mod tests {
              dd_create_device 100 3 5\n\
              device_set_viewport 9 0 0 640 480 00000000 3f800000"
         );
-        assert_eq!(state.mDevice as usize, 9);
-        assert_eq!(state.mDirect3D as usize, 100);
-        assert!(state.mCanModulateTextureAlpha);
+        assert_eq!(state.device as usize, 9);
+        assert_eq!(state.direct3d as usize, 100);
+        assert!(state.can_modulate_texture_alpha);
     }
 
     #[test]
@@ -649,8 +649,8 @@ mod tests {
             assert!(trace.contains("dd_get_available_vid_mem 100 4000"));
             // the total here (0x1000000) exceeds the 8 MB limit, so modulation is always possible with this recorder
             let _ = can_modulate;
-            assert!(state.mCanModulateTextureAlpha, "{}", String::from_utf8_lossy(name));
-            assert_eq!(state.mDirtyRectangleSupport, *dirty, "{}", String::from_utf8_lossy(name));
+            assert!(state.can_modulate_texture_alpha, "{}", String::from_utf8_lossy(name));
+            assert_eq!(state.dirty_rectangle_support, *dirty, "{}", String::from_utf8_lossy(name));
         }
     }
 
@@ -730,13 +730,13 @@ mod tests {
                 if let Some(rest) = extra.strip_prefix("hal mod=") {
                     let mut parts = rest.split(" dirty=");
                     assert_eq!(
-                        state.mCanModulateTextureAlpha as i32,
+                        state.can_modulate_texture_alpha as i32,
                         parts.next().unwrap().parse::<i32>().unwrap(),
                         "{}",
                         section.name
                     );
                     assert_eq!(
-                        state.mDirtyRectangleSupport as i32,
+                        state.dirty_rectangle_support as i32,
                         parts.next().unwrap().parse::<i32>().unwrap(),
                         "{}",
                         section.name
@@ -745,9 +745,9 @@ mod tests {
                 if let Some(rest) = extra.strip_prefix("state ") {
                     let map: std::collections::HashMap<&str, &str> =
                         rest.split(' ').map(|kv| kv.split_once('=').unwrap()).collect();
-                    assert_eq!(state.mDevice as usize, map["dev"].parse::<usize>().unwrap());
-                    assert_eq!(state.mDirect3D as usize, map["d3d"].parse::<usize>().unwrap());
-                    assert_eq!(state.mCanModulateTextureAlpha as i32, map["mod"].parse::<i32>().unwrap());
+                    assert_eq!(state.device as usize, map["dev"].parse::<usize>().unwrap());
+                    assert_eq!(state.direct3d as usize, map["d3d"].parse::<usize>().unwrap());
+                    assert_eq!(state.can_modulate_texture_alpha as i32, map["mod"].parse::<i32>().unwrap());
                 }
             }
             run += 1;
@@ -769,7 +769,7 @@ mod tests {
 
     fn run_rest(name: &str, b: &mut Bench, gx: &mut Recorder, h: &mut RecHost) -> Option<i32> {
         let st = &mut b.state;
-        let d = st.mDevice;
+        let d = st.device;
         Some(match name {
             "begin_scene_new_target_retry" => {
                 gx.queue("begin_scene", &[WS as i32, 0]);
@@ -891,9 +891,9 @@ mod tests {
     fn matches_cpp_golden_scene_clear_target_show() {
         let sections = golden_sections(include_str!("golden_raster.txt"));
         let mut state = fresh_state(DD);
-        state.mDirect3D = 100 as H;
-        state.mDevice = 9 as H;
-        state.mViewport =
+        state.direct3d = 100 as H;
+        state.device = 9 as H;
+        state.viewport =
             crate::dx7::state::Viewport { dwX: 0, dwY: 0, dwWidth: 640, dwHeight: 480, dvMinZ: 0.0, dvMaxZ: 1.0 };
         let mut bench = Bench { state, target_width: 640, target_height: 480, stats: FrameStats::default() };
         let mut run = 0;
@@ -905,7 +905,7 @@ mod tests {
             assert_eq!(result, section.result, "result of {}", section.name);
             for extra in &section.extra {
                 if extra.starts_with("vp ") {
-                    let v = &bench.state.mViewport;
+                    let v = &bench.state.viewport;
                     let want = format!(
                         "vp {} {} {} {} {:08x} {:08x}",
                         v.dwX,
