@@ -215,40 +215,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn passer_near(&mut self, unit: u64, class: u64) -> bool {
         crate::units::ucn_noted::ee_units_ucn_gate_near(self.owner, class, unit, true)
     }
-    fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit_and_class_in(self.owner, unit, |world, airport, class| {
-            let id = atc::controller(world, airport, i64::from(class?.fields.mAirTrafficType))?;
-            Some(world.atcs().get(id).expect("live AtcId").queue_length(unit))
-        })
-        .flatten()
-        .unwrap_or_default()
-    }
-    fn exiting_id(&mut self, unit: u64) -> Option<u32> {
-        let id = rec::with_unit_in(self.owner, unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
-        (id != -1).then_some(id as u32)
-    }
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-        crate::units::cu_world::find_passenger(
-            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            i64::from(id),
-        )
-    }
-    fn clearance(&mut self, cargo: u64) -> bool {
-        rec::with_unit_in(self.owner, cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
-    }
-    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64 {
-        self.owner.update(|w| {
-            UnitEdit::ExitingUnit(-1).apply_in(w, unit);
-            let target = crate::units::player_units::UnitQuery::WorldId(id).resolve(w).unwrap_or_default();
-            rec::complex_handle_in(w, target)
-        })
-    }
-    fn remove_plane(&mut self, unit: u64, plane: u64) {
-        if let Some(c) = traffic_for(self.owner, unit, None) {
-            atc::host_remove_plane(self.owner, c, p(unit), p(plane));
-        }
-    }
 }
 
 impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {

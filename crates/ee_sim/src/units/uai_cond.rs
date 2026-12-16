@@ -251,13 +251,6 @@ pub trait UaiHost {
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
     fn enemies_near(&mut self, unit: u64, class: u64) -> bool;
     fn passer_near(&mut self, unit: u64, class: u64) -> bool;
-    fn traffic_queue_length(&mut self, unit: u64) -> u32;
-    fn exiting_id(&mut self, unit: u64) -> Option<u32>;
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64;
-    fn clearance(&mut self, cargo: u64) -> bool;
-    /// Clear the stale passenger ID and resolve the plane before traffic callbacks.
-    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64;
-    fn remove_plane(&mut self, unit: u64, plane: u64);
     /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
     fn uai_location(&mut self, unit: u64) -> [f32; 3];
 }
@@ -320,23 +313,61 @@ impl Motion {
     }
 }
 
-/// A vanished exiting plane is dropped when checking its clearance.
-pub(super) fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, clearance: bool) -> bool {
-    if !clearance {
-        return h.traffic_queue_length(unit) == 0 || h.exiting_id(unit).is_none();
+/// Resolve the queue, exiting passenger and traffic controller from the same
+/// airport. Removing a stale plane can release holders and must run afterwards.
+#[derive(Debug, PartialEq)]
+enum Departure {
+    Ready(bool),
+    Remove { controller: crate::ids::AtcId, plane: u64 },
+}
+
+impl super::step::UnitStep<'_> {
+    fn departure(self, clearance: bool) -> Departure {
+        use super::{atc, cu_records::passenger, eu_more::record::UnitEdit, player_units::UnitQuery, rec};
+        let world = self.world;
+        let unit = self.handle;
+        let Some((airport, class)) = rec::unit_and_class_in(world, unit) else {
+            return Departure::Ready(!clearance);
+        };
+        let exiting = airport.complex.mExitingUnitID;
+        if !clearance {
+            let queued = class
+                .and_then(|c| atc::controller(world, airport, i64::from(c.fields.mAirTrafficType)))
+                .is_some_and(|id| world.atcs().get(id).expect("live AtcId").queue_length(unit) != 0);
+            return Departure::Ready(!queued || exiting == -1);
+        }
+        if exiting == -1 {
+            return Departure::Ready(false);
+        }
+        let id = exiting as u32;
+        let cargo = passenger(world.units(), airport, i64::from(id)).map_or(0, |(_, h)| h);
+        if cargo != 0 {
+            return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.mIsClearanceGranted));
+        }
+        UnitEdit::ExitingUnit(-1).apply_in(world, unit);
+        let target = UnitQuery::WorldId(id).resolve(world).unwrap_or_default();
+        let plane = rec::complex_handle_in(world, target);
+        if plane != 0 {
+            if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {
+                if let Some(controller) = atc::controller(world, airport, i64::from(class.fields.mAirTrafficType)) {
+                    return Departure::Remove { controller, plane };
+                }
+            }
+        }
+        Departure::Ready(false)
     }
-    let Some(id) = h.exiting_id(unit) else {
-        return false;
-    };
-    let cargo = h.find_passenger(unit, id);
-    if cargo != 0 {
-        return h.clearance(cargo);
+}
+
+#[cfg(not(test))]
+pub(super) fn launch(h: &mut super::cls_host::ClsGame<'_>, unit: u64, clearance: bool) -> bool {
+    use super::cu_fwd_view::p;
+    match super::step::UnitStep::for_owner(h.owner, unit, |step| step.departure(clearance)) {
+        Departure::Ready(ready) => ready,
+        Departure::Remove { controller, plane } => {
+            super::atc::host_remove_plane(h.owner, controller, p(unit), p(plane));
+            false
+        }
     }
-    let plane = h.clear_exiting(unit, id);
-    if plane != 0 {
-        h.remove_plane(unit, plane);
-    }
-    false
 }
 
 pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, [f32; 3]) {
