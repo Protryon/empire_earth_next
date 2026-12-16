@@ -168,7 +168,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
     let me = g.me_ptr;
     let (x, y) = rts_xy(u);
     let mut from_town = -1;
-    if let Some((tx, ty)) = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE) {
+    if let Some((tx, ty)) = g.town_tile() {
         if x != NO_TILE {
             from_town = tiles(x, y, tx, ty);
         }
@@ -256,7 +256,7 @@ pub(crate) fn ee_ai_trace_unit_lost(owner: &dyn crate::world::game_hooks::GameWo
                 Some(k) if k.player().is_some_and(|p| p.id() != 0) => 0,
                 Some(_) => 1,
             };
-            let near = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE).map(|(tx, ty)| {
+            let near = g.town_tile().map(|(tx, ty)| {
                 let (x, y) = xy(&u);
                 let (dx, dy) = (x.wrapping_sub(tx), y.wrapping_sub(ty));
                 let sq = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
@@ -485,9 +485,10 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
         );
         // the resource units the player's resource centres hold, by resource
         let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let centres = rc_count(g.world_owner(), me);
-        for k in 0..centres {
-            for u in rc(g.world_owner(), me, k).2.iter().filter_map(|&h| g.unit(h)) {
+        let centers = g.centers();
+        let centres = centers.len();
+        for center in centers {
+            for u in center.units.into_iter().filter_map(|h| g.unit(h)) {
                 let r = u.resource_type() as usize;
                 if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
                     sites[r] += 1;
@@ -705,14 +706,14 @@ pub(super) fn tick_in(
 
 /// Per-player checksum inputs for EE-SIM's state dump.
 pub fn out_of_synch_dump(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
-    let mut text = next_host::areas_line(owner);
     owner.inspect(|world| {
+        let mut text = next_host::areas_line(world);
         if let Some(view) = WorldView::from_world(world) {
             let players = view.published_players().map(|player| player.handle());
             crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));
         }
-    });
-    text
+        text
+    })
 }
 
 #[cfg(test)]
