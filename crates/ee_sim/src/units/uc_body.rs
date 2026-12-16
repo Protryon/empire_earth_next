@@ -852,7 +852,7 @@ pub trait UcHost {
     fn stray_distance(&mut self) -> f32 {
         #[cfg(not(test))]
         {
-            crate::units::host_fwd::world_float(crate::units::uc_create::WORLD_TILE_STRAY_DISTANCE as u32)
+            self.map_records(crate::units::host_fwd::tile_stray_distance)
         }
         #[cfg(test)]
         {
@@ -2014,7 +2014,7 @@ pub(crate) mod game {
             unit: u64,
             garrison: bool,
         ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
-            let (mut input, trace) = self.records.records(|world| {
+            self.records.records(|world| {
                 let step = crate::units::step::UnitStep::for_tick(world, unit);
                 let world = crate::world::WorldView::from_world(step.world);
                 if world.as_ref().is_some_and(|v| v.in_cinematic()) {
@@ -2022,10 +2022,11 @@ pub(crate) mod game {
                 }
                 let tick_ms = world.map(|v| v.tick_ms() as i32);
                 let trace = FormulaTrace::for_session(&step.world.shared);
-                step.regeneration(garrison, tick_ms).map(|i| (i, trace))
-            })?;
-            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-            Some((input, trace))
+                let interval = step.world.data.rules.combat.regeneration_interval;
+                let mut input = step.regeneration(garrison, tick_ms)?;
+                input.interval = interval;
+                Some((input, trace))
+            })
         }
         fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
             self.records.records(|world| scan.next_in(world, scan.carrier))

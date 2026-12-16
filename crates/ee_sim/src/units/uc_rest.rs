@@ -78,12 +78,8 @@ const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_CLIFF: i32 = 9;
 const TERRAIN_SPACE: i32 = 12;
-/// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
-/// (the world table's rows, ee/EEWorldConstants.h)
-pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
-/// Snapshot geometry while the attacker, target and classes share a world
-/// borrow. Rule and constant lookups happen only after releasing that borrow.
+/// Geometry read alongside the owning session's combat rules and elevation constants.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct ElevationSite {
     category: u32,
@@ -95,6 +91,36 @@ pub struct ElevationSite {
 }
 
 impl ElevationSite {
+    fn input(
+        self,
+        has_target: bool,
+        combat: &ee_data::generated::rules_gen::CombatRules,
+        mut value: impl FnMut(ee_data::world_constants::EEWorldConstant) -> f32,
+    ) -> EeCombatElevationIn {
+        use ee_data::world_constants::EEWorldConstant as W;
+        let (category, own_z) = if combat.elevation_launchers.contains(&(self.category as i32)) {
+            self.launcher
+        } else {
+            (self.category, self.own_z)
+        };
+        if !has_target
+            || !combat.elevation_attackers.contains(&(category as i32))
+            || !combat.elevation_targets.contains(&(self.target_category as i32))
+        {
+            return EeCombatElevationIn::default();
+        }
+        EeCombatElevationIn {
+            applies: 1,
+            own_z,
+            target_z: self.target_z,
+            high_height: value(W::kWorldHighGroundHeight),
+            low_height: value(W::kWorldLowGroundHeight),
+            high_bonus: self.high_bonus,
+            high_factor: value(W::kWorldHighGroundAttackFactor),
+            low_factor: value(W::kWorldLowGroundAttackFactor),
+        }
+    }
+
     fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
@@ -146,15 +172,12 @@ pub trait GatherStorage: UcHost + UcRestRust {
 }
 
 pub trait UcRestRust {
-    fn elevation_site(
+    fn elevation_input(
         &mut self,
         class: crate::units::rec::ClassRef,
         unit: u64,
         target: u64,
-    ) -> (ElevationSite, FormulaTrace);
-    fn elevation_launcher(&mut self, unit: u64, category: u32) -> bool;
-    fn elevation_applies(&mut self, category: u32, target: u32) -> bool;
-    fn elevation_value(&mut self, row: i64) -> f32;
+    ) -> (EeCombatElevationIn, FormulaTrace);
     fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
     fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
@@ -250,22 +273,7 @@ pub fn find_next_resource<H: GatherStorage + ?Sized>(
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let (site, trace) = h.elevation_site(class.into(), unit, target);
-    let (category, own_z) =
-        if h.elevation_launcher(unit, site.category) { site.launcher } else { (site.category, site.own_z) };
-    let mut input = EeCombatElevationIn {
-        applies: i32::from(h.elevation_applies(category, site.target_category) && target != 0),
-        ..Default::default()
-    };
-    if input.applies != 0 {
-        input.own_z = own_z;
-        input.target_z = site.target_z;
-        input.high_height = h.elevation_value(WORLD_ELEVATION_ROWS[0]);
-        input.low_height = h.elevation_value(WORLD_ELEVATION_ROWS[1]);
-        input.high_bonus = site.high_bonus;
-        input.high_factor = h.elevation_value(WORLD_ELEVATION_ROWS[2]);
-        input.low_factor = h.elevation_value(WORLD_ELEVATION_ROWS[3]);
-    }
+    let (input, trace) = h.elevation_input(class.into(), unit, target);
     h.capture_elevation(trace, &input)
 }
 
@@ -807,26 +815,18 @@ pub mod game {
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn elevation_site(
+        fn elevation_input(
             &mut self,
             class: crate::units::rec::ClassRef,
             unit: u64,
             target: u64,
-        ) -> (ElevationSite, FormulaTrace) {
-            self.records.records(|world| {
-                (ElevationSite::read(world, class, unit, target), FormulaTrace::for_session(&world.shared))
+        ) -> (EeCombatElevationIn, FormulaTrace) {
+            self.records.owner.inspect(|world| {
+                let site = ElevationSite::read(world, class, unit, target);
+                let input =
+                    site.input(target != 0, &world.data.rules.combat, |row| world.data.entry(row as u32).mFloatValue);
+                (input, FormulaTrace::for_session(&world.shared))
             })
-        }
-        fn elevation_launcher(&mut self, _: u64, category: u32) -> bool {
-            crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
-        }
-        fn elevation_applies(&mut self, category: u32, target: u32) -> bool {
-            let combat = &crate::tech::civ::rules().combat;
-            combat.elevation_attackers.contains(&(category as i32))
-                && combat.elevation_targets.contains(&(target as i32))
-        }
-        fn elevation_value(&mut self, row: i64) -> f32 {
-            crate::units::host_fwd::world_float(row as u32)
         }
         fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
             trace.elevation(input)

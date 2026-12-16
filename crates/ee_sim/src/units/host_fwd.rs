@@ -47,42 +47,12 @@ pub(crate) fn unit_stats_fields(
     })
 }
 
-/// `player->mTechnologies->mCurrentEpoch`.
-pub(crate) fn unit_epoch(world: &crate::World, unit: u64) -> i32 {
-    let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
-    target
-        .view()
+/// Resolve the tool style against the same session as the unit's technology tree.
+pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
+    let epoch = crate::world::UnitView::from_world_handle(world, unit)
         .and_then(|view| view.player_in(world)?.player().objects.mTechnologies)
-        .map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch as i32)
-}
-
-/// `EEGetRules().Epoch(epoch).mHighTechTools`
-pub(crate) fn epoch_high_tech_tools(epoch: i32) -> bool {
-    let rules = ee_data::ffi::game_rules();
-    if rules.epochs.is_empty() {
-        return false;
-    }
-    let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
-    rules.epochs[idx].high_tech_tools
-}
-
-/// `EESoundObject::Get(EEGetRules().Epoch(epoch).mRemovalSound)` (`thunder == false`)
-/// or `mRemovalThunder` (`thunder == true`).
-pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
-    let rules = ee_data::ffi::game_rules();
-    let id = if rules.epochs.is_empty() {
-        let none = ee_data::rules::epoch_none();
-        if thunder {
-            none.mRemovalThunder
-        } else {
-            none.mRemovalSound
-        }
-    } else {
-        let idx = (epoch.max(0) as usize).min(rules.epochs.len() - 1);
-        let e = &rules.epochs[idx];
-        (if thunder { e.removal_thunder } else { e.removal_sound }) as i32
-    };
-    id as u32
+        .map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+    world.data.rules.epoch(epoch).is_some_and(|media| media.high_tech_tools)
 }
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
@@ -286,16 +256,10 @@ fn restore_cloak(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     }
 }
 
-/// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
-pub(crate) fn world_long(row: u32) -> u32 {
-    ee_data::tables::ee_data_world_entry(row).mLongValue as u32
+pub(super) fn tile_stray_distance(world: &crate::World) -> f32 {
+    world.data.entry(W::kWorldTileStrayDistance as u32).mFloatValue
 }
-fn world_long2(row: u32) -> u32 {
-    ee_data::tables::ee_data_world_entry(row).mLongValue2 as u32
-}
-pub(crate) fn world_float(row: u32) -> f32 {
-    ee_data::tables::ee_data_world_entry(row).mFloatValue
-}
+
 use ee_data::world_constants::EEWorldConstant as W;
 
 use crate::astar::cm_unit::PATH_NON_SPACE;
@@ -906,13 +870,14 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             UnitEdit::Height(height).apply_in(world, unit);
         });
     }
-    fn start_fanaticism(&mut self, unit: u64) {
-        let duration = world_long(W::kWorldFanaticism as u32);
+    fn start_fanaticism(&mut self, unit: u64) -> f32 {
         UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let rule = step.world.data.entry(W::kWorldFanaticism as u32);
             let time = step.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
-            let until = time.wrapping_add(duration);
+            let until = time.wrapping_add(rule.mLongValue as u32);
             UnitEdit::Cloaked(until).apply_in(step.world, unit);
-        });
+            rule.mFloatValue
+        })
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
         use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
@@ -973,10 +938,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
     }
     fn camouflage_timing2(&mut self, _unit: u64) -> u32 {
-        world_long2(W::kWorldCamouflageTiming as u32)
+        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue2)
     }
     fn camouflage_timing(&mut self, _unit: u64) -> u32 {
-        world_long(W::kWorldCamouflageTiming as u32)
+        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue as u32)
     }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)
@@ -998,13 +963,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
-    }
-    fn fanaticism_cost(&mut self, _unit: u64) -> f32 {
-        ee_data::tables::ee_data_world_entry(W::kWorldFanaticism as u32).mFloatValue
-    }
-    fn reload_range(&mut self, _unit: u64) -> (f32, f32) {
-        let row = ee_data::tables::ee_data_world_entry(W::kWorldReloadTimeRandomRange as u32);
-        (row.mFloatValue, row.mFloatValue2)
     }
     fn unload_failed_text(&mut self, unit: u64) -> i32 {
         crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(

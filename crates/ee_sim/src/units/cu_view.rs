@@ -216,17 +216,15 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         Query::InSpace.live_in(self.owner, unit) != 0
     }
     fn stray(&mut self, unit: u64) -> bool {
-        let Some((m, tx, ty, height)) = rec::with_unit_in(self.owner, unit, |u| {
-            (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight)
-        }) else {
-            return false;
-        };
-        let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
-        let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
-        let max = crate::units::host_fwd::world_float(
-            ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
-        );
-        dist > max
+        rec::with_world_unit_in(self.owner, unit, |world, _, u| {
+            let point = ee_base::math::types::Ge3DPoint {
+                x: u.rts.mTileX as f32 + 0.5,
+                y: u.rts.mTileY as f32 + 0.5,
+                z: u.complex.mHeight,
+            };
+            u.physical_model.location.distance_to_point(point) > crate::units::host_fwd::tile_stray_distance(world)
+        })
+        .unwrap_or(false)
     }
     fn motion(&mut self, unit: u64) -> crate::units::uai_cond::Motion {
         rec::with_unit_and_class_in(self.owner, unit, |_, u, cls| crate::units::uai_cond::Motion {

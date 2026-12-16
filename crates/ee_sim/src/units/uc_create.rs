@@ -230,10 +230,6 @@ pub(super) const CATEGORY_BOMB: i64 = 0xb;
 const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: u32 = 5000;
 const ACTION_PREPARE_TO_MOVE: u32 = 8000;
-/// `kWorldTileStrayDistance` (the world table's row)
-#[cfg(not(test))]
-#[cfg(not(test))]
-pub(super) const WORLD_TILE_STRAY_DISTANCE: i64 = 78;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`: the first letter in the low byte
 const TAG_CBLS: u64 = u32::from_le_bytes(*b"CBLS") as u64;

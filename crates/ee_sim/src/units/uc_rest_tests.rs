@@ -20,7 +20,7 @@ pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
     applies: bool,
-    launcher_reads: Vec<u64>,
+    elevation_units: Vec<u64>,
     elevation_rows: Vec<i64>,
     captures: Vec<EeCombatElevationIn>,
     audio: Option<([f32; 3], f32)>,
@@ -108,31 +108,32 @@ impl HealingSearch for Mock {
     }
 }
 impl UcRestRust for Mock {
-    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
+    fn elevation_input(
+        &mut self,
+        class: crate::units::rec::ClassRef,
+        unit: u64,
+        target: u64,
+    ) -> (EeCombatElevationIn, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
-        (
-            ElevationSite {
-                category: self.class_profile(class).category as u32,
-                target_category: 11,
-                launcher: (7, 6.),
-                high_bonus: 1.5,
-                ..Default::default()
-            },
-            Default::default(),
-        )
-    }
-    fn elevation_launcher(&mut self, unit: u64, _: u32) -> bool {
-        if self.rest.applies {
-            self.rest.launcher_reads.push(unit);
-        }
-        self.rest.applies
-    }
-    fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
-        (attacker, target) == (7, 11)
-    }
-    fn elevation_value(&mut self, row: i64) -> f32 {
-        self.rest.elevation_rows.push(row);
-        row as f32
+        let site = ElevationSite {
+            category: self.class_profile(class).category as u32,
+            target_category: 11,
+            launcher: (7, 6.),
+            high_bonus: 1.5,
+            ..Default::default()
+        };
+        let rules = ee_data::generated::rules_gen::CombatRules {
+            elevation_launchers: if self.rest.applies { vec![site.category as i32] } else { vec![] },
+            elevation_attackers: vec![7],
+            elevation_targets: vec![11],
+            ..Default::default()
+        };
+        self.rest.elevation_units.push(unit);
+        let input = site.input(target != 0, &rules, |row| {
+            self.rest.elevation_rows.push(row as i64);
+            row as u32 as f32
+        });
+        (input, Default::default())
     }
     fn capture_elevation(&mut self, _: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
         self.rest.captures.push(*input);
@@ -243,7 +244,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
     let mut h = Mock::default();
     h.rest.applies = true;
     assert_eq!(elevation_factor(&mut h, 1, 2, 3), 1.25);
-    assert_eq!(h.rest.launcher_reads, [2]);
+    assert_eq!(h.rest.elevation_units, [2]);
     assert_eq!(h.rest.elevation_rows, [53, 54, 55, 56]);
     assert_eq!(h.rest.captures[0].own_z, 6.);
     assert_eq!(h.rest.captures[0].high_bonus, 1.5);

@@ -679,8 +679,7 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if s.h.read_record(s.unit, Query::HasCloakTime) != 0 {
         return;
     }
-    s.h.start_fanaticism(unit);
-    let cost = s.h.fanaticism_cost(s.unit);
+    let cost = s.h.start_fanaticism(unit);
     let mut hit_points = ((1.0 - cost) * s.h.read_record(s.unit, Query::HitPoints) as i32 as f32) as i32 as i64;
     if hit_points < 1 {
         hit_points = 1;
@@ -1111,10 +1110,16 @@ struct Reload {
 }
 
 impl Reload {
+    fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
+        use ee_data::world_constants::EEWorldConstant as W;
+        let row = data.entry(W::kWorldReloadTimeRandomRange as u32);
+        (row.mFloatValue, row.mFloatValue2)
+    }
+
     fn prepare(
         step: super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
-        range: impl FnOnce() -> (f32, f32),
+        range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
     ) -> Option<Self> {
         use crate::combat::{store, world::ReloadSource};
         let time = match source {
@@ -1126,7 +1131,8 @@ impl Reload {
                 })?
             }
         };
-        let limits = *step.world.reload_range.get_or_insert_with(range);
+        let data = &step.world.data;
+        let limits = *step.world.reload_range.get_or_insert_with(|| range(data));
         Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
@@ -1145,8 +1151,7 @@ pub(crate) fn refresh_reload_timer(
     source: crate::combat::world::ReloadSource,
 ) {
     let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-    let draw =
-        super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, || game.reload_range(unit)));
+    let draw = super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, Reload::range));
     if let Some(draw) = draw {
         draw.draw(&mut game, unit);
     }
