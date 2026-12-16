@@ -738,7 +738,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         (self.rain_sounds)(self.call, start, rumble)
     }
     fn particle_tick(&mut self, position: &Ge3DPoint) -> EeGfxParticleTick {
-        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, *position)
+        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, *position, self.call.tick)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
         (self.particle_ground)(self.context)

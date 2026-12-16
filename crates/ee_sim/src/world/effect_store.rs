@@ -274,6 +274,141 @@ impl EffectStore {
     }
 }
 
+/// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EffectTick {
+    pub tick_seconds: f32,
+    pub tick_time: f32,
+    /// `(unsigned long)gPhysics->mGameTime`
+    pub game_time_bits: u32,
+    /// The local viewer at this phase of queue construction.
+    pub viewer: i32,
+    /// `gPhysics->mSpeed`
+    pub speed: f32,
+    /// `gWorld.GetGameSpeed()`
+    pub world_speed: f32,
+    /// `gPhysics->mGameTime`, `gPhysics->GetGameClock()`
+    pub game_time: i64,
+    pub game_clock: f32,
+    /// `gPhysics->mGameOver`, `gWorld.mWindDirection`
+    pub game_over: bool,
+    pub wind: ee_base::math::types::Ge3DPoint,
+}
+
+/// Drains the live FIFO, including requests made by either release.
+/// The record stays indexed through the second release. The first
+/// release can still see it in the step list.
+#[derive(Default)]
+pub struct DestroyQueue {
+    unlink: Option<(u32, EffectKey)>,
+    erase: Option<u32>,
+    result: i32,
+}
+
+impl DestroyQueue {
+    pub fn next_release(&mut self, store: &mut EffectStore) -> Option<EffectKey> {
+        if let Some((handle, effect)) = self.unlink.take() {
+            store.unlink(effect);
+            self.erase = Some(handle);
+            return Some(effect);
+        }
+        if let Some(handle) = self.erase.take() {
+            store.erase(handle);
+        }
+        while let Some(handle) = store.take_destroyed() {
+            self.result = if handle == 0 { 9 } else { 3 };
+            if handle != 0 {
+                let effect = store.find(handle);
+                if effect != 0 {
+                    self.unlink = Some((handle, effect));
+                    return Some(effect);
+                }
+            }
+        }
+        None
+    }
+
+    /// Legacy DestroyQueued status for the last dequeued handle.
+    pub fn result(&self) -> i32 {
+        self.result
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EffectAction {
+    UpdateGoals,
+    Release(EffectKey),
+    Step(EffectKey, EffectTick),
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Goals,
+    Drain,
+    Walk(EffectKey),
+    Stepping { effect: EffectKey, next: EffectKey },
+    Finished { effect: EffectKey, handle: u32, next: EffectKey },
+    Release { effect: EffectKey, next: EffectKey },
+}
+
+/// A single physics tick. No arena or effect-store borrow spans an action.
+/// The driver reports the handle of an effect that finished its step.
+/// Newly created effects wait until next tick once the walk has begun.
+pub struct EffectUpdate {
+    tick: EffectTick,
+    phase: Phase,
+    destroy: DestroyQueue,
+}
+
+impl EffectUpdate {
+    pub fn new(tick: EffectTick) -> Self {
+        Self { tick, phase: Phase::Goals, destroy: DestroyQueue::default() }
+    }
+
+    pub fn advance(&mut self, store: &mut EffectStore) -> Option<EffectAction> {
+        let effect = match self.phase {
+            Phase::Goals => {
+                self.phase = Phase::Drain;
+                return Some(EffectAction::UpdateGoals);
+            }
+            Phase::Drain => {
+                if let Some(effect) = self.destroy.next_release(store) {
+                    return Some(EffectAction::Release(effect));
+                }
+                store.head()
+            }
+            Phase::Walk(effect) => effect,
+            Phase::Stepping { .. } => panic!("missing effect step result"),
+            Phase::Finished { effect, handle, next } => {
+                store.erase(handle);
+                store.unlink(effect);
+                self.phase = Phase::Release { effect, next };
+                return Some(EffectAction::Release(effect));
+            }
+            Phase::Release { effect, next } => {
+                self.phase = Phase::Walk(next);
+                return Some(EffectAction::Release(effect));
+            }
+        };
+        if effect == 0 {
+            self.phase = Phase::Walk(0);
+            return None;
+        }
+        self.phase = Phase::Stepping { effect, next: store.next(effect) };
+        Some(EffectAction::Step(effect, self.tick))
+    }
+
+    /// Unlike queued destruction, a finished effect leaves both indexes
+    /// before releasing either reference.
+    pub fn finish_step(&mut self, finished: Option<u32>) {
+        let Phase::Stepping { effect, next } = self.phase else { panic!("unexpected effect step result") };
+        self.phase = match finished {
+            Some(handle) => Phase::Finished { effect, handle, next },
+            None => Phase::Walk(next),
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,6 +507,59 @@ mod tests {
         assert_eq!(loaded.last_handle(), 55);
         assert_eq!(loaded.find(40), 80);
         assert_eq!(loaded.add(81, true, 0), 56);
+    }
+
+    #[test]
+    fn destruction_reentry_observes_the_list_and_index_in_order() {
+        use EffectAction::*;
+        let mut store = EffectStore::new();
+        let first = store.add(11, true, 0);
+        let second = store.add(22, true, 0);
+        let mut update = EffectUpdate::new(EffectTick::default());
+        assert_eq!(update.advance(&mut store), Some(UpdateGoals));
+        store.queue_destroy(first);
+        store.queue_destroy(first);
+        assert_eq!(update.advance(&mut store), Some(Release(11)));
+        assert_eq!(list(&store), [22, 11]);
+        store.queue_destroy(second);
+        assert_eq!(update.advance(&mut store), Some(Release(11)));
+        assert_eq!(list(&store), [22]);
+        assert_eq!(store.find(first), 11);
+        assert_eq!(update.advance(&mut store), Some(Release(22)));
+        assert_eq!(store.find(first), 0);
+        assert_eq!(update.advance(&mut store), Some(Release(22)));
+        assert_eq!(update.advance(&mut store), None);
+        assert_eq!((store.count(), store.destroyed_len()), (0, 0));
+    }
+
+    #[test]
+    fn a_step_can_spawn_and_queue_a_removal_for_the_following_tick() {
+        use EffectAction::*;
+        let mut store = EffectStore::new();
+        let first = store.add(11, true, 0);
+        let tick = EffectTick { tick_time: 62.5, game_clock: 125.0, ..Default::default() };
+        let mut update = EffectUpdate::new(tick);
+        assert_eq!(update.advance(&mut store), Some(UpdateGoals));
+        let second = store.add(22, true, 0);
+        assert_eq!(update.advance(&mut store), Some(Step(22, tick)));
+        store.add(33, true, 0);
+        store.queue_destroy(first);
+        update.finish_step(Some(second));
+        assert_eq!(update.advance(&mut store), Some(Release(22)));
+        assert_eq!(store.find(second), 0);
+        assert_eq!(list(&store), [33, 11]);
+        assert_eq!(update.advance(&mut store), Some(Release(22)));
+        assert_eq!(update.advance(&mut store), Some(Step(11, tick)));
+        update.finish_step(None);
+        assert_eq!(update.advance(&mut store), None);
+        let next = EffectTick { game_clock: 187.5, ..tick };
+        let mut update = EffectUpdate::new(next);
+        assert_eq!(update.advance(&mut store), Some(UpdateGoals));
+        assert_eq!(update.advance(&mut store), Some(Release(11)));
+        assert_eq!(update.advance(&mut store), Some(Release(11)));
+        assert_eq!(update.advance(&mut store), Some(Step(33, next)));
+        update.finish_step(None);
+        assert_eq!(update.advance(&mut store), None);
     }
 
     #[test]
