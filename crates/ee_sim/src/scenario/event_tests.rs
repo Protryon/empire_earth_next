@@ -83,9 +83,6 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> u64 {
         PLAYER
     }
-    fn tree_node(&mut self, _player: u64, _technology: i32) -> Option<TechNodeId> {
-        self.node
-    }
     fn button_class(&mut self, player: u64, _node: TechNodeId) -> Option<ClassMedia> {
         assert_eq!(player, PLAYER);
         Some(ClassMedia {
@@ -93,13 +90,10 @@ impl EventEffects for Fake {
             active: self.upgrade_slot,
         })
     }
-    fn research(&mut self, _player: u64, _technology: i32) -> i32 {
+    fn research(&mut self, _target: TreeTarget<TechNodeId>) -> i32 {
         0
     }
     fn tree_media(&mut self, _player: u64, _media: i32) {}
-    fn media_target(&mut self, _player: u64, _effect: &EeScenarioEvEffect, _id: i32) -> Option<EventMedia> {
-        None
-    }
     fn make_area_effects(&mut self, _unit: u64) {}
     fn sight(&mut self, unit: u64, on: bool) {
         self.sight.push((unit, on))
@@ -129,8 +123,8 @@ impl EventEffects for Fake {
         None
     }
     fn play(&mut self, _sound: NonZeroUsize) {}
-    fn obsolete(&mut self, _player: u64, _technology: i32) {}
-    fn prerequisite(&mut self, _player: u64, _technology: i32, _id: i32) {}
+    fn obsolete(&mut self, _target: TreeTarget<i32>) {}
+    fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         self.queued.push((player, class, technology))
     }
@@ -182,6 +176,28 @@ impl Fake {
     }
 }
 impl EventRoster for Fake {
+    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
+        if e.mUnitClass != -1 {
+            vec![CLASS]
+        } else {
+            self.class_sets.get(&(e.mUnitSet as u32)).cloned().unwrap_or_default()
+        }
+    }
+    fn event_context(&self, player: u64, _index: i32) -> EventContext {
+        EventContext { player: if player == 0 { PLAYER } else { player }, loading: false }
+    }
+    fn tree_node(&self, _player: u64, _technology: i32) -> Option<TechNodeId> {
+        self.node
+    }
+    fn research_target(&self, _player: u64, _technology: i32) -> Option<TreeTarget<TechNodeId>> {
+        None
+    }
+    fn active_target(&self, _player: u64, _technology: i32) -> Option<TreeTarget<i32>> {
+        None
+    }
+    fn media_target(&self, _player: u64, _effect: &EeScenarioEvEffect, _id: i32) -> Option<EventMedia> {
+        None
+    }
     fn unit_number(&self, unit: u64) -> u32 {
         self.unit_number.unwrap_or((unit & 0xff) as u32)
     }
@@ -244,13 +260,6 @@ impl EventEdits for Fake {
 
     fn player_number(&self, _: u64) -> u32 {
         self.player_number
-    }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
-        if e.mUnitClass != -1 {
-            vec![CLASS]
-        } else {
-            self.class_sets.get(&(e.mUnitSet as u32)).cloned().unwrap_or_default()
-        }
     }
     fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>) {
         self.visited_classes.push(class);
@@ -421,6 +430,54 @@ fn a_bad_event_or_effect_runs_nothing() {
 }
 
 #[test]
+fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
+    use crate::scenario::world_views::TestOwner;
+    use crate::tech::nodes::TreeRecords;
+
+    let owner = TestOwner::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let install = |world: &mut crate::World| {
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.new_node(true);
+        let data = store.new_data();
+        store.data_mut(data).unwrap().fields.mID = 0;
+        store.fields_mut(epoch).mData = Some(data);
+        store.fields_mut(epoch).mTree = Some(tree);
+        store.tree_fields_mut(tree).epochs_mut().push(epoch);
+        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+        (tree, epoch)
+    };
+    let (player, first) = owner.update(|world| {
+        world.set_player(slot, Box::new(crate::world::Player::new()));
+        EvTable::from_records(
+            vec![EeScenarioEvent { effects: vec![0, 0], mNumEffects: 2, mID: 0 }],
+            vec![effect(10, 0)],
+        )
+        .install_in(world.tech_mut());
+        (world.player_handle(slot), install(world))
+    });
+    let key = EventKey { event: 0, id: 0 };
+    let mut actor = EventActor { player, player_index: 1, unit: 0, unit_number: -1 };
+    let mut read = |index| {
+        let (count, step) = owner.inspect(|world| actor.read_slot(world, key, index));
+        assert_eq!(count, 2);
+        let EventAction::Research(target) = step.unwrap().action else { panic!("expected research") };
+        let mut walk = target.tree.walk_in(&owner);
+        assert_eq!(walk.node(0), Some(target.technology));
+        (walk.tree().0, target.technology)
+    };
+    assert_eq!(read(0), first);
+    let second = owner.update(|world| {
+        world.tech_mut().remove_tree(first.0);
+        world.tech_mut().remove_node(first.1);
+        install(world)
+    });
+    assert_ne!(first, second);
+    assert_eq!(read(1), second);
+}
+
+#[test]
 fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let mut world = crate::World::new();
     let tree = world.tech_mut().new_tree();
@@ -462,7 +519,6 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
 
 #[test]
 fn only_kind_three_research_resolves_the_original_unit_type() {
-    use crate::units::player::PlayerQuery;
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -910,7 +966,6 @@ fn event_suppression_is_local_to_the_world() {
 
 #[test]
 fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
-    use crate::units::player::PlayerQuery;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let id = crate::ids::ClassId::new(0);
