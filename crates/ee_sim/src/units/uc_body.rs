@@ -20,7 +20,7 @@ const ACTION_ADVANCE: u32 = 10003;
 
 /// Immutable inputs used before the first physics or production callback.
 /// Later statements must re-read any state those callbacks can change.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct UnitTick {
     pub(super) frame: u32,
     pub(super) on_map: bool,
@@ -29,9 +29,38 @@ pub struct UnitTick {
     standing_foundation: bool,
 }
 
+/// Armed buildings skip living disabled units and standing foundations.
+/// Animal and priest ticks instead record health before entering physics.
+#[derive(Clone, Copy)]
+pub enum TickStart {
+    Armed,
+    RememberHealth,
+}
+
+#[derive(Clone, Copy)]
+pub enum Decay {
+    Body,
+    BodyOrResources,
+}
+
 impl super::step::UnitStep<'_> {
-    fn remember_frame(self, class: u64) -> Option<(u32, bool)> {
-        let tick = UnitTick::read_and_remember(self.world.units_mut().get_mut(self.key?)?);
+    fn start_tick(self, class: u64, start: TickStart) -> Option<(u32, bool)> {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
+            // Missing rows previously read frame zero and tile [0, 0].
+            // Only the dispatch class can then rule out physics.
+            let missing = UnitTick { on_map: true, ..Default::default() };
+            return Some((missing.frame, missing.physics(self.world, class)));
+        };
+        let tick = match start {
+            TickStart::Armed => {
+                let tick = UnitTick::read(unit);
+                if tick.skip_armed() {
+                    return None;
+                }
+                tick
+            }
+            TickStart::RememberHealth => UnitTick::read_and_remember(unit),
+        };
         Some((tick.frame, tick.physics(self.world, class)))
     }
 }
@@ -101,12 +130,16 @@ impl UnitTick {
     /// Animals and priests sample the frame before recording health. The
     /// physics test uses the dispatch class even when it differs from the unit's.
     pub(super) fn remember(h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> (u32, bool) {
-        if let Some(start) = h.remember_tick(class, unit) {
-            return start;
+        #[cfg(not(test))]
+        {
+            h.start_tick(class, unit, TickStart::RememberHealth).unwrap_or_default()
         }
-        let frame = h.animation_frame(unit);
-        h.edit_unit(unit, UnitEdit::RememberHitPoints);
-        (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
+        #[cfg(test)]
+        {
+            let frame = h.animation_frame(unit);
+            h.edit_unit(unit, UnitEdit::RememberHitPoints);
+            (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
+        }
     }
 
     pub(super) fn skip_armed(self) -> bool {
@@ -695,20 +728,16 @@ pub trait UcHost {
         #[cfg(test)]
         self.edit_unit(unit, UnitEdit::ModelFrame(frame));
     }
-    /// Arena-backed hosts return the initial fields under a single borrow.
-    fn armed_tick(&mut self, _class: u64, _unit: u64) -> Option<(UnitTick, bool)> {
-        None
-    }
-    /// Save health and return the frame and physics eligibility in one turn.
-    fn remember_tick(&mut self, _class: u64, _unit: u64) -> Option<(u32, bool)> {
-        None
-    }
+    #[cfg(not(test))]
+    fn start_tick(&mut self, class: u64, unit: u64, start: TickStart) -> Option<(u32, bool)>;
 
+    #[cfg(test)]
     fn animation_frame(&mut self, unit: u64) -> u32 {
         self.session_owner()
             .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.frame))
             .unwrap_or_default()
     }
+    #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
         use crate::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
         self.session_owner()
@@ -729,14 +758,27 @@ pub trait UcHost {
         panic!("unexpected advance_orbitals for {unit}")
     }
 
+    /// Read the command after callbacks and advance any decay timer in
+    /// that same generation. Firing and conversion run after release.
     #[cfg(not(test))]
-    fn advance_rot(&mut self, unit: u64) -> i32;
+    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32;
+    #[cfg(test)]
+    fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+        let command = self.unit_command(unit);
+        match command {
+            ACTION_UNIT_ROTTING => {
+                self.advance_rot(unit);
+            }
+            ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => self.decay_resources(unit),
+            _ => {}
+        }
+        command
+    }
+
     #[cfg(test)]
     fn advance_rot(&mut self, unit: u64) -> i32 {
         panic!("unexpected advance_rot for {unit}")
     }
-    #[cfg(not(test))]
-    fn decay_resources(&mut self, unit: u64);
     #[cfg(test)]
     fn decay_resources(&mut self, unit: u64) {
         panic!("unexpected decay_resources for {unit}")
@@ -1132,6 +1174,7 @@ pub trait UcHost {
     fn previous_part(&mut self, unit: u64) -> u64 {
         panic!("unexpected previous_part query for {unit}")
     }
+    #[cfg(test)]
     fn unit_command(&mut self, unit: u64) -> u32 {
         self.map_records(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
     }
@@ -1803,17 +1846,11 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.advance_combat_timers(unit);
     let result = crate::units::uc_anim::animate(h, class, unit);
     refresh_sound(h, class, unit);
-    match h.unit_command(unit) {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
-        }
-        ACTION_RESOURCES_ROTTING => {
-            h.decay_resources(unit);
-        }
-        ACTION_UNIT_ROTTING => {
-            h.advance_rot(unit);
-        }
-        _ => {}
+    if matches!(
+        h.advance_decay(unit, Decay::BodyOrResources),
+        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
+    ) {
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
     }
 }
 
@@ -2076,11 +2113,21 @@ pub(crate) mod game {
         fn advance_orbitals(&mut self, unit: u64) {
             crate::units::uc_rest::update_orbitals(self, unit)
         }
-        fn advance_rot(&mut self, unit: u64) -> i32 {
-            self.records.records(|world| crate::units::ucp_people::game::rotting_time(world, unit))
-        }
-        fn decay_resources(&mut self, unit: u64) {
-            self.records.records(|world| crate::units::ucp_people::game::resources_rotting(world, unit))
+        fn advance_decay(&mut self, unit: u64, policy: Decay) -> u32 {
+            use crate::units::ucp_people::game::{resources_rotting, rotting_time};
+            self.records.records(|world| {
+                let command = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                match command {
+                    ACTION_UNIT_ROTTING => {
+                        rotting_time(world, unit);
+                    }
+                    ACTION_RESOURCES_ROTTING if matches!(policy, Decay::BodyOrResources) => {
+                        resources_rotting(world, unit)
+                    }
+                    _ => {}
+                }
+                command
+            })
         }
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
@@ -2181,14 +2228,8 @@ pub(crate) mod game {
             EditTarget::Direct(unit).edit(&mut self.records, edit);
         }
 
-        fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
-            self.records.records(|world| {
-                let t = UnitTick::read(world.units().get_by_handle(unit)?);
-                Some((t, t.physics(world, class)))
-            })
-        }
-        fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).remember_frame(class))
+        fn start_tick(&mut self, class: u64, unit: u64, start: TickStart) -> Option<(u32, bool)> {
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).start_tick(class, start))
         }
     }
 }

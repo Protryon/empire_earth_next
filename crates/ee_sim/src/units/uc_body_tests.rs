@@ -646,15 +646,21 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     u.physical_model.frame = 6;
     u.unit.mHitPoints = 80;
     let (id, handle) = w.units_mut().insert(u, true);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((6, true)));
+    let u = w.units_mut().get_mut(id).unwrap();
+    assert_ne!(u.complex.mLastHitPoints, 80);
+    u.complex.mIsDisabled = true;
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, true)));
     let u = w.units_mut().get_mut(id).unwrap();
     assert_eq!(u.complex.mLastHitPoints, 80);
     u.rts.mTileX = -10000;
     u.unit.mHitPoints = 70;
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, false)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, false)));
     assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
     w.units_mut().remove(id);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((0, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((0, true)));
 }
 
 #[test]
