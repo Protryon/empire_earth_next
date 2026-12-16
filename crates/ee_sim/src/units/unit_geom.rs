@@ -146,13 +146,6 @@ pub fn position_of_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: im
     geometry_for(owner, unit, |_, source| Some(position(source))).expect("a live unit")
 }
 
-pub(super) fn position_of_for_owner(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: impl Into<UnitKey>,
-) -> [f32; 3] {
-    geometry_for_owner(owner, unit, |_, source| Some(position(source))).expect("a live unit")
-}
-
 pub fn distance_squared_to_unit_of_in(world: &crate::World, complex: u64, other: u64) -> f32 {
     geometry_in(world, complex, |world, source| {
         let target = UnitView::from_world_handle(world, other)?;
