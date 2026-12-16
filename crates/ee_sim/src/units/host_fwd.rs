@@ -48,7 +48,7 @@ pub fn player_class_media(
     unit_type: i32,
     media_op: crate::units::upgrade_media::Request,
 ) {
-    crate::units::upgrade_media::game::player_slot(owner, player, unit_type as u32 as usize, media_op);
+    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op).submit(owner);
 }
 
 use crate::units::upgrade_media::game::unit_class_media;

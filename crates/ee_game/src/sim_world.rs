@@ -616,6 +616,38 @@ impl WorldCell {
         }
     }
 
+    /// Each edit commits and delivers its sounds before the cursor sees
+    /// the next slot. Waits and recursive loader sections never hold the arena.
+    fn apply_upgrade(&self, request: ee_sim::units::upgrade_media::UpgradeRequest) {
+        use ee_sim::units::upgrade_media::Progress;
+        let mut next = Some(request);
+        while let Some(request) = next.take() {
+            let (job, buttons) = self.inspect(Location::caller(), |w| request.prepare(w));
+            next = buttons;
+            let Some(mut job) = job else { continue };
+            let mut pending = job.initial_wait();
+            while let Some(signal) = pending {
+                signal.wait();
+                pending = self.inspect(Location::caller(), |world| job.pending(world));
+            }
+            job.enter();
+            loop {
+                let delivery = self.update(Location::caller(), |world| job.advance(world));
+                match delivery.apply(self, &mut job) {
+                    Progress::Continue => {}
+                    Progress::Join => {
+                        while let Some(signal) = self.inspect(Location::caller(), |world| job.pending(world)) {
+                            signal.wait();
+                        }
+                        job.enter();
+                        break;
+                    }
+                    Progress::Done => break,
+                }
+            }
+        }
+    }
+
     fn dispatch_outputs(&self, batch: PendingOutputs) {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
@@ -662,6 +694,7 @@ impl WorldCell {
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
+                Output::UpgradeMedia(request) => self.apply_upgrade(request),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
                 }
@@ -787,6 +820,37 @@ mod tests {
             let prev = self.0;
             TEST_ENFORCE_OVERRIDE.with(|c| c.set(prev));
         }
+    }
+
+    #[test]
+    fn connected_and_standalone_media_keep_identical_upgrade_state() {
+        use ee_sim::units::upgrade_media::{game, Request};
+        use ee_sim::world::game_hooks::{GameWorld, WorldStore};
+        fn exercise(owner: &dyn GameWorld) -> Vec<(i32, i32)> {
+            let handle = owner.update(|w| w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None)));
+            let mut results = Vec::new();
+            for request in [
+                Request::Load(0),
+                Request::LoadButtons,
+                Request::Load(0),
+                Request::Unload,
+                Request::UnloadButtons,
+                Request::Unload,
+            ] {
+                game::player_media(owner, handle, 0, request);
+                results.push(owner.inspect(|w| {
+                    let u = w.upgrade(handle).unwrap();
+                    (u.fields.mMediaCount, u.fields.mButtonLoadCount)
+                }));
+            }
+            game::destroy_upgrade(owner, handle);
+            assert!(owner.inspect(|w| w.upgrade(handle).is_none()));
+            results
+        }
+        let cell = WorldCell::isolated();
+        let actual = cell.defer_outputs(|| exercise(&cell));
+        assert_eq!(actual, [(1, 0), (1, 1), (2, 1), (1, 1), (1, 0), (0, 0)]);
+        assert_eq!(exercise(&WorldStore::default()), actual);
     }
 
     #[test]

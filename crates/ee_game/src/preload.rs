@@ -109,12 +109,13 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
-                    ee_sim::units::upgrade_media::game::preload_class(
-                        dispatch.owner,
+                    ee_sim::units::upgrade_media::UpgradeRequest::class(
                         player as u64,
                         ee_sim::ids::ClassId::new(index),
                         message == MESSAGE_LOAD_CLASS,
-                    );
+                        true,
+                    )
+                    .submit(dispatch.owner);
                 }
             }
         }

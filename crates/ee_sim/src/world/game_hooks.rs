@@ -333,6 +333,42 @@ impl WorldStore {
     }
 }
 
+/// A standalone store has no output consumer to complete synchronous
+/// upgrades. Execute the same cursor locally and retain any resulting
+/// sound and graphic records for the caller, as for other standalone edits.
+#[cfg(not(test))]
+impl WorldStore {
+    pub(crate) fn apply_upgrade(&self, request: crate::units::upgrade_media::UpgradeRequest) {
+        use crate::units::upgrade_media::Progress;
+        let mut next = Some(request);
+        while let Some(request) = next.take() {
+            let (job, buttons) = self.read_at(Location::caller(), |w| request.prepare(w));
+            next = buttons;
+            let Some(mut job) = job else { continue };
+            let mut pending = job.initial_wait();
+            while let Some(signal) = pending {
+                signal.wait();
+                pending = self.read_at(Location::caller(), |world| job.pending(world));
+            }
+            job.enter();
+            loop {
+                let delivery = self.write_at(Location::caller(), |world| job.advance(world));
+                match delivery.apply(self, &mut job) {
+                    Progress::Continue => {}
+                    Progress::Join => {
+                        while let Some(signal) = self.read_at(Location::caller(), |world| job.pending(world)) {
+                            signal.wait();
+                        }
+                        job.enter();
+                        break;
+                    }
+                    Progress::Done => break,
+                }
+            }
+        }
+    }
+}
+
 impl Default for WorldStore {
     fn default() -> Self {
         Self::new(crate::World::new())
