@@ -21,7 +21,7 @@ use crate::screens::editor_unit_ffi::*;
 
 enum TabObj {
     Map(Arc<MapTab>),
-    Instructions(super::editor_form::SharedEditorModel),
+    Instructions((super::editor_form::SharedEditorModel, &'static crate::sim_world::WorldCell)),
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
     Units(Arc<UnitTab>),
@@ -237,6 +237,6 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
                 _ => tab.store(h),
             }
         }
-        TabObj::Instructions(model) => editor_instructions_ffi::call(model, slot),
+        TabObj::Instructions((model, owner)) => editor_instructions_ffi::call(owner, model, slot),
     }
 }

@@ -124,7 +124,7 @@ impl SeplHost for Host {
             if let Some(r) = crate::screens::editor_direct::seob(op, call, i) {
                 return r;
             }
-            if let Some(r) = crate::screens::editor_trigx_ffi::seob(op, call, i, f) {
+            if let Some(r) = crate::screens::editor_trigx_ffi::seob(self.0, op, call, i, f) {
                 return r;
             }
             crate::screens::editor_hosts::seobx(op, call.args, i, f)
