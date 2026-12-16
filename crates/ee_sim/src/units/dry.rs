@@ -226,6 +226,7 @@ fn retain_mobile(world: &crate::World, units: &mut Vec<u32>) {
 /// Reads needed only for dry command capture. The game host supplies
 /// the very same owner for the dry log and the orders it delegates.
 pub(super) trait SweepReads: Host {
+    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32>;
     fn resolved(&self, unit: u32) -> u32;
     fn pid(&self, player: HostRef) -> u32;
     fn keep_mobile(&self, units: &mut Vec<u32>);
@@ -237,6 +238,13 @@ pub(super) trait SweepReads: Host {
 
 #[cfg(not(test))]
 impl SweepReads for crate::units::host::GameHost<(), &dyn crate::world::game_hooks::GameWorld> {
+    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32> {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let selection = crate::units::ffi::Selection::Fill { player: None, slot };
+        self.owner.inspect(|world| selection.read(world, ids)).finish()
+    }
     fn resolved(&self, unit: u32) -> u32 {
         self.owner.inspect(|w| {
             if w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) != 0 {
@@ -299,6 +307,9 @@ impl SweepReads for crate::units::host::GameHost<(), &dyn crate::world::game_hoo
 
 #[cfg(test)]
 impl SweepReads for crate::units::host::tests::MockHost {
+    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32> {
+        crate::units::ffi::fill_members(ids, slot)
+    }
     // The mock host has no live unit registry.
     fn resolved(&self, _unit: u32) -> u32 {
         EE_UNIT_ID_NONE
@@ -432,7 +443,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         // EEActiveGroup::Fill: the units the store's test takes, in the selection's order (the dry host sorts neither
         // the selection nor the group: the sort is logged)
         let from = &self.groups[tag(selection)];
-        let taken = crate::units::ffi::fill_members(from, i64::from(slot));
+        let taken = self.game.fill_members(from, i64::from(slot));
         self.groups[tag(group)] = taken.iter().map(|&k| from[k as usize]).collect();
         self.log(&[FILL, tag(group) as u32, tag(selection) as u32, sort as u32, slot as u32]);
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);

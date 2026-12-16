@@ -37,24 +37,19 @@ pub mod game {
 
     use crate::world::game_hooks::GameWorld;
 
-    // Resolve the virtual call's target and retain its owner across callbacks.
-    // Legacy entry points still pass None until their callers supply a session.
-    fn dispatch(owner: Option<&dyn GameWorld>, unit: u64) -> (&dyn GameWorld, bool) {
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
-        let complex = owner.inspect(|w| crate::units::cu_fwd_view::is_complex_in(w, unit));
-        (owner, complex)
+    fn is_complex(owner: &dyn GameWorld, unit: u64) -> bool {
+        owner.inspect(|w| crate::units::cu_fwd_view::is_complex_in(w, unit))
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
     /// object kinds first, then compare the players only at the transfer step.
     pub(crate) fn copy_from(
-        owner: Option<&dyn GameWorld>,
+        owner: &dyn GameWorld,
         unit: u64,
         source: u64,
         transfer: impl FnOnce(u64, cu_life::PassengerTransfer),
     ) {
-        let (owner, complex) = dispatch(owner, unit);
-        if !complex
+        if !is_complex(owner, unit)
             || !cu_life::copy_from(&mut Complex::for_owner(owner), unit, source, |_, other, owners| {
                 transfer(other, owners)
             })
@@ -64,8 +59,7 @@ pub mod game {
     }
 
     pub(crate) fn invalidate(owner: &dyn GameWorld, unit: u64) {
-        let (owner, complex) = dispatch(Some(owner), unit);
-        if complex {
+        if is_complex(owner, unit) {
             cu_body::invalidate(&mut Complex::for_owner(owner), unit)
         } else {
             eu_more::remove(&mut eu_more::Game::for_owner(owner), unit, false)
@@ -79,21 +73,19 @@ pub mod game {
         }
     }
     pub fn repair_pointers(owner: &dyn GameWorld, unit: u64, major: u32, minor: u32) {
-        if owner.inspect(|w| crate::units::cu_fwd_view::is_complex_in(w, unit)) {
+        if is_complex(owner, unit) {
             dop_repair::game::repair_pointers(owner, unit, major, minor);
         }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {
-        let (owner, complex) = dispatch(Some(owner), unit);
-        if complex {
+        if is_complex(owner, unit) {
             cu_small::clear(&mut Complex::for_owner(owner), unit)
         } else {
             eu_more::clear(&mut eu_more::Game::for_owner(owner), unit)
         }
     }
     pub(crate) fn free_node(owner: &dyn GameWorld, unit: u64) {
-        let (owner, complex) = dispatch(Some(owner), unit);
-        if complex {
+        if is_complex(owner, unit) {
             cu_life::free_node(&mut Complex::for_owner(owner), unit)
         } else {
             crate::units::eu_more::rts_free_node(&mut eu_more::Game::for_owner(owner), unit)
@@ -106,35 +98,28 @@ pub mod game {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
     }
     pub fn checksum(owner: &dyn GameWorld, unit: u64, flags: u32) -> i64 {
-        let (owner, complex) = dispatch(Some(owner), unit);
-        if complex {
+        if is_complex(owner, unit) {
             cu_life::get_checksum(&mut Complex::for_owner(owner), unit, flags)
         } else {
             0
         }
     }
     pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
-        let (owner, complex) = dispatch(Some(owner), unit);
-        if complex {
+        if is_complex(owner, unit) {
             cu_world::find_area_tile(&mut Complex::for_owner(owner), unit, land, range)
         } else {
             crate::units::eu_body::game::area_tile(owner, unit, land, range)
         }
     }
-    pub fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        kill_for(None, unit, killed, keep_research, other)
-    }
-    pub fn kill_for(source: Option<&dyn GameWorld>, unit: u64, killed: bool, keep_research: bool, other: bool) {
-        let (owner, complex) = dispatch(source, unit);
-        if complex {
+    pub fn kill_for(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
+        if is_complex(owner, unit) {
             cu_body::kill(&mut Complex::for_owner(owner), unit, killed, keep_research, other)
         } else {
             crate::units::eu_body::game::kill_in(owner, unit, killed, keep_research, other)
         }
     }
-    pub fn load_media(owner: Option<&dyn GameWorld>, unit: u64, foundation: bool) {
-        let (owner, complex) = dispatch(owner, unit);
-        if complex {
+    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool) {
+        if is_complex(owner, unit) {
             cu_misc::load_media(&mut Complex::for_owner(owner), unit, foundation)
         } else {
             eu_more::load_media(&mut eu_more::Game::for_owner(owner), unit, foundation)

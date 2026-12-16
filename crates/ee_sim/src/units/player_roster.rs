@@ -378,7 +378,7 @@ fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mu
     loop {
         action = owner.update(|world| action.advance(world, player));
         match action {
-            Action::Killing { unit, .. } => game::kill_for(Some(owner), unit, false, false, false),
+            Action::Killing { unit, .. } => game::kill_for(owner, unit, false, false, false),
             Action::Removing { unit, sight, .. } => {
                 if sight {
                     game::sight_here_in(owner, unit, false);

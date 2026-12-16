@@ -273,7 +273,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::LoadMedia => {
-                crate::units::unit_calls::game::load_media(Some(world_owner), a, false);
+                crate::units::unit_calls::game::load_media(world_owner, a, false);
                 0
             }
             GoalOp::NearestSite => crate::units::player_body::nearest_construction_site(

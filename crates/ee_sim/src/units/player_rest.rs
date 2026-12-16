@@ -1328,7 +1328,7 @@ pub mod game {
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
-            vc::game::kill_for(Some(self.0), unit, killed, false, false);
+            vc::game::kill_for(self.0, unit, killed, false, false);
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             self.0.update(|w| crate::units::player::with_player_mut_in(w, p, |pl| f(&mut pl.saved)));

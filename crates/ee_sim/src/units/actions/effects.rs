@@ -199,7 +199,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::unit_calls::game::kill_for(Some(self.owner), unit, visible, false, false);
+            crate::units::unit_calls::game::kill_for(self.owner, unit, visible, false, false);
         }
     }
     pub(super) fn place_track_decal(&mut self) {

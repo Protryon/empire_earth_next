@@ -165,7 +165,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         tech >= 0 && tech < i64::from(crate::tech::tech_ids::epoch_count_in(self.0))
     }
     fn load_valid(&mut self, goal: u64) -> bool {
-        crate::units::load::is_valid(goal)
+        crate::units::load::is_valid(self.0, goal)
     }
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
         self.inspect_order(unit, |order| {
@@ -190,19 +190,19 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         })
     }
     fn delete_goal(&mut self, goal: u64) {
-        crate::units::goal_obj::delete_goal(goal);
+        crate::units::goal_obj::delete_goal_in(self.0, goal);
     }
     fn goal_clone(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_goal(goal)
+        crate::units::goal_obj::clone_goal_in(self.0, goal)
     }
     fn load_tile(&mut self, goal: u64) -> [i32; 2] {
-        crate::units::load::load_unit_tile(goal)
+        crate::units::load::load_unit_tile(self.0, goal)
     }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
         crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
     }
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
+        crate::units::goal_obj::invoke_in(self.0, goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
     }
     fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
         let actor = self.inspect_order(first, |order| {

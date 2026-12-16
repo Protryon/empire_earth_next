@@ -212,11 +212,6 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
 }
 
-/// `EEComplexUnit::CanAttackClass(class)`.
-pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
-    crate::units::ag_host::can_attack_class(unit, class)
-}
-
 /// `player->GetPlayerID()`.
 pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
     owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id())).unwrap_or(0)

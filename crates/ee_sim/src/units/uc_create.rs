@@ -192,7 +192,7 @@ impl CreationEvent {
                 records.records(|world| crate::units::player_rest::media_check(world, player, unit_type, buttons));
             }
             Self::UnitMedia { unit, foundation } => {
-                crate::units::unit_calls::game::load_media(Some(records.owner), unit, foundation)
+                crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
             }
             Self::Runways { unit, player, foundation } => {
                 let owner = records.owner;

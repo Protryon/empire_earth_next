@@ -379,7 +379,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);
     }
     fn kill(&mut self, point: u64) {
-        super::unit_calls::game::kill_for(Some(self.owner), point, true, false, false);
+        super::unit_calls::game::kill_for(self.owner, point, true, false, false);
     }
     fn queue_kill(&mut self, point: u64) {
         let _ = self.owner.update(|w| {

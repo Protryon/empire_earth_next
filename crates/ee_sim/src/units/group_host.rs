@@ -2,15 +2,13 @@
 //! can inspect the same player or unit again.
 #![allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 
-/// The game's world for the groups.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GameGroups;
+pub type GameGroups<'a> = OwnedGroups<'a>;
 
 /// Groups and player operations bound to an explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld).
 #[derive(Clone, Copy)]
 pub struct OwnedGroups<'a>(&'a dyn crate::world::game_hooks::GameWorld);
 
-impl GameGroups {
+impl OwnedGroups<'_> {
     pub fn for_owner(owner: &dyn crate::world::game_hooks::GameWorld) -> OwnedGroups<'_> {
         OwnedGroups(owner)
     }
@@ -20,12 +18,6 @@ pub(crate) trait GroupWorld {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 }
 
-impl GroupWorld for GameGroups {
-    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        &crate::astar::world_view::RegisteredWorld
-    }
-}
-
 impl GroupWorld for OwnedGroups<'_> {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.0
@@ -33,7 +25,9 @@ impl GroupWorld for OwnedGroups<'_> {
 }
 
 mod live {
-    use super::{GameGroups, GroupWorld, OwnedGroups};
+    #[cfg(not(test))]
+    use super::GameGroups;
+    use super::{GroupWorld, OwnedGroups};
     #[cfg(not(test))]
     use std::ffi::c_void;
 
@@ -347,7 +341,7 @@ mod live {
             }
             fn clear_build_targets(&mut self, unit: u64) {
                 #[cfg(not(test))]
-                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), unit);
+                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), unit);
                 #[cfg(test)]
                 let _ = unit;
             }
@@ -547,7 +541,7 @@ mod live {
                 });
             }
             fn make_area_effects(&mut self, complex: u64) {
-                crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
+                crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), complex);
             }
         }
 
@@ -568,7 +562,6 @@ mod live {
     };
 }
 
-    impl_group_hosts!(GameGroups);
     impl_group_hosts!(OwnedGroups<'_>);
 
     /// `kGoalLocation`
@@ -711,34 +704,46 @@ mod live {
         ///
         /// # Safety
         /// `g` is a live group (as for every entry point below).
-        pub fn ee_units_group_len(g: *mut EeUnitsGroup) -> u32 {
-            GameGroups.inspect(|world, _| go::len(world, g)) as u32
+        pub fn ee_units_group_len(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> u32 {
+            owner.inspect(|world| go::len(world, g)) as u32
         }
 
         /// `GetUnit(i)`.
         ///
         /// # Safety
         /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_unit(g: *mut EeUnitsGroup, i: i32) -> *mut c_void {
-            GameGroups.inspect(|world, _| go::unit_at(world, g, i as usize)) as usize as *mut c_void
+        pub fn ee_units_group_unit(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            g: *mut EeUnitsGroup,
+            i: i32,
+        ) -> *mut c_void {
+            owner.inspect(|world| go::unit_at(world, g, i as usize)) as usize as *mut c_void
         }
 
         /// `Contains(unit)`.
         ///
         /// # Safety
         /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_contains(g: *mut EeUnitsGroup, unit: *mut c_void) -> bool {
-            GameGroups.inspect(|world, _| go::contains(world, g, unit as u64))
+        pub fn ee_units_group_contains(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            g: *mut EeUnitsGroup,
+            unit: *mut c_void,
+        ) -> bool {
+            owner.inspect(|world| go::contains(world, g, unit as u64))
         }
 
         /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
-        pub fn ee_units_group_bounds(g: *mut EeUnitsGroup, out: &mut [f32; 4]) {
-            go::bounds(&mut GameGroups, g, out)
+        pub fn ee_units_group_bounds(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            g: *mut EeUnitsGroup,
+            out: &mut [f32; 4],
+        ) {
+            go::bounds(&mut GameGroups::for_owner(owner), g, out)
         }
 
         /// `GetFlags()`'s 17 flags.
-        pub fn ee_units_group_flags(g: *mut EeUnitsGroup) -> [u8; 17] {
-            go::flags(&mut GameGroups, g)
+        pub fn ee_units_group_flags(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> [u8; 17] {
+            go::flags(&mut GameGroups::for_owner(owner), g)
         }
 
         /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) using the active save file.
@@ -757,8 +762,13 @@ mod live {
         }
 
         /// `SetGoal(goal, queued)`.
-        pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: u64, queued: bool) {
-            go::set_goal(&mut GameGroups, g, goal, queued)
+        pub fn ee_units_group_set_goal(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            g: *mut EeUnitsGroup,
+            goal: u64,
+            queued: bool,
+        ) {
+            go::set_goal(&mut GameGroups::for_owner(owner), g, goal, queued)
         }
 
         /// Record a reserved destination only while the unit belongs to an active group.

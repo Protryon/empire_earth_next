@@ -331,9 +331,10 @@ pub trait MsgHost {
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
 
     #[cfg(not(test))]
+    fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    #[cfg(not(test))]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
-        use crate::units::{group_host::GameGroups, group_obj::GroupHost};
-        GameGroups.inspect(|world, _| read(&mut View(world)))
+        self.simulation_owner().inspect(|world| read(&mut View(world)))
     }
     fn executing_selection(&mut self) -> bool;
     fn is_server(&mut self) -> bool;

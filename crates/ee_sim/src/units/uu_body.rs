@@ -1450,7 +1450,7 @@ pub mod game {
 
         fn copy_from(&mut self, unit: u64, source: u64) {
             let owner = self.owner;
-            crate::units::unit_calls::game::copy_from(Some(owner), unit, source, |other, owners| {
+            crate::units::unit_calls::game::copy_from(owner, unit, source, |other, owners| {
                 let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
                 let mut child = Game::for_owner(owner, &mut *self.commands);
@@ -1562,7 +1562,7 @@ pub mod game {
         fn deselect(&mut self, unit: u64) {
             let source = self.placement(unit);
             crate::units::selection::deselect_unit(
-                &mut crate::units::group_host::GameGroups,
+                &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 source.player,
                 source.complex,
             );
@@ -1573,11 +1573,12 @@ pub mod game {
                 group_host::GameGroups,
                 group_obj::{self, GroupHost},
             };
-            let group = std::ptr::with_exposed_provenance_mut(GameGroups.player_group(player, slot as i64) as usize);
-            if GameGroups.inspect(|w, _| group_obj::contains(w, group, unit)) {
+            let mut groups = GameGroups::for_owner(self.owner);
+            let group = std::ptr::with_exposed_provenance_mut(groups.player_group(player, slot as i64) as usize);
+            if groups.inspect(|w, _| group_obj::contains(w, group, unit)) {
                 match replacement {
-                    Some(new) => group_obj::add(&mut GameGroups, group, new),
-                    None => group_obj::remove_unit(&mut GameGroups, group, unit),
+                    Some(new) => group_obj::add(&mut groups, group, new),
+                    None => group_obj::remove_unit(&mut groups, group, unit),
                 }
             }
         }
@@ -1614,7 +1615,7 @@ pub mod game {
         }
         fn remove(&mut self, unit: u64, reason: Removal) {
             crate::units::unit_calls::game::kill_for(
-                Some(self.owner),
+                self.owner,
                 unit,
                 false,
                 reason == Removal::Replaced,

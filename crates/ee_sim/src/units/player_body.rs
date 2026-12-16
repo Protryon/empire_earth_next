@@ -1485,7 +1485,7 @@ pub mod game {
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:None}, group);
                 }
                 fn kill_stranded(&mut self, unit: u64) {
-                    vc::game::kill_for(Some(self.world_owner()),unit, false, false, false);
+                    vc::game::kill_for(self.world_owner(),unit, false, false, false);
                 }
                 fn kill_unit(&mut self, player: u64, unit: u64) {
                     let _ = self.world_owner().update(|w| {
@@ -1650,12 +1650,15 @@ pub mod game {
         };
     }
 
-    impl_player_body_host!(GameGroups);
     impl_player_body_host!(OwnedGroups<'_>);
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
-        units_swapped(&mut GameGroups, player, swaps)
+    pub(crate) fn ee_units_player_units_swapped(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        swaps: &[(u64, u64)],
+    ) {
+        units_swapped(&mut GameGroups::for_owner(owner), player, swaps)
     }
 }
 

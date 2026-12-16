@@ -921,8 +921,12 @@ pub mod game {
             UhGame(self.owner).rally_targetable(unit, seen)
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            let class = self.view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
-            crate::units::ag_host::can_attack_class(self.by_id(unit), class)
+            self.owner.inspect(|world| {
+                let Some(target) = order_unit(world, target).and_then(|u| u.class_in(world)) else { return false };
+                let handle = crate::units::ffi::UnitLookup::Live.resolve_in(world, unit) as u64;
+                crate::world::UnitView::from_world_handle(world, handle)
+                    .is_some_and(|unit| crate::units::ag_host::can_attack_class_in(world, unit, target.unit_class()))
+            })
         }
         fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
             self.view_of(unit, |u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints)).unwrap_or(0)

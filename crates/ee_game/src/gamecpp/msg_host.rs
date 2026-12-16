@@ -48,6 +48,9 @@ pub struct Network<'a> {
 }
 impl MsgHost for Network<'_> {
     type Server = P;
+    fn simulation_owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld {
+        self.owner
+    }
     fn decision(&mut self, kind: ee_sim::netmsg::decisions::DecisionKind, values: &[i64]) {
         ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind, values);
     }

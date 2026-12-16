@@ -1875,7 +1875,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    if !case_ops::clear_selection(&g.me) {
+    if !case_ops::clear_selection(g.world_owner(), &g.me) {
         return;
     }
     let n = s.with(|st| st.ids2.len());
@@ -1884,7 +1884,11 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
         if let Some(c) = c {
             // Re-read the group each time. Group updates can call back into the game.
             let group = g.me.player().objects.mActiveGroup.cast();
-            crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, group, c.handle());
+            crate::units::group_obj::add(
+                &mut crate::units::group_host::GameGroups::for_owner(g.world_owner()),
+                group,
+                c.handle(),
+            );
             if take_them {
                 take(s, &c);
             }

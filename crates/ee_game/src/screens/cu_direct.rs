@@ -168,7 +168,11 @@ pub(crate) fn cu_group_bounds() {
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
     // SAFETY: the current player's live selected group
-    ee_sim::units::group_host::ee_units_group_bounds(group as *mut _, &mut out);
+    ee_sim::units::group_host::ee_units_group_bounds(
+        crate::gamecpp::records::user_interface().owner,
+        group as *mut _,
+        &mut out,
+    );
     state(|s| s.bounds = GeRectangle { bottom: out[0], left: out[1], right: out[2], top: out[3] })
 }
 pub(crate) fn cu_bounds_center() {

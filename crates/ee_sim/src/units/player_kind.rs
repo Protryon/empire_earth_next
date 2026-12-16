@@ -137,13 +137,13 @@ pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64)
 }
 
 /// `EEPlayer::UnitsSwapped`: replace handles in physics order.
-pub fn own_units_swapped(p: u64, swaps: &[(u64, u64)]) {
+pub fn own_units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, swaps: &[(u64, u64)]) {
     #[cfg(not(test))]
     {
-        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps);
+        crate::units::player_body::game::ee_units_player_units_swapped(owner, p, swaps);
     }
     #[cfg(test)]
-    let _ = (p, swaps);
+    let _ = (owner, p, swaps);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -325,7 +325,7 @@ pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     if computer_in(owner, player) {
         cp::units_swapped_in(owner, player, &pairs);
     } else {
-        own_units_swapped(player, &pairs);
+        own_units_swapped(owner, player, &pairs);
     }
 }
 

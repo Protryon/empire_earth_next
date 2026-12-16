@@ -111,33 +111,6 @@ pub fn geometry_for<R>(
     owner.inspect(|world| geometry_in(world, key, project))
 }
 
-#[cfg(not(test))]
-pub(super) fn geometry_for_owner<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: impl Into<UnitKey>,
-    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
-) -> Option<R> {
-    geometry_for(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), unit, project)
-}
-
-#[cfg(test)]
-pub(super) fn geometry_for_owner<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: impl Into<UnitKey>,
-    project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
-) -> Option<R> {
-    match owner {
-        Some(owner) => geometry_for(owner, unit, project),
-        None => {
-            let key = unit.into();
-            if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
-                return None;
-            }
-            crate::world::game_hooks::with_world(|world| geometry_in(world, key, project))
-        }
-    }
-}
-
 pub fn position_of_in(world: &crate::World, unit: impl Into<UnitKey>) -> [f32; 3] {
     geometry_in(world, unit, |_, source| Some(position(source))).expect("a live unit")
 }
@@ -160,18 +133,6 @@ pub fn distance_squared_to_unit_of_for(
     other: u64,
 ) -> f32 {
     geometry_for(owner, complex, |world, source| {
-        let target = UnitView::from_world_handle(world, other)?;
-        Some(distance_squared_to_unit(world, source, &target))
-    })
-    .expect("live units")
-}
-
-pub(super) fn distance_squared_to_unit_of_for_owner(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    complex: u64,
-    other: u64,
-) -> f32 {
-    geometry_for_owner(owner, complex, |world, source| {
         let target = UnitView::from_world_handle(world, other)?;
         Some(distance_squared_to_unit(world, source, &target))
     })
@@ -323,10 +284,6 @@ mod tests {
         let (cell_b, (cx_b, simple_b, peer_b)) = seed([10.0, 20.0, 30.0], (16, 28), [15.0, 32.0, 0.0]);
         let first: &dyn crate::world::game_hooks::GameWorld = &cell_a;
         let second: &dyn crate::world::game_hooks::GameWorld = &cell_b;
-
-        // Ambient TLS global world does not contain these units.
-        assert!(geometry_for_owner(None, cx_a, |_, u| Some(position(u))).is_none());
-        assert!(geometry_for_owner(None, cx_b, |_, u| Some(position(u))).is_none());
 
         // Cross-world lookups reject handles from the other arena.
         assert!(geometry_for(first, cx_b, |_, u| Some(position(u))).is_none());

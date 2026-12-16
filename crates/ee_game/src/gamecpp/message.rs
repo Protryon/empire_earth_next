@@ -94,19 +94,19 @@ pub(crate) fn group(g: P) -> *mut EeUnitsGroup {
 /// `GetNumUnits()`.
 pub(crate) fn group_len(g: P) -> u32 {
     // SAFETY: a live group of the world
-    gh::ee_units_group_len(group(g))
+    gh::ee_units_group_len(crate::sim_world::cell(), group(g))
 }
 
 /// `GetUnit(i)` (an `EEComplexUnit*`; 0 past the end).
 pub(crate) fn group_unit(g: P, i: i32) -> P {
     // SAFETY: as group_len
-    gh::ee_units_group_unit(group(g), i) as P
+    gh::ee_units_group_unit(crate::sim_world::cell(), group(g), i) as P
 }
 
 /// `Contains(unit)`.
 pub(crate) fn group_contains(g: P, unit: P) -> bool {
     // SAFETY: as group_len
-    gh::ee_units_group_contains(group(g), unit as *mut c_void)
+    gh::ee_units_group_contains(crate::sim_world::cell(), group(g), unit as *mut c_void)
 }
 
 /// Selection and viewed unit are read together before copying the group.
