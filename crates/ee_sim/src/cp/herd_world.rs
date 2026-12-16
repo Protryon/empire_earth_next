@@ -340,28 +340,19 @@ pub mod game {
     const FAMILY_ANIMAL: u32 = 0x11;
     const FAMILY_FISH: u32 = 0x12;
 
-    fn animal_on_map_facts(w: &crate::World, u: &crate::world::Unit) -> Option<(i32, i32, u32, i32)> {
-        let cls = w.class(u.unit.mUnitClass?)?;
-        Some((u.rts.mTileX, u.rts.mTileY, cls.fields.mFamily, cls.fields.mUnitType as i32))
-    }
-
-    fn is_placed_animal(facts: Option<(i32, i32, u32, i32)>) -> bool {
-        let Some((tile_x, tile_y, family, unit_type)) = facts else {
-            return false;
-        };
-        (family == FAMILY_ANIMAL || family == FAMILY_FISH)
-            && ee_data::db_tables::find_animal_id(unit_type).is_some()
-            && tile_x != -10000
-            && tile_y != -10000
+    fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
+        let Some(class) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
+        matches!(class.fields.mFamily, FAMILY_ANIMAL | FAMILY_FISH)
+            && w.data.find_animal_id(class.fields.mUnitType as i32).is_some()
+            && u.rts.mTileX != -10000
+            && u.rts.mTileY != -10000
     }
 
     /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type in `owner`.
     pub fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        is_placed_animal(
-            owner.inspect(|w| {
-                UnitKey::Handle(unit).select_in(w).and_then(|id| animal_on_map_facts(w, w.units().get(id)?))
-            }),
-        )
+        owner.inspect(|w| {
+            UnitKey::Handle(unit).select_in(w).and_then(|id| w.units().get(id)).is_some_and(|u| is_placed_animal(w, u))
+        })
     }
 
     pub(crate) struct Game<T> {
@@ -524,7 +515,7 @@ pub mod game {
             self.herd
         }
         fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-            ee_data::db_tables::animals().fields(animal).unwrap_or_default()
+            self.tick.inspect_world(|w| w.data.animal_fields(animal)).unwrap_or_default()
         }
         fn unit(&mut self, u: u64) -> EeHerdUnit {
             let mut r = EeHerdUnit::default();
@@ -644,10 +635,10 @@ pub mod game {
             self.assets.object_media(media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
-            ee_data::db_tables::animals().handle(index)
+            self.tick.inspect_world(|w| w.data.animal_handle(index))
         }
         fn animal_media(&mut self, animal: u64) -> u64 {
-            ee_data::db_tables::animals().media(animal).unwrap_or(0) as u64
+            self.tick.inspect_world(|w| w.data.animal_media(animal)).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64) {
             let class = self.tick.inspect_world(|w| crate::units::rec::unit_class_handle_in(w, u));
@@ -770,7 +761,7 @@ pub mod game {
             self.tick.unit_by_id(id)
         }
         fn animal_on_map(&mut self, u: u64) -> bool {
-            is_placed_animal(self.with_unit(u, animal_on_map_facts).flatten())
+            self.with_unit(u, is_placed_animal).unwrap_or(false)
         }
     }
 
@@ -828,19 +819,19 @@ pub mod game {
     /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
     /// grow time and search timer, held by the parent.
     fn birth(owner: &dyn crate::world::game_hooks::GameWorld, parent: u64, animal: u64, now: u32) {
-        let Some(fields) = ee_data::db_tables::animals().fields(animal) else { return };
-        let mut origin = None;
-        owner.read(std::panic::Location::caller(), &mut |w| {
-            origin = w.units().get_by_handle(parent).map(|u| {
-                (
-                    w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
-                    u.rts.mTileX,
-                    u.rts.mTileY,
-                    u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
-                )
-            });
-        });
-        let Some((class, x, y, player)) = origin else { return };
+        let Some((class, x, y, player, growth)) = owner.inspect(|w| {
+            let fields = w.data.animal_fields(animal)?;
+            let u = w.units().get_by_handle(parent)?;
+            Some((
+                w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
+                u.rts.mTileX,
+                u.rts.mTileY,
+                u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
+                fields.mNewbornGrowth,
+            ))
+        }) else {
+            return;
+        };
         let new = crate::units::uck_dispatch::game::create_unit(owner, class, 0, [x, y], player, false) as u64;
         let mut young = 0;
         owner.read(std::panic::Location::caller(), &mut |world| {
@@ -852,11 +843,7 @@ pub mod game {
                 young = new;
             }
         });
-        crate::units::cu_world::set_growth(
-            &mut crate::units::cu_body::game::Game::for_owner(owner),
-            young,
-            fields.mNewbornGrowth,
-        );
+        crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::for_owner(owner), young, growth);
         owner.write(std::panic::Location::caller(), &mut |world| {
             let search = crate::world::ClassView::from_world_handle(world, class)
                 .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
