@@ -467,7 +467,7 @@ pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
 }
 
 #[derive(Clone, Copy)]
-struct NearestTown(crate::astar::area_ops::GeometryCapture);
+pub(super) struct NearestTown(pub(super) crate::astar::area_ops::GeometryCapture);
 
 fn closest_town(
     point: crate::astar::hull::EeHullPoint,

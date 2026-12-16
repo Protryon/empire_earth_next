@@ -20,7 +20,7 @@
 //!
 //! Determinism: the original's integer arithmetic (wrapping `long`s) and its float products in order
 //! (`(factor + 1.0f) * amount`, `bonus * (float)limit` truncated as `cvttss2si`); the type counts in a `BTreeMap`
-//! (`std::map`'s order; nothing walks it); no random draw.
+//! (`std::map`'s order; nothing walks it). The free-unit power draws once per attempted producer.
 
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast)]
@@ -1002,6 +1002,31 @@ impl Population {
     }
 }
 
+/// The producer may change the roster. Walk the current chain only until
+/// the next draw, then resume from the attempted producer after its callback.
+pub(super) struct NextProducer {
+    pub previous: u64,
+    pub producer: u32,
+}
+impl super::player::PlayerQuery for NextProducer {
+    type Output = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let mut next = next_unit_in(world, player, self.previous)?;
+        while let Some(unit) = world.units().get_by_handle(next) {
+            if unit
+                .unit
+                .mUnitClass
+                .and_then(|id| world.class(id))
+                .is_some_and(|class| class.fields.mUnitType == self.producer)
+            {
+                return Some((next, world.shared.random.clone()));
+            }
+            next = world.units().handle_of_opt(unit.rts.mNext);
+        }
+        None
+    }
+}
+
 pub(super) struct ImprovedUnits(pub u32);
 impl super::player::PlayerQuery for ImprovedUnits {
     type Output = Vec<(u64, EeUnitsPlayerUnit)>;
@@ -1385,86 +1410,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
     }
 
-    /// `EEPlayer::RecountPopulation`: over the living complex units, the population (but the units in a fortress),
-    /// the end-of-game count (the first parts of the vital units, the buildings built) and the vital buildings.
-    pub fn recount_population(&mut self) {
-        use super::player::PlayerBacking;
-        match &self.backing {
-            PlayerBacking::World(handle) => recount_roster(self.h.live().owner, std::slice::from_ref(handle)),
-            #[cfg(test)]
-            PlayerBacking::Test { .. } => {
-                let mut result = Population::default();
-                let mut unit = self.h.next_complex(0);
-                while unit != 0 {
-                    let info = self.unit(unit);
-                    let fortress = info.hit_points > 0
-                        && info.container != 0
-                        && self.h.container_category(info.container) == CATEGORY_FORTRESS;
-                    result.count(&info, fortress);
-                    unit = self.h.next_complex(unit);
-                }
-                self.saved_mut(|s| result.save(s));
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        }
-    }
-
-    /// The player's tree and all production queues are read-only during
-    /// this scan. Publish all three counts together in the same world edit.
-    pub fn recount_heroes_and_teleporters(&mut self) {
-        use super::player::PlayerBacking;
-        match &self.backing {
-            PlayerBacking::World(handle) => self.h.live().owner.update(|w| RecountHeroes(*handle).apply_in(w)),
-            #[cfg(test)]
-            PlayerBacking::Test { .. } => {
-                let mut counts = HeroCounts::default();
-                let mut previous = 0;
-                while let Some((x, u)) = self.h.next_unit_info(previous) {
-                    previous = x;
-                    if u.complex == 0 {
-                        continue;
-                    }
-                    let c = self.unit(u.complex);
-                    if c.hit_points <= 0 {
-                        continue;
-                    }
-                    let orders = (c.current_research != TECH_NONE)
-                        .then_some(None)
-                        .into_iter()
-                        .chain((0..c.build_queue).rev().map(|i| Some(i as usize)));
-                    counts.add(
-                        u.unit_type,
-                        c.ai_kind,
-                        orders.map(|index| {
-                            let tech =
-                                index.map_or_else(|| c.current_research, |index| self.h.queue_tech(u.complex, index));
-                            let node = self.h.node(tech);
-                            if node == 0 {
-                                return false;
-                            }
-                            let class = self.h.node_info(node).unit_class;
-                            class > 0 && self.h.class(class).is_some_and(|c| c.hero)
-                        }),
-                    );
-                }
-                self.fields_mut(|f| counts.save(f));
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        }
-    }
-
     /// `EEPlayer::GetTotalPopulation`: the population, with `pending` the pending units', with `garrisoned` the
     /// units in a fortress.
     pub fn total_population(&mut self, pending: bool, garrisoned: bool) -> i32 {
-        use super::player::{PlayerBacking, PlayerQuery};
+        use super::player::PlayerBacking;
         match &self.backing {
-            PlayerBacking::World(handle) => self
-                .h
-                .live()
-                .owner
-                .inspect(|w| super::player_views::TotalPopulation { pending, garrisoned }.query_in(w, *handle)),
+            PlayerBacking::World(_) => self.h.live().read(super::player_views::TotalPopulation { pending, garrisoned }),
             #[cfg(test)]
             PlayerBacking::Test { saved, .. } => {
                 let mut result = saved.borrow().mPopulationCount;
@@ -1564,17 +1515,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !due {
             return;
         }
-        let mut created = false;
-        for producer in [TYPE_CAPITOL, TYPE_TOWN_CENTER] {
-            let mut x = self.h.next_unit(0);
-            while x != 0 && !created {
-                if let Some(draw) = self.h.producer_draw(x, producer) {
-                    let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    created = self.h.produce(owner, x, class as usize);
+        let created = [TYPE_CAPITOL, TYPE_TOWN_CENTER].into_iter().any(|producer| {
+            let mut previous = 0;
+            while let Some((unit, draw)) = self.h.next_producer(previous, producer) {
+                let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
+                if self.h.produce(owner, unit, class as usize) {
+                    return true;
                 }
-                x = self.h.next_unit(x);
+                previous = unit;
             }
-        }
+            false
+        });
         if !created {
             return;
         }
