@@ -96,10 +96,12 @@ struct LiveNext(crate::cp::objects::CpNextStateHandle);
 
 impl LiveNext {
     fn ensure(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> (u32, Self) {
-        owner.update(|world| {
-            let player = world.player_by_handle_mut(me.0).expect("registered player");
-            (player.rts.mPlayerID as u32, Self::ensure_in(&mut player.computer_mut().expect("computer player").objects))
-        })
+        owner.update(|world| Self::for_player(world, me))
+    }
+
+    fn for_player(world: &mut crate::World, me: CpHandle) -> (u32, Self) {
+        let player = world.player_by_handle_mut(me.0).expect("registered player");
+        (player.rts.mPlayerID as u32, Self::ensure_in(&mut player.computer_mut().expect("computer player").objects))
     }
 
     fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> Self {
@@ -206,14 +208,6 @@ fn with_next_mut<R>(
     f: impl FnOnce(&mut NextState) -> R,
 ) -> R {
     LiveNext::ensure(owner, me).1.apply(f)
-}
-
-fn with_state_g<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    f: impl FnOnce(&G<'_>, &NextState) -> R,
-) -> Option<R> {
-    me.read_world(owner, |t| with_next_mut(owner, me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
 }
 
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
@@ -355,8 +349,8 @@ fn visit_living(
 }
 
 /// `EECPNextResourceLeft`: some left, on the map
-fn resource_left(u: &UnitView<'_>) -> bool {
-    u.resource_amount() > 0 && u.tile().is_some() && xy(u).0 != NO_TILE
+fn resource_left(world: &crate::World, u: &UnitView<'_>) -> bool {
+    u.resource_amount() > 0 && u.tile_in(world).is_some() && xy(u).0 != NO_TILE
 }
 
 /// `EECPNextShootRange`: the range in tiles of a building that shoots (0: it does not)
@@ -443,11 +437,13 @@ impl<'t> G<'t> {
     fn id(&self) -> u32 {
         self.me.id() as u32
     }
+}
+impl<'t> Game<'t> {
     fn is_me(&self, p: &PlayerView<'_>) -> bool {
         p.handle() == self.me.handle()
     }
     /// `EETile::IsSeenBy`
-    fn seen(&self, tile: &crate::world::TileView<'_>) -> bool {
+    fn seen_for_strategy(&self, tile: &crate::world::TileView<'_>) -> bool {
         tile.visibility(self.me.id() as usize) > 1 || self.me.sees_all()
     }
     /// `EETile::IsVisibleTo`
@@ -455,10 +451,7 @@ impl<'t> G<'t> {
         tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
     }
     fn unit_seen(&self, u: &UnitView<'_>) -> bool {
-        u.tile().is_some_and(|t| self.seen(&t))
-    }
-    fn unit_visible(&self, u: &UnitView<'_>) -> bool {
-        u.tile().is_some_and(|t| self.visible(&t))
+        u.tile().is_some_and(|t| self.seen_for_strategy(&t))
     }
     fn players(&self) -> u64 {
         self.world.num_players()
@@ -470,6 +463,8 @@ impl<'t> G<'t> {
         }
         self.world.player(p as usize)
     }
+}
+impl<'t> G<'t> {
     fn tree(&self) -> Option<crate::ids::TechTreeId> {
         self.me.tech_tree_id()
     }
@@ -532,21 +527,21 @@ pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld,
 // ---------------------------------------------------------------------------------------------------------------
 // The gather safety (EECPNextView.cpp's)
 
-fn tower_look<'a>(g: &'a Game<'_>) -> impl FnMut(i32) -> (i32, Option<i32>) + 'a {
+fn tower_look(world: &crate::World) -> impl FnMut(i32) -> (i32, Option<i32>) + '_ {
     move |id| {
-        let u = g.by_id(id);
+        let u = super::next_scan::published_unit(world, id);
         let range = shoot_range(u.as_ref());
-        let half = u.as_ref().map(|u| u.class().map_or(0, |c| tile_size(&c) / 2));
+        let half = u.as_ref().map(|u| u.class_in(world).map_or(0, |c| tile_size(&c) / 2));
         (range, half)
     }
 }
 
 /// `EECPNextSiteThreat`
-fn site_threat(g: &Game<'_>, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
+fn site_threat(world: &crate::World, s: &NextState, x: i32, y: i32, now_only: bool) -> (i32, i32) {
     let mut unit = s.threat_near(x, y, now_only);
     let mut kind = if unit != 0 { BLOCKED_ENEMY_NEAR } else { BLOCKED_NONE };
     if unit == 0 && !now_only {
-        unit = s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g));
+        unit = s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(world));
         if unit != 0 {
             kind = BLOCKED_TOWER;
         }
@@ -555,7 +550,7 @@ fn site_threat(g: &Game<'_>, s: &NextState, x: i32, y: i32, now_only: bool) -> (
 }
 
 /// `EECPNextRouteTower`
-fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
+fn route_tower(world: &crate::World, g: &Game<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.towers.is_empty() && s.seen.is_empty() {
         return 0;
     }
@@ -565,7 +560,7 @@ fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     while d < length {
         let px = tx.wrapping_add(x.wrapping_sub(tx).wrapping_mul(d) / length);
         let py = ty.wrapping_add(y.wrapping_sub(ty).wrapping_mul(d) / length);
-        let tower = s.tower_at(px, py, ROUTE_MARGIN, &mut tower_look(g));
+        let tower = s.tower_at(px, py, ROUTE_MARGIN, &mut tower_look(world));
         if tower != 0 {
             return tower;
         }
@@ -575,8 +570,8 @@ fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
 }
 
 /// `EECPNextBuildUnsafe`
-fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
-    if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g)) != 0 || route_tower(g, s, x, y) != 0 {
+fn build_unsafe(world: &crate::World, g: &Game<'_>, s: &NextState, x: i32, y: i32) -> i32 {
+    if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(world)) != 0 || route_tower(world, g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
     if let Some((tx, ty)) = g.town_tile() {
@@ -584,7 +579,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
             return BLOCKED_NONE;
         }
     }
-    let (unit, kind) = site_threat(g, s, x, y, false);
+    let (unit, kind) = site_threat(world, s, x, y, false);
     if unit != 0 {
         return kind;
     }
@@ -595,43 +590,41 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
 }
 
 /// `EECPNextSiteBlocked` -> (the reason, the unit id that causes it)
-fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
-    if !g.unit_visible(u) {
+fn site_blocked(world: &crate::World, g: &Game<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
+    if !u.tile_in(world).is_some_and(|t| g.visible(&t)) {
         return (BLOCKED_UNEXPLORED, 0);
     }
     let (x, y) = xy(u);
     let home = s.is_home(u.id() as i32);
-    let (cause, kind) = site_threat(g, s, x, y, home);
+    let (cause, kind) = site_threat(world, s, x, y, home);
     if cause != 0 {
         return (kind, cause);
     }
     if home {
         return (BLOCKED_NONE, 0);
     }
-    let cause = route_tower(g, s, x, y);
+    let cause = route_tower(world, g, s, x, y);
     if cause != 0 {
         return (BLOCKED_TOWER, cause);
     }
     if g.in_danger(x, y) {
         return (BLOCKED_DANGER, 0);
     }
-    g.world_owner().inspect(|world| {
-        for j in 0..g.players() {
-            let Some(o) = g.player(j) else { continue };
-            if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
-                continue;
-            }
-            let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
-                continue;
-            };
-            let dx = px.wrapping_sub(x) as i64;
-            let dy = py.wrapping_sub(y) as i64;
-            if dx * dx + dy * dy <= 100 {
-                return (BLOCKED_AREA, 0);
-            }
+    for j in 0..g.players() {
+        let Some(o) = g.player(j) else { continue };
+        if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
+            continue;
         }
-        (BLOCKED_NONE, 0)
-    })
+        let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
+            continue;
+        };
+        let dx = px.wrapping_sub(x) as i64;
+        let dy = py.wrapping_sub(y) as i64;
+        if dx * dx + dy * dy <= 100 {
+            return (BLOCKED_AREA, 0);
+        }
+    }
+    (BLOCKED_NONE, 0)
 }
 
 /// Count each living land citizen once per roster, keyed by its live gather target.
@@ -1229,180 +1222,189 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
 
     // the resource centres
     let limit = g.mining_limit();
-    for (k, center) in centers.into_iter().enumerate() {
-        let units: Vec<UnitView<'_>> = center.units.into_iter().filter_map(|h| g.unit(h)).collect();
-        let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
-        site.id = if let Some(u) = units.first() {
-            u.id() as i32
-        } else if let Some(u) = g.unit(center.main) {
-            -(u.id() as i32)
-        } else {
-            -(k as i32) - 1
-        };
-        let mut counts = [0 as i32; 5];
-        for u in &units {
-            let r = u.resource_type() as i32 - RESOURCE_FOOD;
-            if resource_left(u) && (0..5).contains(&r) {
-                counts[r as usize] += 1;
-                if s.is_home(u.id() as i32) {
-                    site.home = 1;
-                }
-            }
-        }
-        site.holds = counts;
-        v.site_units.push(units.iter().filter(|u| resource_left(u)).map(|u| u.id() as i32).collect());
-        for r in 0..5 {
-            if counts[r] > 0 && (site.resource < 0 || counts[r] > counts[site.resource as usize]) {
-                site.resource = r as i32;
-            }
-        }
-        site.claimed = i32::from(center.active);
-        if site.resource >= 0 {
-            for u in &units {
-                if !resource_left(u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
-                    continue;
-                }
-                if site.units == 0 {
-                    (site.x, site.y) = xy(u);
-                    site.patch = (u.class().map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
-                    (site.blocked, site.cause) = site_blocked(g, s, u);
-                }
-                site.units += 1;
-                site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
-                site.workers += assignments.count(u.handle());
-            }
-            site.capacity = site.units.wrapping_mul(limit);
-            if site.patch != 0 && site.capacity > PATCH_PLACES {
-                site.capacity = PATCH_PLACES;
-            }
-            site.room = (site.capacity - site.workers).max(0);
-        } else {
-            let t = next_host::rc_center(g.world_owner(), me, k);
-            site.x = t[0];
-            site.y = t[1];
-        }
-        if site.x >= 0 && site.y >= 0 {
-            if let Some(map) = g.world.map() {
-                site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as i32;
-            }
-        }
-        for u in &units {
-            let r = u.resource_type() as i32 - RESOURCE_FOOD;
-            if !resource_left(u) || !(0..5).contains(&r) {
-                continue;
-            }
-            let r = r as usize;
-            let (ux, uy) = xy(u);
-            if site.ready[r] == 0 && drop_in(if r == 0 { &ready_food } else { &ready }, ux, uy, DROP_SLACK) {
-                site.ready[r] = 1;
-            }
-            let list = if r == 0 { &food_drops } else { &drops };
-            for d in list {
-                if site.drop[r] != 0 {
-                    break;
-                }
-                let reach = DROP_REACH + DROP_SLACK + d.reach;
-                if d2(ux, uy, d.x, d.y) <= (reach as i64) * (reach as i64) {
-                    site.drop[r] = 1;
-                }
-            }
-        }
-        site.distance = if town.is_some() { isqrt(d2(site.x, site.y, town_x, town_y)) } else { 0 };
-        let list = if site.resource == 0 { &food_drops } else { &drops };
-        for d in list {
-            if site.has_drop != 0 {
-                break;
-            }
-            let reach = DROP_REACH + d.reach;
-            site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
-        }
-        for t in &towers {
-            if site.has_tower != 0 {
-                break;
-            }
-            site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
-        }
-        for e in &enemy_soldiers {
-            if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
-                site.danger = site.danger.wrapping_add(e.strength);
-            }
-        }
-        if g.in_danger(site.x, site.y) {
-            site.danger += 1;
-        }
-        v.sites.push(site);
-    }
-
-    // the next epoch
-    if let Some(tr) = &tree {
-        use crate::ai::units_bind::tech_ops::Price;
-        // Snapshot both epoch prices and all currently available producers.
-        // Only owned prices leave this borrow. TCST records still follow in
-        // epoch order, then in class order.
-        let (first, second, missing, candidates) = owner
-            .inspect(|world| {
-                crate::cp::Owner::Player(me.0).select_in(world).map(|player| {
-                    let store = world.tech();
-                    let tree = store.tree_fields(*tr);
-                    let next = current + 1;
-                    let count = tree.epochs().len() as i64;
-                    let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
-                        let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
-                            tree.epoch(i64::from(next) + 1)
-                        } else {
-                            None
-                        };
-                        (tree.epoch(i64::from(next)), second)
-                    } else {
-                        (None, None)
-                    };
-                    let price = |id| {
-                        let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
-                        let node = store.tree_get(*tr, tech)?;
-                        Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
-                    };
-                    let missing = first.map(|id| {
-                        let f = store.fields(id);
-                        ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
-                    });
-                    let first = first.and_then(price);
-                    let second = second.and_then(price);
-                    let mut candidates = Vec::new();
-                    for (id, class) in world.classes() {
-                        let c = id.index() as i32;
-                        let class = ClassView::from_class(class);
-                        let Some(node) = store.tree_get(*tr, class.technology() as i32) else { continue };
-                        let Some(data) = store.node_data(node) else {
-                            continue;
-                        };
-                        if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
-                            continue;
-                        }
-                        let cf = &class.unit_class().fields;
-                        let producers = data.unit_classes();
-                        let cost = ClassCost {
-                            unit_type: c,
-                            building: is_building(&class) as i32,
-                            military: crate::ai::military::military_class(
-                                class.category(),
-                                class.unit_type(),
-                                cf.mMaxVelocity,
-                                cf.mIsProjectile,
-                            ) as i32,
-                            producer: producers.first().map_or(-1, |&p| p as i32),
-                            producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
-                            in_production: in_production.get(&c).copied().unwrap_or(0),
-                            counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
-                            ..Default::default()
-                        };
-                        if store.is_available(node) && !store.is_obsolete(node) {
-                            candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
+    use crate::ai::units_bind::tech_ops::Price;
+    use std::ops::ControlFlow::{Break, Continue};
+    // The placement query for an empty centre can capture a tile search.
+    // Resume that same centre before inspecting any later hull or price.
+    let mut fallback: Option<[i32; 2]> = None;
+    let prices = loop {
+        let step = owner.inspect(|world| {
+            while let Some(center) = centers.get(v.sites.len()) {
+                let k = v.sites.len();
+                let units: Vec<UnitView<'_>> =
+                    center.units.iter().filter_map(|&h| UnitView::from_world_handle(world, h)).collect();
+                let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
+                site.id = if let Some(u) = units.first() {
+                    u.id() as i32
+                } else if let Some(u) = UnitView::from_world_handle(world, center.main) {
+                    -(u.id() as i32)
+                } else {
+                    -(k as i32) - 1
+                };
+                let mut counts = [0 as i32; 5];
+                for u in &units {
+                    let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                    if resource_left(world, u) && (0..5).contains(&r) {
+                        counts[r as usize] += 1;
+                        if s.is_home(u.id() as i32) {
+                            site.home = 1;
                         }
                     }
-                    (first, second, missing, candidates)
-                })
-            })
-            .expect("registered computer player");
+                }
+                site.holds = counts;
+                for r in 0..5 {
+                    if counts[r] > 0 && (site.resource < 0 || counts[r] > counts[site.resource as usize]) {
+                        site.resource = r as i32;
+                    }
+                }
+                site.claimed = i32::from(center.active);
+                if site.resource >= 0 {
+                    for u in &units {
+                        if !resource_left(world, u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
+                            continue;
+                        }
+                        if site.units == 0 {
+                            (site.x, site.y) = xy(u);
+                            site.patch = (u.class_in(world).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
+                            (site.blocked, site.cause) = site_blocked(world, g, s, u);
+                        }
+                        site.units += 1;
+                        site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
+                        site.workers += assignments.count(u.handle());
+                    }
+                    site.capacity = site.units.wrapping_mul(limit);
+                    if site.patch != 0 && site.capacity > PATCH_PLACES {
+                        site.capacity = PATCH_PLACES;
+                    }
+                    site.room = (site.capacity - site.workers).max(0);
+                } else {
+                    let Some(t) = fallback.take() else { return Continue(k) };
+                    site.x = t[0];
+                    site.y = t[1];
+                }
+                if site.x >= 0 && site.y >= 0 {
+                    if let Some(map) = g.world.map() {
+                        site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as i32;
+                    }
+                }
+                for u in &units {
+                    let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                    if !resource_left(world, u) || !(0..5).contains(&r) {
+                        continue;
+                    }
+                    let r = r as usize;
+                    let (ux, uy) = xy(u);
+                    if site.ready[r] == 0 && drop_in(if r == 0 { &ready_food } else { &ready }, ux, uy, DROP_SLACK) {
+                        site.ready[r] = 1;
+                    }
+                    let list = if r == 0 { &food_drops } else { &drops };
+                    for d in list {
+                        if site.drop[r] != 0 {
+                            break;
+                        }
+                        let reach = DROP_REACH + DROP_SLACK + d.reach;
+                        if d2(ux, uy, d.x, d.y) <= (reach as i64) * (reach as i64) {
+                            site.drop[r] = 1;
+                        }
+                    }
+                }
+                site.distance = if town.is_some() { isqrt(d2(site.x, site.y, town_x, town_y)) } else { 0 };
+                let list = if site.resource == 0 { &food_drops } else { &drops };
+                for d in list {
+                    if site.has_drop != 0 {
+                        break;
+                    }
+                    let reach = DROP_REACH + d.reach;
+                    site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
+                }
+                for t in &towers {
+                    if site.has_tower != 0 {
+                        break;
+                    }
+                    site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
+                }
+                for e in &enemy_soldiers {
+                    if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
+                        site.danger = site.danger.wrapping_add(e.strength);
+                    }
+                }
+                if g.in_danger(site.x, site.y) {
+                    site.danger += 1;
+                }
+                v.site_units.push(units.iter().filter(|u| resource_left(world, u)).map(|u| u.id() as i32).collect());
+                v.sites.push(site);
+            }
+
+            // Resolve the epoch and producer prices at the end of the last
+            // uninterrupted site scan. TCST output follows outside this borrow.
+            Break(tree.as_ref().map(|tr| {
+                let player = world.player_by_handle(me.0).expect("registered computer player");
+                let store = world.tech();
+                let tree = store.tree_fields(*tr);
+                let next = current + 1;
+                let count = tree.epochs().len() as i64;
+                let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
+                    let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
+                        tree.epoch(i64::from(next) + 1)
+                    } else {
+                        None
+                    };
+                    (tree.epoch(i64::from(next)), second)
+                } else {
+                    (None, None)
+                };
+                let price = |id| {
+                    let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
+                    let node = store.tree_get(*tr, tech)?;
+                    Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
+                };
+                let missing = first.map(|id| {
+                    let f = store.fields(id);
+                    ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
+                });
+                let first = first.and_then(price);
+                let second = second.and_then(price);
+                let mut candidates = Vec::new();
+                for (id, class) in world.classes() {
+                    let c = id.index() as i32;
+                    let class = ClassView::from_class(class);
+                    let Some(node) = store.tree_get(*tr, class.technology() as i32) else { continue };
+                    let Some(data) = store.node_data(node) else {
+                        continue;
+                    };
+                    if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
+                        continue;
+                    }
+                    let cf = &class.unit_class().fields;
+                    let producers = data.unit_classes();
+                    let cost = ClassCost {
+                        unit_type: c,
+                        building: is_building(&class) as i32,
+                        military: crate::ai::military::military_class(
+                            class.category(),
+                            class.unit_type(),
+                            cf.mMaxVelocity,
+                            cf.mIsProjectile,
+                        ) as i32,
+                        producer: producers.first().map_or(-1, |&p| p as i32),
+                        producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
+                        in_production: in_production.get(&c).copied().unwrap_or(0),
+                        counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
+                        ..Default::default()
+                    };
+                    if store.is_available(node) && !store.is_obsolete(node) {
+                        candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
+                    }
+                }
+                (first, second, missing, candidates)
+            }))
+        });
+        match step {
+            Continue(index) => fallback = Some(next_host::rc_center(owner, me, index)),
+            Break(prices) => break prices,
+        }
+    };
+    if let Some((first, second, missing, candidates)) = prices {
         if let Some(p) = first {
             v.next_epoch_cost = p.paid();
         }
@@ -1421,33 +1423,30 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
     // §8.35: the game near the town, the hunters, and the forest edge the wood gatherers go to
     v.wood_x = -1;
     v.wood_y = -1;
-    if town.is_some() {
-        let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
-        if let Some(gaia) = g.world.player(0) {
-            let mut cursor = Scan::new(g.t, &gaia);
-            while v.hunt < HUNT_MAX {
-                let Some(a) = cursor.next_matching(g.world_owner(), |world, a| {
-                    if a.class_in(world)?.family() != FAMILY_ANIMAL
-                        || a.resource_type() as i32 != RESOURCE_FOOD
-                        || a.resource_amount() <= 0
-                        || hp(&a) <= 0
-                        || attack(&a).unwrap_or(0.0) != 0.0
-                        || !g.visible(&a.tile_in(world)?)
-                    {
-                        return None;
-                    }
-                    let (x, y) = xy(&a);
-                    (d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)).then_some(a)
-                }) else {
+    owner.inspect(|world| {
+        if let (Some(_), Some(gaia)) = (town, g.world.player(0)) {
+            let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
+            for a in gaia.units_in(world) {
+                if v.hunt >= HUNT_MAX {
                     break;
-                };
-                if site_blocked(g, s, &a).0 <= BLOCKED_UNEXPLORED {
+                }
+                if !a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
+                    || a.resource_type() as i32 != RESOURCE_FOOD
+                    || a.resource_amount() <= 0
+                    || hp(&a) <= 0
+                    || attack(&a).unwrap_or(0.0) != 0.0
+                    || !a.tile_in(world).is_some_and(|t| g.visible(&t))
+                {
+                    continue;
+                }
+                let (x, y) = xy(&a);
+                if d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
+                    && site_blocked(world, g, s, &a).0 <= BLOCKED_UNEXPLORED
+                {
                     v.hunt += 1;
                 }
             }
         }
-    }
-    owner.inspect(|world| {
         if let (Some(town), Some(map)) = (town, g.world.map()) {
             let first = forest_target(world, map, g.world.game_time() as u32, town, s);
             v.wood_ready = wood_target(world, map, g.me, s, town, first).is_some() as i32;
@@ -2408,48 +2407,71 @@ fn micro_script(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The gather safety's C ABI (the placement and the bindings' host call these)
-
-/// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind.
-pub fn next_site_threat(
+/// Placement uses the player's publication even during reload.
+pub(crate) fn next_site_threat(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    me: *mut c_void,
-    x: i32,
-    y: i32,
-    now_only: bool,
-) -> (i32, i32) {
-    with_state_g(owner, CpHandle::from_ptr(me), |g, s| site_threat(g, s, x, y, now_only)).unwrap_or((0, 0))
-}
-
-/// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub(super) fn next_site_blocked(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, id: i32) -> (i32, i32) {
-    if id <= 0 {
-        return (BLOCKED_UNEXPLORED, 0);
-    }
-    me.read_world(owner, |token| {
-        let Some(unit) = UnitView::of(token, crate::world::unit::UnitKey::PlayerBucket(id as u32))
-            .filter(|u| u.valid() && u.tile_pos().is_some())
-        else {
-            return (BLOCKED_UNEXPLORED, 0);
-        };
-        with_next_mut(owner, me, |s| G::new(owner, token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
+    me: CpHandle,
+    [x, y]: [i32; 2],
+) -> bool {
+    owner.update(|world| {
+        let (_, state) = LiveNext::for_player(world, me);
+        let player = PlayerView::from_world_handle(world, me.0);
+        let published = crate::world::view::WorldPublication::for_player(player).read();
+        published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
     })
 }
 
-/// `EECPNextBuildUnsafe`.
-pub(super) fn next_build_unsafe(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
-    with_state_g(owner, me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
+pub(super) enum SiteTarget {
+    Resource(i32),
+    Building([i32; 2]),
 }
 
-pub(super) fn enemy_near(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> bool {
-    // The all-visible branch only reads region values, unit fields and
-    // diplomacy. The ordinary threat lookup can enter the game again.
-    let visible = g.world_owner().inspect(|world| {
-        let player = crate::cp::Owner::Player(g.me_ptr.0).select_in(world)?;
-        let sees_all = LiveNext::active_in(player)?.apply(|s| s.capabilities.is_some_and(|c| c.sees_all));
-        sees_all.then(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, map, x, y) > 0)
-    });
-    visible.unwrap_or_else(|| with_next_mut(g.world_owner(), g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0))
+/// Validate the resource before creating any strategy state.
+pub(super) struct SiteCheck<'a, 't>(pub &'a Game<'t>, pub SiteTarget);
+
+impl crate::cp::Change for SiteCheck<'_, '_> {
+    type Output = i32;
+    fn apply_in(self, world: &mut crate::World) -> i32 {
+        let Self(g, target) = self;
+        match target {
+            SiteTarget::Resource(id) => {
+                if id <= 0 {
+                    return BLOCKED_UNEXPLORED;
+                }
+                let Some(unit) = super::next_scan::published_unit(world, id)
+                    .filter(|u| u.valid() && u.tile_pos().is_some())
+                    .and_then(|u| u.unit_id())
+                else {
+                    return BLOCKED_UNEXPLORED;
+                };
+                let (_, state) = LiveNext::for_player(world, g.me_ptr);
+                let unit = UnitView::from_world_id(world, unit).expect("validated resource");
+                state.apply(|s| site_blocked(world, g, s, &unit).0)
+            }
+            SiteTarget::Building([x, y]) => {
+                let (_, state) = LiveNext::for_player(world, g.me_ptr);
+                state.apply(|s| build_unsafe(world, g, s, x, y))
+            }
+        }
+    }
+}
+
+pub(super) struct NearbyEnemy<'a, 't>(pub &'a Game<'t>, pub crate::world::MapView<'t>, pub [i32; 2]);
+
+impl crate::cp::Change for NearbyEnemy<'_, '_> {
+    type Output = bool;
+    fn apply_in(self, world: &mut crate::World) -> bool {
+        let Self(g, map, [x, y]) = self;
+        let active = g.me.player().computer().expect("computer player").objects.mEngine == ENGINE_NEXT;
+        let (_, state) = LiveNext::for_player(world, g.me_ptr);
+        state.apply(|s| {
+            if active && s.capabilities.is_some_and(|c| c.sees_all) {
+                crate::ai::units_bind::world_ops::enemy_near_all(world, g, &map, x, y) > 0
+            } else {
+                site_threat(world, s, x, y, false).0 != 0
+            }
+        })
+    }
 }
 
 // the reflexes (EECPReflexes.cpp before)

@@ -1293,7 +1293,7 @@ pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// "sees_all" the classic's influence regions through the fog
 pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_CALL + 20 * COST_SCAN);
+    let state = StateRef::charged(l, me_ptr, COST_CALL + 20 * COST_SCAN);
     let Some(g) = input.game() else {
         l.push_boolean(false);
         return 1;
@@ -1303,17 +1303,20 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = crate::ai::next_game::enemy_near(&g, &map, x, y);
+    let near = state.change(crate::ai::next_game::NearbyEnemy(&g, map, [x, y]));
     l.push_boolean(near);
     1
 }
 
 /// `ai.site_blocked(resource)` -> nil when gatherers may go to the resource, else why not
-pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL + 400);
+pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    use crate::ai::next_game::{SiteCheck, SiteTarget};
+    let state = StateRef::charged(l, input.player, COST_CALL + 400);
+    let Some(g) = input.game() else {
+        return 0;
+    };
     let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
-    let kind = crate::ai::next_game::next_site_blocked(crate::ai::lua_host::binding_owner(l), me_ptr, id).0;
+    let kind = state.change(SiteCheck(&g, SiteTarget::Resource(id)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1322,18 +1325,17 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
 }
 
 /// `ai.build_unsafe(x, y)` -> nil when builders may go to the tile, else why not
-pub(super) fn lua_build_unsafe(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL + 400);
+pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    use crate::ai::next_game::{SiteCheck, SiteTarget};
+    let state = StateRef::charged(l, input.player, COST_CALL + 400);
+    let Some(g) = input.game() else {
+        return 0;
+    };
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let kind = crate::ai::next_game::next_build_unsafe(
-        crate::ai::lua_host::binding_owner(l),
-        me_ptr,
-        int_at(l, 1),
-        int_at(l, 2),
-    );
+    let tile = [int_at(l, 1), int_at(l, 2)];
+    let kind = state.change(SiteCheck(&g, SiteTarget::Building(tile)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }

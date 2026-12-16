@@ -476,34 +476,40 @@ enum UnitArrival {
     Placed,
     Completed,
 }
-impl UnitArrival {
-    /// Apply the notification before deciding whether the placement
-    /// manager needs to see this unit. The manager itself can reenter.
-    fn notify(self, cp: &Cp<'_>, unit: u64) -> bool {
-        cp.owner.update(|world| {
-            if unit != 0 {
-                let kind = match self {
-                    Self::Placed => 3,
-                    Self::Completed => 4,
-                };
-                crate::ai::units_bind::unit_notice(cp.cp_handle(), kind, unit).apply_in(world);
+struct ArrivalNotice {
+    kind: UnitArrival,
+    player: crate::ai::CpHandle,
+    unit: u64,
+}
+
+/// Apply the notification before deciding whether placement should act.
+/// Placement can reenter, so only the boolean leaves the borrow.
+impl PlayerMutation for ArrivalNotice {
+    type Output = bool;
+    fn apply_in(self, world: &mut crate::World) -> bool {
+        let Self { kind, player, unit } = self;
+        if unit != 0 {
+            let event = match kind {
+                UnitArrival::Placed => 3,
+                UnitArrival::Completed => 4,
+            };
+            crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
+        }
+        match kind {
+            UnitArrival::Placed => {
+                world
+                    .player_by_handle(player.0)
+                    .expect("registered player")
+                    .computer()
+                    .expect("computer player")
+                    .fields
+                    .mActive
             }
-            match self {
-                Self::Placed => {
-                    world
-                        .player_by_handle(cp.me())
-                        .expect("registered player")
-                        .computer()
-                        .expect("computer player")
-                        .fields
-                        .mActive
-                }
-                Self::Completed => LiveUnit(unit.into())
-                    .select_in(world)
-                    .and_then(|u| u.class_in(world))
-                    .is_some_and(|c| c.land_building()),
-            }
-        })
+            UnitArrival::Completed => LiveUnit(unit.into())
+                .select_in(world)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.land_building()),
+        }
     }
 }
 
@@ -519,7 +525,7 @@ pub fn unit_placed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
     pk::own_unit_placed(owner, player, unit);
-    if UnitArrival::Placed.notify(&cp, unit) {
+    if cp.notify(ArrivalNotice { kind: UnitArrival::Placed, player: cp.cp_handle(), unit }) {
         unit_added(&cp, unit);
     }
 }
@@ -529,7 +535,7 @@ pub fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
     pk::own_unit_completed(owner, player, unit);
-    if UnitArrival::Completed.notify(&cp, unit) {
+    if cp.notify(ArrivalNotice { kind: UnitArrival::Completed, player: cp.cp_handle(), unit }) {
         pg::centers_adopt_in(owner, &cp.ctx, unit);
     }
 }
@@ -921,24 +927,14 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     if transport_goals.is_some() {
         transport_idle(&cp, unit, uid);
     }
-    let mut returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
-    let mut check_load = transport_goals.is_some();
-    let group = loop {
-        // Refresh a new order before inspecting its queue. Clearing a stale
-        // load goal may reenter, so only that case needs a second edit.
-        let result = owner.update(|world| {
-            if let Some(order) = returning.take() {
-                order.apply_in(world);
-            }
-            if std::mem::take(&mut check_load) && ops::empty_load_goal(world, unit, uid) {
-                return std::ops::ControlFlow::Continue(());
-            }
-            std::ops::ControlFlow::Break((IdleUnit { player: cp.cp_handle(), unit, uid }).apply_in(world))
-        });
-        if let std::ops::ControlFlow::Break(group) = result {
-            break group;
+    let returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
+    let idle = IdleUnit { player: cp.cp_handle(), unit, uid };
+    let group = match cp.notify(GoalDone { idle, returning, check_load: transport_goals.is_some() }) {
+        std::ops::ControlFlow::Break(group) => group,
+        std::ops::ControlFlow::Continue(idle) => {
+            pw::clear_goals(cp.owner, unit);
+            cp.notify(idle)
         }
-        pw::clear_goals(cp.owner, unit);
     };
     if let Some(group) = group {
         crate::units::group_obj::remove_unit(
@@ -946,6 +942,28 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
             ptr_mut(group.to_raw()),
             unit,
         );
+    }
+}
+
+/// Refresh transport orders before testing their queue. Only a stale
+/// load goal requires a callback before the idle notification can run.
+struct GoalDone {
+    idle: IdleUnit,
+    returning: Option<ops::ReturnToBase>,
+    check_load: bool,
+}
+
+impl PlayerMutation for GoalDone {
+    type Output = std::ops::ControlFlow<Option<crate::ids::GroupId>, IdleUnit>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if let Some(order) = self.returning {
+            order.apply_in(world);
+        }
+        if self.check_load && ops::empty_load_goal(world, self.idle.unit, self.idle.uid) {
+            return std::ops::ControlFlow::Continue(self.idle);
+        }
+        std::ops::ControlFlow::Break(self.idle.apply_in(world))
     }
 }
 
@@ -1032,7 +1050,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let cp = Cp::in_world(owner, player);
     let s = cp.scope_in(owner, cpev::EPOCH_REACHED);
     s.i(epoch as i64);
-    let (real, node) = owner.update(|w| (ReachEpoch { player, epoch }).apply_in(w));
+    let (real, node) = cp.notify(ReachEpoch { player, epoch });
     if real {
         enter_epoch_in(&cp, owner, epoch, node);
     }

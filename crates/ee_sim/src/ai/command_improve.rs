@@ -43,7 +43,10 @@ fn improvement_target(world: &crate::World, id: u32) -> Option<(u64, u32)> {
 /// the error click for every Some and displays the text when nonempty.
 pub fn improve_unit(owner: &dyn GameWorld, _player: u64, record: &Record<'_>) -> Option<Vec<u8>> {
     let id = record.u32(1);
-    let (buyer, ty) = owner.inspect(|world| improvement_target(world, id))?;
+    let (buyer, ty, local) = owner.inspect(|world| {
+        let (buyer, ty) = improvement_target(world, id)?;
+        Some((buyer, ty, Roster::Current.resolve(world) == buyer))
+    })?;
     let kind = record.i32(2);
 
     // Supplying text also preserves the economy trace's reason-length field.
@@ -56,5 +59,5 @@ pub fn improve_unit(owner: &dyn GameWorld, _player: u64, record: &Record<'_>) ->
         }
         return None;
     }
-    owner.inspect(|world| Roster::Current.resolve(world) == buyer).then(|| reason.bytes().to_vec())
+    local.then(|| reason.bytes().to_vec())
 }

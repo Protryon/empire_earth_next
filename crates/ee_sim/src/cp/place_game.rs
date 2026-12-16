@@ -463,14 +463,7 @@ impl PlaceHost for Game<'_> {
         crate::units::ucn_noted::facing_quarter(self.owner, t[0], t[1]) as i32
     }
     fn site_threat(&mut self, t: Tile) -> bool {
-        crate::ai::next_game::next_site_threat(
-            self.owner,
-            std::ptr::with_exposed_provenance_mut(self.ctx.player as usize),
-            t[0],
-            t[1],
-            false,
-        )
-        .0 != 0
+        crate::ai::next_game::next_site_threat(self.owner, crate::ai::CpHandle(self.ctx.player), t)
     }
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
         crate::units::uu_ffi::tile_unit_of_type_in(self.owner, t, unit_type as u32) != 0
