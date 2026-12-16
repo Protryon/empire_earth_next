@@ -549,12 +549,8 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     });
 }
 
-#[test]
-fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
-    use crate::scenario::{
-        lists::ScenarioElementKind,
-        player::{Plan, SetAttribute},
-    };
+fn player_effect_fixture(
+) -> (crate::world::view_tests::FakeWorld, crate::World, crate::ids::PlayerId, crate::ids::ScenarioManagerId) {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
@@ -566,6 +562,37 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
     header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    (header, world, slot, manager)
+}
+
+#[test]
+fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots() {
+    use crate::scenario::lists::ScenarioElementKind;
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let (header, mut world, slot, manager) = player_effect_fixture();
+    let view = WorldView::fixture(&header);
+    crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
+    let player = world.player_mut(slot).unwrap();
+    player.rts.mPlayerID = 3;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    let mut edit = ScenarioEdit::new(&mut world, Some(view));
+    assert_eq!(edit.computer_target(2), None);
+    assert_eq!(edit.computer_target(-1), None);
+    edit.player(2).unwrap().kind.mKind = EeUnitsPlayerKindTag::Plain;
+    assert!(edit.computer_target(2).is_some());
+    edit.defer_computer_effect(2, None);
+    let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields.mPlayer, 9);
+}
+
+#[test]
+fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
+    use crate::scenario::{
+        lists::ScenarioElementKind,
+        player::{Plan, SetAttribute},
+    };
+    let (header, mut world, slot, manager) = player_effect_fixture();
     let view = WorldView::fixture(&header);
     crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
     let request = SetAttribute { attribute: 8, mode: 1, amount: 5 };

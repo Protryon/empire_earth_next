@@ -76,15 +76,34 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
     #[cfg(not(test))]
-    pub(super) fn activate_computer(self, computer: u64, active: bool) {
+    pub(super) fn activate_computer(&mut self, computer: u64, active: bool) {
         crate::cp::player_ops::set_active_in(self.world, computer, active);
     }
 
     #[cfg(not(test))]
-    pub(super) fn schedule_attack(self, index: usize) {
+    pub(super) fn schedule_attack(&mut self, index: usize) {
         let player = self.view.and_then(|view| view.player(index)).map_or(0, |p| p.handle());
         let time = self.view.map_or(0, |view| view.game_time() as u32);
         crate::cp::player_game::set_next_attack_time_in(self.world, player, time);
+    }
+
+    /// Eligibility follows the retained slot. Field edits below resolve
+    /// the installed player again, as during a staged roster replacement.
+    pub(super) fn computer_target(&self, slot: i32) -> Option<u64> {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let handle = self.recipient(slot)?.handle();
+        (kind_of(self.world, handle) != EeUnitsPlayerKindTag::Human).then_some(handle)
+    }
+
+    pub(super) fn defer_computer_effect(&mut self, player: i32, source: Option<crate::ids::ScenarioElementId>) {
+        let Some(manager) = super::entry::current_manager_in(self.world) else {
+            return;
+        };
+        let Some(slot) = self.recipient(player) else {
+            return;
+        };
+        let choice = slot.id().wrapping_add(6);
+        super::technology_effects::queue_for_player(self.world.scenario_mut(), manager, source, choice);
     }
 
     pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
@@ -663,14 +682,6 @@ impl<'a> ScenarioRecords<'a> {
         super::calamity_effects::CalamityChoices::new(self.world, published, slot)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn human(&self, slot: i32) -> bool {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        self.view
-            .and_then(|view| view.player(slot as usize))
-            .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
-    }
-
     pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
         let available = players.iter().map(|&player| {
             let Some(published) = self.view.and_then(|view| view.player(player as usize)) else {
@@ -842,11 +853,20 @@ impl ScenarioEdit<'_, '_> {
         self,
         slot: i32,
         source: Option<crate::ids::ScenarioElementId>,
-        phase: super::technology_effects::TechnologyPhase,
+        phase: Option<super::technology_effects::TechnologyPhase>,
     ) -> Option<(u64, super::technology_effects::TechnologyAction)> {
-        let handle = self.recipient(slot).map_or(0, |p| p.handle());
-        let action = super::technology_effects::advance_technology(self.world, handle, source, phase)?;
-        Some((handle, action))
+        if let Some(phase) = phase {
+            let handle = self.recipient(slot).map_or(0, |p| p.handle());
+            if let Some(action) = super::technology_effects::advance_technology(self.world, handle, source, phase) {
+                return Some((handle, action));
+            }
+        }
+        // Research and obsolescence end with a tree walk outside the borrow.
+        // Queue exactly once on their return or when a phase completes here.
+        if let Some((store, manager)) = self.current() {
+            store.add_pending_copy(manager, source);
+        }
+        None
     }
 
     #[cfg(not(test))]
