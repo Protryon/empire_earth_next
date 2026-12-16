@@ -254,3 +254,23 @@ fn a_published_map_cannot_write_visibility_to_a_different_active_grid() {
     MapPass::Explore(p[1]).run(&mut w, view);
     assert_eq!(w.map().unwrap().tile(1, 1).unwrap().visibility(1), 1);
 }
+
+#[test]
+fn a_sweep_keeps_its_initial_viewer_until_the_next_pass() {
+    use crate::world::view_tests::FakeWorld;
+    let (mut world, players) = fixture();
+    let mut header = FakeWorld::default();
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mNumPlayers = 3;
+    header.rts.mPlayers[1] = players[1] as *mut _;
+    let view = Some(WorldView::fixture(&header));
+    let mut sweep = SweepView::new(players[2]);
+    assert!(!sweep.visible(&world, view));
+    for (a, b) in [(1, 2), (2, 1)] {
+        let saved = &mut world.player_by_handle_mut(players[a]).unwrap().saved;
+        saved.mEnemies[b] = 0;
+        saved.mSharedLOS = true;
+    }
+    assert!(!sweep.visible(&world, view));
+    assert!(SweepView::new(players[2]).visible(&world, view));
+}
