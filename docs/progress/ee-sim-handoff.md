@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 90, 2026-12-16. Code checkpoint `103caae1a7`. Fetch `origin/rust`
+Round 93, 2026-12-16. Code checkpoint `cdaf25f4a5`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -92,6 +92,9 @@ removed from the count before measuring round 65.
 | 88 (`182056db73`) | 0 | 0 | 0 | 0 | 0 |
 | 89 (`c71ccbba30`) | 0 | 0 | 0 | 0 | 0 |
 | 90 (`103caae1a7`) | 0 | 0 | 0 | 0 | 0 |
+| 91 (`bb79562f70`) | 0 | 0 | 0 | 0 | 0 |
+| 92 (`18236a75c6`) | 0 | 0 | 0 | 0 | 0 |
+| 93 (`cdaf25f4a5`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -484,6 +487,9 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 88 | 675 | 359 | 1,034 | 1,588 |
 | 89 | 633 | 342 | 975 | 1,564 |
 | 90 | 589 | 322 | 911 | 1,542 |
+| 91 | 553 | 317 | 870 | 1,535 |
+| 92 | 510 | 305 | 815 | 1,528 |
+| 93 | 478 | 296 | 774 | 1,528 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -659,6 +665,30 @@ their records together through each uninterrupted decision. In particular
 the carrier can change after a filtering callback. Resolve the current
 links before issuing the order.
 
+## Round 91
+
+Restore code carries the archive source explicitly. Scenario events read
+their tree and targets in one phase. Production queue refunds, placement,
+gathering and AI trade checks now borrow their inputs up to the next
+callback. [Queue parity](ee-sim-queue-parity.md) tracks three historical
+lookups that still return zero in this checkpoint.
+
+## Round 92
+
+The goal host now runs construction, movement and casting as ordered
+operations. Four dispatch variants remain pending the queue comparison.
+Class searches, terrain, resource scans, unit transfers, technology grants
+and media planning share borrows.
+
+## Round 93
+
+The round integrates the upstream ee_base checked file handles and tile
+types. The scenario driver delivers dialog, camera and round work after
+the borrow ends. Combat and calamity decisions read their targets and
+eligibility together. The pathfinder now scans a borrowed region grid.
+This removes additional regional calls outside the primary count.
+The separate queue behavior candidate remains outside this checkpoint.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -719,6 +749,29 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 93 evidence.** The combined Linux Rust gate passed with 8,852
+tests and seven ignored. All 25 standalone, replay and contagion cases
+passed as well. Windows x64 cross-target Clippy passed after correcting
+file access in the launcher and removing redundant handle casts. Native
+Windows execution remains unverified. The release build started before
+those fixes and two test fixture changes. The simulation code is the
+same. The live tour, two-AI game and LAN passed. LAN peers reached PT
+2,663 together. All 28 scenarios, 9,358 editor lines and 686 ticks after
+the 2,100-second reload matched. Units seeds 2–7 and scenario, effects,
+groups and oracle seed 2 matched 636 golden digests and 232 additional
+round 80 digests. The unsafe ratchet, globals scan and WON coverage
+passed. The queue candidate is still being compared independently.
+
+**Round 92 evidence.** The compiler count is for 18236a75c6. The initial
+simulation run caught three fixture failures. The complex unit fixtures
+and empty queue dump expectation were corrected in the combined round 93
+tree. See the combined round 93 verification above.
+
+**Round 91 evidence.** Linux release, 3,965 simulation and isolation tests,
+Linux simulation and Windows x64 cross-target Clippy, the static checks
+and editor passed. Five seed 2 profiles matched 221 golden digests and
+106 additional round 80 digests.
 
 **Round 90 evidence.** At 103caae1a7 the Linux release build, Rust gate (8,831 passed,
 seven ignored), 25 isolation and replay tests, Windows x64 cross-target
