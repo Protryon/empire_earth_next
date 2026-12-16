@@ -434,7 +434,7 @@ pub mod game {
     const FAMILY_ANIMAL: u32 = 0x11;
     const FAMILY_FISH: u32 = 0x12;
 
-    fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
+    pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
         matches!(class.fields.mFamily, FAMILY_ANIMAL | FAMILY_FISH)
             && w.data.find_animal_id(class.fields.mUnitType as i32).is_some()

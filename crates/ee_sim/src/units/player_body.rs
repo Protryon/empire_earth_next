@@ -1405,9 +1405,7 @@ pub mod game {
                     vc::game::kill_for(self.world_owner(),unit, false, false, false);
                 }
                 fn kill_unit(&mut self, player: u64, unit: u64) {
-                    let _ = self.world_owner().update(|w| {
-                        native::PlayerEdit::Kill { player: player.into(), unit, force: false }.apply_in(w)
-                    });
+                    player_units::kill_unit(self.world_owner(), player, unit, false);
                 }
                 fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64> {
                     self.world_owner().update(|world| player_rest::town_needing_refresh(world, player, index, adopt))

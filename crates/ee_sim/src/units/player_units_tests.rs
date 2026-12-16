@@ -87,13 +87,6 @@ impl UnitChanges for World {
     fn heal_set(&mut self, index: Option<u32>) {
         self.log.push(format!("heal_set {index:?}"));
     }
-    fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
-        let (key, value) = match target {
-            Capacity::Flight(_) => ("flight", self.values.0),
-            Capacity::Power(_) => ("power", self.values.1),
-        };
-        self.log.push(format!("{key} {unit} {}", target.scale(value, old)));
-    }
     fn hit_points(&mut self, unit: u64, value: i32) {
         self.log.push(format!("hit_points {unit} {value}"));
     }
@@ -145,9 +138,6 @@ impl PlayerHost for World {
         let n = self.nodes[node as usize - 1];
         Node::for_test(n.1, n.2)
     }
-    fn availability_flag(&mut self, _: u64) -> bool {
-        false
-    }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
         self.citizens.contains(&unit_type)
     }
@@ -160,11 +150,16 @@ impl PlayerHost for World {
     fn allow(&mut self, tech: i64, on: bool) {
         self.log.push(format!("allow {tech} {on}"));
     }
-    fn set_available(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32, on: bool) {
-        self.log.push(format!("available {tech} {on}"));
-    }
-    fn research(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32) {
-        self.log.push(format!("research {tech}"));
+    fn unit_technology(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let u = self.unit_info(unit);
+        let tech = u.technology;
+        self.log.push(format!("available {tech} true"));
+        if u.complex != 0 && u.built && self.players > 0 {
+            self.log.push(format!("research {tech}"));
+        }
+        if self.node(tech) != 0 {
+            self.log.push(format!("available {tech} false"));
+        }
     }
     fn local(&self) -> bool {
         true
@@ -214,11 +209,25 @@ impl PlayerHost for World {
     fn upgrade_hit_points(&mut self, i: usize, value: f32) {
         self.log.push(format!("hp {i} {value}"));
     }
-    fn change_level(&mut self, kind: i32, improvement: i32, delta: i32) {
+    fn change_level(&mut self, kind: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
+        let [base, flight, power, hp] = self.upgrade?;
+        let capacity = (improvement == 8).then_some(if base > 0 { flight } else { power });
         self.log.push(format!("level {kind} {improvement} {delta}"));
         self.upgrade = self.changed;
+        if let Some(old) = capacity.filter(|&v| v != 0) {
+            let target = Capacity::from_stats(self.changed.unwrap_or_default());
+            let (key, value) = match target {
+                Capacity::Flight(_) => ("flight", self.values.0),
+                Capacity::Power(_) => ("power", self.values.1),
+            };
+            for (_, u) in self.improved_units(kind as u32) {
+                if u.complex != 0 {
+                    self.log.push(format!("{key} {} {}", u.complex, target.scale(value, old)));
+                }
+            }
+        }
+        (improvement == 9 && hp != 0).then_some((hp, self.changed.unwrap_or_default()[3]))
     }
-
     fn unit_info(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.units[unit as usize - 1]
     }
@@ -1185,4 +1194,39 @@ fn swaps_debit_population_without_logging_a_loss() {
         assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, population);
         assert_eq!(w.shared.log.writer().take(1).lost, [lost, 0, 0]);
     }
+}
+
+#[test]
+fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
+    use crate::units::player_objects::UnitPtrHandle;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(7);
+    let mut record = crate::world::UnitClass::new();
+    record.fields.mUnitType = 7;
+    world.unit_classes_mut().insert(class, record);
+    let [a, b, c] = [true, false, true].map(|matches| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mUnitClass = matches.then_some(class);
+        u.complex.mFlightTime = 8;
+        u.complex.mPower = 30;
+        (id, handle)
+    });
+    world.units_mut().get_mut(a.0).unwrap().rts.mNext = Some(b.0);
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(a.1 as usize);
+    player.objects.mLastUnit = UnitPtrHandle::from_raw(b.1 as usize);
+    let handle = world.register_unplaced_player(player);
+    Capacity::Flight(20).rescale(&mut world, handle, 7, 12);
+    Capacity::Power(50).rescale(&mut world, handle, 7, 40);
+    Capacity::Power(0).rescale(&mut world, handle, 7, 0);
+    assert_eq!(
+        [a, b, c].map(|(id, _)| {
+            let record = &world.units().get(id).unwrap().complex;
+            (record.mFlightTime, record.mPower)
+        }),
+        [(13, 37), (8, 30), (8, 30)]
+    );
 }
