@@ -493,9 +493,19 @@ pub struct UtilityInput {
     session: crate::units::uu_note::Session<'static>,
     id: i64,
 }
+
+/// Stable UUTL capture tags for the unit lifecycle operations.
+#[repr(u32)]
+enum UtilityOperation {
+    PriestDestination = 64,
+    UpdateUnitTile = 81,
+    ReplaceUnit = 85,
+    ConvertUnit = 86,
+}
+
 impl UtilityInput {
-    fn begin(self, kind: u32) -> (Note<'static>, i64) {
-        (Note::for_session(kind, Some(self.session)), self.id)
+    fn begin(self, operation: UtilityOperation) -> (Note<'static>, i64) {
+        (Note::for_session(operation as u32, Some(self.session)), self.id)
     }
 }
 
@@ -594,7 +604,7 @@ fn upgrade_text(
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
-    let (note, source_id) = h.utility_input(unit).begin(86);
+    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ConvertUnit);
     note.i(source_id).i(player_index).b(conversion);
     let (player, mut purchases, mut class) = h.conversion_source(unit, player_index);
     let mut old = 0u64;
@@ -810,7 +820,7 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: 
 
 fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
     let Replacement { unit, player, class } = request;
-    let (note, source_id) = h.utility_input(unit).begin(85);
+    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ReplaceUnit);
     if note.on() {
         note.i(source_id).i(player).i(if class == 0 { -2 } else { h.class(class).kind });
     }
@@ -966,7 +976,7 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let (note, source_id) = h.utility_input(unit).begin(64);
+    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::PriestDestination);
     note.i(source_id);
     if note.on() {
         note.p(*out);
@@ -996,7 +1006,7 @@ trait TileHost {
 /// Move to the requested transform or snap an off-map position to its closest tile.
 /// The returned coordinates include the correction.
 fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let (note, source_id) = h.utility_input(unit).begin(81);
+    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::UpdateUnitTile);
     if note.on() {
         note.m(matrix);
     }
