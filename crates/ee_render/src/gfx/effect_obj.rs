@@ -1029,6 +1029,10 @@ pub unsafe fn ee_gfx_effect_save(
     file_op(token, e, EeGfxEffect3DOp::Save, f, 0, major, minor)
 }
 
+fn repair_line(ends: [u64; 2], lookup: impl Fn(u32) -> u64) -> [u64; 2] {
+    ends.map(|end| if end as u32 == 0 { end } else { lookup(end as u32) })
+}
+
 /// `RepairPointers`: the saved unit id back to the unit (7 when it is gone) and the map region joined (not the
 /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
 /// glow's set-up again.
@@ -1045,14 +1049,11 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
         head(e).unit = 0;
         head(e).unit_id = None;
     } else {
-        let u = units.effect_unit_by_id(id);
-        head(e).unit = u;
-        head(e).unit_id = if u == 0 {
+        let h = head(e);
+        (h.unit, h.unit_id) = units.restore_effect_unit(id);
+        if h.unit == 0 {
             res = REMOVE;
-            None
-        } else {
-            units.retain_effect_unit(u)
-        };
+        }
     }
     regions_add(rec(e).tile_x as i64, rec(e).tile_y as i64, e);
     if head(e).is_2d {
@@ -1065,13 +1066,10 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     if k == kind::TRACER_BEAM {
         let h = head(e);
         if res == 0 && h.target != NO_TARGET_SAVED {
-            h.target = units.effect_unit_by_id(h.target as u32);
-            h.target_id = if h.target == 0 {
+            (h.target, h.target_id) = units.restore_effect_unit(h.target as u32);
+            if h.target == 0 {
                 res = REMOVE;
-                None
-            } else {
-                units.retain_effect_unit(h.target)
-            };
+            }
         } else {
             h.target = 0;
             h.target_id = None;
@@ -1081,11 +1079,15 @@ pub fn ee_gfx_effect_repair(token: EffectScope<'_>, e: EffectPtr) -> i32 {
     if k == kind::MARCHING_LINE {
         let h = head(e);
         if res == 0 {
-            if h.from_unit as u32 > 0 {
-                h.from_unit = units.effect_unit_by_id(h.from_unit as u32);
-            }
-            if h.to_unit as u32 > 0 {
-                h.to_unit = units.effect_unit_by_id(h.to_unit as u32);
+            let ends = [h.from_unit, h.to_unit];
+            if ends.iter().any(|&end| end as u32 != 0) {
+                // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
+                #[cfg(not(test))]
+                let repaired =
+                    units.inspect(|world| repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(world, id)));
+                #[cfg(test)]
+                let repaired = repair_line(ends, |id| units.effect_unit_by_id(id));
+                [h.from_unit, h.to_unit] = repaired;
             }
         } else {
             // port: a failed repair drops the effect; its ends are ids, not units
