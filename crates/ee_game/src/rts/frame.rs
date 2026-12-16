@@ -7,6 +7,7 @@ use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins.
 pub fn begin() {
+    ee_render::model_cache::cache().release_retired();
     with_renderer(|r| {
         let size = r.last_size();
         r.begin_frame(size);
@@ -23,6 +24,7 @@ pub fn end() {
 /// Drops dynamic/procedural CPU/GPU meshes and model descriptions on active map teardown so content-hashed procedural
 /// meshes do not accumulate across games while persistent static (glTF/CEM) models stay cached.
 pub fn clear_dynamic_meshes() {
+    ee_render::model_cache::cache().release_retired();
     #[cfg(not(test))]
     with_renderer(|r| r.clear_dynamic_meshes());
 }
