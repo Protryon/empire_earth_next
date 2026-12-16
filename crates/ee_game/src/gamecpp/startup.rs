@@ -1570,6 +1570,8 @@ fn ee_gamecpp_startup_delete_database(
     cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
     crate::gamecpp::sim_calls::cu_release_pool(cell);
+    // The host has retired the symbols backing these media and class links.
+    cell.update(std::panic::Location::caller(), |world| world.install_data(Default::default()));
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.

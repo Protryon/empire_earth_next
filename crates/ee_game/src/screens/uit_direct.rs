@@ -541,7 +541,7 @@ fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgra
     let attribute = usize::try_from(attribute).ok()?;
     read_unit_in(scope_owner(), UnitKey::Handle(unit), |world, record| {
         let class = world.class(record.unit.mUnitClass?)?;
-        let improvements = world.data.upgrade_by_addr(class.links.mImprovements.raw())?;
+        let improvements = world.data().upgrade_by_addr(class.links.mImprovements.raw())?;
         improvements.mFactors.get(attribute).copied()
     })
 }

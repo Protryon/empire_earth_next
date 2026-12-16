@@ -37,7 +37,7 @@ fn media(
     let id = id as i64;
     let op = match what {
         Media::Button => {
-            let data = owner.inspect(|world| world.data.clone());
+            let data = owner.inspect(|world| world.data().clone());
             ee_sim::world::unit_class_fields::ButtonHandle::from_index(&data, id as i32).load_media(&data, load);
             return;
         }

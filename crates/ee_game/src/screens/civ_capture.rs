@@ -133,7 +133,7 @@ pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply<'_>, result: bo
         }
     } else {
         a.record.0.extend(inspect_world(|world| {
-            let phase = if ee_sim::tech::civ::is_power_level(&world.data.rules, a.upgrade & LEVEL_MASK) {
+            let phase = if ee_sim::tech::civ::is_power_level(&world.data().rules, a.upgrade & LEVEL_MASK) {
                 UpgradePhase::AfterPower
             } else {
                 UpgradePhase::After

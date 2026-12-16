@@ -260,17 +260,11 @@ fn init_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     let ctx = ctx_of_in(owner, player);
     let player_id = ctx.player_id;
     let difficulty = ctx.lobby_options().mDifficulty;
-    let level = ctx
-        .session
-        .data()
-        .rules
-        .game_options
-        .difficulties
-        .get(difficulty as usize)
-        .map_or(difficulty as i32, |d| d.ai_level as i32);
+    let data = ctx.session.data();
+    let level =
+        data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
     crate::ai::personality::initialize_trace(&ctx.session);
     let cheat = ctx.session.switches().cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
-    let data = ctx.session.data();
     // The settings and cheat lookups above may access the World.
     owner
         .update(|world| {

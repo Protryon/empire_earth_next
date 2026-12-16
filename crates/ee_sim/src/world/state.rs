@@ -87,7 +87,7 @@ pub struct World {
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
-    pub data: std::sync::Arc<ee_data::tables::SimulationData>,
+    pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The AI database follows the world. Chat and pending responses reset per game.
@@ -176,12 +176,19 @@ impl Default for World {
 }
 
 impl World {
+    /// Stable database input for the current phase. Clone the Arc for work
+    /// that continues after releasing the World borrow.
+    pub fn data(&self) -> &std::sync::Arc<ee_data::tables::SimulationData> {
+        &self.data
+    }
+
     /// Install between database phases, before any tick consumes these rows.
     /// The same snapshot is published to out-of-arena callbacks and retained
     /// across match resets. Existing readers can finish on their old snapshot.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
         *self.shared.data.write().unwrap_or_else(|e| e.into_inner()) = data.clone();
         self.data = data;
+        self.reload_range = None;
     }
 
     /// Connect the renderer's existing model table before sharing the session with AI players.
@@ -880,6 +887,34 @@ mod tests {
         assert!(w.remove_map(a).is_none(), "not twice");
         assert_eq!(w.remove_map(b).map(|m| m.as_handle()), Some(b));
         assert!(w.map().is_none());
+    }
+
+    #[test]
+    fn replacement_updates_one_session_and_preserves_held_rules() {
+        use ee_data::rules::RuleNumber;
+        use ee_data::tables::{EeDataWorldEntry, SimulationData};
+        use std::sync::Arc;
+        let rows = |value| {
+            Arc::new(SimulationData {
+                world_entries: vec![EeDataWorldEntry { mFloatValue: value, ..Default::default() }],
+                ..Default::default()
+            })
+        };
+        let mut first = World::new();
+        let mut second = World::new();
+        first.install_data(rows(1.25));
+        second.install_data(rows(7.0));
+        let retained = first.shared.data();
+        let rule = RuleNumber::world(0, 0);
+        first.clear();
+        assert!(Arc::ptr_eq(&retained, first.data()));
+        first.reload_range = Some((1.0, 2.0));
+        first.install_data(rows(3.0));
+        assert!(first.reload_range.is_none());
+        assert!(Arc::ptr_eq(first.data(), &first.ai_session().data()));
+        assert_eq!(retained.rule_float(&rule), 1.25);
+        assert_eq!(first.shared.data().rule_float(&rule), 3.0);
+        assert_eq!(second.ai_session().data().rule_float(&rule), 7.0);
     }
 
     #[test]

@@ -103,7 +103,7 @@ mod upgrade_level_tests {
         let mut world = ee_sim::World::new();
         world.install_data(std::sync::Arc::new(SimulationData::capture()));
         ee_data_list_clear(list);
-        let table = world.data.upgrade_handle(0);
+        let table = world.data().upgrade_handle(0);
         assert_eq!(table, address);
         let mut shooter = UnitClass::new();
         shooter.links.mProjectileClass = Some(ClassId::new(1));
