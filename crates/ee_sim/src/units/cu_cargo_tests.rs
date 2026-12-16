@@ -588,8 +588,8 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     let (_, unit) = world.units_mut().insert(transport, true);
     Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert!(release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
-    assert!(!release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
@@ -597,6 +597,9 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
     assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
+    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(world.units().get_by_handle(unit).unwrap().complex.mCargo.is_empty());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
 

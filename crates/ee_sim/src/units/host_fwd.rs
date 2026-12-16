@@ -768,13 +768,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
-    fn notice_if_selected(&mut self, unit: u64, passenger: u64) {
-        if let Some(owner) = super::player_units::UnitQuery::Unit(unit)
-            .selected_panel_for(crate::units::cu_body::CuHost::world_owner(self), passenger)
-        {
-            post_424(&owner);
-        }
-    }
     fn post_unload_technology(&mut self, unit: u64) {
         UnitMedia::UnloadTechnology.post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }

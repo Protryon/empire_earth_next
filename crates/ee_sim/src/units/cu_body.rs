@@ -335,6 +335,7 @@ pub trait UnitActions {
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
     fn model(&mut self, unit: u64) -> AnimationModel;
+    #[cfg(test)]
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);

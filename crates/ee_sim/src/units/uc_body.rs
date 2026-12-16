@@ -1383,18 +1383,12 @@ pub trait UcHost {
         panic!("unexpected hit point update on {unit}: {hit_points}");
     }
 
-    /// Hit point changes can affect the active group, so resolve it after the setter.
-    fn refresh_active_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit)
-                .selected_panel_owner(self.session_owner().expect("healing requires the tick session"))
-            {
-                owner.ui.reset_panel();
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected panel check on {unit}");
+    #[cfg(not(test))]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool);
+    #[cfg(test)]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        assert!(!healed, "unexpected panel check on {unit}");
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
 
     #[cfg(not(test))]
@@ -2042,6 +2036,19 @@ pub(crate) mod game {
         fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
         }
+        fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+            self.records.records(|world| {
+                // Recheck selection after the hit point setter. Reset only
+                // sets an atomic flag and never invokes a UI callback.
+                if healed {
+                    if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
+                        panel.ui.reset_panel();
+                    }
+                }
+                UnitEdit::RegenerationTimer(timer).apply_in(world, unit);
+            });
+        }
+
         fn regeneration_input(
             &mut self,
             unit: u64,
