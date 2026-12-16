@@ -180,10 +180,25 @@ impl AgRecords for Mock {
 }
 
 impl AgHost for Mock {
-    type Records = Self;
-    fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
+    fn next_departure(&mut self, walk: &mut FilterWalk, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
         self.plan_reads.set(self.plan_reads.get() + 1);
-        phase(self)
+        let (unit, call) = walk.next(self, groups)?;
+        if matches!(call, Departure::HoldAttacker) {
+            self.say(format!("ref {unit}"));
+        }
+        if !matches!(call, Departure::CheckRange { .. }) {
+            self.remove(walk.group, unit);
+        }
+        Some((unit, call))
+    }
+    fn advance_plan(&mut self, plan: &mut Plan) {
+        self.plan_reads.set(self.plan_reads.get() + 1);
+        if let Some((goal, unload)) = plan.advance(self) {
+            if unload {
+                self.groups.get_mut(&plan.group).unwrap().moves_together = true;
+            }
+            plan.location = Some(self.goals[&goal].location);
+        }
     }
     fn remove(&mut self, g: u64, u: u64) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
@@ -194,13 +209,6 @@ impl AgHost for Mock {
     }
     fn finish(&mut self, g: u64) {
         self.say(format!("finish {g}"));
-    }
-    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]) {
-        if unload {
-            self.groups.get_mut(&g).unwrap().moves_together = true;
-        }
-        let group = self.group(g);
-        (group, self.goals[&group.goal].location)
     }
     fn request_all_paths(&mut self, g: u64) {
         self.say(format!("paths {g}"));
@@ -333,9 +341,6 @@ impl AgHost for Mock {
     }
     fn can_priest_convert(&mut self, _u: u64, _t: u64) -> bool {
         true
-    }
-    fn reference(&mut self, u: u64) {
-        self.say(format!("ref {u}"));
     }
     fn dereference(&mut self, u: u64) {
         self.say(format!("deref {u}"));
@@ -643,6 +648,7 @@ fn lay_out_unload_sends_the_unload_command() {
     m.slots = vec![Slot { position: [5.5, 4.5, 0.0], ..Default::default() }];
     plan(&mut m, g);
     assert!(m.groups[&g].moves_together);
+    assert_eq!(m.plan_reads.get(), 1);
     // heading from the first unit's tile (10, 10) to the destination (10, 20)
     assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] {:?}", Some(um::um_arctan2(-0.0, 10.0))));
     assert!(m.log.iter().any(|l| l.starts_with("new unload") && l.ends_with(&format!("{t} 5 4"))));

@@ -2041,6 +2041,23 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
 }
 
 #[test]
+fn planned_removal_holds_only_active_members_and_defers_erasure() {
+    let mut world = crate::World::new();
+    let saved = new_in(&mut world, GroupKind::Saved, 0, 0);
+    let active = new_in(&mut world, GroupKind::Active, 0, 0);
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let initial = world.units().holders(key).unwrap();
+    assert!(RemoveMember::hold_active(&mut world, saved, unit).is_none());
+    assert_eq!(world.units().holders(key), Some(initial));
+    world.groups_mut().get_raw_mut(raw_of(active)).unwrap().units.push(unit);
+    let removal = RemoveMember::hold_active(&mut world, active, unit).unwrap();
+    assert_eq!(world.units().holders(key), Some(initial + 1));
+    assert_eq!(units(&world, active), [unit]);
+    removal.erase(&mut world);
+    assert!(units(&world, active).is_empty());
+}
+
+#[test]
 fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
     let mut w = World::default();
     let old = w.unit(0x10, 1, 7, 1);
