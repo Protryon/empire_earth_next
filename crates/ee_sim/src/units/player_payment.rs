@@ -288,12 +288,7 @@ const METALLURGY: i32 = crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as
 
 impl Ledger for Account<&mut crate::World> {
     fn take(&mut self, resource: i32, amount: i32) {
-        let computer = with_player_mut_in(self.world, self.player, |pl| {
-            crate::units::player_objects::take_resource(pl, i64::from(resource), amount)
-        });
-        if computer == Some(true) && amount > 0 {
-            crate::units::player_kind::debit_stock(self.world, self.player, resource, amount);
-        }
+        crate::units::player_kind::charge_resource_in(self.world, self.player, resource, amount);
     }
     fn add(&mut self, resource: i32, amount: i32) {
         crate::units::player_kind::add_resource_in(self.world, self.player, resource, amount);

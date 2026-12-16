@@ -59,6 +59,17 @@ pub fn is_computer(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> b
 // ---------------------------------------------------------------------------------------------------------------
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
+/// Production charges follow the linked controller, which can differ
+/// from the public player kind while a player is being installed.
+pub(super) fn charge_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+    let computer = super::player::with_player_mut_in(world, player, |pl| {
+        super::player_objects::take_resource(pl, i64::from(index), amount)
+    });
+    if computer == Some(true) && amount > 0 {
+        debit_stock(world, player, index, amount);
+    }
+}
+
 /// The stock belongs to the installed player. A staged handle can have
 /// a kind and AI state before its slot owns any resources.
 pub(super) fn debit_stock(world: &mut crate::World, player: u64, index: i32, amount: i32) {
@@ -394,7 +405,6 @@ pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
 #[test]
 fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     use crate::ids::PlayerId;
-    use crate::units::player::{refs_of, PlayerHost};
     use crate::units::player_objects::ComputerPlayerHandle;
     use crate::world::game_hooks::WorldStore;
 
@@ -423,8 +433,9 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     });
     take_resource(&store, player, 2, -3);
     assert_eq!(stock(), 43, "public dispatch uses the kind tag");
-    let mut refs = refs_of(&store, player).unwrap();
-    refs.take(2, -3);
-    refs.take(2, 4);
+    store.update(|world| {
+        charge_resource_in(world, player, 2, -3);
+        charge_resource_in(world, player, 2, 4);
+    });
     assert_eq!(stock(), 39, "production charges follow the linked computer player");
 }
