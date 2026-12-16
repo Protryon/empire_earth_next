@@ -376,20 +376,19 @@ impl ConversionHost for Priest {
     fn temple(&self, _: u64) -> bool {
         self.temple
     }
-    fn smoke(&self, _: u64) -> u32 {
-        self.smoke
-    }
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
         (self.world_position(unit), Default::default())
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
-    fn destroy(&mut self, handle: u32) {
+    fn release_tower_effect(&mut self, _unit: u64, slot: TowerEffect) -> bool {
+        let Some(handle) = slot.handle(self.swirl, self.smoke) else { return false };
         self.events.push(Destroy(handle));
         if let Some(replacement) = self.replace_smoke.take() {
             self.smoke = replacement;
         }
+        true
     }
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);

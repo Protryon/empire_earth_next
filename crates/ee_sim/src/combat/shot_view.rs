@@ -235,7 +235,7 @@ impl Shot<'_> {
 impl Shot<'_> {
     pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        self.owner.emit_effect(EffectRequest { graphic_effect: effect, place });
+        crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: effect, place }).submit(self.owner);
     }
     pub(super) fn death_effect(&self, effect: u64) {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);

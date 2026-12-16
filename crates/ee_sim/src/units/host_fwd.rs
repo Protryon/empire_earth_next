@@ -172,17 +172,7 @@ pub(crate) fn emit_unit_effect(
     effect: u64,
     keeps_unit: bool,
 ) {
-    owner.emit_effect(unit_request(unit, effect, keeps_unit));
-}
-
-/// Preserve the manager's status and handle separately. A caller may use either one.
-pub(crate) fn create_unit_effect(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    effect: u64,
-    keeps_unit: bool,
-) -> crate::world::effects::EffectCreated {
-    owner.create_effect(unit_request(unit, effect, keeps_unit))
+    crate::world::outputs::MediaRequest::effect(unit_request(unit, effect, keeps_unit)).submit(owner);
 }
 
 pub(super) use super::uu_cases::linked_tail_in;

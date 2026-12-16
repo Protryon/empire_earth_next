@@ -1257,19 +1257,22 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            let ([x, y, z], catalog) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
-                Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
-            })
-            .expect("a live unit");
-            let graphic_effect =
-                catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
-            self.owner.emit_effect(EffectRequest {
-                graphic_effect,
-                place: EffectPlace::UnitToPoint {
-                    unit,
-                    at: ee_base::math::types::Ge3DPoint { x, y, z },
-                    goal_index: 0,
-                },
+            super::step::UnitStep::for_owner(self.owner, resource, |step| {
+                let [x, y, z] = super::unit_geom::position_of_in(step.world, resource);
+                let graphic_effect = step
+                    .world
+                    .shared
+                    .graphic_effects
+                    .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
+                    as u64;
+                step.world.emit_effect(EffectRequest {
+                    graphic_effect,
+                    place: EffectPlace::UnitToPoint {
+                        unit,
+                        at: ee_base::math::types::Ge3DPoint { x, y, z },
+                        goal_index: 0,
+                    },
+                });
             });
             // The beam request always stored zero, even after successful creation.
             self.edit_unit(unit, UnitEdit::FireEffect(0));

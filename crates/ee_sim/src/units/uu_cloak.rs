@@ -50,8 +50,7 @@ pub trait CkHost {
     type Target;
     fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
     fn set_cloak(&mut self, target: Self::Target, handle: u32);
-    fn cloak(&mut self, unit: u64) -> (Self::Target, u32);
-    fn destroy(&mut self, target: &Self::Target, handle: u32);
+    fn release_cloak(&mut self, unit: u64) -> Option<Self::Target>;
 }
 
 /// `(long)` of a small float: a truncation
@@ -298,9 +297,7 @@ pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let (target, handle) = h.cloak(unit);
-    if handle as i32 > 0 {
-        h.destroy(&target, handle);
+    if let Some(target) = h.release_cloak(unit) {
         h.set_cloak(target, 0);
     }
 }
@@ -433,10 +430,9 @@ pub mod game {
     impl CkHost for Cloak<'_> {
         type Target = crate::units::uu_cases::Attachment;
         fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
-            let target = crate::units::uu_cases::read_records_in(self.0, |v| Self::Target::capture(v.0, unit));
-            let created =
-                target.create(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
-            (target, created)
+            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
+                Self::Target::reserve(step, crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape)
+            })
         }
         fn set_cloak(&mut self, target: Self::Target, handle: u32) {
             target.commit(
@@ -444,13 +440,15 @@ pub mod game {
                 crate::units::uc_body::UnitEdit::Cloaked(handle),
             );
         }
-        fn cloak(&mut self, unit: u64) -> (Self::Target, u32) {
-            crate::units::uu_cases::read_records_in(self.0, |v| {
-                (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
+        fn release_cloak(&mut self, unit: u64) -> Option<Self::Target> {
+            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
+                let handle = step.world.units().get(step.key?)?.complex.mCloaked;
+                if handle as i32 <= 0 {
+                    return None;
+                }
+                step.world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                Some(Self::Target::capture(step.world, unit))
             })
-        }
-        fn destroy(&mut self, _: &Self::Target, handle: u32) {
-            self.0.destroy_effect(crate::world::effects::EffectHandle(handle));
         }
     }
 
@@ -560,11 +558,12 @@ mod tests {
         fn set_cloak(&mut self, _: u64, handle: u32) {
             self.cloak = handle
         }
-        fn cloak(&mut self, unit: u64) -> (u64, u32) {
-            (unit, self.cloak)
-        }
-        fn destroy(&mut self, target: &Self::Target, handle: u32) {
-            self.destroyed.push((*target, handle))
+        fn release_cloak(&mut self, unit: u64) -> Option<Self::Target> {
+            if self.cloak as i32 <= 0 {
+                return None;
+            }
+            self.destroyed.push((unit, self.cloak));
+            Some(unit)
         }
     }
     fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {

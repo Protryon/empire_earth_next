@@ -1851,8 +1851,7 @@ pub mod game {
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let target = self.inspect_world(|w| uu_cases::Attachment::capture(w, unit));
-            let created = target.create(self.owner, id, false);
+            let (target, created) = self.step_unit(unit, |step| uu_cases::Attachment::reserve(step, id));
             if !created.handle.is_none() {
                 target.commit(self, uc_body::UnitEdit::FireEffect(created.handle.0));
             }

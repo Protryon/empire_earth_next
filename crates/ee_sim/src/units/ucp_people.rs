@@ -366,6 +366,20 @@ trait ConversionTick: ConversionHost {
     fn warn(&mut self, unit: u64, target: u64);
 }
 
+enum TowerEffect {
+    Swirl,
+    Smoke,
+}
+
+impl TowerEffect {
+    fn handle(self, swirl: u32, smoke: u32) -> Option<u32> {
+        match self {
+            Self::Swirl => (swirl as i32 > 0).then_some(swirl),
+            Self::Smoke => (smoke != 0).then_some(smoke),
+        }
+    }
+}
+
 trait ConversionHost: UcHost {
     fn power(&self, unit: u64) -> i32;
     fn cost(&mut self, unit: u64) -> i32;
@@ -383,10 +397,9 @@ trait ConversionHost: UcHost {
     fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn temple(&self, class: u64) -> bool;
-    fn smoke(&self, unit: u64) -> u32;
+    fn release_tower_effect(&mut self, unit: u64, slot: TowerEffect) -> bool;
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
-    fn destroy(&mut self, handle: u32);
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
 }
 
@@ -434,15 +447,11 @@ fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64)
     if !h.temple(class) {
         return;
     }
-    let state = h.conversion_effects(unit);
-    let swirl = state.swirl;
-    if swirl as i32 > 0 {
-        h.destroy(swirl);
+    if h.release_tower_effect(unit, TowerEffect::Swirl) {
         h.edit_unit(unit, UnitEdit::Cloaked(0));
     }
-    let smoke = h.smoke(unit);
-    if smoke != 0 {
-        h.destroy(smoke);
+    // A destroy callback can replace the smoke handle.
+    if h.release_tower_effect(unit, TowerEffect::Smoke) {
         h.edit_unit(unit, UnitEdit::GrowTime(0));
     }
 }
@@ -666,10 +675,11 @@ pub mod game {
         }
         fn place_effect(&mut self, effects: &GraphicEffects, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            self.records.owner.emit_effect(EffectRequest {
+            crate::world::outputs::MediaRequest::effect(EffectRequest {
                 graphic_effect: effects.get(id) as u64,
                 place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
-            });
+            })
+            .submit(self.records.owner);
         }
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound_in(self.records.owner, 1., at)
@@ -759,7 +769,8 @@ pub mod game {
                 .inspect_target_for(self.records.owner, |t| ConversionEffects::read(t.world, t.unit()))
         }
         fn create_effect(&mut self, effects: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
-            let created = host_fwd::create_unit_effect(self.records.owner, unit, effects.get(effect) as u64, false);
+            let request = host_fwd::unit_request(unit, effects.get(effect) as u64, false);
+            let created = self.records.records(|world| world.create_effect(request));
             if !created.handle.is_none() {
                 *handle = created.handle.0;
             }
@@ -843,10 +854,13 @@ pub mod game {
                     .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
             })
         }
-        fn smoke(&self, unit: u64) -> u32 {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| t.unit().map(|u| u.complex.mGrowTime))
-                .unwrap_or_default()
+        fn release_tower_effect(&mut self, unit: u64, slot: TowerEffect) -> bool {
+            self.records.records(|world| {
+                let Some(u) = world.units().get_by_handle(unit) else { return false };
+                let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) else { return false };
+                world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                true
+            })
         }
         fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<audio::Sounds>) {
             self.records
@@ -856,9 +870,6 @@ pub mod game {
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
             let params = crate::units::uu_ffi::compute_sound_in(self.records.owner, catalog.volume(sound as u64), at);
             catalog.play(self.records.owner, sound, audio::Playback::Once(params));
-        }
-        fn destroy(&mut self, handle: u32) {
-            self.records.owner.destroy_effect(crate::world::effects::EffectHandle(handle));
         }
         fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
             let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_and_trace(self.records.owner, priest);

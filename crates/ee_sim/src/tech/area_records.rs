@@ -51,10 +51,11 @@ pub(crate) struct ModifierGraphic {
 impl ModifierGraphic {
     pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use crate::world::effects::{EffectPlace, EffectRequest};
-        owner.emit_effect(EffectRequest {
+        crate::world::outputs::MediaRequest::effect(EffectRequest {
             graphic_effect: self.graphic.raw() as u64,
             place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-        });
+        })
+        .submit(owner);
     }
 }
 

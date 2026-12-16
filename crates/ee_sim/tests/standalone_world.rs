@@ -515,7 +515,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     let second = WorldStore::default();
     let owner: &dyn GameWorld = &first;
     let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
-    let answer = owner.create_effect(request);
+    let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
@@ -524,9 +524,9 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
         linked: [0; 3],
     })]);
     let request = EffectRequest { graphic_effect: first.shared().graphic_effects.get(0) as u64, ..request };
-    let answer = owner.create_effect(request);
+    let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: 0, handle: EffectHandle(1) });
-    owner.destroy_effect(answer.handle);
+    owner.update(|w| w.destroy_effect(answer.handle));
     assert!(second.update(World::take_outputs).is_none());
     let outputs = first.update(World::take_outputs).unwrap();
     assert_eq!(
@@ -624,7 +624,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
             self.seen.lock().unwrap().push((*id, tick));
             if *id == 1 {
                 owner.update(World::note_tick);
-                owner.destroy_effect(EffectHandle(2));
+                owner.update(|w| w.destroy_effect(EffectHandle(2)));
             }
         }
     }
@@ -634,7 +634,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     let owner: &dyn GameWorld = &first;
     owner.update(World::note_tick);
     assert!(first.seen.lock().unwrap().is_empty());
-    owner.destroy_effect(EffectHandle(1));
+    owner.update(|w| w.destroy_effect(EffectHandle(1)));
     assert_eq!(*first.seen.lock().unwrap(), [(1, 1), (2, 2)]);
     assert!(first.store.update(World::take_outputs).is_none());
     assert!(second.seen.lock().unwrap().is_empty());

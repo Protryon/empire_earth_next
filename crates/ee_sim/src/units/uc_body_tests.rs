@@ -122,6 +122,13 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
+            return Some(EffectCreated::default());
+        };
+        self.requests.push(request);
+        Some(self.created)
+    }
     fn heal_target(&self, goal: u64) -> u64 {
         assert_eq!(goal, 7);
         if self.animations.is_empty() {
@@ -239,15 +246,8 @@ impl UcHost for Mock {
         self.path_dropped = true;
     }
 
-    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
-        self.graphic
-    }
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
         self.emitted.push(request);
-    }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        self.requests.push(request);
-        self.created
     }
     fn active_heal_effect(&self, _: u64) -> EffectHandle {
         self.old_handle
