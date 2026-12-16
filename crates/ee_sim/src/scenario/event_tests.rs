@@ -32,10 +32,11 @@ struct Fake {
     carried: Option<u64>,
     /// unit handle -> (hit points, complex, next)
     units: BTreeMap<u64, (u64, bool, u64)>,
-    unit_reads: Vec<u64>,
+    unit_reads: std::cell::RefCell<Vec<u64>>,
     capture: bool,
     player_edits: usize,
     player_number: u32,
+    unit_number: Option<u32>,
     enabled: bool,
     names: Vec<(Option<StatsHandle>, f32)>,
 
@@ -82,39 +83,6 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> u64 {
         PLAYER
     }
-    fn unit_state(&mut self, unit: u64) -> EventUnit {
-        self.unit_reads.push(unit);
-        let (hp, complex, next) = self.units.get(&unit).copied().unwrap_or_default();
-        EventUnit {
-            id: (unit & 0xff) as u32,
-            next,
-            class: self.group_class,
-            complex: if complex { unit + 1 } else { 0 },
-            view: EeTechUnitView {
-                unit_type: 7,
-                hit_points: hp as i32,
-                flags: EE_TECH_UNIT_ON_TILE
-                    | if Some(unit) == self.carried { EE_TECH_UNIT_CARRIED } else { 0 }
-                    | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
-                flight_time: 0,
-            },
-        }
-    }
-    fn first_unit(&mut self, _player: u64) -> u64 {
-        self.units.keys().next().copied().unwrap_or_default()
-    }
-    fn unit_handles(&mut self, player: u64) -> Vec<u64> {
-        let mut units = Vec::new();
-        let mut u = self.first_unit(player);
-        while u != 0 {
-            units.push(u);
-            u = self.units.get(&u).map_or(0, |record| record.2);
-        }
-        units
-    }
-    fn pending(&mut self, _player: u64, index: usize) -> Option<u64> {
-        self.pending.get(index).copied()
-    }
     fn tree_node(&mut self, _player: u64, _technology: i32) -> Option<TechNodeId> {
         self.node
     }
@@ -124,9 +92,6 @@ impl EventEffects for Fake {
             class: EventClass { handle: CLASS, unit_type: self.class.mUnitType },
             active: self.upgrade_slot,
         })
-    }
-    fn conversion_source(&mut self, _player: u64, _source: ConversionSource) -> Option<(u32, bool)> {
-        None
     }
     fn research(&mut self, _player: u64, _technology: i32) -> i32 {
         0
@@ -151,9 +116,6 @@ impl EventEffects for Fake {
     }
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
         self.media.push((upgrade, slot, value.get()))
-    }
-    fn group_starts_with(&mut self, _player: u64, _index: usize, class: u64) -> bool {
-        self.group_first != 0 && self.group_class == class
     }
     fn refresh_group(&mut self, group: usize) {
         self.groups.push(group)
@@ -190,6 +152,7 @@ impl EvHost for Fake {
         if let Some(row) = self.next_event.take() {
             self.events[0] = row;
             self.player_number = 6;
+            self.unit_number = Some(37);
         }
     }
     fn unit_step(&mut self, unit: EventUnit, applies: bool, value: i32) {
@@ -204,21 +167,10 @@ impl EvHost for Fake {
     fn units_of_type(&mut self, _unit_type: i32, _index: i32) -> Vec<u64> {
         self.of_type.clone()
     }
-    fn event_step(&mut self, event: i32, index: usize, actor: &mut EventActor) -> (usize, Option<EventStep>) {
-        if actor.player != 0 {
-            actor.player_index = self.player_number(actor.player) as i32;
-        }
-        let Some(row) = self.events.get(event as usize) else { return (0, None) };
-        (
-            row.len(),
-            row.get(index).map(|&id| EventStep {
-                key: id as u32,
-                effect: self.effects.get(id as u32 as usize).copied(),
-                enabled: self.enabled,
-            }),
-        )
-    }
     type Records = Self;
+    fn read_records<R>(&mut self, read: impl FnOnce(&Self) -> R) -> R {
+        read(self)
+    }
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
         edit(self)
     }
@@ -229,7 +181,67 @@ impl Fake {
         self.upgrade_slot
     }
 }
+impl EventRoster for Fake {
+    fn unit_number(&self, unit: u64) -> u32 {
+        self.unit_number.unwrap_or((unit & 0xff) as u32)
+    }
+    fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
+        let Some(row) = self.events.get(event as usize) else { return (0, None) };
+        (
+            row.len(),
+            row.get(index).map(|&id| EventStep {
+                key: id as u32,
+                effect: self.effects.get(id as u32 as usize).copied(),
+                enabled: self.enabled,
+            }),
+        )
+    }
+
+    fn unit_state(&self, unit: u64) -> EventUnit {
+        self.unit_reads.borrow_mut().push(unit);
+        let (hp, complex, next) = self.units.get(&unit).copied().unwrap_or_default();
+        EventUnit {
+            id: (unit & 0xff) as u32,
+            next,
+            class: self.group_class,
+            complex: if complex { unit + 1 } else { 0 },
+            view: EeTechUnitView {
+                unit_type: 7,
+                hit_points: hp as i32,
+                flags: EE_TECH_UNIT_ON_TILE
+                    | if Some(unit) == self.carried { EE_TECH_UNIT_CARRIED } else { 0 }
+                    | if complex { EE_TECH_UNIT_BUILT | EE_TECH_UNIT_COMPLEX } else { 0 },
+                flight_time: 0,
+            },
+        }
+    }
+    fn first_unit(&self, _player: u64) -> u64 {
+        self.units.keys().next().copied().unwrap_or_default()
+    }
+    fn unit_handles(&self, player: u64) -> Vec<u64> {
+        let mut units = Vec::new();
+        let mut u = self.first_unit(player);
+        while u != 0 {
+            units.push(u);
+            u = self.units.get(&u).map_or(0, |record| record.2);
+        }
+        units
+    }
+    fn pending(&self, _player: u64, index: usize) -> Option<u64> {
+        self.pending.get(index).copied()
+    }
+    fn group_starts_with(&self, target: GroupClass, _index: usize) -> bool {
+        self.group_first != 0 && self.group_class == target.class
+    }
+    fn media_loaded(&self, upgrade: StatsHandle) -> bool {
+        self.upgrade_slot == Some(upgrade) && self.upgrade.mMediaCount != 0
+    }
+}
 impl EventEdits for Fake {
+    fn conversion_source(&self, _player: u64, _source: ConversionSource) -> Option<(u32, bool)> {
+        None
+    }
+
     fn player_number(&self, _: u64) -> u32 {
         self.player_number
     }
@@ -259,7 +271,7 @@ impl EventEdits for Fake {
             walk.class = CLASS;
         }
         if let Some(unit) = walk.restore.take() {
-            self.restored.push((unit, self.unit_reads.len()));
+            self.restored.push((unit, self.unit_reads.borrow().len()));
         }
         walk.units.next().map(|u| (u, self.unit_state(u)))
     }
@@ -514,6 +526,88 @@ fn single_conversions_delay_research_and_mass_conversions_move_queued_improvemen
 }
 
 #[test]
+fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
+    use crate::scenario::world_views::{read_world, write_world};
+    let f = crate::world::view_tests::fixture();
+    let player = f.player_addr as u64;
+    let mut snapshot = RosterWalk::Snapshot { player, handles: None };
+    let mut linked = RosterWalk::Linked { player, previous: None };
+    read_world(|world| {
+        assert_eq!(snapshot.next(world).unwrap().handle, f.tree_addr as u64);
+        assert_eq!(linked.next(world).unwrap().handle, f.tree_addr as u64);
+    });
+    write_world(|world| {
+        world.units_mut().get_mut(f.tree_id).unwrap().rts.mNext = None;
+        world.units_mut().get_mut(f.soldier_id).unwrap().unit.mHitPoints = 43;
+    });
+    read_world(|world| {
+        assert!(linked.next(world).is_none());
+        let unit = snapshot.next(world).unwrap();
+        assert_eq!((unit.handle, unit.state.view.hit_points), (f.soldier_addr as u64, 43));
+    });
+}
+
+#[test]
+fn model_walk_refreshes_live_links_and_media_after_each_swap() {
+    let mut records = Fake::new();
+    records.group_class = CLASS;
+    records.upgrade.mMediaCount = 1;
+    records.units.insert(10, (10, false, 20));
+    records.units.insert(20, (10, true, 30));
+    records.units.insert(30, (10, true, 0));
+    records.units.insert(40, (10, true, 30));
+    let mut walk = RosterWalk::Linked { player: PLAYER, previous: None };
+    let upgrade = UPGRADE.unwrap();
+    assert_eq!(walk.next_model(&records, CLASS, upgrade), Some(21));
+    records.units.get_mut(&20).unwrap().2 = 40;
+    assert_eq!(walk.next_model(&records, CLASS, upgrade), Some(41));
+    records.upgrade.mMediaCount = 0;
+    assert_eq!(walk.next_model(&records, CLASS, upgrade), None);
+}
+
+#[test]
+fn sight_keeps_its_order_but_pending_rechecks_each_slot_and_both_read_live_state() {
+    let mut records = Fake::new();
+    records.units.insert(10, (10, true, 20));
+    records.units.insert(20, (15, true, 0));
+    records.units.insert(30, (17, true, 0));
+    records.pending = vec![10, 20];
+    let mut snapshot = RosterWalk::Snapshot { player: PLAYER, handles: None };
+    let mut pending = RosterWalk::Pending { player: PLAYER, index: 0 };
+    assert_eq!(snapshot.next(&records).unwrap().handle, 10);
+    assert_eq!(pending.next(&records).unwrap().handle, 10);
+    records.units.get_mut(&10).unwrap().2 = 30;
+    records.units.get_mut(&20).unwrap().0 = 23;
+    records.pending[1] = 30;
+    let unit = snapshot.next(&records).unwrap();
+    assert_eq!((unit.handle, unit.state.view.hit_points), (20, 23));
+    assert_eq!(pending.next(&records).unwrap().handle, 30);
+    assert!(pending.next(&records).is_none());
+    assert!(snapshot.next(&records).is_none());
+}
+
+#[test]
+fn sparse_rescale_emits_misses_only_when_capturing() {
+    for capture in [false, true] {
+        let mut records = Fake::new();
+        records.capture = capture;
+        records.units.insert(10, (0, true, 20));
+        records.units.insert(20, (40, true, 30));
+        records.units.insert(30, (0, true, 0));
+        let change = Rescale { flight: false, unit_type: 7, old: 100, new: 200 };
+        Ev { h: &mut records }.rescale_units(PLAYER, change, capture, 1);
+        assert_eq!(records.hp, [(20, 80)]);
+        if capture {
+            assert_eq!(records.steps, [(10, false, 0), (20, true, 80), (30, false, 0)]);
+            assert_eq!(records.rescales, [(0, 20, 40)]);
+        } else {
+            assert!(records.steps.is_empty());
+            assert!(records.rescales.is_empty());
+        }
+    }
+}
+
+#[test]
 fn max_hit_points_rescale_the_units_then_the_pending_ones() {
     let mut h = Fake::new();
     h.effects = vec![EeScenarioEvEffect { mOffset: 100.0, ..effect(2, 6) }];
@@ -628,7 +722,7 @@ fn a_conversion_of_every_unit_copies_the_levels_and_replaces_them() {
     h.capture = true;
     h.of_type = vec![0x10];
     assert_eq!(trigger(&mut h, 0, 1, 0, 0, 0), 0);
-    assert_eq!(h.unit_reads, [0x10]);
+    assert_eq!(*h.unit_reads.borrow(), [0x10]);
     assert_eq!(h.steps, [(0x10, true, 0)]);
     assert_eq!(h.copies, [(UPGRADE, UPGRADE)]);
     assert_eq!(h.queued, [(PLAYER, CLASS, 55)]);
@@ -654,7 +748,7 @@ fn conversion_restores_the_last_replacement_before_the_next_read_and_at_the_end(
         h.units.insert(id, (50, true, 0));
     }
     assert_eq!(trigger(&mut h, 0, 1, 0x413, 0, 0), 0);
-    assert_eq!(h.unit_reads, h.of_type);
+    assert_eq!(*h.unit_reads.borrow(), h.of_type);
     assert_eq!(h.replaced, [(0x10, 1, CLASS), (0x13, 1, CLASS)]);
     // A dead unit skips the write. A carried unit keeps the previous replacement.
     assert_eq!(h.restored, [(0x99, 1), (0x99, 3), (0x99, 4)]);
@@ -764,12 +858,14 @@ fn event_dispatch_resolves_the_next_slot_after_callbacks_but_keeps_the_original_
     h.effects = vec![effect(7, 0)];
     h.events = vec![vec![0, 0]];
     h.next_event = Some(vec![0, -1, 0]);
-    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 9);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 11), 9);
     assert_eq!(h.records.len(), 2);
     assert_eq!(&h.records[1].data[..4], &u32::MAX.to_le_bytes());
     // The same callback changed the bound player's ID. Each EVRN uses the ID for its own slot.
     assert_eq!(&h.records[0].data[12..16], &2i32.to_le_bytes());
     assert_eq!(&h.records[1].data[12..16], &6i32.to_le_bytes());
+    assert_eq!(&h.records[0].data[20..24], &11i32.to_le_bytes());
+    assert_eq!(&h.records[1].data[20..24], &37i32.to_le_bytes());
 }
 
 #[test]
