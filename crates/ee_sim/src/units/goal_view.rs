@@ -55,11 +55,6 @@ pub(crate) fn goal_view_in(
             GoalOp::CurrentPlayer => Query::CurrentPlayer.live_in(owner, a)?,
             GoalOp::NextPart => Query::NextPart.live_in(owner, a)?,
             GoalOp::HasCargo => Query::HasCargo(b).live_in(owner, a)?,
-            GoalOp::FireCargo => {
-                let class = Query::Class.live_in(owner, a)? as u64;
-                crate::units::ucn_noted::ee_units_ucn_fire_shot(owner, class, a);
-                0
-            }
             GoalOp::ActionChanged => {
                 let class = Query::Class.live_in(owner, a)? as u64;
                 crate::units::uck_kinds::game::action_changed_in(owner, class, a);

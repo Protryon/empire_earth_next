@@ -2,15 +2,15 @@
 //! (the transport, the tile where it stops, the first cargo tile, the unload tile, the squared unload range) and
 //! every body (the constructor's tile search, `Start`, `Step`'s unload, the triggers, `SetTransport`, `ReplaceUnit`,
 //! `Suits`, the copy, the checksum, the texts, `Save`, `Load`, `RepairPointers`) by the goal's object. The C++ class
-//! is gone: an unload is an `EEUGRust` of kind `kGoalUnloadTransport` (ee/EEUGRust.h) over the Rust goals' host
-//! (rust_goal.rs); the transport classes' tile searches and unloading, the shot of an airplane's cargo and the sound
-//! stay C++ host operations.
+//! is gone. Resolve the carrier and its cargo together before handing tile searches or
+//! cargo changes to the unit class. The class may change the carrier during the call.
 //!
 //! Determinism (RUST_PLAN 2.1): `UMSquare` is one `f32` product; the range test is `U2DPoint::DistanceToSquaredF`
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use crate::units::goal_obj::GoalOrder;
-use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
+use crate::units::rust_goal::TransportRepair;
+use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalUpdate};
 use crate::world::goal::GoalKind;
 
@@ -22,7 +22,7 @@ const ACTION_IDLE: i64 = 5000;
 const TRIGGER_GOAL_IS_UNLOAD_TRANSPORT: i64 = 12001;
 const TRIGGER_CONTAINER_IN_RANGE: i64 = 12002;
 /// `kUnitTypeTeleporter`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-const UNIT_TYPE_TELEPORTER: i64 = 0x313;
+pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a tile off the map
@@ -108,40 +108,71 @@ impl UnloadState for UnloadOrder<'_> {
     }
 }
 
-/// The transport classes' calls (the FFI adapter; the tests' mock).
-pub trait UnloadHost: GoalHost {
-    /// the unit's class's `mUnloadRange`, `mUnitType`; its `GetNumCargoUnits()`; the first cargo's class category
-    fn unload_range(&mut self, unit: u64) -> f32;
-    fn class_type(&mut self, unit: u64) -> i64;
-    fn cargo_count(&mut self, unit: u64) -> u32;
-    fn cargo_category(&mut self, unit: u64) -> i64;
-    /// which of `EEUCTransport` (`TRANSPORT_CLASS`) and `EEUCAirplane` (`AIRPLANE_CLASS`) the unit's class is
-    fn transport_kind(&mut self, unit: u64) -> i64;
+/// A single read of the carrier before a class call. Re-read after the call:
+/// cargo and even the carrier's class can change during delivery.
+#[derive(Clone, Copy)]
+pub struct Carrier {
+    pub unit: u64,
+    pub class: u64,
+    pub kind: i64,
+    pub teleporter: bool,
+    pub tile: Tile,
+    pub range: f32,
+    pub count: u32,
+    pub first: u64,
+}
+
+impl Carrier {
+    fn range_squared(self) -> f32 {
+        self.range * self.range
+    }
+    fn in_range(self, order: &Unload) -> bool {
+        if self.teleporter {
+            return true;
+        }
+        let dx = self.tile.0.wrapping_sub(order.destination.0);
+        let dy = self.tile.1.wrapping_sub(order.destination.1);
+        (dx.wrapping_mul(dx) as f32) + (dy.wrapping_mul(dy) as f32) <= order.range
+    }
+}
+
+#[derive(PartialEq, Debug)]
+pub enum Departure {
+    Empty,
+    Recalculate,
+    Ready,
+}
+
+impl Departure {
+    pub(super) fn loaded(first_category: Option<i64>) -> Self {
+        if matches!(first_category, Some(CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)) {
+            Self::Recalculate
+        } else {
+            Self::Ready
+        }
+    }
+}
+
+pub trait UnloadHost: TransportRepair {
+    fn carrier(&mut self, unit: u64) -> Carrier;
+    /// Computer players recalculate the stop for a citizen in the first cargo slot.
+    fn departure(&mut self, unit: u64) -> Departure;
     /// the transport class's `CanUnloadAt(unit, x, y)`, else `EEIsTileFree(unit, x, y)`
     fn can_unload_at(&mut self, unit: u64, tile: Tile) -> bool;
     /// the transport's (else the airplane's) class's `FindUnloadTiles(unit, &destination, &unload, &first, &tile)`
     /// (each tile in and out)
     fn find_unload_tiles(&mut self, unit: u64, tiles: &mut [Tile; 4]);
     /// the transport class's `CanUnloadNear(unit, its cargo 0, &unload, &first, &destination)` (each tile in and out)
-    fn can_unload_near(&mut self, unit: u64, tiles: &mut [Tile; 3]) -> bool;
-    /// the unit's player's `IsHuman()`; whether two units' players are one
-    fn human(&mut self, unit: u64) -> bool;
+    fn can_unload_near(&mut self, carrier: Carrier, tiles: &mut [Tile; 3]) -> bool;
     fn same_player(&mut self, unit: u64, other: u64) -> bool;
     /// `mHitPoints`; `StartAction(a)` alone (no `ActionChanged`)
     fn hit_points(&mut self, unit: u64) -> i32;
     fn start_action_only(&mut self, unit: u64, action: i64);
     /// the airplane class's `FireShot(unit)`, the transport class's `UnloadAt(unit, x, y)`
-    fn fire_cargo(&mut self, unit: u64);
-    fn unload_at(&mut self, unit: u64, tile: Tile);
+    fn fire_cargo(&mut self, carrier: Carrier);
+    fn unload_at(&mut self, carrier: Carrier, tile: Tile);
     /// the unload sound at the unit (the space sound when `space`)
     fn unload_sound(&mut self, unit: u64, space: bool);
-    /// the unit's `mComplexUnit`
-    fn complex_unit(&mut self, unit: u64) -> u64;
-}
-
-fn range_of(unit: u64, host: &mut dyn UnloadHost) -> f32 {
-    let r = host.unload_range(unit);
-    r * r
 }
 
 /// Whether the transport can unload at the unload tile.
@@ -166,8 +197,9 @@ fn find_unload_tiles(u: &mut Unload, host: &mut dyn UnloadHost) {
 fn create(state: &mut impl UnloadState, goal: u64, transport: u64, x: i32, y: i32, host: &mut dyn UnloadHost) {
     host.reference(transport, false);
     let mut u = Unload { transport: Held::of(transport), destination: (x, y), ..EMPTY };
-    u.range = range_of(transport, host);
-    if host.cargo_count(transport) > 0 {
+    let carrier = host.carrier(transport);
+    u.range = carrier.range_squared();
+    if carrier.count > 0 {
         find_unload_tiles(&mut u, host);
     }
     state.put(goal, u);
@@ -196,18 +228,6 @@ fn fields(state: &mut impl UnloadState, goal: u64) -> (u64, Tile) {
     (u.transport.object(), u.destination)
 }
 
-/// Whether the transport is within unload range of the unload tile (a teleporter always is).
-fn in_unload_range(u: &Unload, host: &mut dyn UnloadHost) -> bool {
-    let Held::Object(t) = u.transport else { return false };
-    if host.class_type(t) == UNIT_TYPE_TELEPORTER {
-        return true;
-    }
-    let (x, y) = host.unit_tile(t);
-    let dx = (x as i32).wrapping_sub(u.destination.0);
-    let dy = (y as i32).wrapping_sub(u.destination.1);
-    (dx.wrapping_mul(dx) as f32) + (dy.wrapping_mul(dy) as f32) <= u.range
-}
-
 /// `Start`: a transport with cargo and an unload tile set starts moving; a computer player's transport carrying
 /// citizens first finds its unload tiles again.
 fn start(state: &mut impl UnloadState, goal: u64, unit: u64, host: &mut dyn UnloadHost) {
@@ -215,36 +235,42 @@ fn start(state: &mut impl UnloadState, goal: u64, unit: u64, host: &mut dyn Unlo
     if u.destination.0 == TILE_NONE || u.destination.1 == TILE_NONE || u.transport.object() != unit {
         return;
     }
-    if host.cargo_count(unit) == 0 {
-        return;
-    }
-    let t = u.transport.object();
-    if !host.human(t) {
-        let category = host.cargo_category(t);
-        if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN {
+    match host.departure(unit) {
+        Departure::Empty => return,
+        Departure::Ready => {}
+        Departure::Recalculate => {
             find_unload_tiles(&mut u, host);
-            u.range = range_of(t, host);
+            u.range = host.carrier(unit).range_squared();
             state.put(goal, u);
         }
     }
     host.start_action(unit, ACTION_PREPARE_TO_MOVE);
 }
 
+/// The teleporter uses gSpaceUnloadSoundID, fixed at 498.
+pub(super) fn sound_id(space: bool) -> i64 {
+    if space {
+        498
+    } else {
+        0x184
+    }
+}
+
 /// `Unload`: the cargo dropped (an airplane fires it, a transport unloads at the tile); the unload sound when any
 /// cargo left.
 fn unload(u: &Unload, host: &mut dyn UnloadHost) {
     let t = u.transport.object();
-    let count = host.cargo_count(t);
-    let kind = host.transport_kind(t);
-    if kind & AIRPLANE_CLASS != 0 {
-        host.fire_cargo(t);
+    let before = host.carrier(t);
+    if before.kind & AIRPLANE_CLASS != 0 {
+        host.fire_cargo(before);
     } else {
-        host.unload_at(t, u.destination);
+        host.unload_at(before, u.destination);
     }
-    if count == host.cargo_count(t) {
+    let after = host.carrier(t);
+    if before.count == after.count {
         return;
     }
-    let space = kind & TRANSPORT_CLASS != 0 && host.class_type(t) == UNIT_TYPE_TELEPORTER;
+    let space = before.kind & TRANSPORT_CLASS != 0 && after.teleporter;
     host.unload_sound(t, space);
 }
 
@@ -264,13 +290,14 @@ fn evaluate(state: &mut impl UnloadState, goal: u64, unit: u64, event: i64, host
         TRIGGER_CONTAINER_IN_RANGE => {
             // (the original read the transport's class unguarded: a goal whose transport was not found on load)
             let Held::Object(t) = u.transport else { return false };
-            let in_range = in_unload_range(&u, host) && host.cargo_count(t) > 0;
-            if host.transport_kind(t) & TRANSPORT_CLASS != 0 && host.class_type(t) != UNIT_TYPE_TELEPORTER {
+            let carrier = host.carrier(t);
+            let in_range = carrier.in_range(&u) && carrier.count > 0;
+            if carrier.kind & TRANSPORT_CLASS != 0 && !carrier.teleporter {
                 if !in_range {
                     return false;
                 }
                 let mut tiles = [u.unload, u.first, u.destination];
-                let near = host.can_unload_near(t, &mut tiles);
+                let near = host.can_unload_near(carrier, &mut tiles);
                 (u.unload, u.first, u.destination) = (tiles[0], tiles[1], tiles[2]);
                 state.put(goal, u);
                 return near;
@@ -289,7 +316,7 @@ fn set_transport(state: &mut impl UnloadState, goal: u64, transport: u64, host: 
         host.dereference(old, false);
     }
     u.transport = Held::of(transport);
-    u.range = range_of(transport, host);
+    u.range = host.carrier(transport).range_squared();
     state.put(goal, u);
     host.reference(transport, false);
 }
@@ -304,7 +331,7 @@ fn replace_unit(state: &mut impl UnloadState, goal: u64, old: u64, new: u64, hos
     if host.same_player(new, old) {
         host.dereference(old, false);
         u.transport = Held::of(new);
-        u.range = range_of(new, host);
+        u.range = host.carrier(new).range_squared();
         state.put(goal, u);
         host.reference(new, false);
     } else if host.hit_points(old) > 0 {
@@ -448,12 +475,10 @@ fn load(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &
 /// 0.218 take the unload tile for all three tiles; 0.
 fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &mut dyn UnloadHost) -> i32 {
     let mut u = state.get(goal);
-    let unit = host.find_unit(u.transport.saved_id(), false);
-    if unit != 0 {
-        let t = host.complex_unit(unit);
+    if let Some(t) = host.saved_complex(u.transport.saved_id()) {
         u.transport = Held::of(t);
         host.reference(t, false);
-        u.range = range_of(t, host);
+        u.range = host.carrier(t).range_squared();
         if major == 0 && minor <= VERSION_TILES {
             u.first = u.destination;
             u.unload = u.destination;
@@ -677,21 +702,31 @@ mod tests {
         }
     }
 
+    impl TransportRepair for World {
+        fn saved_complex(&mut self, id: u32) -> Option<u64> {
+            let unit = self.find_unit(id, false);
+            (unit != 0).then_some(unit)
+        }
+    }
     impl UnloadHost for World {
-        fn unload_range(&mut self, _u: u64) -> f32 {
-            self.range
+        fn carrier(&mut self, unit: u64) -> Carrier {
+            Carrier {
+                unit,
+                class: 0,
+                kind: self.kind,
+                teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
+                tile: (self.tile.0 as i32, self.tile.1 as i32),
+                range: self.range,
+                count: self.cargo,
+                first: 0,
+            }
         }
-        fn class_type(&mut self, _u: u64) -> i64 {
-            self.class_type
-        }
-        fn cargo_count(&mut self, _u: u64) -> u32 {
-            self.cargo
-        }
-        fn cargo_category(&mut self, _u: u64) -> i64 {
-            self.category
-        }
-        fn transport_kind(&mut self, _u: u64) -> i64 {
-            self.kind
+        fn departure(&mut self, _: u64) -> Departure {
+            if self.cargo == 0 {
+                Departure::Empty
+            } else {
+                Departure::loaded((!self.human).then_some(self.category))
+            }
         }
         fn can_unload_at(&mut self, _u: u64, t: Tile) -> bool {
             self.log.push(format!("can unload at {t:?}"));
@@ -703,13 +738,10 @@ mod tests {
             tiles[2] = (tiles[0].0 - 2, tiles[0].1);
             tiles[3] = (tiles[0].0 + 1, tiles[0].1);
         }
-        fn can_unload_near(&mut self, _u: u64, tiles: &mut [Tile; 3]) -> bool {
+        fn can_unload_near(&mut self, _: Carrier, tiles: &mut [Tile; 3]) -> bool {
             self.log.push(format!("near {tiles:?}"));
             tiles[2].1 += 1;
             self.near
-        }
-        fn human(&mut self, _u: u64) -> bool {
-            self.human
         }
         fn same_player(&mut self, _u: u64, _o: u64) -> bool {
             self.same_player
@@ -720,19 +752,18 @@ mod tests {
         fn start_action_only(&mut self, u: u64, a: i64) {
             self.log.push(format!("start only {u:x} {a}"));
         }
-        fn fire_cargo(&mut self, u: u64) {
+        fn fire_cargo(&mut self, carrier: Carrier) {
+            let u = carrier.unit;
             self.log.push(format!("fire {u:x}"));
             self.cargo = self.cargo_after;
         }
-        fn unload_at(&mut self, u: u64, t: Tile) {
+        fn unload_at(&mut self, carrier: Carrier, t: Tile) {
+            let u = carrier.unit;
             self.log.push(format!("unload {u:x} {t:?}"));
             self.cargo = self.cargo_after;
         }
         fn unload_sound(&mut self, u: u64, space: bool) {
             self.log.push(format!("sound {u:x} {space}"));
-        }
-        fn complex_unit(&mut self, u: u64) -> u64 {
-            u
         }
     }
 
