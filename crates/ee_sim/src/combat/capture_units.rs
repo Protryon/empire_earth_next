@@ -125,9 +125,6 @@ fn bytes(words: &[u32]) -> Vec<u8> {
 }
 
 #[cfg(not(test))]
-pub use game::{ee_combat_capture_shot, ee_combat_capture_x_action};
-
-#[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)] // c_ulong and c_long are 64 bits off Windows
 pub(crate) mod game {
     use super::*;
@@ -193,8 +190,8 @@ pub(crate) mod game {
         f
     }
 
-    pub(crate) fn capture_impact(unit: u64, found: u64) {
-        if let Some((owner, words)) = read_world(|w| {
+    pub(crate) fn capture_impact(world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, found: u64) {
+        if let Some((owner, words)) = world_owner.inspect(|w| {
             w.shared.recording.active().then(|| (w.shared.recording.clone(), impact_words(w, unit, found)))
         }) {
             owner.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
@@ -209,7 +206,7 @@ pub(crate) mod game {
     }
 
     pub(crate) fn capture_shot_for(
-        world_owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        world_owner: &dyn crate::world::game_hooks::GameWorld,
         recording: &crate::app::capture::Recording,
         shot: ShotCapture,
     ) {
@@ -217,18 +214,10 @@ pub(crate) mod game {
             let view = UnitView::from_world_handle(w, shot.unit)?;
             Some(facts_in(w, &view))
         };
-        let u = match world_owner {
-            Some(owner) => owner.inspect(facts),
-            None => read_world(facts),
-        };
+        let u = world_owner.inspect(facts);
         if let Some(u) = u {
             recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
         }
-    }
-
-    /// `EECombatCaptureShot(func, unit, before)` (CBSO).
-    pub fn ee_combat_capture_shot(owner: &crate::app::capture::Recording, func: u32, unit: u64, before: u32) {
-        capture_shot_for(None, owner, ShotCapture { func, unit, before });
     }
 
     #[derive(Clone, Copy)]
@@ -239,34 +228,37 @@ pub(crate) mod game {
         pub before: u32,
     }
 
-    pub(crate) fn capture_x_action_for(
-        world_owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        cap: XActionCapture,
-    ) {
-        let sample = |w: &crate::World| {
+    /// Copy both records in one borrow. Commit after any related CBAD record.
+    pub(crate) struct ActionSample {
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+        unit: UnitFacts,
+        target: Option<UnitFacts>,
+    }
+
+    impl ActionSample {
+        pub(crate) fn read(w: &crate::World, unit: u64, target: u64) -> Option<Self> {
             if !w.shared.recording.active() {
                 return None;
             }
-            let uview = UnitView::from_world_handle(w, cap.unit)?;
-            let u = facts_in(w, &uview);
-            let target = UnitView::from_world_handle(w, cap.target).map(|v| facts_in(w, &v));
-            Some((w.shared.recording.clone(), u, target))
-        };
-        let pair = match world_owner {
-            Some(owner) => owner.inspect(sample),
-            None => read_world(sample),
-        };
-        if let Some((owner, u, target)) = pair {
-            owner.fold_combat(
+            Some(Self {
+                recording: w.shared.recording.clone(),
+                unit: facts_in(w, &UnitView::from_world_handle(w, unit)?),
+                target: UnitView::from_world_handle(w, target).map(|v| facts_in(w, &v)),
+            })
+        }
+
+        pub(crate) fn commit(self, func: u32, before: u32) {
+            self.recording.fold_combat(
                 EE_COMBAT_FOLD_X_ACTIONS,
-                &bytes(&action_words(cap.func, &u, target.as_ref(), cap.before)),
+                &bytes(&action_words(func, &self.unit, self.target.as_ref(), before)),
             );
         }
     }
 
-    /// `EECombatCaptureXAction(func, unit, target, before)` (CBXA; `target` 0: none).
-    pub fn ee_combat_capture_x_action(func: u32, unit: u64, target: u64, before: u32) {
-        capture_x_action_for(None, XActionCapture { func, unit, target, before });
+    pub(crate) fn capture_x_action_for(owner: &dyn crate::world::game_hooks::GameWorld, cap: XActionCapture) {
+        if let Some(sample) = owner.inspect(|w| ActionSample::read(w, cap.unit, cap.target)) {
+            sample.commit(cap.func, cap.before);
+        }
     }
 
     #[derive(Clone, Copy)]

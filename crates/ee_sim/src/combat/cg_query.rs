@@ -719,8 +719,8 @@ pub(crate) fn seen_by_current(unit: u64) -> bool {
 
 /// `EECombatFindImpactUnit(unit)`
 #[cfg(not(test))]
-pub fn cgq_impact_unit(unit: u64) -> u64 {
-    game::Game::default().impact_unit(unit)
+pub fn cgq_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+    game::Game::for_owner(Some(owner)).impact_unit(unit)
 }
 
 /// `EECombatIsInReach(unit, target)`

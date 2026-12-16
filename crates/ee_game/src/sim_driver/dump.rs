@@ -382,7 +382,7 @@ pub fn dump_state(path: &str) {
         u = crate::gamecpp::records::unit_tile_next(u);
     }
     dump_calamities(&mut o, &session.environment.calamities);
-    dump_regions(&mut o);
+    dump_regions(&mut o, owner);
 }
 
 fn dump_players(o: &mut Out) {
@@ -648,12 +648,10 @@ fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) 
 
 /// the units of each map region in order (RTSRegionTable: FindImpactUnit and the target searches walk them)
 /// (ee_combat regions.rs's saved order: the count, then each region's index, size and ids, -1 for none)
-fn dump_regions(o: &mut Out) {
-    let map = gc::records::g_rts().mMap as usize;
-    if map == 0 {
-        return;
-    }
-    let order = ee_sim::combat::regions::regions_order(crate::rts::map::map(map).unit_regions_ref());
+fn dump_regions(o: &mut Out, owner: &crate::sim_world::WorldCell) {
+    let order = owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::combat::regions::regions_order_in(world, world.map().and_then(|map| map.unit_regions_ref()))
+    });
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;
