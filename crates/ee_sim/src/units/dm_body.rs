@@ -228,52 +228,6 @@ impl Footprint {
     }
 }
 
-/// Saved identities are resolved against the same world that receives
-/// the link. Retaining the unit can reenter before the viewer is restored.
-struct RestoreSource(u32);
-
-impl super::dop_records::RecordUpdate for RestoreSource {
-    type Output = u64;
-    fn apply(self, world: &mut crate::World, image: u64) -> u64 {
-        let unit = super::player_units::UnitQuery::WorldId(self.0).resolve(world).unwrap_or_default();
-        super::dop_records::RecordUpdate::apply(
-            super::dm_dop::Links { unit: Some(unit), ..Default::default() },
-            world,
-            image,
-        );
-        unit
-    }
-}
-
-struct RestoreViewer {
-    index: i32,
-    source_found: bool,
-}
-
-impl super::dop_records::RecordUpdate for RestoreViewer {
-    type Output = (bool, Image, super::dm_dop::ImageMedia);
-    fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
-        let player = world.player_at(i64::from(self.index));
-        super::dop_records::RecordUpdate::apply(
-            super::dm_dop::Links { player: Some(player), ..Default::default() },
-            world,
-            d,
-        );
-        let image = world.image(d);
-        let linked = self.source_found && player != 0;
-        if linked && !image.complex && image.tile != 0 {
-            if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
-                if let Some(tile) =
-                    map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
-                {
-                    tile.add_doppelganger(id);
-                }
-            }
-        }
-        (linked, image, super::dm_dop::ImageMedia::read(world, image.unit, image.complex))
-    }
-}
-
 impl super::dop_records::RecordUpdate for Footprint {
     type Output = ();
     fn apply(self, world: &mut crate::World, target: u64) {
@@ -473,10 +427,11 @@ impl Unseen {
 /// must complete their removals before allocating the replacement.
 struct BeginUnseen;
 impl super::dop_records::RecordUpdate for BeginUnseen {
-    type Output = Option<(Unseen, Option<super::dop_records::CreatedImage>)>;
+    type Output = Option<(Unseen, Option<super::dop_file::LiveImage>)>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         let work = Unseen::prepare(world, unit)?;
-        let created = work.shown.is_none().then(|| super::dop_records::NewImage::Live.apply(world, unit));
+        let created =
+            work.shown.is_none().then(|| super::dop_file::CreateImage { player: work.player }.apply(world, unit));
         Some((work, created))
     }
 }
@@ -743,16 +698,6 @@ pub mod game {
                 }
             }
         }
-
-        fn initialize(&mut self, created: super::super::dop_records::CreatedImage, source: ImageSource) -> u64 {
-            crate::units::dop_file::game::initialize_in(
-                self.owner,
-                created.id,
-                source,
-                (created.tile, created.complex),
-            );
-            created.id
-        }
     }
 
     impl ImageManager for Game<'_> {
@@ -761,16 +706,13 @@ pub mod game {
         }
         fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)> {
             let (work, created) = BeginUnseen.commit_in(self.owner, unit)?;
-            let initialized =
-                created.map(|created| self.initialize(created, ImageSource { unit, player: work.player }));
-            Some((work, initialized))
+            Some((work, created.map(|image| image.finish(self.owner))))
         }
         fn change_tiles(&mut self, image: u64, footprint: Footprint) {
             footprint.commit_in(self.owner, image);
         }
         fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
-            let created = NewImage::Live.commit_in(self.owner, unit);
-            self.initialize(created, ImageSource { unit, player })
+            crate::units::dop_file::CreateImage { player }.commit_in(self.owner, unit).finish(self.owner)
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
             #[cfg(not(test))]
@@ -809,24 +751,10 @@ pub mod game {
     }
     use crate::units::{
         dm_dop::{self, ImageMedia, ImageRecord, LinkedImage, Links},
-        dop_records::{NewImage, RecordUpdate, RetireImage},
+        dop_records::{RecordUpdate, RetireImage},
     };
     use crate::world::unit_class_fields::GraphicObjectHandle;
     impl ImageRecord for Game<'_> {
-        fn restore_source(&mut self, image: u64, id: u32) -> u64 {
-            RestoreSource(id).commit_in(self.owner, image)
-        }
-        fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image, ImageMedia) {
-            RestoreViewer { index, source_found }.commit_in(self.owner, image)
-        }
-        fn reference(&mut self, unit: u64) {
-            #[cfg(not(test))]
-            crate::units::cu_fwd_view::add_unit_ref_in(self.owner, unit);
-            #[cfg(test)]
-            self.owner.update(|world| {
-                let _ = crate::units::step::UnitStep::for_tick(world, unit).retain();
-            });
-        }
         fn release(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
@@ -834,9 +762,6 @@ pub mod game {
             self.owner.update(|world| {
                 let _ = crate::units::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             });
-        }
-        fn bind_source(&mut self, image: u64, links: Links) -> (bool, ImageMedia) {
-            dm_dop::BindSource(links).commit_in(self.owner, image)
         }
         fn media(&mut self, media: ImageMedia, load: bool) {
             if let Some((assets, model)) = media.model {
