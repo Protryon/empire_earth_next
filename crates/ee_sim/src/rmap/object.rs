@@ -1103,7 +1103,7 @@ impl RandomMap {
                 maximum_y: self.sc.maximum_y,
                 min_int_elevation: self.sc.min_int_elevation,
                 max_int_elevation: self.sc.max_int_elevation,
-                space: self.sc.is_space_map != 0,
+                space: self.sc.is_space_map,
                 tile_unit: self.tile_unit,
                 space_terrain: self.space_terrain,
             },
