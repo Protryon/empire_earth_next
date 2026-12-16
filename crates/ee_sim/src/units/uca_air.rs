@@ -175,9 +175,7 @@ pub trait UcaRust: UcHost {
     fn tile_xy(&mut self, unit: u64) -> [i32; 2];
 
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64;
-    fn closest_tile(&mut self, at: [f32; 3]) -> u64;
-    fn tile_height(&mut self, tile: u64) -> f32;
+    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32;
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool);
     fn airfield(&mut self, unit: u64) -> Airfield;
     fn remove_plane(&mut self, field: Airfield, unit: u64);
@@ -260,11 +258,7 @@ pub fn fly_to_goal<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, from: 
 
 /// `GetGroundHeight(point, out)`: the ground height under a point (the closest tile's off the map; 0 under water).
 pub fn ground_height<H: UcaRust + ?Sized>(h: &mut H, _class: u64, p: [f32; 3]) -> f32 {
-    let mut tile = h.map_tile([floor(p[0]) as i32, floor(p[1]) as i32]);
-    if tile == 0 {
-        tile = h.closest_tile(p);
-    }
-    let height = h.tile_height(tile);
+    let height = h.terrain_height([floor(p[0]) as i32, floor(p[1]) as i32], p);
     if height < 0.0 {
         0.0
     } else {
@@ -563,7 +557,7 @@ impl DeparturePlan {
         let instruction = crate::units::script::departure(&world.scripts, action)?;
         Some(Self::project([location[0][3], location[1][3]], instruction, |[x, y]| {
             let published = crate::world::WorldView::from_world(world).and_then(|v| v.map());
-            // UcHost::tile_at accepts the active terrain when the map has
+            // Departure accepts the active terrain when the map has
             // not yet been published, but rejects a different published map.
             world
                 .map()
