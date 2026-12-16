@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
 use super::records::{dop, read_unit_in, UnitKey};
@@ -556,7 +555,8 @@ pub fn ee_gamecpp_ro_fn10c036(
     }
     super::globals::set!(gF4BE374, step.zoom);
     let (game, r) = (game_viewport(), rast());
-    ee_ge_viewport_set_camera(super::records::ref_mut(game), &super::records::g_rts().mTransformation);
+    let viewport: &mut ee_render::geval::viewport::GeViewport = super::records::ref_mut(game);
+    viewport.set_camera(&super::records::g_rts().mTransformation);
     super::rast::publish_projection(camera, super::records::ref_of(game));
     r.set_viewport(super::records::ref_of(game));
     super::rast::scene_viewport(super::records::ref_of(game));

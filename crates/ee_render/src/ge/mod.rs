@@ -63,4 +63,4 @@ pub mod texobj_tex;
 /// cbindgen:ignore
 pub mod texture;
 // the value types' modules (lle/GERust.h's C ABI), under their old paths
-pub use crate::geval::{io, values, vertarr, viewport};
+pub use crate::geval::{vertarr, viewport};

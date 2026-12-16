@@ -8,7 +8,6 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, GeRectangle, GeTransformation};
 use ee_base::ts::{EeTsSection, PlatHost};
 use ee_render::ge::viewport::GeViewport;
-use ee_render::geval::viewport_ffi::{ee_ge_viewport_default, ee_ge_viewport_frustum_planes};
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_render::model_cache::set_placed_model;
@@ -324,8 +323,7 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
     static PICKER: OnceLock<Mutex<PickerFields>> = OnceLock::new();
     PICKER
         .get_or_init(|| {
-            let mut vp = GeViewport::default();
-            ee_ge_viewport_default(&mut vp);
+            let vp = GeViewport::default();
             let empty = EeGfxPickEntry {
                 location: GeTransformation::IDENTITY,
                 model: None,
@@ -358,8 +356,7 @@ pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: *mut c_void, kind: i
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(crate::sim_world::cell());
     if !entries.is_empty() {
-        let mut planes = [Ge3DPlane::default(); 6];
-        ee_ge_viewport_frustum_planes(&host.viewport, rectangle, super::orthographic(), &mut planes);
+        let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         if all {
             pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), kind as u32);
