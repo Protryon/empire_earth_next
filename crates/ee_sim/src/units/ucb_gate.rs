@@ -422,8 +422,7 @@ pub mod game {
     /// the class before replacing any parts, outside the world borrow.
     pub(crate) fn on_replaced(
         owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        class: u64,
-        gate: u64,
+        crate::units::unit_queries::UnitQueries { class, unit: gate }: crate::units::unit_queries::UnitQueries,
         unit: u64,
         mut replace_child: impl FnMut(crate::units::uu_body::Replacement) -> u64,
     ) {
