@@ -613,3 +613,36 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     notice.start = 2;
     assert_eq!(notice.resolve(&world, 0), None);
 }
+
+#[test]
+fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() {
+    let mut world = crate::World::new();
+    let (first, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (third, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (key, next) in [(first, second), (second, third)] {
+        let part = &mut world.units_mut().get_mut(key).unwrap().complex;
+        part.mIsBuilt = true;
+        part.mNextPart = Some(next);
+        part.mIsPaidFor = false;
+    }
+    let fresh = &mut world.units_mut().get_mut(third).unwrap().complex;
+    fresh.mIsBuilt = false;
+    fresh.mIsPaidFor = false;
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: false, load_buttons: true };
+    assert_eq!(walk.advance(&mut world), PartAction::Refresh(None));
+    assert_eq!(walk.part, last);
+    assert!(world.units().get(first).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(second).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(third).unwrap().complex.mIsBuilt);
+    assert!(!world.units().get(third).unwrap().complex.mIsPaidFor);
+
+    let (extra, extra_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(extra).unwrap().complex.mIsBuilt = false;
+    world.units_mut().get_mut(third).unwrap().complex.mNextPart = Some(extra);
+    assert_eq!(walk.advance(&mut world), PartAction::Refresh(None));
+    assert_eq!(walk.part, extra_handle);
+    assert!(world.units().get(third).unwrap().complex.mIsPaidFor);
+    assert_eq!(walk.advance(&mut world), PartAction::Done);
+    assert!(world.units().get(extra).unwrap().complex.mIsPaidFor);
+}
