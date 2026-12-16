@@ -198,3 +198,7 @@ mod tests {
         assert_eq!(io.pos, 55);
     }
 }
+
+#[cfg(test)]
+#[path = "value_codecs_tests.rs"]
+mod buffer_tests;

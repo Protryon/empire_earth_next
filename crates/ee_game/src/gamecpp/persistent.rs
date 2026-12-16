@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ee_base::fs::spec::EeFsMemFileObj;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::math::types::Ge3DPoint;
-use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
+use ee_data::value_codecs::{point_3d_load, point_3d_save};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
 
 use super::persist_save::{
@@ -424,9 +424,11 @@ fn persistent_io(
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
         PS_TAG_CAMERA if save => {
-            ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file)
+            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, CppFile(file.cast()))
         }
-        PS_TAG_CAMERA => ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file),
+        PS_TAG_CAMERA => {
+            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, CppFile(file.cast()))
+        }
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)

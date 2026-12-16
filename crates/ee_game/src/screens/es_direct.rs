@@ -1322,7 +1322,7 @@ pub fn cl_read_string(file: usize) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_load(&mut colour(), file as *mut c_void)
+    ee_data::value_codecs::color_load(&mut colour(), CppFile(file as *mut _))
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
@@ -1340,7 +1340,7 @@ pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_save(&colour(), file as *mut c_void)
+    ee_data::value_codecs::color_save(&colour(), CppFile(file as *mut _))
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

@@ -15,8 +15,23 @@ use std::ffi::c_void;
 use crate::ge::pixel;
 use crate::ge::texobj::EeGeSurfaceDescription;
 use crate::ge::texture;
-use crate::openformats::{EeOfTextureFrame, EeOfTextureInfo};
 use ee_base::math::types::GeRectangle;
+
+/// A decoded texture file's size and frame count (`FileInfo`'s answer).
+pub struct EeOfTextureInfo {
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: u32,
+}
+
+/// One frame of a decoded texture file (`FileFrame`'s answer): `width` x `height` pixels, top row first, `channels`
+/// (3 or 4) bytes per pixel, R, G, B(, A); `pixels` borrows from the file.
+pub struct EeOfTextureFrame {
+    pub width: u32,
+    pub height: u32,
+    pub channels: u32,
+    pub pixels: *const u8,
+}
 
 /// `kErrorOK`, `kErrorAlreadyExists`, `kErrorOutOfMemory` (lle/LowLevelEngineCore.h).
 pub const OK: i32 = 0;
@@ -191,6 +206,7 @@ mod game_host {
     use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, CppScreen, CppSurface};
     use crate::ge::texobj::EeGeTextureManager;
+    use ee_base::png::PngTexture;
 
     // SAFETY (every method): the handles are the live objects a texture holds referenced or was handed by its
     // manager (the trait's contract), each of the kind the method names.
@@ -204,6 +220,19 @@ mod game_host {
 
     fn manager<'a>(m: usize) -> &'a mut EeGeTextureManager {
         unsafe { &mut *cppobj::plain::<EeGeTextureManager>(m) }
+    }
+
+    impl EeOfTextureInfo {
+        fn of(texture: &PngTexture) -> Self {
+            EeOfTextureInfo { width: texture.width, height: texture.height, frame_count: texture.frames.len() as u32 }
+        }
+    }
+
+    impl EeOfTextureFrame {
+        fn of(texture: &PngTexture, index: u32) -> Self {
+            let f = &texture.frames[index as usize];
+            EeOfTextureFrame { width: f.width, height: f.height, channels: f.channels, pixels: f.pixels.as_ptr() }
+        }
     }
 
     impl TextureHost for GameTextureHost {
@@ -282,10 +311,10 @@ mod game_host {
             }
         }
         fn file_info(&self, file: usize) -> EeOfTextureInfo {
-            crate::openformats::ffi::ee_of_texture_info(unsafe { &*(file as *const ee_base::png::PngTexture) })
+            EeOfTextureInfo::of(unsafe { &*(file as *const PngTexture) })
         }
         fn file_frame(&self, file: usize, frame: u32) -> EeOfTextureFrame {
-            crate::openformats::ffi::ee_of_texture_frame(unsafe { &*(file as *const ee_base::png::PngTexture) }, frame)
+            EeOfTextureFrame::of(unsafe { &*(file as *const PngTexture) }, frame)
         }
         fn texture_new(&self, manager: usize) -> usize {
             cppobj::made::texture_make(manager as *mut c_void) as usize
