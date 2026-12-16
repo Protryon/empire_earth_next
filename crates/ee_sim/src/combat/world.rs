@@ -187,6 +187,7 @@ pub trait WorldHost: QueryHost {
     ) {
     }
     /// TEST ONLY: an area-damage capture record (`CBAD` + `CBXA`).
+    #[cfg(test)]
     fn capture_area(
         &mut self,
         _unit: EeCombatHandle,
@@ -236,6 +237,7 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         }
         self.host.capture_damage(unit, target, input, output);
     }
+    #[cfg(test)]
     fn capture_area(
         &mut self,
         unit: EeCombatHandle,

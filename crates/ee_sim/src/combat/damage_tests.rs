@@ -180,6 +180,7 @@ impl World {
 }
 
 impl DamageHost for World {
+    fn record_factors(&self, _: &DamageSample) {}
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
         let factors = call.form != DAMAGE_DIRECT || call.attack > 0.;
         self.log.push((Event::Factors, unit, target, i32::from(factors)));
@@ -222,15 +223,33 @@ impl DamageHost for World {
             return None;
         }
         self.log.push((Event::Weapon, unit, 0, 0));
-        Some(HitPlan { class: self.class, complex, tile: [self.tile_x(unit), self.tile_y(unit)] })
+        let mut plan =
+            HitPlan { target, class: self.class, complex, tile: [self.tile_x(unit), self.tile_y(unit)], direct: None };
+        if plan.class.radius == 0. {
+            plan.prepare_direct(|call| self.sample_damage(unit, target, call));
+        }
+        Some(plan)
     }
     fn next_splash(
         &mut self,
         unit: u64,
+        plan: &mut HitPlan,
         scan: &mut AreaScan,
         call: &EeCombatDamageCall,
     ) -> Option<(u64, Option<DamageSample>)> {
-        let victim = scan.next(&TestArea { world: self, source: unit })?;
+        let Some(victim) = scan.next(&TestArea { world: self, source: unit }) else {
+            let target = plan.target;
+            self.capture_area(
+                unit,
+                target,
+                &scan.victims,
+                plan.tile,
+                plan.class.radius,
+                plan.class.friendly_factor > 0.,
+            );
+            plan.prepare_direct(|call| self.sample_damage(unit, target, call));
+            return None;
+        };
         let sample = (!self.immune(unit, victim)).then(|| self.sample_damage(unit, victim, call));
         Some((victim, sample))
     }
@@ -379,6 +398,24 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
         apply_hit(&mut w, UNIT, TARGET);
         assert!(!w.ops().contains(&Event::Food));
     }
+}
+
+#[test]
+fn direct_damage_samples_at_entry_or_after_the_last_splash() {
+    let mut w = World::new();
+    w.set(Field::HitPoints, TARGET, 45);
+    let direct = w.begin_hit(UNIT, TARGET).unwrap();
+    assert_eq!(direct.direct.unwrap().before, 45);
+    w.set_class(10., 1.);
+    let mut splash = w.begin_hit(UNIT, TARGET).unwrap();
+    assert!(splash.direct.is_none());
+    w.set(Field::HitPoints, TARGET, 12);
+    area_damage(&mut w, UNIT, &mut splash);
+    assert_eq!(splash.direct.unwrap().before, 12);
+    assert!(w.ops().contains(&Event::Area));
+    let mut empty = w.begin_hit(UNIT, 0).unwrap();
+    area_damage(&mut w, UNIT, &mut empty);
+    assert!(empty.direct.is_none());
 }
 
 // ---- ApplyAreaDamage
