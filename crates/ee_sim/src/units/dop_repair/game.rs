@@ -55,9 +55,6 @@ impl GoalRepair for Repair<'_> {
 }
 
 impl Repair<'_> {
-    fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
-        rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
-    }
     fn edit(&self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
     }
@@ -105,11 +102,15 @@ impl Repair<'_> {
         if last <= model.frame {
             crate::units::cu_small::set_animation_frame(&mut Game::for_owner(self.owner), self.unit, start as i64);
         }
-        let research = self.read(|u| u.complex.mCurrentResearch);
-        if research != TECH_NONE {
-            host_fwd::UnitMedia::LoadTechnology(research).post(self.owner, self.unit);
+        // Resolve the research post first. A post can wake the preloader,
+        // so only start the wonder walk once it has returned.
+        use crate::units::player_units::wonders::{Pause, Pending};
+        use crate::units::tech_cases::UnitPreload;
+        enum Action {
+            Load(UnitPreload),
+            Wonder(Pause),
         }
-        use crate::units::player_units::wonders::Pending;
+        let mut posted = false;
         let mut pending: Option<Pending> = None;
         loop {
             let pause = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
@@ -118,6 +119,14 @@ impl Repair<'_> {
                     Some(power) => power,
                     None => {
                         let (unit, class) = rec::unit_and_class_in(world, step.handle)?;
+                        if !posted && unit.complex.mCurrentResearch != TECH_NONE {
+                            return Some(Action::Load(UnitPreload::read(
+                                world,
+                                step.handle,
+                                crate::world::preload::MediaPost::LoadTechnology,
+                                unit.complex.mCurrentResearch,
+                            )));
+                        }
                         let tech = class.map_or(0, |c| c.fields.mTechnology);
                         let kind = unit
                             .rts
@@ -133,10 +142,16 @@ impl Repair<'_> {
                         Pending::added(player, step.handle, loading)
                     }
                 };
-                power.advance(world)
+                power.advance(world).map(Action::Wonder)
             });
-            let Some(call) = pause else { break };
-            pending = Some(call.resume(self.owner));
+            match pause {
+                Some(Action::Load(post)) => {
+                    post.post();
+                    posted = true;
+                }
+                Some(Action::Wonder(call)) => pending = Some(call.resume(self.owner)),
+                None => break,
+            }
         }
     }
     fn restore_links_and_behavior(&self, stranded: bool) {

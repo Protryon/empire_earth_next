@@ -322,14 +322,84 @@ impl CurrentResearch {
     pub(super) fn handle(&self) -> u64 {
         self.node.map_or(0, TechNodeId::to_raw)
     }
+}
 
-    #[cfg(not(test))]
-    pub(super) fn unload(self, owner: &dyn GameWorld) {
-        to::unload_media_in(owner, self.node.expect("a live tech node"), self.player as usize);
+use crate::world::preload::MediaPost;
+
+/// Player and message are fixed before leaving a unit edit. Delivery
+/// can then wake the preloader without holding the simulation borrow.
+pub(super) struct UnitPreload {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    kind: MediaPost,
+    player: i32,
+    value: i32,
+}
+impl UnitPreload {
+    pub(super) fn read(world: &crate::World, unit: u64, kind: MediaPost, value: i32) -> Self {
+        let player = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| u.rts.mPlayer)
+            .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
+            .map_or(0, |p| p.player().raw_id() as i32);
+        Self { assets: world.shared.clone(), kind, player, value }
+    }
+    pub(super) fn post(self) {
+        self.assets.preload.post_media(self.kind, self.player, self.value);
     }
 }
 
-/// Price and eligibility are separate phases. The affordability callback
+pub(super) enum ResearchUnload {
+    Deferred(UnitPreload),
+    Immediate(to::MediaUnload, usize),
+}
+
+/// Release the old hero and prepare its media together. Only a real
+/// unload separates that step from installing the new research.
+pub(super) struct ResearchChange {
+    next: i32,
+    released: bool,
+}
+
+impl ResearchChange {
+    pub(super) fn new(next: i32) -> Self {
+        Self { next, released: false }
+    }
+    pub(super) fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+    ) -> std::ops::ControlFlow<Option<UnitPreload>, ResearchUnload> {
+        use super::cu_records::{Change, Field};
+        use std::ops::ControlFlow::*;
+        const NONE: i32 = 100000;
+        let unit = step.handle;
+        if !self.released {
+            self.released = true;
+            let previous = Query::Research.get(step.world, unit) as i32;
+            if previous != NONE {
+                let current = step.release_current_hero();
+                if Query::WorldClearing.get(step.world, unit) == 0 {
+                    return Continue(ResearchUnload::Deferred(UnitPreload::read(
+                        step.world,
+                        unit,
+                        MediaPost::UnloadTechnology,
+                        previous,
+                    )));
+                }
+                if let Some(current) = current {
+                    let node = current.node.expect("a live tech node");
+                    if let Some(media) = to::MediaUnload::read(step.world.tech(), node) {
+                        return Continue(ResearchUnload::Immediate(media, current.player as usize));
+                    }
+                }
+            }
+        }
+        step.change(Change::Field(Field::Research(self.next)));
+        Break((self.next != NONE).then(|| UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, self.next)))
+    }
+}
+
+/// Price and eligibility/// Price and eligibility are separate phases. The affordability callback
 /// uses the producer and node from this read, then allowance is checked live.
 #[derive(Clone, Copy)]
 pub(super) struct ResearchOffer(pub i64);
@@ -528,6 +598,38 @@ pub(super) fn space_wall_available(world: &crate::World, player: u64) -> bool {
 #[cfg(test)]
 mod slot_tests {
     use super::*;
+    #[test]
+    fn research_releases_old_media_before_rebinding_the_load_to_the_live_player() {
+        use crate::units::step::UnitStep;
+        use std::ops::ControlFlow::*;
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 7;
+        world.set_player(player, owner);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(player);
+        unit.complex.mCurrentResearch = 42;
+        let (key, unit) = world.units_mut().insert(unit, true);
+        let mut change = ResearchChange::new(43);
+        let Continue(ResearchUnload::Deferred(old)) = change.advance(UnitStep::for_tick(&mut world, unit)) else {
+            panic!("expected deferred unload")
+        };
+        assert!(matches!(old.kind, MediaPost::UnloadTechnology));
+        assert_eq!((old.player, old.value), (7, 42));
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 42);
+        world.player_mut(player).unwrap().rts.mPlayerID = 9;
+        let Break(Some(load)) = change.advance(UnitStep::for_tick(&mut world, unit)) else { panic!("expected load") };
+        assert!(matches!(load.kind, MediaPost::LoadTechnology));
+        assert_eq!((load.player, load.value), (9, 43));
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 43);
+        let mut clear = ResearchChange::new(100000);
+        assert!(matches!(clear.advance(UnitStep::for_tick(&mut world, unit)), Continue(ResearchUnload::Deferred(_))));
+        assert!(matches!(clear.advance(UnitStep::for_tick(&mut world, unit)), Break(None)));
+        assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 100000);
+        assert!(matches!(ResearchChange::new(44).advance(UnitStep::for_tick(&mut world, unit)), Break(Some(_))));
+    }
+
     #[test]
     fn product_stats_and_duration_use_the_current_upgrade_and_node() {
         let mut world = crate::World::new();
