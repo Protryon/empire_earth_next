@@ -1,41 +1,20 @@
-//! Resolve compound goal requests in the original statement order.
-use crate::units::rust_goal::*;
+//! Goal decisions that need two or more records from the same simulation tick.
+use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::Ge3DPoint;
 
-/// `kUnitTypeWallSpace`
-const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
-/// `kTechWallSpace`
-const TECH_WALL_SPACE: i64 = 15013;
-/// `kSoundWonderClock`
-const SOUND_WONDER_CLOCK: i64 = 0x3be;
 /// `kResourceStone`
 const RESOURCE_STONE: u64 = 4;
 /// The carrier and destination belong to the same simulation tick. Release
 /// both records before depositing, which can change the load and play audio.
-#[derive(Clone, Copy)]
-pub struct Deposit {
-    pub amount: i64,
-    pub carried: u64,
-    pub accepted: u64,
-}
-
-impl Deposit {
-    pub(super) fn read(world: &crate::World, unit: u64, container: u64) -> Option<Self> {
-        let carrier = world.units().get_by_handle(unit)?;
-        let amount = i64::from(carrier.unit.mResourceAmount);
-        if amount <= 0 {
-            return None;
-        }
-        let target = world.units().get_by_handle(container)?;
-        Some(Self {
-            amount,
-            carried: u64::from(carrier.unit.mResourceType),
-            accepted: u64::from(target.unit.mResourceType),
-        })
-    }
-    fn allowed(&self) -> bool {
-        self.amount > 0 && (self.accepted == RESOURCE_ANY || self.carried == self.accepted)
-    }
+pub(super) fn deposit_allowed(owner: &dyn GameWorld, unit: u64, container: u64) -> bool {
+    super::rec::with_world_unit_in(owner, unit, |world, _, carrier| {
+        carrier.unit.mResourceAmount > 0
+            && world.units().get_by_handle(container).is_some_and(|target| {
+                let accepted = target.unit.mResourceType;
+                u64::from(accepted) == RESOURCE_ANY || accepted == carrier.unit.mResourceType
+            })
+    })
+    .unwrap_or(false)
 }
 
 /// `kResourceAny`
@@ -75,337 +54,27 @@ impl GatherTime {
     }
 }
 
-use super::audio::Cue;
-use super::uc_body::UnitSound;
-
-#[derive(Clone, Copy)]
-pub enum GoalSound {
-    Spatial(i64),
-    Clock,
-    Creation,
-}
-
-#[cfg(not(test))]
-impl crate::units::cu_records::RecordQuery for GoalSound {
-    type Value = (Cue, u64);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let id = match self {
-            Self::Spatial(id) => id,
-            Self::Clock => SOUND_WONDER_CLOCK,
-            Self::Creation => return (super::audio::UnitCue::Creation.resolve(world, unit), 0),
-        };
-        let class = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.unit.mUnitClass)
-            .and_then(|id| world.class(id))
-            .map_or(0, |c| c.as_handle());
-        (Cue::new(world, world.shared.sounds.handle(id as u32) as u64), class)
-    }
-}
-
-/// Goal statements that can deliver callbacks or modify the world.
-pub trait GoalSplitHost {
-    #[cfg(not(test))]
-    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
-    #[cfg(test)]
-    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        let node = op_ints(self, GoalOp::PlayerTech, unit, 0, &[io.i[0]]) as u64;
-        if node == 0 {
-            return 0;
-        }
-        io.i[0] = op0(self, GoalOp::NodeCalamity, node, 0);
-        self.raw(GoalOp::CalamityClassOf, 0, 0, io)
-    }
-
-    #[cfg(not(test))]
-    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64);
-    #[cfg(test)]
-    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
-        let id = match sound {
-            GoalSound::Spatial(id) => op_ints(self, GoalOp::SoundGet, 0, 0, &[id]),
-            GoalSound::Clock => op_ints(self, GoalOp::SoundGet, 0, 0, &[SOUND_WONDER_CLOCK]),
-            GoalSound::Creation => op0(self, GoalOp::CreationSound, unit, 0),
-        };
-        (Cue::mock(id as u64), 0)
-    }
-    #[cfg(not(test))]
-    fn sound_parameters(&mut self, source: UnitSound) -> [f32; 3];
-    #[cfg(test)]
-    fn sound_parameters(&mut self, UnitSound { unit, sound, .. }: UnitSound) -> [f32; 3] {
-        let mut io = EeUnitsGoalIo::default();
-        self.raw(GoalOp::SoundParameters, unit, sound, &mut io);
-        [io.f[0], io.f[1], io.f[2]]
-    }
-    #[cfg(not(test))]
-    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>);
-    #[cfg(test)]
-    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
-        match params {
-            Some(at) => {
-                let mut io = EeUnitsGoalIo::default();
-                io.f[..3].copy_from_slice(&at);
-                self.raw(GoalOp::SoundPlay, cue.handle, 0, &mut io);
-            }
-            None => {
-                op0(self, GoalOp::PlaySample, cue.handle, 0);
-            }
-        }
-    }
-    #[cfg(not(test))]
-    fn clock(&mut self, cue: Cue);
-    #[cfg(test)]
-    fn clock(&mut self, cue: Cue) {
-        op0(self, GoalOp::SoundPlayPlain, cue.handle, 0);
-    }
-
-    #[cfg(test)]
-    fn research_building(&mut self, _: u64, _: u64) -> u64 {
-        panic!("unexpected building research")
-    }
-    #[cfg(test)]
-    fn needs_energy_wall(&mut self, _: u64, _: u64) -> bool {
-        panic!("unexpected wall check")
-    }
-    #[cfg(not(test))]
-    fn research_building(&mut self, worker: u64, building: u64) -> u64;
-    #[cfg(not(test))]
-    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool;
-    fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
-    /// Resolve the target first and then the moving unit in the same world.
-    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2];
-    /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
-    fn deposit_load(&mut self, unit: u64, container: u64);
-    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
-}
-
-fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
-    h.raw(op, a, b, &mut EeUnitsGoalIo::default())
-}
-
-fn op_ints<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, ints: &[i64]) -> i64 {
-    let mut io = EeUnitsGoalIo::default();
-    io.i[..ints.len()].copy_from_slice(ints);
-    h.raw(op, a, b, &mut io)
-}
-
-/// `GetSoundParameters` then `Play` of sound `sound` for unit `unit` (nothing for no sound).
-fn play_unit_sound<H: GoalSplitHost + ?Sized>(h: &mut H, unit: u64, sound_id: i64) {
-    let (cue, class) = h.goal_sound(unit, GoalSound::Spatial(sound_id));
-    if cue.handle != 0 {
-        let params = h.sound_parameters(UnitSound { class, unit, sound: cue.handle });
-        h.play_cue(cue, Some(params));
-    }
-}
-
-/// Answers the compound operation `op` (`Some`) from its statements, or `None`: `op` is one statement already.
-pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
-    Some(match op {
-        GoalOp::StartAction => {
-            op_ints(h, GoalOp::BeginAction, a, 0, &[io.i[0]]);
-            if io.i[1] == 0 {
-                op0(h, GoalOp::ActionChanged, a, 0);
-            }
-            0
-        }
-        // the cast calamity's
-        GoalOp::CalamityClass => h.calamity_class(a, io),
-        GoalOp::ContactRange => {
-            let [target, point] = h.contact_positions(b, a);
-            let p = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
-            let distance = p.distance_to_squared(Ge3DPoint { x: target[0], y: target[1], z: target[2] });
-            let mut args = EeUnitsGoalIo::default();
-            args.f[0] = distance;
-            h.raw(GoalOp::InContactRange, a, b, &mut args)
-        }
-        // the explore goal's
-        GoalOp::NoticeForeign => {
-            let target = op0(h, GoalOp::FindNearbyTarget, a, 0) as u64;
-            if target != 0 {
-                op0(h, GoalOp::NoticeForeignUnit, a, target);
-            }
-            0
-        }
-        GoalOp::PlaySound => {
-            play_unit_sound(h, a, io.i[0]);
-            0
-        }
-        // Load goals
-        GoalOp::Deposit => {
-            if h.deposit(a, b).is_some_and(|load| load.allowed()) {
-                h.deposit_load(a, b);
-            }
-            0
-        }
-        // the build/repair goal's
-        GoalOp::CompleteBuilding => {
-            let player = h.research_building(a, b);
-            op_ints(h, GoalOp::CheckButtons, player, 0, &[io.i[0]]);
-            op0(h, GoalOp::SetBuilt, b, 0);
-            if h.needs_energy_wall(player, b) {
-                op0(h, GoalOp::SpaceWall, b, 0);
-            }
-            if player == op0(h, GoalOp::CurrentPlayer, 0, 0) as u64 {
-                let (cue, _) = h.goal_sound(b, GoalSound::Creation);
-                if cue.handle != 0 {
-                    h.play_cue(cue, None);
-                }
-            }
-            op0(h, GoalOp::RefreshGroup, 0, 0);
-            0
-        }
-        GoalOp::FillParts => {
-            let mut part = op0(h, GoalOp::NextPart, a, 0) as u64;
-            while part != 0 {
-                op0(h, GoalOp::FullHitPoints, part, 0);
-                part = op0(h, GoalOp::NextPart, part, 0) as u64;
-            }
-            0
-        }
-        GoalOp::CancelFoundation => {
-            // CancelFoundation: the foundation killed, its cost refunded to the worker's player
-            let node = io.i[0] as u64;
-            op0(h, GoalOp::Kill, a, 0);
-            for i in 2..7 {
-                let value = op_ints(h, GoalOp::ScaledCost, b, node, &[i]);
-                op_ints(h, GoalOp::AddResource, b, 0, &[i, value]);
-            }
-            0
-        }
-        GoalOp::BuildEvent => {
-            let event = if io.i[0] != 0 { 0x7c42 } else { 0x273a };
-            op_ints(h, GoalOp::AddEvent, a, b, &[event]);
-            0
-        }
-        GoalOp::FoundationStarted => {
-            // Work's foundation become a building site: the wonder's notice and clock, the media, the parts
-            if io.i[0] != 0 {
-                if op0(h, GoalOp::UnitPlayer, a, 0) != op0(h, GoalOp::CurrentPlayer, 0, 0) {
-                    op0(h, GoalOp::WonderChat, a, b);
-                }
-                let (cue, _) = h.goal_sound(a, GoalSound::Clock);
-                if cue.handle != 0 {
-                    h.clock(cue);
-                }
-            }
-            op0(h, GoalOp::LoadClassMedia, a, b);
-            op0(h, GoalOp::LoadMedia, a, 0);
-            op0(h, GoalOp::PostUnloadClass, a, 0);
-            let mut part = op0(h, GoalOp::NextPart, a, 0) as u64;
-            while part != 0 {
-                op_ints(h, GoalOp::SetHitPoints, part, 0, &[2]);
-                op0(h, GoalOp::LoadClassMedia, part, part);
-                op0(h, GoalOp::LoadMedia, part, 0);
-                op0(h, GoalOp::PostUnloadClass, part, 0);
-                op0(h, GoalOp::PartFinished, part, 0);
-                part = op0(h, GoalOp::NextPart, part, 0) as u64;
-            }
-            op0(h, GoalOp::PartFinished, a, 0);
-            0
-        }
-        _ => return None,
+/// Contact uses full 3D positions, unlike planar work reach.
+pub(super) fn contact_distance(owner: &dyn GameWorld, unit: u64, target: u64) -> f32 {
+    use super::unit_geom::{geometry_for, position, position_of_in};
+    geometry_for(owner, target, |world, other| {
+        let [x, y, z] = position(other);
+        let target = Ge3DPoint { x, y, z };
+        let [x, y, z] = position_of_in(world, unit);
+        Some(Ge3DPoint { x, y, z }.distance_to_squared(target))
     })
+    .expect("a live target")
 }
 
-/// Compound operations resolve all handles in the initiating world.
-pub(super) struct ScopedFfiSplit<'a> {
-    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-}
-
-impl GoalSplitHost for ScopedFfiSplit<'_> {
-    fn research_building(&mut self, worker: u64, building: u64) -> u64 {
-        super::tech_cases::research_building(self.owner, worker, building)
-    }
-    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool {
-        self.owner.inspect(|world| {
-            crate::world::UnitView::from_world_handle(world, building)
-                .and_then(|u| u.class_in(world))
-                .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-                && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE as i32)
-        })
-    }
-
-    #[cfg(not(test))]
-    fn clock(&mut self, cue: Cue) {
-        cue.one_shot(self.owner, [1., 0., 1.]);
-    }
-    #[cfg(not(test))]
-    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
-        match params {
-            Some(at) => cue.one_shot(self.owner, at),
-            None => cue.play(self.owner, super::audio::Playback::DefaultVolume),
-        }
-    }
-    #[cfg(not(test))]
-    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        let Some(super::tech_cases::Caster { index, class, .. }) =
-            super::tech_cases::Caster::read(self.owner, unit, io.i[0] as i32)
-        else {
-            return 0;
-        };
-        io.i[0] = i64::from(index);
-        let Some(class) = class else {
-            return 0;
-        };
-        io.i[1] = i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind));
-        io.i[2] = i64::from(class.cost);
-        io.i[3] = i64::from(class.range);
-        io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
-        io.i[5] = i64::from(class.unit_class);
-        class.handle as i64
-    }
-
-    #[cfg(not(test))]
-    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
-        use super::cu_records::RecordQuery;
-        sound.live_in(self.owner, unit)
-    }
-    #[cfg(not(test))]
-    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
-        let mut params = [0.; 3];
-        let [volume, pan, pitch] = &mut params;
-        super::uck_dispatch::game::sound_params(
-            self.owner,
-            [class, unit, sound],
-            &mut super::uc_rest::SoundOuts { volume, pan, pitch },
-        );
-        params
-    }
-
-    fn raw(&mut self, op: GoalOp, a: u64, b: u64, _io: &mut EeUnitsGoalIo) -> i64 {
-        #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, _io) {
-            return v;
-        }
-        match op {
-            #[cfg(not(test))]
-            GoalOp::SetBuilt => crate::units::cu_body::game::complete_building(self.owner, a, true, true),
-            GoalOp::RefreshGroup => self.owner.update(|w| w.refresh_group()),
-            GoalOp::WonderChat => self.owner.update(|w| w.announce_wonder(a, b)),
-            _ => {}
-        }
-        0
-    }
-    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
-        use super::unit_geom::{geometry_for, position, position_of_in};
-        geometry_for(self.owner, target, |world, target| Some([position(target), position_of_in(world, unit)]))
-            .expect("a live target")
-    }
-    fn deposit_load(&mut self, unit: u64, container: u64) {
-        #[cfg(not(test))]
-        crate::units::uu_direct::deposit_load(self.owner, unit, container);
-        #[cfg(test)]
-        let _ = (unit, container);
-    }
-    #[cfg(not(test))]
-    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::DepositAt(container).live_in(self.owner, unit)
-    }
-    #[cfg(test)]
-    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        self.owner.inspect(|world| Deposit::read(world, unit, container))
-    }
+/// Each SetHitPoints can change the chain. Resolve just the next link and
+/// its current upgrade, then release both before applying the change.
+pub(super) fn next_part_health(owner: &dyn GameWorld, current: u64) -> Option<(u64, Option<i64>)> {
+    super::rec::with_world_unit_in(owner, current, |world, _, u| {
+        let id = u.complex.mNextPart?;
+        let part = crate::world::UnitView::from_world_id(world, id)?;
+        Some((part.handle(), part.stats().map(|stats| stats.max_hit_points())))
+    })
+    .flatten()
 }
 
 #[cfg(test)]
