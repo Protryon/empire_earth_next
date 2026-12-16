@@ -45,55 +45,90 @@ impl OwnedGame<'_> {
             .expect("sight terrain");
     }
 
-    /// Duplicates are intentional: count sight for every contributing
-    /// player, even when the tile was already visible.
-    fn apply(&self, mut change: Change, mut sweep: Option<&mut SweepView>) {
-        let mut display = false;
-        let mut applied = false;
-        while let Some((tile, player)) = self.owner.update(|w| {
-            let view = self.token.view();
-            if let Some(viewer) = sweep.take() {
-                display = viewer.visible(w, view);
-            }
-            loop {
-                let (tile, player) = change.advance(w, view)?;
-                applied = true;
-                // Showing a tile without images cannot trigger a callback.
-                // Count every ally in this borrow until an image needs removal.
-                if !change.on || dm_body::Records::slot(w, tile, 0).is_some() {
-                    return Some((tile, player));
+    /// Drain callback-free tiles in a single borrow. A display update follows
+    /// the *last* image callback for a tile, before resolving the next tile.
+    fn apply(&self, mut edits: impl Iterator<Item = Visibility>, mut viewer: Option<SweepView>) {
+        let mut pending = edits.next();
+        while pending.is_some() {
+            let event = self.owner.update(|w| {
+                let view = self.token.view();
+                while let Some(edit) = &mut pending {
+                    let event = edit.advance(w, view, viewer.as_mut());
+                    if !matches!(event, Some(Notification::Images { resume: true, .. })) {
+                        pending = edits.next();
+                    }
+                    if event.is_some() {
+                        return event;
+                    }
                 }
-                if change.done() {
-                    return None;
+                None
+            });
+            match event {
+                Some(Notification::Images { tile, player, on, at: [x, y], .. }) => {
+                    let mut manager = dm_body::game::Game::for_owner(self.owner);
+                    if on {
+                        dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), player);
+                    } else {
+                        dm_body::tile_hidden(&mut manager, tile, player);
+                    }
                 }
+                Some(Notification::Display { at: [x, y], on }) => self.show_scope_tile(x, y, on),
+                None => break,
             }
-        }) {
-            let mut manager = dm_body::game::Game::for_owner(self.owner);
-            if change.on {
-                let [x, y] = change.at;
-                dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), player);
-            } else {
-                dm_body::tile_hidden(&mut manager, tile, player);
-            }
-            if change.done() {
-                break;
-            }
-        }
-        if display && applied {
-            self.show_scope_tile(change.at[0], change.at[1], change.on);
         }
     }
 
     fn sweep(&self, player: u64, sweep: Sweep) {
-        let mut viewer = SweepView::new(player);
-        for at in sweep.tiles() {
-            self.apply(Change::player(sweep.on, true, player, None, at), Some(&mut viewer));
-        }
+        let tiles = sweep.tiles().map(|at| Visibility::Tile(Change::player(sweep.on, true, player, None, at)));
+        self.apply(tiles, Some(SweepView::new(player)));
     }
 
-    fn map_pass(&self, pass: MapPass) {
-        self.owner.update(|w| pass.run(w, self.token.view()));
+    fn single(&self, edit: Visibility) {
+        self.apply(std::iter::once(edit), None);
     }
+}
+
+enum Visibility {
+    Whole(MapPass),
+    Tile(Change),
+}
+
+impl Visibility {
+    /// Count every ally, even when already visible. Without images there
+    /// is nothing to remove on a reveal. A missing tile never reaches the display.
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        view: Option<crate::world::WorldView<'_>>,
+        viewer: Option<&mut SweepView>,
+    ) -> Option<Notification> {
+        let change = match self {
+            Self::Whole(pass) => {
+                pass.run(world, view);
+                return None;
+            }
+            Self::Tile(change) => change,
+        };
+        let display = viewer.is_some_and(|v| v.visible(world, view));
+        while !change.done() {
+            let Some((tile, player)) = change.advance(world, view) else { break };
+            if !change.on || dm_body::Records::slot(world, tile, 0).is_some() {
+                return Some(Notification::Images {
+                    tile,
+                    player,
+                    on: change.on,
+                    at: change.at,
+                    resume: display || !change.done(),
+                });
+            }
+        }
+        (display && change.has_tile()).then_some(Notification::Display { at: change.at, on: change.on })
+    }
+}
+
+enum Notification {
+    Images { tile: u64, player: u64, on: bool, at: [i32; 2], resume: bool },
+    Display { at: [i32; 2], on: bool },
 }
 
 pub(super) struct SightPublication;
@@ -119,7 +154,7 @@ pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
     let token = g.token;
     Scope::tile(sight, player, tile, [-1, -1]).run(token, map_recording(token.view()).as_deref(), || {
-        g.apply(Change::count_only(on, tile, player), None);
+        g.single(Visibility::Tile(Change::count_only(on, tile, player)));
     });
 }
 
@@ -135,7 +170,7 @@ pub(super) fn player_change(g: &mut OwnedGame<'_>, player: u64, tile: u64, at: [
         token,
         map_recording(token.view()).as_deref(),
         || {
-            g.apply(Change::player(add, shared, player, Some(tile), at), None);
+            g.single(Visibility::Tile(Change::player(add, shared, player, Some(tile), at)));
         },
     );
 }
@@ -169,14 +204,14 @@ pub(super) fn circle(g: &mut OwnedGame<'_>, sight: Sight, player: u64, [x0, y0, 
 
 /// Clear the explored flags for every player on the save map.
 pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead) {
-    OwnedGame { owner, token }.map_pass(MapPass::PrepareSave)
+    OwnedGame { owner, token }.single(Visibility::Whole(MapPass::PrepareSave))
 }
 
 pub fn fog_seen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
         crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::FogSeen, player, || {
-            g.map_pass(MapPass::Fog(player))
+            g.single(Visibility::Whole(MapPass::Fog(player)))
         })
     });
 }
@@ -185,7 +220,7 @@ pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64) {
     with_player_in(owner, player, |g| {
         let rec = map_recording(g.token.view());
         crate::app::sight_capture::whole(g.token, rec.as_deref(), Sight::ExploreUnseen, player, || {
-            g.map_pass(MapPass::Explore(player))
+            g.single(Visibility::Whole(MapPass::Explore(player)))
         })
     });
 }
@@ -198,39 +233,54 @@ struct Nearby<'a, 't> {
     player: u64,
 }
 
+struct WaterSearch<'a> {
+    scan: &'a mut crate::app::map::SightScan,
+    source: &'a mut MapSource,
+    view: Option<crate::world::WorldView<'a>>,
+}
+
+impl super::player::PlayerQuery for WaterSearch<'_> {
+    type Output = Option<(u64, [i32; 2])>;
+    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+        let Self { scan, source, view } = self;
+        scan.prepare(|[x, y], radius, shared| {
+            if !w.sight_updates_enabled {
+                return None;
+            }
+            let map = match view.and_then(|v| v.map()) {
+                Some(m) => m.handle(),
+                None => w.map().map_or(0, crate::world::Map::as_handle),
+            };
+            *source = MapSource::Installed(map);
+            let local = tile_sight::local_player(w, view);
+            let visible = local == player
+                || (shared
+                    && w.player_by_handle(local)
+                        .zip(w.player_by_handle(player))
+                        .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
+            let mut tiles = Vec::new();
+            #[cfg(not(test))]
+            crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
+            #[cfg(test)]
+            crate::units::uu_tiles::tiles_near_point(x, y, radius, &mut tiles);
+            Some((visible, tiles))
+        })?;
+        // Hold this terrain only while skipping dry cells. Changing a
+        // water tile can replace the map, so reacquire after each result.
+        let map = source.select(w);
+        scan.next_water(|at| {
+            let terrain = &map.expect("sight terrain").terrain;
+            let [x, y] = at.map(|i| i as u32);
+            (terrain.is_valid_tile(x, y) && terrain.is_water_tile(x, y)).then(|| tile_sight::tile_at(w, view, at))
+        })
+    }
+}
+
 impl crate::app::map::SightMap for Nearby<'_, '_> {
     fn next_water(&mut self, scan: &mut crate::app::map::SightScan) -> Option<(u64, [i32; 2])> {
-        let owner = self.game.owner;
-        owner.inspect(|w| {
-            let view = self.game.token.view();
-            scan.prepare(|[x, y], radius, shared| {
-                if !w.sight_updates_enabled {
-                    return None;
-                }
-                let map = match view.and_then(|v| v.map()) {
-                    Some(m) => m.handle(),
-                    None => w.map().map_or(0, crate::world::Map::as_handle),
-                };
-                self.source = MapSource::Installed(map);
-                let local = tile_sight::local_player(w, view);
-                let visible = local == self.player
-                    || (shared
-                        && w.player_by_handle(local)
-                            .zip(w.player_by_handle(self.player))
-                            .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
-                let mut tiles = Vec::new();
-                #[cfg(not(test))]
-                crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
-                #[cfg(test)]
-                crate::units::uu_tiles::tiles_near_point(x, y, radius, &mut tiles);
-                Some((visible, tiles))
-            })?;
-            scan.next_water(|at| {
-                let terrain = &self.source.select(w).expect("sight terrain").terrain;
-                let [x, y] = at.map(|i| i as u32);
-                (terrain.is_valid_tile(x, y) && terrain.is_water_tile(x, y)).then(|| tile_sight::tile_at(w, view, at))
-            })
-        })
+        let player = super::player::refs_of(self.game.owner, self.player)
+            .unwrap_or_else(|| super::player::ee_units_player_refs(self.game.owner, std::ptr::null()));
+        player.read(WaterSearch { scan, source: &mut self.source, view: self.game.token.view() })
     }
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool) {
         player_change(self.game, self.player, tile, at, shared, add);
@@ -259,9 +309,9 @@ mod tests {
     use crate::world::game_hooks::WorldAccess;
     use crate::world::{Map, Player, Unit, UnitClass};
     use std::panic::Location;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
-    use std::sync::atomic::{AtomicUsize, Ordering};
     struct TestOwner(Mutex<WorldAccess>, AtomicUsize);
 
     impl GameWorld for TestOwner {
@@ -328,6 +378,16 @@ mod tests {
             TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
             SightFixture { unit_id, unit, tile, player },
         )
+    }
+
+    #[test]
+    fn circle_skips_empty_cells_without_reopening_the_world() {
+        let (owner, a) = build_sight_world(150);
+        with_player_in(&owner, a.player, |g| g.sweep(a.player, Sweep::circle(true, [0.5, 0.5], 2.0)));
+        assert_eq!(owner.1.load(Ordering::Relaxed), 1);
+        assert_eq!(dm_body::game::Game::for_owner(&owner).read(|w| w.visibility(a.tile, 1)), 2);
+        with_player_in(&owner, a.player, |g| g.sweep(a.player, Sweep::circle(false, [0.5, 0.5], 2.0)));
+        assert!(dm_body::game::Game::for_owner(&owner).read(|w| has_doppelganger(w, a.tile, a.unit)));
     }
 
     #[test]
