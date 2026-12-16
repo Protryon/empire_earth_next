@@ -21,6 +21,12 @@ pub(super) struct AreaInfo {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub(super) struct Selection {
+    pub index: i64,
+    pub seed: i64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Pick {
     /// All entries examined, including missing or out-of-range ones.
     pub total: i32,
@@ -180,7 +186,13 @@ impl<'w> Areas<'w> {
 
     /// Forests and hills use a distance cutoff. Chokes use the nearest
     /// count instead. A negative selection index wraps from the back.
-    pub fn pick(&self, kind: Feature, [x, y]: [i32; 2], radius: i32, index: i64, seed: i64) -> Option<Pick> {
+    pub fn pick(
+        &self,
+        kind: Feature,
+        [x, y]: [i32; 2],
+        radius: i32,
+        Selection { index, seed }: Selection,
+    ) -> Option<Pick> {
         let land = self.at(x, y);
         if land == 0 {
             return None;
@@ -360,7 +372,7 @@ mod tests {
     fn feature_picks_preserve_scan_cost_ties_and_negative_indices() {
         let (world, cm) = fixture(2);
         let a = Areas { world: &world, cm: &cm };
-        let pick = |kind, r, index| a.pick(kind, [0, 0], r, index, 9).unwrap();
+        let pick = |kind, r, index| a.pick(kind, [0, 0], r, Selection { index, seed: 9 }).unwrap();
         assert_eq!(pick(Feature::Forest, 3, 0), Pick { total: 1, found: 0, point: None });
         assert_eq!(pick(Feature::Hill, 3, 0), Pick { total: 0, found: 0, point: None });
         assert_eq!(pick(Feature::Choke, 1, 0), Pick { total: 2, found: 1, point: Some((0, 1)) });

@@ -1406,7 +1406,7 @@ pub(super) fn lua_used(l: LuaCtx<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The continent manager's areas and the walls (the classic's continents, forests, hills, choke points; the wall
 // planner's utilities and the path manager's requests).
-use crate::ai::units_area::Feature;
+use crate::ai::units_area::{Feature, Selection};
 
 /// A tile list the host fills or reads; `from`, `to` the ends.
 #[derive(Clone, Debug, Default)]
@@ -1555,7 +1555,9 @@ fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: Feature) -> i32 {
         return 0;
     }
     let (index, seed) = (l.to_integer(4), l.to_integer(5));
-    let Some(p) = s.read(|world, _| Areas::in_world(world)?.pick(kind, [x, y], r, index, seed)) else { return 0 };
+    let Some(p) = s.read(|world, _| Areas::in_world(world)?.pick(kind, [x, y], r, Selection { index, seed })) else {
+        return 0;
+    };
     charge(l, s, p.total as i64 * COST_SCAN * 4);
     let Some((px, py)) = p.point else { return 0 };
     l.push_integer(i64::from(px));

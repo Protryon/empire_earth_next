@@ -183,9 +183,7 @@ fn dropped_messages_go_from_the_last() {
 
 #[test]
 fn a_start_unselects_every_player_but_nature() {
-    let mut l = Log::default();
-    l.players = 3;
-    l.mode = 4;
+    let mut l = Log { players: 3, mode: 4, ..Default::default() };
     start_cinematic(&mut l);
     assert!(l.log.ends_with(&[Unselect(1), CopySelection(1), Unselect(2), CopySelection(2)]));
     assert_eq!(l.manager().fields.mSavedCameraMode, 4);
