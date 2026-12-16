@@ -157,8 +157,15 @@ impl HerdHost for World {
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
-        None
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets {
+        if let TargetQuery::Ships(_) = query {
+            return Targets::Keep;
+        }
+        let target = self.lookup(fields.mTarget);
+        if target != 0 {
+            self.dereference(target);
+        }
+        Targets::Prey(closest_prey(self.prey.iter().rev().map(|&id| (self.lookup(id), 0.))))
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
         let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
@@ -177,14 +184,6 @@ impl HerdHost for World {
             })
             .collect();
         (tiles, self.units[&unit])
-    }
-    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>) {
-        let leader = self.lookup(fields.mLeader);
-        let target = self.lookup(fields.mTarget);
-        if target != 0 {
-            self.dereference(target);
-        }
-        (leader, self.prey.iter().map(|&id| self.lookup(id)).collect())
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -669,4 +668,11 @@ fn an_exit_takes_the_first_missing_corner_clockwise() {
     assert_eq!(visited, [(-8, -2), (12, -2), (12, 18)]);
     assert_eq!(exit, EeHerdPoint::new(12, 18));
     assert_eq!(exit_tile(EeHerdPoint::default(), |_, _| true), EeHerdPoint::new(-10000, -10000));
+}
+
+#[test]
+fn closest_prey_prefers_the_earlier_tie_and_restarts_after_a_missing_member() {
+    assert_eq!(closest_prey([(8, 0.), (7, 1.)].into_iter()), 8);
+    assert_eq!(closest_prey([(8, 1.), (7, 1.)].into_iter()), 7);
+    assert_eq!(closest_prey([(8, 1.), (0, 0.), (7, 9.)].into_iter()), 7);
 }

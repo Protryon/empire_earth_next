@@ -353,6 +353,32 @@ pub enum ShipSearch {
     Chase,
 }
 
+pub enum TargetQuery {
+    Ships(ShipSearch),
+    Prey,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Targets {
+    Keep,
+    Ships(Vec<u64>),
+    Prey(u64),
+}
+
+/// Candidates are visited from last to first, preferring the earlier
+/// roster entry on ties. A missing handle resets the current best.
+pub(super) fn closest_prey(candidates: impl Iterator<Item = (u64, f32)>) -> u64 {
+    let mut target = 0;
+    let mut nearest = 0.;
+    for (unit, d) in candidates {
+        if target == 0 || d <= nearest {
+            target = unit;
+            nearest = d;
+        }
+    }
+    target
+}
+
 impl ShipSearch {
     /// Chase keeps a moving target and its original search rectangle.
     /// Hunt refreshes the rectangle after dropping the old target.
@@ -403,12 +429,10 @@ pub trait HerdHost {
     fn set_graze(&mut self, u: u64, t: u32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
-    /// None keeps the target. Some releases it before scanning the region.
-    fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
+    /// Resolve the leader and candidates before releasing the old target.
+    /// Recheck the live terrain and prey roster after its destructor.
+    fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields) -> Targets;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
-    /// Resolve the leader and candidates before releasing the old target,
-    /// then measure the nearest herd and resolve its current members.
-    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>);
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -744,8 +768,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let continent = self.f().mContinent;
-        if let Some(targets) = self.h.ship_targets(ShipSearch::Chase, continent, self.f.mTarget) {
+        if let Targets::Ships(targets) = self.h.targets(TargetQuery::Ships(ShipSearch::Chase), self.f) {
             self.f.mTarget = NO_UNIT;
             if !targets.is_empty() {
                 let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
@@ -827,8 +850,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let continent = self.f().mContinent;
-        let Some(units) = self.h.ship_targets(ShipSearch::Hunt, continent, self.f.mTarget) else { return false };
+        let Targets::Ships(units) = self.h.targets(TargetQuery::Ships(ShipSearch::Hunt), self.f) else { return false };
         self.f.mTarget = NO_UNIT;
         if units.is_empty() {
             return false;
@@ -1009,21 +1031,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let (leader, others) = self.h.nearest_prey(self.f);
+        let Targets::Prey(target) = self.h.targets(TargetQuery::Prey, self.f) else { return false };
         self.f.mTarget = NO_UNIT;
-        if !others.is_empty() {
-            let mut target = 0u64;
-            let mut nearest = 0.0f32;
-            for &u in others.iter().rev() {
-                let d = self.h.distance_squared(leader, u);
-                if target == 0 || d <= nearest {
-                    target = u;
-                    nearest = d;
-                }
-            }
-            if target != 0 {
-                self.surround(target);
-            }
+        if target != 0 {
+            self.surround(target);
         }
         self.target() != 0
     }
