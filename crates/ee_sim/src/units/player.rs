@@ -340,8 +340,9 @@ pub trait PlayerHost {
         #[cfg(test)]
         panic!("unexpected production {class} {complex} {unit}");
     }
+    #[cfg(test)]
     fn unit_node(&mut self, unit: u64) -> u64 {
-        self.live().read(UnitNode(unit)).map_or(0, crate::ids::TechNodeId::to_raw)
+        panic!("unexpected unit technology lookup {unit}")
     }
 
     /// Scenario games ignore the normal hero cap.
@@ -1293,12 +1294,17 @@ impl PlayerQuery for PlayerNode {
     }
 }
 
-struct UnitNode(u64);
-impl PlayerQuery for UnitNode {
-    type Output = Option<crate::ids::TechNodeId>;
-    fn read(self, w: &crate::World, p: u64) -> Self::Output {
-        let (tree, technology) = super::player_upgrades::UnitTechnology(self.0).read(w, p)?;
-        w.tech().tree_get(tree?, technology)
+/// A transferred unit may have a different technology owner from the
+/// player whose inventory is being debited.
+pub(super) struct RemovedWonder(pub u64);
+impl PlayerQuery for RemovedWonder {
+    type Output = bool;
+    fn read(self, w: &crate::World, p: u64) -> bool {
+        super::player_upgrades::UnitTechnology(self.0)
+            .read(w, p)
+            .and_then(|(tree, technology)| w.tech().tree_get(tree?, technology))
+            .and_then(|node| w.tech().node_data(node))
+            .is_some_and(|data| data.fields.mKind == super::player_units::NODE_KIND_WONDER)
     }
 }
 

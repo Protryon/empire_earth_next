@@ -737,36 +737,143 @@ impl Population {
     }
 }
 
-/// Unfinished complex buildings still cost population, but have no
-/// wonder or vital-building removal work. A simple unit has complex ID 0.
-struct TakePopulation {
-    player: u64,
-    unit: u64,
-    swapped: bool,
+/// Each step starts after a callback, so it must read the current unit.
+/// Steps that need no callback run through to the next decision in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Removal {
+    Population { swapped: bool },
+    Vital,
+    Town,
+    Herd,
+    Counts,
+    AreaEffects,
+    Wall,
+    Forest,
 }
 
-impl TakePopulation {
-    fn debit(saved: &mut EeUnitsPlayerSaved, u: &EeUnitsPlayerUnit) -> Option<u64> {
-        saved.mPopulationCount = saved.mPopulationCount.wrapping_sub(u.population);
-        if u.land_building && u.complex != 0 && !u.built {
+#[derive(Debug, PartialEq, Eq)]
+enum RemovalCall {
+    Wonder(u64),
+    Camouflage,
+    Town(u64),
+    Herd(u64),
+    Account { site: Option<u64> },
+    Recompute,
+    Wall,
+    Forest,
+}
+
+struct RemovalFacts {
+    unit: EeUnitsPlayerUnit,
+    wonder: bool,
+    hero: bool,
+    clearing: bool,
+    game_screen: bool,
+}
+
+impl Removal {
+    fn advance(self, world: &mut crate::World, player: u64, unit: u64) -> Option<RemovalCall> {
+        use super::player::PlayerQuery;
+        if matches!(self, Self::Population { swapped: false }) {
+            world.shared.log.unit_lost(world, player, unit);
+        }
+        let u = super::player_views::unit_info(world, unit);
+        let state = crate::world::WorldView::from_world(world);
+        let info = RemovalFacts {
+            unit: u,
+            wonder: matches!(self, Self::Population { .. })
+                && u.complex != 0
+                && super::player::RemovedWonder(unit).read(world, player),
+            hero: self == Self::Counts
+                && u.complex != 0
+                && super::player_views::unit_info(world, u.complex).ai_kind == AI_KIND_HERO,
+            clearing: state.as_ref().is_some_and(|v| v.clearing()),
+            game_screen: state.is_some_and(|v| v.game_screen_active()),
+        };
+        let pl = world.player_by_handle_mut(player)?;
+        let call = self.decide(info, &mut pl.saved, &mut pl.fields);
+        #[cfg(not(test))]
+        if call == Some(RemovalCall::Forest) {
+            // The wall callback can replace the tree. Clear its stock before
+            // checking for another source of wood on the same tile.
+            if let Some(tree) = super::rec::unit_mut_in(world, unit) {
+                tree.unit.mResourceAmount = 0;
+            }
+            crate::astar::cm_passes::remove_player_forest_tile(world, unit);
             return None;
         }
-        if u.vital && (u.complex == 0 || u.first_part) {
-            saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_sub(1);
-        }
-        Some(u.complex)
+        call
     }
-}
 
-impl PlayerMutation for TakePopulation {
-    type Output = Option<u64>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        if !self.swapped {
-            world.shared.log.unit_lost(world, self.player, self.unit);
+    fn decide(
+        mut self,
+        facts: RemovalFacts,
+        saved: &mut EeUnitsPlayerSaved,
+        fields: &mut EeUnitsPlayerFields,
+    ) -> Option<RemovalCall> {
+        let u = facts.unit;
+        loop {
+            self = match self {
+                Self::Population { .. } => {
+                    saved.mPopulationCount = saved.mPopulationCount.wrapping_sub(u.population);
+                    if u.land_building && u.complex != 0 && !u.built {
+                        // Unfinished buildings have no wonder or vital count.
+                        Self::Town
+                    } else {
+                        if u.vital && (u.complex == 0 || u.first_part) {
+                            saved.mEndOfGameCount = saved.mEndOfGameCount.wrapping_sub(1);
+                        }
+                        if facts.wonder {
+                            return Some(RemovalCall::Wonder(u.complex));
+                        }
+                        Self::Vital
+                    }
+                }
+                Self::Vital => {
+                    if u.land_building && u.vital {
+                        saved.mNumVitalBuildings = saved.mNumVitalBuildings.wrapping_sub(1);
+                        if saved.mNumVitalBuildings == 0 {
+                            return Some(RemovalCall::Camouflage);
+                        }
+                    }
+                    Self::Town
+                }
+                Self::Town => {
+                    if u.complex != 0 && !facts.clearing {
+                        return Some(RemovalCall::Town(u.complex));
+                    }
+                    Self::Herd
+                }
+                Self::Herd => {
+                    if u.complex != 0 {
+                        return Some(RemovalCall::Herd(u.complex));
+                    }
+                    Self::Counts
+                }
+                Self::Counts => {
+                    // Complex units always cross the herd boundary before this step.
+                    if facts.hero && fields.mNumHeroes > 0 {
+                        fields.mNumHeroes -= 1;
+                    }
+                    if u.unit_type == TYPE_TELEPORTER {
+                        fields.mNumTeleporters = fields.mNumTeleporters.wrapping_sub(1);
+                    }
+                    let site = (u.wall && u.on_tile && u.complex != 0 && !u.built).then_some(u.complex);
+                    return Some(RemovalCall::Account { site });
+                }
+                Self::AreaEffects => {
+                    if u.unit_type == TYPE_HOUSE {
+                        return Some(RemovalCall::Recompute);
+                    }
+                    Self::Wall
+                }
+                Self::Wall => {
+                    return (!facts.clearing && (u.blocks_tile || u.category == CATEGORY_GATE))
+                        .then_some(RemovalCall::Wall)
+                }
+                Self::Forest => return (u.tree && facts.game_screen).then_some(RemovalCall::Forest),
+            };
         }
-        let info = super::player_views::unit_info(world, self.unit);
-        let owner = world.player_by_handle_mut(self.player).expect("unit owner");
-        Self::debit(&mut owner.saved, &info)
     }
 }
 
@@ -1060,6 +1167,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().pulse(unit);
         }
     }
+    #[cfg(test)]
     fn is_wonder_node(&mut self, node: u64) -> bool {
         node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
@@ -1160,86 +1268,70 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// allows a capitol again), the houses' area effects, the walls and the forest.
     pub fn unit_taken(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, swapped: bool) {
         use super::player::PlayerBacking;
-        let removed = match &self.backing {
-            PlayerBacking::World(player) => {
-                owner.update(|world| TakePopulation { player: *player, unit: x, swapped }.apply_in(world))
-            }
-            #[cfg(test)]
-            PlayerBacking::Test { .. } => {
-                if !swapped {
-                    self.h.changes().lost(x);
+        let mut step = Removal::Population { swapped };
+        loop {
+            let call = match &self.backing {
+                PlayerBacking::World(player) => owner.update(|world| step.advance(world, *player, x)),
+                #[cfg(test)]
+                PlayerBacking::Test { saved, fields, .. } => {
+                    if matches!(step, Removal::Population { swapped: false }) {
+                        self.h.changes().lost(x);
+                    }
+                    let unit = self.h.unit_info(x);
+                    let state = self.h.play_state();
+                    let wonder = matches!(step, Removal::Population { .. }) && unit.complex != 0 && {
+                        let node = self.h.unit_node(x);
+                        node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
+                    };
+                    let hero = step == Removal::Counts
+                        && unit.complex != 0
+                        && self.h.unit_info(unit.complex).ai_kind == AI_KIND_HERO;
+                    let info =
+                        RemovalFacts { unit, wonder, hero, clearing: state.clearing, game_screen: state.game_screen };
+                    step.decide(info, &mut saved.borrow_mut(), &mut fields.borrow_mut())
                 }
-                let u = self.unit(x);
-                self.saved_mut(|s| TakePopulation::debit(s, &u))
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        if let Some(complex) = removed {
-            let node = self.h.unit_node(x);
-            if self.is_wonder_node(node) && complex != 0 {
-                self.remove_wonder(owner, complex);
-            }
-            let u = self.unit(x);
-            if u.land_building && u.vital {
-                let left = self.saved_mut(|s| {
-                    s.mNumVitalBuildings = s.mNumVitalBuildings.wrapping_sub(1);
-                    s.mNumVitalBuildings
-                });
-                if left == 0 {
+                #[cfg(not(test))]
+                PlayerBacking::_Marker(_) => unreachable!(),
+            };
+            let Some(call) = call else { break };
+            step = match call {
+                RemovalCall::Wonder(complex) => {
+                    self.remove_wonder(owner, complex);
+                    Removal::Vital
+                }
+                RemovalCall::Camouflage => {
                     self.h.changes().camouflage(false);
+                    Removal::Town
                 }
-            }
-        }
-        let u = self.unit(x);
-        if u.complex != 0 && !self.h.play_state().clearing {
-            self.h.changes().leave_town(owner, u.complex);
-        }
-        let u = self.unit(x);
-        if u.complex != 0 {
-            self.h.changes().leave_herd(owner, u.complex);
-        }
-        let u = self.unit(x);
-        let hero = u.complex != 0 && self.unit(u.complex).ai_kind == AI_KIND_HERO;
-        if hero || u.unit_type == TYPE_TELEPORTER {
-            self.fields_mut(|f| {
-                if hero && f.mNumHeroes > 0 {
-                    f.mNumHeroes -= 1;
+                RemovalCall::Town(complex) => {
+                    self.h.changes().leave_town(owner, complex);
+                    Removal::Herd
                 }
-                if u.unit_type == TYPE_TELEPORTER {
-                    f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1);
+                RemovalCall::Herd(complex) => {
+                    self.h.changes().leave_herd(owner, complex);
+                    Removal::Counts
                 }
-            });
-        }
-        if u.wall && u.on_tile && u.complex != 0 && !u.built {
-            self.h.changes().remove_site(owner, u.complex);
-        }
-        self.account_unit(x, CapitolChange::Taken);
-        let u = self.unit(x);
-        if u.unit_type == TYPE_HOUSE {
-            self.h.changes().recompute();
-        }
-        let u = self.unit(x);
-        if !(!self.h.play_state().clearing && (u.blocks_tile || u.category == CATEGORY_GATE)) {
-            return;
-        }
-        self.h.changes().wall(owner, x, true);
-        // The wall update may have replaced the unit or changed game mode.
-        // Clear its stock before testing whether any other tree supplies wood.
-        #[cfg(not(test))]
-        owner.update(|world| {
-            if super::player_views::unit_info(world, x).tree
-                && crate::world::WorldView::from_world(world).is_some_and(|view| view.game_screen_active())
-            {
-                if let Some(tree) = super::rec::unit_mut_in(world, x) {
-                    tree.unit.mResourceAmount = 0;
+                RemovalCall::Account { site } => {
+                    if let Some(site) = site {
+                        self.h.changes().remove_site(owner, site);
+                    }
+                    self.account_unit(x, CapitolChange::Taken);
+                    Removal::AreaEffects
                 }
-                crate::astar::cm_passes::remove_player_forest_tile(world, x);
-            }
-        });
-        #[cfg(test)]
-        if self.unit(x).tree && self.h.play_state().game_screen {
-            self.h.changes().remove_tree(owner, x);
+                RemovalCall::Recompute => {
+                    self.h.changes().recompute();
+                    Removal::Wall
+                }
+                RemovalCall::Wall => {
+                    self.h.changes().wall(owner, x, true);
+                    Removal::Forest
+                }
+                RemovalCall::Forest => {
+                    #[cfg(test)]
+                    self.h.changes().remove_tree(owner, x);
+                    break;
+                }
+            };
         }
     }
 
