@@ -46,10 +46,7 @@ pub enum ContagionEvent {
 #[derive(Debug, PartialEq)]
 pub enum Output {
     Audio(crate::units::audio::Audio),
-    Llm {
-        request: crate::ai::llm::LlmRequest,
-        accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
-    },
+    Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
     Effect {
         request: EffectRequest<'static>,
@@ -114,12 +111,8 @@ impl crate::World {
         self.outputs.push(Output::GraphicMedia { request, reply });
     }
 
-    pub(crate) fn request_llm(
-        &mut self,
-        request: crate::ai::llm::LlmRequest,
-        accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
-    ) {
-        self.outputs.push(Output::Llm { request, accepted });
+    pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
+        self.outputs.push(Output::Llm(request));
     }
 
     pub(crate) fn open_alerts(&mut self) -> AlertChannel {

@@ -58,6 +58,12 @@ impl LlmClient {
     }
 }
 
+/// Sample the same cached initialization result that controls dispatch. This
+/// opens no connection and does not start the fallback network runtime.
+pub fn available() -> bool {
+    shared_http_client().is_ok()
+}
+
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
 /// `ee_net::net::ffi_protocol::initialize_with_runtime`, falling back to a shared `NetRuntime` if no protocol
 /// has been initialized with one).
