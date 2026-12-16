@@ -567,7 +567,11 @@ fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
 /// EEWorld::ClearGhostUnits: every ghost unit deleted, under the ghost lock.
 pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
     let _world = super::WorldReadGuard::acquire();
-    ee_sim::app::ghosts::clear(owner);
+    if owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) != 0 {
+        let session = owner.shared();
+        let _guard = session.ghost_units.section.lock();
+        ee_sim::app::ghosts::clear_locked(owner);
+    }
 }
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
