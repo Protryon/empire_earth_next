@@ -887,7 +887,7 @@ impl Ask<'_> {
         match graphic.tag_points(a, kind as i32).filter(|l| !l.is_empty()) {
             Some(list) => {
                 let n = list.len();
-                let mut i = ee_base::math::um::lrintf(crate::gfx::effect_state::random() * n as f32) as i64;
+                let mut i = ee_base::math::um::lrintf(self.unit.token.session.effect_random.random() * n as f32) as i64;
                 if i == n as i64 {
                     i = n as i64 - 1;
                 }
