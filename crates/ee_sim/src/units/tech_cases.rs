@@ -1,8 +1,4 @@
-//! The units hosts' tech tree statements answered in Rust (player/tech lane, round 4): the trees and nodes are Rust
-//! records (ee_sim tech tree_objects.rs), so the lookups, reads, availability walks and research the class, complex
-//! unit, people, building, air, doppelganger, ghost, unit and goal hosts made in C++ (EEUnitClass.cpp,
-//! EEComplexUnit.cpp, EEUnitClassPeople.cpp, EEUnitClassBuildings.cpp, EEUnitClassAir.cpp, EEComplexDoppelganger.cpp,
-//! EEGhostUnit.cpp, EEUnitHost.cpp, EEUGRust.cpp) are made here before the C++ is asked. None: the C++ answers.
+//! Unit research and upgrade queries over the current player’s technology tree.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
@@ -16,7 +12,6 @@ use crate::units::cu_body::CuHost;
 use crate::units::player::{PlayerMutation, PlayerQuery};
 use crate::units::player_units::{Roster, UnitQuery};
 use crate::units::rec;
-use crate::units::rust_goal::GoalOp;
 use crate::world::game_hooks::GameWorld;
 
 /// The node a host statement names by its handle (None for 0).
@@ -29,48 +24,13 @@ fn h(n: Option<TechNodeId>) -> i64 {
     to::handle(n)
 }
 
-enum NodeRead {
-    BuildTime(TechNodeId),
-    Data(TechNodeId),
-    Available(TechNodeId),
-    NewClass(TechNodeId),
-}
-
-struct NodeAnswer {
-    number: i64,
-    flag: bool,
-    data: EeTechNodeDataFields,
-}
-
-impl PlayerQuery for NodeRead {
-    type Output = NodeAnswer;
-    fn read(self, world: &crate::World, _: u64) -> NodeAnswer {
-        let mut out = NodeAnswer { number: 0, flag: false, data: EeTechNodeDataFields::default() };
-        match self {
-            Self::BuildTime(node) => out.number = i64::from(to::build_time(world, node)),
-            Self::Data(node) => {
-                if let Some(d) = world.tech().node_data(node) {
-                    out.data = d.fields;
-                }
-            }
-            Self::Available(node) => out.flag = world.tech().is_available(node),
-            Self::NewClass(node) => {
-                let effect = world
-                    .tech()
-                    .research_step(node, Some(0), None)
-                    .1
-                    .and_then(|step| step.effect)
-                    .expect("researched event effect");
-                out.number = i64::from(effect.mNewUnitClass);
-            }
-        }
-        out
-    }
-}
-
 #[cfg(not(test))]
 fn data(owner: &dyn GameWorld, node: u64) -> EeTechNodeDataFields {
-    nd(node).map_or_else(EeTechNodeDataFields::default, |id| owner.inspect(|w| NodeRead::Data(id).read(w, 0).data))
+    nd(node).and_then(|id| owner.inspect(|w| w.tech().node_data(id).map(|d| d.fields))).unwrap_or_default()
+}
+
+pub(crate) fn technology_available(world: &crate::World, player: u64, technology: i32) -> bool {
+    PlayerTechAvailable(technology).query_in(world, player)
 }
 
 struct PlayerTechAvailable(i32);
@@ -79,15 +39,6 @@ impl PlayerQuery for PlayerTechAvailable {
     type Output = bool;
     fn read(self, world: &crate::World, player: u64) -> bool {
         crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech().is_available(n))
-    }
-}
-
-struct PlayerHasTree;
-
-impl PlayerQuery for PlayerHasTree {
-    type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
-        crate::tech::nodes::active_tree(world, player).is_some()
     }
 }
 
@@ -489,53 +440,51 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
     }
 }
 
-pub(crate) struct GoalCall {
-    pub op: GoalOp,
-    pub a: u64,
-    pub b: u64,
-    pub arg: i64,
+/// Both technologies belong to the garrison owner. A missing replacement
+/// class still reports the upgrade, but cannot authorize replacement.
+pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
+    let owner = ResearchOwner::read(world, UnitQuery::Unit(unit).resolve(world)?)?;
+    let node = owner.technology(world, technology)?;
+    let effect = world
+        .tech()
+        .research_step(node, Some(0), None)
+        .1
+        .and_then(|step| step.effect)
+        .expect("researched event effect");
+    let upgrade = effect.mNewUnitClass;
+    let available = class_slot(world, upgrade)
+        .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
+        .and_then(|class| owner.technology(world, class.technology() as i32))
+        .is_some_and(|id| world.tech().is_available(id));
+    Some((upgrade, available))
 }
 
-pub(crate) fn goal_in(owner: &dyn crate::world::game_hooks::GameWorld, req: GoalCall) -> Option<i64> {
-    let read_node = |read: NodeRead| owner.inspect(|w| read.read(w, 0));
-    Some(match req.op {
-        GoalOp::TechTreeGet => owner.inspect(|world| {
-            let handle = UnitQuery::Unit(req.a).resolve(world)?;
-            Some(h(ResearchOwner::read(world, handle)?.technology(world, req.arg as i32)))
-        })?,
-        GoalOp::PlayerHasTech => i64::from(owner.inspect(|w| PlayerHasTree.query_in(w, req.a))),
-        // Completing a building runs from the evaluating unit’s session.
-        GoalOp::ResearchClass => {
-            let (tree, tech) = owner.inspect(|world| {
-                let handle = UnitQuery::Unit(req.b).resolve(world)?;
-                let tree = ActiveTree.query_in(world, req.a);
-                let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
-                Some((tree, class.fields.mTechnology))
-            })?;
-            if let Some(tree) = tree {
-                tree.walk_in(owner).research(tech as i32, None);
-            }
-            0
+pub(crate) fn node_info(world: &crate::World, node: TechNodeId) -> (i32, i32, i32) {
+    let data = &world.tech().node_data(node).expect("a loaded tech node").fields;
+    (data.mID, data.mKind, to::build_time(world, node))
+}
+
+/// Resolve the worker and target together. Research can trigger further
+/// changes, so finish the read before walking the selected tree.
+pub(crate) fn research_building(owner: &dyn GameWorld, worker: u64, building: u64) -> u64 {
+    let (player, pending) = owner.inspect(|world| {
+        let player = crate::world::UnitView::from_world_handle(world, worker)
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.handle() as u64);
+        if player == 0 {
+            return (0, None);
         }
-        GoalOp::PlayerTechAvailable => {
-            i64::from(owner.inspect(|w| PlayerTechAvailable(req.arg as i32).query_in(w, req.a)))
-        }
-        GoalOp::NodeNewClass => read_node(NodeRead::NewClass(nd(req.a).expect("a live tech node"))).number,
-        GoalOp::NodeAvailable => i64::from(read_node(NodeRead::Available(nd(req.a).expect("a live tech node"))).flag),
-        GoalOp::NodeId => nd(req.a).map_or(0, |id| i64::from(read_node(NodeRead::Data(id)).data.mID)),
-        GoalOp::NodeKind => nd(req.a).map_or(0, |id| i64::from(read_node(NodeRead::Data(id)).data.mKind)),
-        GoalOp::NodeBuildTime => {
-            #[cfg(not(test))]
-            {
-                read_node(NodeRead::BuildTime(nd(req.a).expect("a live tech node"))).number
-            }
-            #[cfg(test)]
-            {
-                0
-            }
-        }
-        _ => return None,
-    })
+        let pending = ActiveTree.query_in(world, player).and_then(|tree| {
+            let handle = UnitQuery::Unit(building).resolve(world)?;
+            let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
+            Some((tree, class.fields.mTechnology as i32))
+        });
+        (player, pending)
+    });
+    if let Some((tree, technology)) = pending {
+        tree.walk_in(owner).research(technology, None);
+    }
+    player
 }
 
 #[cfg(not(test))]
