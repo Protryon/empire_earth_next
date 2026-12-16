@@ -70,11 +70,12 @@ impl File {
     }
 }
 impl Loader for File {
-    fn launcher_class(&mut self, _: u32) {}
-    fn scale(&mut self, v: f32) {
-        self.update(|u| u.physical_model.scale = v)
+    fn restore_pose(&mut self, pose: SavedPose) {
+        self.update(|u| {
+            u.physical_model.scale = pose.scale;
+            pose.install(u);
+        })
     }
-    fn start_action(&mut self, _: u32) {}
     fn release_attacker(&mut self) {
         self.update(|u| u.complex.mLastAttacker = None)
     }
@@ -633,4 +634,33 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
     let mut cx = ArenaUnit { records: &mut records, handle };
     assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx), 4);
     assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.mHealEffect.mValue), Some(0xabcd_0013));
+}
+
+#[test]
+fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
+    fn read(words: &[i64]) -> SavedPose {
+        let mut f = File::default();
+        f.data.extend(words.iter().map(|&word| (word, 0, 0)));
+        let mut rd = R { host: &mut f, value: 13, fraction: 0., flag: 0, state: 0, minor: NOW.minor };
+        let (status, pose) = read_pose(&mut rd, &mut EeUnitsComplexUnitFields::default(), 2.);
+        assert_eq!(status, 1);
+        pose
+    }
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    u.pending_load_refs_mut().next_part = 555;
+    let pose = read(&[7, -2, 3, 0, 42]);
+    assert_eq!(pose.action, None);
+    assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!((u.physical_model.scale, u.physical_model.frame), (2., 7));
+    assert_eq!((u.complex.mCollisionTile.mX, u.complex.mCollisionTile.mY), (-2, 3));
+    let links = u.pending_load_refs().unwrap();
+    assert_eq!((links.patrol_group, links.previous_part, links.next_part), (42, 42, 555));
+
+    assert_eq!(read(&[7, -2, 3, 0, 42, 43, 44, 45, 46]).action, Some(0));
+    let failed_frame = read(&[]);
+    assert_eq!(failed_frame.frame, 13);
+    assert_eq!(failed_frame.collision, None);
 }
