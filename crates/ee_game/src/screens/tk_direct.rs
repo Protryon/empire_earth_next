@@ -80,18 +80,15 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
 
     let path = FsPath::startup_directory_path(b"");
     let mut directory = TempSpec::startup();
-    let mut file = core::ptr::null_mut();
-    let result = path.find_file(&UString::from_bytes(name), &mut file, &mut directory.0);
-    let file = OwnedPtr::new(file as usize, crate::screens::fs_direct::spec_delete);
-    (result == status::OK).then_some(file)
+    let found = path.find_file(&UString::from_bytes(name), &mut directory.0).ok()?;
+    Some(OwnedPtr::new(found.into_handle().raw(), crate::screens::fs_direct::spec_delete))
 }
 
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    // SAFETY: the file handle `file` owns, alive until it drops
-    let spec = unsafe { &*std::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(file.0) };
-    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(spec)?;
+    let (_, bytes) =
+        ee_base::fs::FileHandle::from_raw(file.0).with(|f| ee_base::fs::spec::read_spec_bytes(f.spec()))?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 

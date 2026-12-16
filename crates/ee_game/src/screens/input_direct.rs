@@ -3,13 +3,10 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::input::bindings::{EntityHandle, UiKey};
-use ee_base::input::ffi::{ee_input_keyboard_modifiers, ee_input_keyboard_suspend};
+use ee_base::input::bindings::UiKey;
+use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
-use ee_base::input::system::{
-    ee_input_keyboard_refresh_now, ee_input_keyboard_resume_now, ee_input_mouse_resume_window,
-    ee_input_mouse_suspend_window, system_keyboard, system_mouse,
-};
+use ee_base::input::system;
 
 use crate::gamecpp::globals::have;
 use crate::gamecpp::msg_direct;
@@ -18,9 +15,9 @@ use crate::gamecpp::msg_direct;
 const KEY_CONTROL: u32 = 0xe0;
 const KEY_SHIFT: u32 = 0xe1;
 
-/// The system keyboard entry, or an unbound handle before initialization.
-pub(crate) fn key(code: u32) -> EntityHandle {
-    EntityHandle::keyboard(ScanCode(code))
+/// The system keyboard's key (`None` for a code without one, or before initialization).
+pub(crate) fn key(code: u32) -> Option<Entity> {
+    Entity::key(ScanCode(code)).ok().flatten()
 }
 
 // ---- the mouse buttons and the keys
@@ -48,53 +45,53 @@ pub(crate) fn mouse_right_just_unpressed() -> bool {
     UiKey::RightMouse.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn key_shift_value() -> i32 {
-    key(KEY_SHIFT).value()
+    key(KEY_SHIFT).map_or(0, Entity::value)
 }
 pub(crate) fn uh_control_value() -> i32 {
-    key(KEY_CONTROL).value()
+    key(KEY_CONTROL).map_or(0, Entity::value)
 }
 pub(crate) fn key_exists(code: u32) -> bool {
-    key(code).0 != 0
+    key(code).is_some()
 }
 pub(crate) fn key_value(code: u32) -> bool {
-    key(code).value() != 0
+    key(code).is_some_and(|e| e.value() != 0)
 }
 pub(crate) fn key_just_pressed(code: u32) -> bool {
-    key(code).test(HotKeyEvent::JustPressed)
+    key(code).is_some_and(|e| e.test(HotKeyEvent::JustPressed))
 }
 /// `gISKeyboard->GetModifierState()`.
 pub(crate) fn mm_modifiers() -> u32 {
-    ee_input_keyboard_modifiers(system_keyboard()) as u32
+    system::keyboard_modifiers()
 }
 
 // ---- the devices
 
 pub(crate) fn ui_has_keyboard() -> bool {
-    !system_keyboard().is_null()
+    system::keyboard().is_some()
 }
 pub(crate) fn ui_has_mouse() -> bool {
-    !system_mouse().is_null()
+    system::mouse().is_some()
 }
 pub(crate) fn ui_has_window_and_mouse() -> bool {
     have!(gGameWindow) && have!(gMouse)
 }
 pub(crate) fn keyboard_refresh() {
-    ee_input_keyboard_refresh_now(system_keyboard())
+    system::keyboard().inspect(|k| k.refresh());
 }
 pub(crate) fn keyboard_resume() {
-    ee_input_keyboard_resume_now(system_keyboard())
+    system::keyboard().inspect(|k| k.resume());
 }
 pub(crate) fn keyboard_suspend() {
-    ee_input_keyboard_suspend(system_keyboard())
+    system::keyboard().inspect(|k| k.suspend());
 }
 pub(crate) fn mouse_refresh() {
     msg_direct::system_mouse_refresh()
 }
 pub(crate) fn mouse_resume() {
-    ee_input_mouse_resume_window(system_mouse())
+    system::mouse().inspect(|m| m.resume());
 }
 pub(crate) fn mouse_suspend() {
-    ee_input_mouse_suspend_window(system_mouse())
+    system::mouse().inspect(|m| m.suspend());
 }
 
 // ---- the game's mouse
@@ -118,7 +115,6 @@ pub(crate) fn manager_update_ui() {
     use super::ui_helpers::WorldInput::{Keyboard, Mouse};
     use super::world_stack;
     use crate::frame::FrameGuard;
-    use ee_base::input::ffi::{ee_input_keyboard_should_update, ee_input_mouse_should_update};
     use ee_base::plat_ui::rect::UiPoint;
 
     if super::ui_objects::manager().is_some() {
@@ -141,8 +137,8 @@ pub(crate) fn manager_update_ui() {
             let form = world_stack::current_form_ptr();
             let Some(world) = super::world_form::get(form) else { continue };
             let changed = match pass {
-                Keyboard => ee_input_keyboard_should_update(system_keyboard()),
-                Mouse => ee_input_mouse_should_update(system_mouse()),
+                Keyboard => system::keyboard().is_some_and(|k| k.should_update()),
+                Mouse => system::mouse().is_some_and(|m| m.should_update()),
             };
             if !pass.due(world_stack::top_covered(), world_stack::input_requested(), changed) {
                 continue;

@@ -9,9 +9,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::{FileHandle, FsFile};
 
 #[cfg(not(test))]
 use ee_sim::units::dm_body;
@@ -73,7 +71,7 @@ pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
 pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(&mut count) as i32;
+    let result = FileHandle::from_raw(file as usize).read_u32(&mut count) as i32;
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
@@ -112,13 +110,13 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
             })
         };
-        result = unsafe { CppFile::from_raw(file as *mut c_void) }.write_i32(kept.len() as u32 as i32) as i32;
+        result =
+            ee_base::fs::FsWrite::write_i32(&mut FileHandle::from_raw(file as usize), kept.len() as u32 as i32) as i32;
         for image in kept {
             if result != 0 {
                 break;
             }
-            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) })
-                as i32;
+            result = image.write_in(owner, FileHandle::from_raw(file as usize)) as i32;
         }
     }
     result

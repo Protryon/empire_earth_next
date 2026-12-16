@@ -261,7 +261,7 @@ impl SeplHost for Host<'_> {
                 cu_direct::execute_fields(
                     &mut click.fields(),
                     None,
-                    ee_base::input::ffi::keyboard_modifiers() as u32,
+                    ee_base::input::system::keyboard_modifiers(),
                     None,
                     false,
                 );
@@ -304,11 +304,7 @@ impl SeplHost for Host<'_> {
     }
     fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
         if let Some(action) = UnitAction::selection(action) {
-            super::ui14a_direct::select_world(
-                &mut action.fields(),
-                rect,
-                ee_base::input::ffi::keyboard_modifiers() as u32,
-            );
+            super::ui14a_direct::select_world(&mut action.fields(), rect, ee_base::input::system::keyboard_modifiers());
         }
     }
     fn unit_status(&mut self, unit: usize) -> crate::screens::editor_unit::status::UnitStatus {

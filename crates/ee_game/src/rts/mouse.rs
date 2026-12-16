@@ -84,8 +84,8 @@ pub struct TextureFile {
 
 #[cfg(not(test))]
 impl TextureFile {
-    pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::CppFile) -> R) -> R {
-        read(&mut unsafe { ee_base::fs::CppFile::from_raw(self.owner.0 as *mut _) })
+    pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
+        ee_base::fs::FileHandle::from_raw(self.owner.0 as usize).with(read)
     }
 }
 
@@ -535,19 +535,19 @@ pub(crate) mod ffi {
         load(&mut Ffi, frame, screen, &mut one, &mut verify)
     }
 
-    use ee_base::input::bindings::EntityHandle;
+    use ee_base::input::entity::Entity;
 
     /// The Rust mouse device.
     pub(super) struct Input;
     impl MouseInput for Input {
         fn entity(&mut self, index: u32) -> usize {
-            EntityHandle::mouse(index).0
+            Entity::mouse(index).map_or(0, Entity::to_raw)
         }
         fn normalized(&mut self, entity: usize) -> i32 {
-            EntityHandle(entity).normalized_value()
+            Entity::from_raw(entity).map_or(0, Entity::normalized_value)
         }
         fn value(&mut self, entity: usize) -> i32 {
-            EntityHandle(entity).value()
+            Entity::from_raw(entity).map_or(0, Entity::value)
         }
     }
 }

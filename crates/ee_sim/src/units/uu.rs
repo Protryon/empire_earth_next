@@ -446,7 +446,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
         let area = manager.area_at_in(
             self.0,
             crate::astar::cm_queries::CmArea::PathArea,
-            crate::astar::continent_grid::EePoint { x, y },
+            crate::astar::continent_grid::TilePoint { x, y },
         );
         if area == 0 {
             return 0;

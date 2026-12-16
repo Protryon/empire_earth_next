@@ -341,7 +341,7 @@ impl CjkLocale {
         None
     }
 
-    /// Maps a Win32 LANGID (from `ee_util_resource_strings_language` / `os_language`) to [`CjkLocale`].
+    /// Maps a Win32 LANGID (from `resource_strings_language` / `os_language`) to [`CjkLocale`].
     pub fn from_win32_lang_id(lang_id: u32) -> Option<Self> {
         let primary = lang_id & 0x03FF;
         let sub = (lang_id >> 10) & 0x3F;
@@ -477,7 +477,7 @@ pub fn load_runtime_fonts_for_locale(locale: Option<CjkLocale>) -> Result<Vec<ee
 /// plus the CJK fallback fonts when the active locale is CJK (see [`load_runtime_fonts_for_locale`]).
 pub fn load_runtime_fonts() -> Result<Vec<ee_iced::HostFallbackFont>, String> {
     let locale = {
-        let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
+        let strings = ee_base::util::strings::resource_strings_language() as u32;
         let os = ee_base::util::system::os_language() as u32;
         let lang = if strings != 0 { strings } else { os };
         CjkLocale::from_win32_lang_id(lang)

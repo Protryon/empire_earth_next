@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub use crate::sound::manager::{result_code, Node, SoundError};
@@ -51,10 +51,11 @@ struct EeSoundManager {
     menu_music: Mutex<super::menu_music::State>,
     path: Mutex<SoundPath>,
     mixer: Option<MixerId>,
-    thread: AtomicUsize,
-    finished: AtomicUsize,
-    exit: AtomicUsize,
-    lock: usize,
+    /// The scavenger thread, once started.
+    thread: Mutex<Option<sys::Thread>>,
+    finished: sys::Event,
+    exit: sys::Event,
+    lock: sys::Section,
     muted: AtomicBool,
     pace: Pace,
 }
@@ -267,7 +268,7 @@ impl EeSoundManager {
     }
 
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
-        sys::locked(self.lock, || self.run(f))
+        sys::locked(&self.lock, || self.run(f))
     }
 }
 
@@ -289,15 +290,17 @@ fn create(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_
     let channels =
         if channel_count != 0 { channel_count } else { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() };
     let state = SoundManager::new(category_count, channels);
-    let lock = sys::ts_section_new();
+    let lock = sys::section_new();
+    let finished = sys::event_new(true);
+    let exit = sys::event_new(true);
     let mgr = Arc::new(EeSoundManager {
         state: Mutex::new(state),
         menu_music: Mutex::default(),
         path: Mutex::new(path),
         mixer,
-        thread: AtomicUsize::new(0),
-        finished: AtomicUsize::new(0),
-        exit: AtomicUsize::new(0),
+        thread: Mutex::new(None),
+        finished,
+        exit,
         lock,
         muted: AtomicBool::new(false),
         pace: if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
@@ -306,26 +309,18 @@ fn create(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_
             Pace::RealTime
         },
     });
-    let mut finished = 0usize;
-    let r = sys::ts_event_new(&mut finished, true);
-    sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadFinishedEvent) == keseOK\0", 248);
-    mgr.finished.store(finished, Ordering::SeqCst);
-
-    let mut exit = 0usize;
-    let r = sys::ts_event_new(&mut exit, true);
-    sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadExitEvent) == keseOK\0", 249);
-    mgr.exit.store(exit, Ordering::SeqCst);
 
     let mgr_for_thread = Arc::clone(&mgr);
-    let mut thread = 0usize;
-    let r = sys::ts_thread_spawn(&mut thread, Box::new(move || scavenger(&mgr_for_thread)), 0, false);
+    let thread = sys::thread_spawn(Box::new(move || scavenger(&mgr_for_thread)), 0);
     sys::verify(
-        r == 0,
+        thread.is_some(),
         b"TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK\0",
         255,
     );
-    mgr.thread.store(thread, Ordering::SeqCst);
-    sys::ts_thread_set_name(thread, "SoundScavngr");
+    if let Some(thread) = &thread {
+        sys::thread_set_name(thread, "SoundScavngr");
+    }
+    *mgr.thread.lock().unwrap_or_else(|e| e.into_inner()) = thread;
 
     let mut tbl = managers();
     let id = SoundManagerId::from_raw(tbl.next).expect("a sound manager handle is never 0");
@@ -342,15 +337,15 @@ fn destroy(m: SoundManagerId) {
     let Some(me) = managers().live.remove(&m) else {
         return;
     };
-    let exit = me.exit.load(Ordering::SeqCst);
-    let finished = me.finished.load(Ordering::SeqCst);
-    let thread = me.thread.load(Ordering::SeqCst);
-    sys::ts_event_set(exit);
-    sys::ts_event_wait(finished, sys::WAIT_INFINITE);
-    sys::ts_thread_free(thread);
-    sys::ts_event_free(finished);
-    sys::ts_event_free(exit);
-    sys::ts_section_free(me.lock);
+    sys::event_set(&me.exit);
+    sys::event_wait(&me.finished, sys::WAIT_INFINITE);
+    let thread = me.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(thread) = thread {
+        sys::thread_free(&thread);
+    }
+    sys::event_free(&me.finished);
+    sys::event_free(&me.exit);
+    sys::section_free(&me.lock);
     me.run(|s, h| s.destroy(h));
     #[cfg(test)]
     let path = *me.path.lock().unwrap();
@@ -364,36 +359,32 @@ fn destroy(m: SoundManagerId) {
 /// The scavenger thread: every second retires finished or silent channels, detaches the samples of silent paused
 /// instances and restarts the loudest paused instances on free channels; the one-shot sounds are updated every turn.
 fn scavenger(m: &Arc<EeSoundManager>) {
-    let exit = m.exit.load(Ordering::SeqCst);
-    let events = [exit];
+    let exit = &m.exit;
     sys::ee_soundcpp_fp_precision53();
     if let Pace::GameClock(_) = m.pace {
         // the passes run on the game's clock (advance_game_clock): the thread only waits for the exit
-        sys::ts_event_wait(exit, sys::WAIT_INFINITE);
-        sys::ts_event_clear(exit);
-        sys::ts_event_set(m.finished.load(Ordering::SeqCst));
+        sys::event_wait(exit, sys::WAIT_INFINITE);
+        sys::event_clear(exit);
+        sys::event_set(&m.finished);
         return;
     }
     loop {
         sys::ee_soundcpp_fp_check();
         m.locked(|s, h| s.update_one_shots(h));
-        match sys::ts_event_wait_any(&events, 1000) {
-            0 => {
-                sys::ts_event_clear(exit);
+        match sys::event_wait_any(&[exit], 1000) {
+            sys::WaitAny::Set(_) => {
+                sys::event_clear(exit);
                 break;
             }
-            sys::WAIT_TIMEOUT => {
+            sys::WaitAny::TimedOut => {
                 let muted = m.muted.load(Ordering::SeqCst);
                 m.locked(|s, h| s.scavenge(h, muted));
                 sys::sleep(1);
             }
-            sys::WAIT_FAILED => {
-                sys::PlatGetLastError();
-            }
-            _ => {}
+            sys::WaitAny::Failed => {}
         }
     }
-    sys::ts_event_set(m.finished.load(Ordering::SeqCst));
+    sys::event_set(&m.finished);
 }
 
 /// The game's clock reached `game_ms` (the headless simulation, after each communications tick, on the physics
@@ -445,7 +436,7 @@ impl SoundManagerId {
 
     /// The manager's lock alone, around a node-only call (`None`: no such manager).
     fn node_locked<R>(self, f: impl FnOnce() -> R) -> Option<R> {
-        self.get().map(|me| sys::locked(me.lock, f))
+        self.get().map(|me| sys::locked(&me.lock, f))
     }
 
     /// The manager's mixer plug-in (`None`: no such manager).
@@ -668,8 +659,9 @@ impl SoundManagerId {
     }
 
     /// `GetCriticalSection` (a `TSCriticalSection` handle).
-    pub fn critical_section(self) -> Option<usize> {
-        self.get().map(|me| me.lock)
+    #[cfg(test)]
+    pub(crate) fn critical_section(self) -> Option<sys::Section> {
+        self.get().map(|me| me.lock.clone())
     }
 
     /// `GetIsMuted` (read by the scavenger's pass).

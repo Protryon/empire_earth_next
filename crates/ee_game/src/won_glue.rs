@@ -690,7 +690,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
 
     fn length(&mut self) -> u32 {
         let mut length = 0;
-        unsafe { ee_base::fs::CppFile::from_raw(self.spec.0 as *mut _) }.length(&mut length);
+        ee_base::fs::FileHandle::from_raw(self.spec.0 as usize).length(&mut length);
         length
     }
 
@@ -742,11 +742,11 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetDirectory => {
-            let mut file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
-            let mut file = file.as_file_mut();
-            let dir = &mut file.as_spec_mut().directory;
-            dir.assign(&ee_base::ustring::startup_path(true));
-            dir.append_str("Sierra Update\\");
+            ee_base::fs::FileHandle::from_raw(a as usize).with(|file| {
+                let dir = &mut file.spec_mut().directory;
+                dir.assign(&ee_base::ustring::startup_path(true));
+                dir.append_str("Sierra Update\\");
+            });
             0
         }
         Op::SierraSetFile => {
@@ -762,7 +762,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
+            let file = ee_base::fs::FileHandle::from_raw(a as usize);
             let s = file.as_file().as_spec();
             let directory = [s.volume.bytes(), s.directory.bytes()].concat();
             shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize
@@ -1068,22 +1068,22 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         Op::HasUserInterface => have!(gUserInterface) as isize,
         // the input devices (ee_base input)
-        Op::KeyboardExists => !input::system_keyboard().is_null() as isize,
+        Op::KeyboardExists => input::keyboard().is_some() as isize,
         Op::KeyboardSuspend => {
-            ee_base::input::ffi::ee_input_keyboard_suspend(input::system_keyboard());
+            input::keyboard().inspect(|k| k.suspend());
             0
         }
         Op::KeyboardResume => {
-            input::ee_input_keyboard_resume_now(input::system_keyboard());
+            input::keyboard().inspect(|k| k.resume());
             0
         }
-        Op::MouseInputExists => !input::system_mouse().is_null() as isize,
+        Op::MouseInputExists => input::mouse().is_some() as isize,
         Op::MouseInputSuspend => {
-            input::ee_input_mouse_suspend_window(input::system_mouse());
+            input::mouse().inspect(|m| m.suspend());
             0
         }
         Op::MouseInputResume => {
-            input::ee_input_mouse_resume_window(input::system_mouse());
+            input::mouse().inspect(|m| m.resume());
             0
         }
         // the game's mouse (its record)

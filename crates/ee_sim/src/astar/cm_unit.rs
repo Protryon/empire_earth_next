@@ -28,7 +28,7 @@ pub struct Reach {
     pub complex: Option<(u64, u8, u64)>,
 }
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::world_view::RegisteredManager;
 
 /// Only assigning a missing planet or recording a footprint requires
@@ -41,7 +41,7 @@ enum ReachDecision {
 }
 
 fn region_at(world: &crate::World, (x, y): (i32, i32), kind: i32) -> u16 {
-    RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, EePoint { x, y }, kind))
+    RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, TilePoint { x, y }, kind))
 }
 
 fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: i32) -> bool {
@@ -73,7 +73,7 @@ impl ReachInput {
         if !on(self.tile) || !on(to) {
             return Done(false);
         }
-        let at = |(x, y)| manager.continent_at_in(world, EePoint { x, y });
+        let at = |(x, y)| manager.continent_at_in(world, TilePoint { x, y });
         let blocked = self.reach.domains & MOVEMENT_AIR != 0 && !self.reach.can_space;
         if at(self.tile) == at(to) && !blocked {
             return Done(true);
@@ -159,7 +159,8 @@ mod game {
     /// Record every footprint tile in order, including those after the first match.
     pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
         let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
-        let regions: Vec<_> = tiles.iter().map(|&[x, y]| manager.region_id_in(world, EePoint { x, y }, kind)).collect();
+        let regions: Vec<_> =
+            tiles.iter().map(|&[x, y]| manager.region_id_in(world, TilePoint { x, y }, kind)).collect();
         first_region(regions)
     }
 

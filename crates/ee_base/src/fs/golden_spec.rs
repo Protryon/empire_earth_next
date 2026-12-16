@@ -116,8 +116,8 @@ impl Replay {
             s.file_access,
             s.version,
             s.is_open as i32,
-            !s.handle.is_null() as i32,
-            !s.stream.is_null() as i32
+            s.has_handle() as i32,
+            s.has_stream() as i32
         )
     }
 
@@ -253,7 +253,7 @@ impl Replay {
             }
             "open" => {
                 let x = self.spec_mut(k);
-                if !x.handle.is_null() {
+                if x.has_handle() {
                     x.close_search();
                 }
                 let r = x.open(n(2) as u32);
@@ -269,7 +269,7 @@ impl Replay {
                 let x = self.spec_mut(k);
                 let (r, got) = x.read_bytes(&mut data[..len]);
                 let read =
-                    if x.is_open && !x.handle.is_null() && x.file_access & FS_ACCESS_READ != 0 { got } else { 0xdead };
+                    if x.is_open && x.has_handle() && x.file_access & FS_ACCESS_READ != 0 { got } else { 0xdead };
                 let shown = if read as usize <= len { self.hex(&data[..(read as usize).min(64)]) } else { "?".into() };
                 format!("read {k} {len} = {} {read} {shown} {}", ok(r), self.state(k))
             }
@@ -281,7 +281,7 @@ impl Replay {
                     .collect();
                 let x = self.spec_mut(k);
                 let (r, count) = x.write_bytes(&data[..len]);
-                let written = if x.is_open && !x.handle.is_null() && x.file_access & 6 != 0 { count } else { 0xdead };
+                let written = if x.is_open && x.has_handle() && x.file_access & 6 != 0 { count } else { 0xdead };
                 format!("write {k} {len} {seed} = {} {written} {}", ok(r), self.state(k))
             }
             "rds" => {
@@ -328,7 +328,7 @@ impl Replay {
                         let (lo, hi) = self.slots.split_at_mut(k);
                         (&mut hi[0].as_mut().unwrap().0, &mut lo[j].as_mut().unwrap().0)
                     };
-                    if !x.handle.is_null() {
+                    if x.has_handle() {
                         x.close_search();
                     }
                     x.first_file(&pattern, out, volume, directory)
@@ -380,13 +380,13 @@ impl Replay {
                 let x = self.spec_mut(k);
                 let mut opened_this = false;
                 let mut opened_other = false;
-                if x.handle.is_null() && x.open(1) == status::OK {
+                if !x.has_handle() && x.open(1) == status::OK {
                     opened_this = true;
                 }
-                if x.handle.is_null() && x.open(1) == status::OK {
+                if !x.has_handle() && x.open(1) == status::OK {
                     opened_other = true;
                 }
-                let result = x.handle.is_null(); // both handles set: the same time, not less
+                let result = !x.has_handle(); // both handles set: the same time, not less
                 if opened_this {
                     x.close();
                 }

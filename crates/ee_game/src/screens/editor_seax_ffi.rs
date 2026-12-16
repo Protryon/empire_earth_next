@@ -186,7 +186,7 @@ impl SeaxHost for Seax<'_> {
     }
 
     fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
-        let (_, read) = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }.as_file_mut().read_bytes(buf);
+        let (_, read) = ee_base::fs::FileHandle::from_raw(spec as usize).with(|f| f.as_file_mut().read_bytes(buf));
         read.unwrap_or_default() as usize
     }
 

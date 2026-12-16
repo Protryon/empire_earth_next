@@ -1,5 +1,5 @@
 use super::*;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 
 fn session() -> impl GameWorld {
     crate::world::game_hooks::TestOwner(Mutex::new(crate::World::new()))
@@ -105,18 +105,18 @@ fn the_flat_costs() {
 fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
     let owner: &dyn GameWorld = &session();
     let mut goal = EeAStarPathGoalRec::new();
-    goal.destination = EePoint { x: 10, y: 10 };
-    goal.goal = EePoint { x: 10, y: 10 };
+    goal.destination = TilePoint { x: 10, y: 10 };
+    goal.goal = TilePoint { x: 10, y: 10 };
     let g = Arc::new(Mutex::new(goal));
     let m = new(owner, Kind::Attackable { unit: 0, range_squared: 9.0 });
     m.attach(&g, false);
     m.attach(&g, true);
     assert!(m.check_node(None));
     assert!(!m.check_node(Some((14, 10))), "16 is out of range");
-    assert_eq!(g.lock().unwrap().destination, EePoint { x: 10, y: 10 });
+    assert_eq!(g.lock().unwrap().destination, TilePoint { x: 10, y: 10 });
     assert!(m.check_node(Some((13, 10))), "9 is in range");
-    assert_eq!(g.lock().unwrap().destination, EePoint { x: 13, y: 10 });
-    assert_eq!(g.lock().unwrap().goal, EePoint { x: 13, y: 10 });
+    assert_eq!(g.lock().unwrap().destination, TilePoint { x: 13, y: 10 });
+    assert_eq!(g.lock().unwrap().goal, TilePoint { x: 13, y: 10 });
     // the plain bounded ones only test for the end
     let s = new(owner, Kind::BoundedSea);
     assert!(s.check_node(None));
@@ -255,7 +255,7 @@ fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
         assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
         let weather = &w.shared.environment;
         let query = TileModifier::resolve(w, ptr_of(&shaper)).unwrap();
-        let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
+        let mut expected = ee_base::random::LcgRandom { seed: weather.random.seed(), ..Default::default() };
         assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();
         let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));

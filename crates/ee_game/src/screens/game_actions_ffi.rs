@@ -700,7 +700,7 @@ fn direct_case(
         }
         EE_SCREENS_GAH_E_SPEC_DIRECTORY => {
             crate::screens::fs_direct::set_directory_startup(
-                p as *mut ee_base::fs::spec::EeFsSpec,
+                ee_base::fs::FileHandle::from_raw(p as usize),
                 b"data\\Scenarios\\",
             );
             0
@@ -708,9 +708,9 @@ fn direct_case(
         EE_SCREENS_GAH_E_LOAD => {
             (sys::ee_gamecpp_ps_load_saved_game_file(p as *mut c_void, true, true, true) != 0) as i64
         }
-        EE_SCREENS_GAH_E_OPEN => (unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) }.open(2) == 0) as i64,
+        EE_SCREENS_GAH_E_OPEN => (ee_base::fs::FileHandle::from_raw(p as usize).open(2) == 0) as i64,
         EE_SCREENS_GAH_E_CLOSE => {
-            unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) }.close();
+            ee_base::fs::FileHandle::from_raw(p as usize).close();
             0
         }
         _ => match (op, field) {

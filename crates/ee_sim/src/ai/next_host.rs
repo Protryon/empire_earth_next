@@ -88,7 +88,7 @@ impl<'w> Forests<'w> {
             );
             (q.x, q.y)
         } else {
-            let q = area.tiles.set.closest_point(crate::astar::continent_grid::EePoint { x, y });
+            let q = area.tiles.set.closest_point(crate::astar::continent_grid::TilePoint { x, y });
             (q.x, q.y)
         }
     }

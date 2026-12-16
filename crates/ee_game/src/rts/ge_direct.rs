@@ -279,7 +279,7 @@ pub fn file_rewind(file: &TextureFile) -> i32 {
 }
 /// `inFile->Close()`.
 pub fn file_close(file: &TextureFile) -> i32 {
-    file.with_file(ee_base::fs::CppFile::close)
+    file.with_file(ee_base::fs::GameFile::close)
 }
 
 /// `inScreen->GetTextureManager()`.
@@ -289,7 +289,7 @@ fn screen_manager(screen: usize) -> usize {
 /// A successful lookup transfers the new spec to exactly one owner.
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> TextureLookup {
     let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    TextureLookup::from_spec(status, crate::gamecpp::OwnedPtr::new(spec as usize, crate::gamecpp::file_spec_delete))
+    TextureLookup::from_spec(status, crate::gamecpp::OwnedPtr::new(spec.raw(), crate::gamecpp::file_spec_delete))
 }
 /// `ESDebugOut(inFormat, inValue)` (the format's one `%ld`).
 pub fn debug_out_long(format: &core::ffi::CStr, value: i32) {
@@ -318,7 +318,7 @@ pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
 /// still complete, but there is no surface to write.
 pub(crate) fn save_capture(
     capture: &mut crate::gamecpp::render_to::ScreenCapture,
-    file: &mut ee_base::fs::CppFile,
+    file: &mut ee_base::fs::GameFile,
     jpeg: bool,
 ) {
     if capture.surface() != 0 {
@@ -356,7 +356,9 @@ pub fn sim_mode() -> bool {
 
 /// `gISMouse->RefreshXY()`.
 pub fn mouse_refresh_xy() {
-    ee_base::input::ffi::ee_input_mouse_refresh_xy(ee_base::input::system::system_mouse());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.refresh_xy();
+    }
 }
 /// The pointer thread draws in logical coordinates relative to winit's
 /// current client area. It does not need to update a shared GE window cache.

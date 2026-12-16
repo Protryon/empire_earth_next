@@ -145,7 +145,7 @@ impl UuHost for Session<'_> {
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.manager(|w, m| {
-            m.record().map_or(0, |r| r.continent_id_at_in(w, crate::astar::continent_grid::EePoint { x, y }))
+            m.record().map_or(0, |r| r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y }))
         })
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
@@ -154,7 +154,7 @@ impl UuHost for Session<'_> {
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         self.manager(|w, m| {
             let Some(r) = m.record() else { return 0 };
-            let id = r.continent_id_at_in(w, crate::astar::continent_grid::EePoint { x, y });
+            let id = r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y });
             r.continent_of_id(id)
         })
     }
@@ -285,7 +285,7 @@ impl UuHost for Session<'_> {
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
         self.manager(|w, m| {
-            m.record().map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, kind))
+            m.record().map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, kind))
         })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {

@@ -120,9 +120,10 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
         EeGeManOp::PathReference => ee_base::fs::path_obj::retain_handle(obj),
         EeGeManOp::PathDereference => ee_base::fs::path_obj::release_handle(obj),
         EeGeManOp::BaseDereference => cppobj::release(obj),
-        EeGeManOp::DumpText => {
-            crate::ge::managers::write_dump(obj, std::ffi::CStr::from_ptr(a as *const c_char).to_bytes())
-        }
+        EeGeManOp::DumpText => crate::ge::managers::write_dump(
+            ee_base::fs::FileHandle::from_raw(obj),
+            std::ffi::CStr::from_ptr(a as *const c_char).to_bytes(),
+        ),
         EeGeManOp::TexFindFile => {
             let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
             let path = (obj != 0).then(|| ee_base::fs::path_obj::from_handle(obj));

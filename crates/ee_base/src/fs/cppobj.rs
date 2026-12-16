@@ -1,7 +1,5 @@
 //! Archive members and persistent chunk I/O.
 
-use std::ffi::c_void;
-
 use crate::fs::archive_obj::EeFsArchiveObj;
 use crate::fs::chunk::EeFsChunk;
 use crate::fs::memfile::EeFsMemFile;
@@ -44,15 +42,13 @@ impl EeFsChunk {
 }
 
 /// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new `FSMemoryFile` named after
-/// the archive (always made on a hit, even when the decompression failed); a miss returns kErrorNotFound.
-pub fn archive_find_file(a: &EeFsArchiveObj, name: &EeFsString, out: &mut *mut c_void) -> i32 {
+/// the archive (always made on a hit, even when the decompression failed, whose status comes with it); a miss
+/// returns kErrorNotFound and no file.
+pub fn archive_find_file(a: &EeFsArchiveObj, name: &EeFsString) -> (i32, Option<crate::fs::path_obj::FoundFile>) {
     let mut lower = crate::ustring::UString::from_bytes(name.bytes());
     lower.change_case(false);
     let (result, member) = a.find_member(lower.bytes());
-    if let Some(member) = member {
-        *out = crate::fs::path_obj::new_archive_member(a, &lower, member).into_raw().cast();
-    }
-    result
+    (result, member.map(|member| crate::fs::path_obj::new_archive_member(a, &lower, member)))
 }
 
 #[cfg(test)]

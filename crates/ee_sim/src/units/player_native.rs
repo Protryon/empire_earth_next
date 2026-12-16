@@ -57,7 +57,7 @@ use super::player_lists::PlayerList;
 use crate::cp::{herd_game, town_game};
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
-    crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::EePoint { x, y })
+    crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
 }
 
 fn herd_has(world: &crate::World, herd: u64, unit: u64) -> bool {

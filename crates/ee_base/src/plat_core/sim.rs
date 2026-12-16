@@ -1,4 +1,4 @@
-//! The headless simulation's switches (`platform/PlatSim.h`): switches the game reads and writes, and
+//! The headless simulation's switches: switches the game reads and writes, and
 //! `debug_output`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};

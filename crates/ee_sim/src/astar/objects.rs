@@ -17,7 +17,7 @@ use crate::astar::area_kinds::{
 use crate::astar::cm::EeAStarCmTable;
 use crate::astar::cm_io::EeAStarCmLayout;
 use crate::astar::continent::EeAStarContinentRecord;
-use crate::astar::ffi::EeSparseArray;
+use crate::astar::ffi::SparsePoints;
 use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 use crate::cp::herd::{EeCpHerdObj, EeHerdFields};
 use crate::cp::town::{EeCpTownObj, EeTownFields};
@@ -36,7 +36,7 @@ pub enum AreaKind {
 #[derive(Default)]
 pub struct EeAStarAreaObj {
     pub area: EeAStarAreaRecord,
-    pub tiles: EeSparseArray,
+    pub tiles: SparsePoints,
 }
 
 /// `EEAIContinent`.
@@ -99,7 +99,7 @@ pub struct EeAStarSectorObj {
 #[derive(Default)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
-    pub tiles: EeSparseArray,
+    pub tiles: SparsePoints,
 }
 
 /// Where each record is in its object (`cm_io.rs` reads the objects through it).
@@ -658,7 +658,7 @@ pub(super) fn restore_serial(world: &mut crate::World, handle: u64, saved: Optio
 pub(crate) fn rebuild_hull_in(
     world: &mut crate::World,
     h: u64,
-    points: Option<&[crate::astar::continent_grid::EePoint]>,
+    points: Option<&[crate::astar::continent_grid::TilePoint]>,
 ) {
     if h == 0 {
         return;
@@ -714,21 +714,21 @@ fn with_payload_in<R>(
     }
 }
 
-/// Runs `f` on the shared `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+/// Runs `f` on the shared `EeAStarAreaRecord` and `SparsePoints` of a live CM area, herd, or town handle in `world`.
 pub(crate) fn inspect_area_in<R>(
     world: &crate::World,
     handle: u64,
-    f: impl FnOnce(&EeAStarAreaRecord, &EeSparseArray) -> R,
+    f: impl FnOnce(&EeAStarAreaRecord, &SparsePoints) -> R,
 ) -> Option<R> {
     let base = area_ref_in(world.areas(), world.towns(), handle)?;
     Some(f(&base.area, &base.tiles))
 }
 
-/// Runs `f` on the `EeAStarAreaRecord` and `EeSparseArray` of a live CM area, herd, or town handle in `world`.
+/// Runs `f` on the `EeAStarAreaRecord` and `SparsePoints` of a live CM area, herd, or town handle in `world`.
 pub(crate) fn with_area_in<R>(
     world: &mut crate::World,
     handle: u64,
-    f: impl FnOnce(&mut EeAStarAreaRecord, &mut EeSparseArray) -> R,
+    f: impl FnOnce(&mut EeAStarAreaRecord, &mut SparsePoints) -> R,
 ) -> Option<R> {
     if handle == 0 {
         return None;
@@ -879,7 +879,7 @@ pub(crate) fn with_sector_in<R>(
 pub(crate) fn inspect_sub_in<R>(
     world: &crate::World,
     handle: u64,
-    f: impl FnOnce(&EeAStarSubSectorRecord, &EeSparseArray) -> R,
+    f: impl FnOnce(&EeAStarSubSectorRecord, &SparsePoints) -> R,
 ) -> Option<R> {
     inspect_payload_in(world, handle, |p| match p {
         AreaPayload::SubSector(o) => Some(f(&o.rec, &o.tiles)),
@@ -1525,7 +1525,7 @@ mod tests {
 
     #[test]
     fn explicit_area_inspectors_and_mutators_isolate_equal_handles_across_worlds() {
-        use crate::astar::continent_grid::EePoint;
+        use crate::astar::continent_grid::TilePoint;
 
         const CONT: u64 = 0x9100;
         const SEC: u64 = 0x9101;
@@ -1558,12 +1558,12 @@ mod tests {
         // Mutate `first` through explicit `&mut World` helpers.
         with_area_in(&mut first, CONT, |a, tiles| {
             a.serial = 150;
-            tiles.set.insert(EePoint { x: 4, y: 5 });
+            tiles.set.insert(TilePoint { x: 4, y: 5 });
         })
         .unwrap();
         with_area_in(&mut first, TOWN, |a, tiles| {
             a.serial = 151;
-            tiles.set.insert(EePoint { x: 1, y: 2 });
+            tiles.set.insert(TilePoint { x: 1, y: 2 });
         })
         .unwrap();
         with_area_in(&mut first, HERD, |a, _| a.serial = 152).unwrap();

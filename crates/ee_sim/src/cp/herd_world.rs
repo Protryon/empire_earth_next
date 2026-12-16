@@ -391,7 +391,7 @@ pub mod game {
 
     use super::super::{herd::*, EditUnit, LiveUnit, Owner, UnitKey};
     use super::*;
-    use crate::astar::continent_grid::EePoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
@@ -459,7 +459,7 @@ pub mod game {
 
     struct HerdHull {
         herd: u64,
-        points: Vec<EePoint>,
+        points: Vec<TilePoint>,
     }
     impl Change for HerdHull {
         type Output = EeHerdRect;
@@ -569,7 +569,7 @@ pub mod game {
                             moving,
                             continent,
                             &facts,
-                            || cm.continent_id_at_in(w, EePoint { x, y }),
+                            || cm.continent_id_at_in(w, TilePoint { x, y }),
                             || v.waypoint_count() as i64,
                         ) {
                             units.push(v.handle());
@@ -638,7 +638,7 @@ pub mod game {
                 let (x, y) = crate::world::UnitView::from_world_handle(w, u).map(|u| u.tile_xy()).unwrap_or_default();
                 let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
                 if (x as u32) < r.width && (y as u32) < r.height {
-                    r.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 })
+                    r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 })
                 } else {
                     0
                 }
@@ -648,7 +648,7 @@ pub mod game {
             self.tick.inspect_world(|w| {
                 crate::astar::world_view::RegisteredManager::in_world(w)
                     .record()
-                    .map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y }))
+                    .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }))
             })
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
@@ -675,7 +675,7 @@ pub mod game {
             r.random_continent(self.tick.owner(), 5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
-            let points: Vec<_> = tiles.iter().map(|t| EePoint { x: t.mX, y: t.mY }).collect();
+            let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
             self.tick.change(HerdHull { herd: self.herd, points })
         }
         fn num_tiles(&mut self) -> i64 {
@@ -688,7 +688,7 @@ pub mod game {
             self.tick.inspect_world(|w| {
                 let id = crate::astar::world_view::RegisteredManager::in_world(w)
                     .record()
-                    .map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y }));
+                    .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
                 if id != continent && continent != 0 {
                     return false;
                 }
@@ -784,7 +784,7 @@ pub mod game {
                     return None;
                 }
                 let side = w.map().map_or(0, |map| map.size() as i32);
-                (r.continent_id_at_in(w, EePoint { x, y }) == continent).then_some(side)
+                (r.continent_id_at_in(w, TilePoint { x, y }) == continent).then_some(side)
             })
         }
         fn other_herds(&mut self, player: u64) -> Vec<Candidate> {

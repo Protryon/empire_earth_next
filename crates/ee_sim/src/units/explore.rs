@@ -5,7 +5,7 @@
 //! Determinism (RUST_PLAN 2.1): the search radius is the original's `unsigned long` (wrapping), the path area's
 //! diagonal `(float)sqrt((double)...)` of 32-bit products, `UMFloatToLong` is `lrintf`.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
@@ -91,7 +91,7 @@ fn put(goal: u64, state: Explore) {
     put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, state);
 }
 
-pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
+pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, TilePoint { x, y }: TilePoint) {
     if let Some(GoalKind::Explore(e)) = goals.kind_state_mut(goal) {
         (e.x, e.y) = (x, y);
     } else {
@@ -219,8 +219,8 @@ pub fn tile(goal: u64) -> (i32, i32) {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).tile()
 }
 
-fn point(x: i32, y: i32) -> EePoint {
-    EePoint { x, y }
+fn point(x: i32, y: i32) -> TilePoint {
+    TilePoint { x, y }
 }
 
 /// The path area's diagonal or 30: the ring search's widest radius.

@@ -191,7 +191,7 @@ impl crate::units::player::PlayerQuery for NearestTown {
     fn read(self, world: &crate::World, player: u64) -> u64 {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let (x, y) = self.point;
-        let point = ee_base::sparse::EePoint { x, y };
+        let point = ee_base::sparse::TilePoint { x, y };
         closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
             crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
         })
@@ -993,17 +993,21 @@ pub mod game {
     impl ReloadHost for Reload<'_> {
         fn save_tree(&mut self, player: u64, file: &mut MemoryFile) {
             if let Some(id) = self.tree_for(player) {
-                crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::from_ptr(file));
+                ee_base::fs::FileHandle::lend_memory(file, |file| {
+                    crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::of(file))
+                });
             }
         }
         fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32 {
             let Some(id) = self.tree_for(player) else { return 0 };
-            crate::tech::nodes::load_player_tree_in(
-                self.0,
-                id,
-                crate::units::player_save::SaveCtx::from_ptr(file),
-                crate::save_versions::CURRENT,
-            )
+            ee_base::fs::FileHandle::lend_memory(file, |file| {
+                crate::tech::nodes::load_player_tree_in(
+                    self.0,
+                    id,
+                    crate::units::player_save::SaveCtx::of(file),
+                    crate::save_versions::CURRENT,
+                )
+            })
         }
         fn restore_research(&mut self, player: u64, epochs: (i32, i32), research: bool) {
             let tree = self.0.update(|world| {
@@ -1232,7 +1236,7 @@ pub mod game {
             crate::astar::world_view::RegisteredManager::in_world(self.0)
                 .record()
                 .expect("the continent manager's record is registered")
-                .continent_id_at_in(self.0, ee_base::sparse::EePoint { x, y })
+                .continent_id_at_in(self.0, ee_base::sparse::TilePoint { x, y })
         }
         fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
             use crate::units::player::PlayerQuery;

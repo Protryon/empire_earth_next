@@ -12,12 +12,12 @@ use core::ffi::c_void;
 
 use super::scratch::geometry;
 use super::world_stack::Handle as Cpp;
-use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
+use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
-use ee_base::lle_enums::ISMouseEntity;
+use ee_base::lle_enums::MouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::UString;
 use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
@@ -112,10 +112,14 @@ pub(crate) fn cem_find_campaign() -> i64 {
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     str_direct::campaign_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
-    let mut out = slots::CAMPAIGN_EDITOR_SPEC.get() as *mut ee_base::fs::spec::EeFsSpec;
     let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let status = slots::with_campaign_path(0, |path| path.find_file(&name, &mut out, &mut directory.0));
-    slots::CAMPAIGN_EDITOR_SPEC.set(out as usize);
+    let status = slots::with_campaign_path(0, |path| match path.find_file(&name, &mut directory.0) {
+        Ok(found) => {
+            slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle().raw());
+            ee_base::fs::status::OK
+        }
+        Err(status) => status,
+    });
     i64::from(status)
 }
 
@@ -128,10 +132,13 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     joined.extend_from_slice(t_cut);
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
     let name = UString::from_bytes(&joined);
-    let mut out = slots::CAMPAIGN_EDITOR_FILE.get() as *mut c_void;
-    let status = super::file_archive::with(archive, |a| i64::from(archive_find_file(a, &name, &mut out)));
-    slots::CAMPAIGN_EDITOR_FILE.set(out as usize);
-    status
+    super::file_archive::with(archive, |a| {
+        let (status, found) = archive_find_file(a, &name);
+        if let Some(found) = found {
+            slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle().raw());
+        }
+        i64::from(status)
+    })
 }
 
 /// `delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`.
@@ -362,14 +369,13 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
 pub(crate) fn post_load_saved_game(spec: usize) {
-    let source = unsafe { CppFile::from_raw(spec as *mut c_void) };
-    let copy = TempSpec::clone_from(source.as_file().as_spec());
+    let copy = FileHandle::from_raw(spec).with(|source| TempSpec::clone_from(source.spec()));
     ui_post(0x408, Box::into_raw(Box::new(copy.into_inner())) as usize, 0);
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
 pub(crate) fn rc_si_post_load() {
-    post_load_saved_game(fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario) as usize);
+    post_load_saved_game(fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchScenario).raw());
 }
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
@@ -577,12 +583,8 @@ pub(crate) fn sc_unit_next(unit: usize) -> usize {
     r::unit_tile_next(unit)
 }
 
-const SCREENS_AXES: [u32; 4] = [
-    ISMouseEntity::kMouseXAxis as u32,
-    ISMouseEntity::kMouseYAxis as u32,
-    ISMouseEntity::kMouseMiddleButton as u32,
-    ISMouseEntity::kMouseZAxis as u32,
-];
+const SCREENS_AXES: [u32; 4] =
+    [MouseEntity::XAxis as u32, MouseEntity::YAxis as u32, MouseEntity::MiddleButton as u32, MouseEntity::ZAxis as u32];
 
 pub(super) static SCREEN_AXIS: CachedBinding = CachedBinding::empty();
 
@@ -798,15 +800,15 @@ pub(crate) fn sh_tr_to_unit(unit: usize) {
 }
 
 const SH_KEYS: [u32; 3] = [
-    ee_base::lle_enums::ISKeyCode::kKeyComma as u32,
-    ee_base::lle_enums::ISKeyCode::kKeyPeriod as u32,
-    ee_base::lle_enums::ISKeyCode::kKeySpace as u32,
+    ee_base::lle_enums::KeyCode::Comma as u32,
+    ee_base::lle_enums::KeyCode::Period as u32,
+    ee_base::lle_enums::KeyCode::Space as u32,
 ];
 
 static SH_KEY: CachedBinding = CachedBinding::empty();
 
 pub(crate) fn sh_key_load(which: u32) -> i64 {
-    i64::from(SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])))
+    SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])).map_or_else(|e| i64::from(e.code()), |()| 0)
 }
 
 pub(crate) fn sh_key_just_pressed() -> bool {
@@ -1226,11 +1228,11 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
 }
 
 pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.read_bool(field) as i64
+    FileHandle::from_raw(file).read_bool(field) as i64
 }
 
 pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.write_bool(value) as i64
+    FileHandle::from_raw(file).write_bool(value) as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
@@ -1625,9 +1627,9 @@ pub(crate) fn um_load_database(manager: usize) {
     database::load(
         db_text::find_in_data_path,
         |table, handle| {
-            let mut file = unsafe { ee_base::fs::CppFile::from_raw(ptr(handle)) };
+            let file = FileHandle::from_raw(handle);
             match table {
-                database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
+                database::Table::Hud => match file.with(|f| database::hud_layout(f, EE_SCREENS_UMC_FORM_MAIN_GAME)) {
                     Ok(Some(layout)) => {
                         let Some(owner) = super::ui_objects::manager_for(manager) else { return 0 };
                         super::ui_make::new_hud(layout, owner.owner, owner.session.clone());
@@ -1637,7 +1639,7 @@ pub(crate) fn um_load_database(manager: usize) {
                     Err(status) => status,
                 },
                 database::Table::Hotkeys => {
-                    crate::screens::game_event::shortcuts::load(&mut file);
+                    file.with(crate::screens::game_event::shortcuts::load);
                     0
                 }
             }
@@ -1711,14 +1713,13 @@ pub(crate) fn ug_save_error() {
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
 pub(crate) fn ug_file_name_length(file: usize) -> u64 {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file().as_spec().file.length() as u64
+    FileHandle::from_raw(file).with(|f| f.spec().file.length() as u64)
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
 pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
-    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
-    let name = &file.as_file().as_spec().file;
-    ee_base::ustring::find(name.text_bytes(), &scenario_extension(), 0) as u64
+    let name = FileHandle::from_raw(file).with(|f| f.spec().file.text_bytes().to_vec());
+    ee_base::ustring::find(&name, &scenario_extension(), 0) as u64
 }
 
 /// `SIM_RUN`.
@@ -1911,17 +1912,19 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
 }
 
 pub(crate) fn tt_spec_scan_server(spec: usize) {
-    let mut file = unsafe { CppFile::from_raw(spec as *mut c_void) };
-    let mut file = file.as_file_mut();
-    let stream = file.as_spec_mut();
-    if stream.stream.is_null() {
+    let Some(fields) = FileHandle::from_raw(spec).with(|file| {
+        let stream = file.spec_mut();
+        if !stream.has_stream() {
+            return None;
+        }
+        let bytes = core::iter::from_fn(|| {
+            let mut byte = [0];
+            (stream.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
+        });
+        Some(super::ui15a_values::server_fields(bytes))
+    }) else {
         return;
-    }
-    let bytes = core::iter::from_fn(|| {
-        let mut byte = [0];
-        (stream.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
-    });
-    let fields = super::ui15a_values::server_fields(bytes);
+    };
     *slots::SERVER.lock().unwrap() = fields;
 }
 

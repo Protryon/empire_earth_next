@@ -541,7 +541,7 @@ fn load_header_text(s: &mut UString, file: Pf) -> i64 {
     if !s.is_allocated() {
         return PF_FAILED;
     }
-    s.load(&mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) }) as i64
+    s.load(&mut ee_base::fs::FileHandle::from_raw(file.0 as usize)) as i64
 }
 
 fn save_header_text(s: &UString, file: Pf) -> i64 {
@@ -552,7 +552,7 @@ fn save_header_text(s: &UString, file: Pf) -> i64 {
 }
 
 fn save_text(rec: &UString, file: Pf) -> i64 {
-    rec.save(&mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) }) as i64
+    rec.save(&mut ee_base::fs::FileHandle::from_raw(file.0 as usize)) as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -561,20 +561,20 @@ pub(crate) fn load_save_header(header: P, memory: &mut super::persistent::MemFil
     use ee_base::fs::TextDecoding;
     let file = Pf(memory.0);
     // The name and description precede the version and have always been auto-detected.
-    memory.state().set_text_decoding(TextDecoding::Auto);
+    memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     let result = load_header(header, file);
     if result != PF_OK {
         return result;
     }
     let f = hdr_mut(header);
     if !ee_sim::save_versions::EESaveTextIsUtf8(f.mMajorVersion, f.mMinorVersion) {
-        memory.state().set_text_decoding(TextDecoding::Windows1252);
+        memory.with_state(|s| s.set_text_decoding(TextDecoding::Windows1252));
     }
     // The save version governs all chunks, including preview scans. Their
     // individual version numbers describe the payload layouts only.
     let result = load_body(header, file);
     if result != PF_OK {
-        memory.state().set_text_decoding(TextDecoding::Auto);
+        memory.with_state(|s| s.set_text_decoding(TextDecoding::Auto));
     }
     result
 }
@@ -616,7 +616,7 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
         });
         let r = ee_sim::scenario::entry::ee_scenario_en_media_io(
             &mut media,
-            unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) },
+            ee_base::fs::FileHandle::from_raw(file.0 as usize),
             save,
         );
         if !save {
@@ -1142,20 +1142,21 @@ mod tests {
             let header = Header::new();
             let mut memory = super::super::persistent::MemFile::new(64, 1);
             let text = [3, 0, 0, 0, 0xc3, 0xa9, 0];
-            let file = memory.state();
-            assert_eq!(file.write(&text), (0, 7));
-            assert_eq!(file.write(&text), (0, 7));
-            assert_eq!(file.write(&0_u32.to_le_bytes()), (0, 4));
-            assert_eq!(file.write(&minor.to_le_bytes()), (0, 4));
-            assert_eq!(file.write(&text), (0, 7));
-            assert_eq!(file.set_position(0, 0), 0);
-            file.set_text_decoding(TextDecoding::Windows1252);
+            memory.with_state(|file| {
+                assert_eq!(file.write(&text), (0, 7));
+                assert_eq!(file.write(&text), (0, 7));
+                assert_eq!(file.write(&0_u32.to_le_bytes()), (0, 4));
+                assert_eq!(file.write(&minor.to_le_bytes()), (0, 4));
+                assert_eq!(file.write(&text), (0, 7));
+                assert_eq!(file.set_position(0, 0), 0);
+                file.set_text_decoding(TextDecoding::Windows1252);
+            });
             // Stop before the date to exercise the failed header cleanup.
             assert_ne!(load_save_header(header.0, &mut memory), PF_OK);
             assert_eq!(hdr_mut(header.0).mName.bytes(), "é".as_bytes());
             assert_eq!(hdr_mut(header.0).mDescription.bytes(), "é".as_bytes());
             assert_eq!(hdr_mut(header.0).mPlayerNames.bytes(), player.as_bytes());
-            assert_eq!(memory.state().text_decoding(), TextDecoding::Auto);
+            assert_eq!(memory.with_state(|s| s.text_decoding()), TextDecoding::Auto);
         }
     }
 

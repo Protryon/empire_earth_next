@@ -136,8 +136,8 @@ fn statement(
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
             use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
-            let file = spec.file_name_bytes();
+            let file = ee_base::fs::FileHandle::from_raw(p[1] as usize).file_name();
+            let file = file.as_slice();
             let mid = current_manager().expect("live manager");
             ee_sim::scenario::store::with_manager_mut(
                 owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
@@ -231,18 +231,20 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
-            let spec = unsafe { ee_base::fs::CppFile::from_raw(p[1] as *mut c_void) };
+            let spec = ee_base::fs::FileHandle::from_raw(p[1] as usize);
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
-                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                    scope.owner.expect("live text session"),
-                    scope.view(),
-                    None,
-                    spec,
-                    export,
-                    if export { 0 } else { a[0] as u32 },
-                    !export && a[1] != 0,
-                )
+                spec.with(|file| {
+                    ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                        scope.owner.expect("live text session"),
+                        scope.view(),
+                        None,
+                        file.spec_mut(),
+                        export,
+                        if export { 0 } else { a[0] as u32 },
+                        !export && a[1] != 0,
+                    )
+                })
             }) as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {

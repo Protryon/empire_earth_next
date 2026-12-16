@@ -128,7 +128,7 @@ impl AheadWorld for Ahead<'_> {
             let r = crate::astar::world_view::RegisteredManager::in_world(w)
                 .record()
                 .expect("the continent manager's record");
-            r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, LAND_MASS)
+            r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, LAND_MASS)
         })
     }
     fn radius(&mut self) -> f32 {

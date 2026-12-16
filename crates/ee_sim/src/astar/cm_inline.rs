@@ -9,13 +9,13 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
     const AI_PATH_NON_SPACE: i32 = 4;
     let manager = super::world_view::RegisteredManager::in_world(world);
-    manager.record().map_or(0, |cm| i32::from(cm.region_id_in(world, EePoint { x, y }, AI_PATH_NON_SPACE)))
+    manager.record().map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, AI_PATH_NON_SPACE)))
 }
 
 pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
@@ -50,21 +50,21 @@ impl EeAStarCmRecord {
     /// Region at the unit's tile with its CNTQ record.
     pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: i32) -> u16 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-        self.region_id_in(world, EePoint { x, y }, kind)
+        self.region_id_in(world, TilePoint { x, y }, kind)
     }
 
     /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
     pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: u64) -> u64 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-        self.area_at_in(world, kind, EePoint { x, y })
+        self.area_at_in(world, kind, TilePoint { x, y })
     }
 
     /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
-    pub(crate) fn sub_sector_at_in(&self, world: &crate::World, p: EePoint) -> u64 {
+    pub(crate) fn sub_sector_at_in(&self, world: &crate::World, p: TilePoint) -> u64 {
         self.sub_sector_of_id(self.sub_sector_id_at_in(world, p))
     }
 
-    pub(crate) fn continent_id_at_in(&self, world: &crate::World, p: EePoint) -> u16 {
+    pub(crate) fn continent_id_at_in(&self, world: &crate::World, p: TilePoint) -> u16 {
         if let Some(id) = self.grid_continent_id(p.x, p.y) {
             return id;
         }
@@ -85,11 +85,11 @@ impl EeAStarCmRecord {
         world.areas().continent(h).map_or(0, |c| c.rec.id)
     }
 
-    pub(crate) fn continent_at_in(&self, world: &crate::World, p: EePoint) -> u64 {
+    pub(crate) fn continent_at_in(&self, world: &crate::World, p: TilePoint) -> u64 {
         self.continent_of_id(self.continent_id_at_in(world, p))
     }
 
-    pub(crate) fn sub_sector_id_at_in(&self, world: &crate::World, p: EePoint) -> u16 {
+    pub(crate) fn sub_sector_id_at_in(&self, world: &crate::World, p: TilePoint) -> u16 {
         if !((p.x as u32) < self.width && (p.y as u32) < self.height) {
             return 0;
         }
@@ -200,7 +200,7 @@ pub(crate) fn explore_continent_point_in(
             && class.as_ref().map_or(0, |c| c.unit_type()) != UNIT_TYPE_SP15_SPACE_FIGHTER;
         if ground {
             let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-            let area = manager.continent_at_in(world, EePoint { x, y });
+            let area = manager.continent_at_in(world, TilePoint { x, y });
             return (area != 0).then(|| Selection::Ready(ContinentSample::read(world, area)));
         }
         let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
@@ -292,7 +292,11 @@ pub(super) fn area_random_point(
 
 /// Resolve the map and area together. Only a failed first pick needs the
 /// whole point list, in reverse BuildPointList order for the shuffle.
-pub(super) fn rect_candidates(world: &crate::World, area: u64, first: crate::astar::hull::EeHullPoint) -> Vec<EePoint> {
+pub(super) fn rect_candidates(
+    world: &crate::World,
+    area: u64,
+    first: crate::astar::hull::EeHullPoint,
+) -> Vec<TilePoint> {
     let mut points = Vec::new();
     let Some(map) = world.map() else { return points };
     if map.tile(i64::from(first.x), i64::from(first.y)).is_some() {
@@ -307,7 +311,7 @@ pub(super) fn rect_candidates(world: &crate::World, area: u64, first: crate::ast
 }
 
 /// Shuffle eligible tiles only after releasing the map borrow.
-pub(super) fn rect_on_map_point(mut tiles: Vec<EePoint>, random: impl FnMut(i32, i32) -> i32) -> Option<EePoint> {
+pub(super) fn rect_on_map_point(mut tiles: Vec<TilePoint>, random: impl FnMut(i32, i32) -> i32) -> Option<TilePoint> {
     crate::units::uu_direct::ai_random_shuffle(&mut tiles, random);
     tiles.first().copied()
 }
@@ -322,7 +326,7 @@ mod tests {
 
     #[test]
     fn the_rectangles_point_is_a_shuffled_on_map_tile() {
-        let p = |x, y| EePoint { x, y };
+        let p = |x, y| TilePoint { x, y };
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.0));
         map.rts.mSize = 5;
@@ -364,7 +368,7 @@ mod tests {
         let herd = objects::new_herd(&owner, 9);
         for h in [town, herd] {
             RegionOwner(&owner).update(|w| {
-                objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 6, y: 11 }])).unwrap();
+                objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 6, y: 11 }])).unwrap();
             });
             let picked = sample_point(&owner, h);
             assert_eq!((picked.mX, picked.mY), (6, 11));
@@ -378,7 +382,8 @@ mod tests {
         let owner = Arc::new(crate::world::game_hooks::TestOwner::default());
         let h = crate::astar::objects::new_object(owner.as_ref(), EeAStarCmTable::RectangleAreas);
         RegionOwner(owner.as_ref()).update(|w| {
-            crate::astar::objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[EePoint { x: 2, y: 7 }])).unwrap();
+            crate::astar::objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 2, y: 7 }]))
+                .unwrap();
         });
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
@@ -407,10 +412,10 @@ mod tests {
     fn lookups_of_an_empty_manager_are_none() {
         let r = record();
         let world = crate::World::new();
-        assert_eq!(r.continent_id_at_in(&world, EePoint { x: 3, y: 4 }), 0);
-        assert_eq!(r.continent_at_in(&world, EePoint { x: -1, y: 4 }), 0);
+        assert_eq!(r.continent_id_at_in(&world, TilePoint { x: 3, y: 4 }), 0);
+        assert_eq!(r.continent_at_in(&world, TilePoint { x: -1, y: 4 }), 0);
         assert_eq!(r.sector_at(0, 0), 0);
-        let point = EePoint { x: 0, y: 0 };
+        let point = TilePoint { x: 0, y: 0 };
         assert_eq!(r.sub_sector_id_at_in(&world, point), 0);
         assert_eq!(r.sub_sector_at_in(&world, point), 0);
     }
@@ -443,14 +448,14 @@ mod tests {
         }
         const H1: u64 = 0xc101;
         const H2: u64 = 0xc102;
-        let make_continent = |id: u16, tile: EePoint| {
+        let make_continent = |id: u16, tile: TilePoint| {
             let mut obj = Box::<crate::astar::objects::EeAStarContinentObj>::default();
             obj.rec.id = id;
             obj.rec.category = 1;
             obj.base.tiles.set.create(&[tile]);
             obj
         };
-        let setup = |seed: u32, t1: EePoint, t2: EePoint| {
+        let setup = |seed: u32, t1: TilePoint, t2: TilePoint| {
             let cell = Arc::new(Owner(Mutex::new(crate::World::new())));
             let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
             let unit = owner.update(|w| {
@@ -476,8 +481,8 @@ mod tests {
             });
             (cell, unit)
         };
-        let (first_cell, first_air) = setup(77, EePoint { x: 3, y: 9 }, EePoint { x: 14, y: 15 });
-        let (second_cell, second_air) = setup(901, EePoint { x: 41, y: 42 }, EePoint { x: 88, y: 89 });
+        let (first_cell, first_air) = setup(77, TilePoint { x: 3, y: 9 }, TilePoint { x: 14, y: 15 });
+        let (second_cell, second_air) = setup(901, TilePoint { x: 41, y: 42 }, TilePoint { x: 88, y: 89 });
         let first: &dyn crate::world::game_hooks::GameWorld = first_cell.as_ref();
         let second: &dyn crate::world::game_hooks::GameWorld = second_cell.as_ref();
         let second_seed_before = second.inspect(|w| w.shared.random.seed());
@@ -510,7 +515,7 @@ mod tests {
         // Restore H1 in `first` and verify exact random draw order against a reference stream.
         first.update(|w| {
             w.shared.random.set_seed(77);
-            w.areas_mut().insert_continent_for_test(H1, make_continent(1, EePoint { x: 5, y: 6 }));
+            w.areas_mut().insert_continent_for_test(H1, make_continent(1, TilePoint { x: 5, y: 6 }));
         });
         let ref_rng = ee_base::random::RandomStream::default();
         ref_rng.set_seed(77);
@@ -530,7 +535,7 @@ mod tests {
                 let owner: &dyn crate::world::game_hooks::GameWorld = trace_cell.as_ref();
                 owner.update(|w| {
                     for h in [H1, H2] {
-                        w.areas_mut().continent_mut(h).unwrap().base.tiles.set.create(&[EePoint { x: 71, y: 72 }]);
+                        w.areas_mut().continent_mut(h).unwrap().base.tiles.set.create(&[TilePoint { x: 71, y: 72 }]);
                     }
                 });
             }

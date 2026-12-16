@@ -143,7 +143,7 @@ impl tr::TransportMap for TransportView<'_> {
         point(self.world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        self.manager.map_or(0, |r| r.continent_id_at_in(self.world, crate::astar::continent_grid::EePoint { x, y }))
+        self.manager.map_or(0, |r| r.continent_id_at_in(self.world, crate::astar::continent_grid::TilePoint { x, y }))
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         let id = self.continent_id(x, y);
@@ -159,7 +159,7 @@ impl tr::TransportMap for TransportView<'_> {
         self.manager.map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::EePoint { x, y }, kind))
+        self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::TilePoint { x, y }, kind))
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.manager.is_some_and(|r| r.adjacent(row as usize, column as usize))

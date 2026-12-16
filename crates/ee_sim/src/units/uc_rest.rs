@@ -772,7 +772,7 @@ pub mod game {
                 crate::astar::world_view::RegisteredManager::in_world(world)
                     .record()
                     .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
+                    .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
             })
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
@@ -784,7 +784,7 @@ pub mod game {
                 let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
                 let map = MapSource::Active(published).select(world);
                 let candidates = tiles.into_iter().rev().map(|[x, y]| {
-                    let continent = manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+                    let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                     let tile = map.and_then(|m| m.tile(x.into(), y.into()));
                     let usable = continent != 0
                         && tile.is_some_and(|tile| {

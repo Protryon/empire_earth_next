@@ -102,7 +102,7 @@ impl EeCpPlaceCtx {
 }
 
 use super::{place_world as pw, player_world as players, Owner};
-use crate::astar::{cm_queries::CmArea, continent_grid::EePoint, world_view::RegisteredManager};
+use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::RegisteredManager};
 
 struct Game<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
@@ -120,7 +120,7 @@ impl<'a> Game<'a> {
         })
     }
     fn area_at_tile(&self, kind: CmArea, [x, y]: Tile) -> u64 {
-        self.manager(|world, r| r.area_at_in(world, kind, EePoint { x, y }))
+        self.manager(|world, r| r.area_at_in(world, kind, TilePoint { x, y }))
     }
     fn ctx(&self) -> &EeCpPlaceCtx {
         self.ctx
@@ -409,7 +409,7 @@ impl PlaceHost for Game<'_> {
     }
     fn shore_at(&mut self, [x, y]: Tile) -> Vec<Tile> {
         self.manager(|w, r| {
-            let coast = r.continent_at_in(w, EePoint { x, y });
+            let coast = r.continent_at_in(w, TilePoint { x, y });
             if coast == 0 {
                 Vec::new()
             } else {
@@ -424,12 +424,12 @@ impl PlaceHost for Game<'_> {
         self.manager(|w, r| pw::citizen_connected(w, r, self.ctx.player, from, target))
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
-        self.manager(|w, r| r.region_id_in(w, EePoint { x: t[0], y: t[1] }, 2))
+        self.manager(|w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, 2))
     }
     fn unit_continent(&mut self, unit: u64) -> u16 {
         self.manager(|w, r| {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
-            r.region_id_in(w, EePoint { x, y }, 2)
+            r.region_id_in(w, TilePoint { x, y }, 2)
         })
     }
     fn choke_at(&mut self, t: Tile) -> bool {

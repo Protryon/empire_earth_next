@@ -2,7 +2,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::world::{MapView, TileView};
@@ -14,11 +14,11 @@ fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
     MapView::from_world(world)?.tile(i64::from(x), i64::from(y))
 }
 
-pub(crate) fn contains_in(world: &crate::World, h: u64, p: EePoint) -> bool {
+pub(crate) fn contains_in(world: &crate::World, h: u64, p: TilePoint) -> bool {
     super::area_ops::area_contains_in(world, h, p)
 }
 
-pub fn area_create_in(world: &mut crate::World, h: u64, points: &[EePoint]) {
+pub fn area_create_in(world: &mut crate::World, h: u64, points: &[TilePoint]) {
     objects::rebuild_hull_in(world, h, Some(points));
 }
 
@@ -36,7 +36,7 @@ pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: EeHullPoint) -
 }
 
 /// `EEAIGetTileKind(tile)` in `world` against `r`.
-pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCmRecord, p: EePoint) -> i32 {
+pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCmRecord, p: TilePoint) -> i32 {
     let Some(tl) = tile(world, p.x, p.y) else {
         return 0;
     };
@@ -50,7 +50,7 @@ pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCm
     )
 }
 
-pub(crate) fn wall_id_in(world: &crate::World, p: EePoint) -> i32 {
+pub(crate) fn wall_id_in(world: &crate::World, p: TilePoint) -> i32 {
     tile(world, p.x, p.y)
         .map_or(-1, |tl| crate::astar::tile_kind::tile_wall_id(&crate::astar::cm_passes::tile_units_in(world, &tl)))
 }
@@ -85,10 +85,10 @@ pub(super) fn tile_inputs(world: &crate::World, size: i64, terrain: &mut [i32], 
 pub(crate) fn map_size_in(world: &crate::World) -> i64 {
     MapView::from_world(world).map_or(-1, |m| m.size())
 }
-pub(crate) fn has_tile_in(world: &crate::World, p: EePoint) -> bool {
+pub(crate) fn has_tile_in(world: &crate::World, p: TilePoint) -> bool {
     tile(world, p.x, p.y).is_some()
 }
-pub(crate) fn terrain_in(world: &crate::World, p: EePoint) -> i64 {
+pub(crate) fn terrain_in(world: &crate::World, p: TilePoint) -> i64 {
     tile(world, p.x, p.y).map_or(-1, |t| t.terrain_type())
 }
 pub(crate) fn ai_value(world: &crate::World, x: i32, y: i32) -> i8 {

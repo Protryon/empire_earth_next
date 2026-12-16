@@ -100,7 +100,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     if !((x as u32) < r.width && (y as u32) < r.height) {
         return false;
     }
-    let id = r.continent_id_at_in(w, crate::astar::continent_grid::EePoint { x, y });
+    let id = r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y });
     if id == 0 {
         return false;
     }
@@ -115,7 +115,7 @@ pub(crate) fn is_town_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, u
 }
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
-use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects, world_view::RegisteredManager};
+use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::RegisteredManager};
 use crate::ids::PatrolGroupId;
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
@@ -158,13 +158,13 @@ impl TownHost for TownPhase<'_> {
         self.area().map(|a| a.area.hull_points().iter().map(|p| (p.x, p.y)).collect()).unwrap_or_default()
     }
     fn insert_tile(&mut self, (x, y): Point) {
-        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.insert(EePoint { x, y }));
+        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.insert(TilePoint { x, y }));
     }
     fn contains_tile(&self, (x, y): Point) -> bool {
-        self.area().is_some_and(|a| a.tiles.set.contains(EePoint { x, y }))
+        self.area().is_some_and(|a| a.tiles.set.contains(TilePoint { x, y }))
     }
     fn remove_tile(&mut self, (x, y): Point) {
-        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.remove(EePoint { x, y }));
+        objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.remove(TilePoint { x, y }));
     }
     fn tiles(&self, other: Option<u64>) -> Vec<Point> {
         let target = other.filter(|&h| h != 0).unwrap_or(self.town);
@@ -175,7 +175,7 @@ impl TownHost for TownPhase<'_> {
         points.into_iter().map(|p| (p.x, p.y)).collect()
     }
     fn create(&mut self, points: &[Point]) {
-        let points: Vec<_> = points.iter().map(|&(x, y)| EePoint { x, y }).collect();
+        let points: Vec<_> = points.iter().map(|&(x, y)| TilePoint { x, y }).collect();
         crate::astar::cm_host::area_create_in(self.world, self.town, &points);
     }
     fn set_hull(&mut self, points: &[Point]) {
@@ -192,7 +192,7 @@ impl TownHost for TownPhase<'_> {
     fn continent_at(&self, (x, y): Point) -> u16 {
         RegisteredManager::in_world(self.world)
             .record()
-            .map_or(0, |r| r.continent_id_at_in(self.world, EePoint { x, y }))
+            .map_or(0, |r| r.continent_id_at_in(self.world, TilePoint { x, y }))
     }
     fn connected(&self, id: u16) -> Vec<u16> {
         RegisteredManager::in_world(self.world)

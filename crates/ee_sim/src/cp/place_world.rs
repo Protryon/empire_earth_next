@@ -7,7 +7,7 @@
 
 use super::place_host::{distance_squared, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 
 /// Keep both continent queries and the connectivity record in their
@@ -20,15 +20,15 @@ pub(super) fn citizen_connected(
     target: super::place_host::CitizenTarget,
 ) -> bool {
     use super::place_host::CitizenTarget;
-    let start = cm.continent_at_in(world, EePoint { x: from[0], y: from[1] });
+    let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
     let end = match target {
         CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
-            return cm.region_id_in(world, EePoint { x, y }, 2) == land_mass
+            return cm.region_id_in(world, TilePoint { x, y }, 2) == land_mass
         }
-        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => EePoint { x, y },
+        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
         CitizenTarget::Unit(unit) => {
             let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-            EePoint { x, y }
+            TilePoint { x, y }
         }
     };
     let to = cm.continent_at_in(world, end);
@@ -41,7 +41,7 @@ pub(super) fn citizen_connected(
 pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
     let kind_id = cm.largest_continent_in(world, kind) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
-    let land = cm.continent_at_in(world, EePoint { x, y });
+    let land = cm.continent_at_in(world, TilePoint { x, y });
     if land == 0 {
         return SiteShore::MissingTown;
     }
@@ -87,7 +87,7 @@ pub(super) fn tower_chokes_in(
     player: &crate::world::Player,
     town: Tile,
 ) -> Vec<u64> {
-    let at = cm.continent_at_in(world, EePoint { x: town[0], y: town[1] });
+    let at = cm.continent_at_in(world, TilePoint { x: town[0], y: town[1] });
     let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
     let mut handles = Vec::new();
     cm_queries::choke_points(world, cm, id, true, &mut handles);
@@ -342,7 +342,7 @@ impl<'w> Terrain<'w> {
     pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
         let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(self.world).record() else { return 0 };
         super::events::dominant_region(tiles.iter().map(|&[x, y]| {
-            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, EePoint { x, y });
+            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, TilePoint { x, y });
             objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
         }))
     }
@@ -497,7 +497,7 @@ mod tests {
             objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
         }
         assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
-        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[EePoint { x: 4, y: 6 }])).unwrap();
+        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
         assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);

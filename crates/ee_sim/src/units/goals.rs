@@ -466,16 +466,16 @@ pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, goal: &mut u64)
     result
 }
 
-/// The game's goal records over a C++ `FSFile*` and the save's version.
+/// The game's goal records over a file and the save's version.
 struct FileRecords<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    file: ee_base::fs::CppFile,
+    file: ee_base::fs::FileHandle,
     version: (u32, u32),
 }
 
 impl FileRecords<'_> {
     fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.as_ptr(), ..Default::default() };
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
         let (major, minor) = self.version;
         goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
     }
@@ -502,20 +502,20 @@ impl GoalQueueHost for FileRecords<'_> {
         ee_base::fs::FsWrite::write_u32(&mut self.file, value)
     }
     fn write_u8(&mut self, value: u8) -> i32 {
-        self.file.write_u8(value)
+        ee_base::fs::FsWrite::write_u8(&mut self.file, value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.file.write_u8(u8::from(value))
+        ee_base::fs::FsWrite::write_u8(&mut self.file, u8::from(value))
     }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(&mut self.file, value)
     }
     fn read_u8(&mut self, value: &mut u8) -> i32 {
-        self.file.read_u8(value)
+        ee_base::fs::FsFile::read_u8(&mut self.file, value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
         let mut byte = u8::from(*value);
-        let result = self.file.read_u8(&mut byte);
+        let result = ee_base::fs::FsFile::read_u8(&mut self.file, &mut byte);
         *value = byte != 0;
         result
     }
@@ -532,21 +532,21 @@ impl GoalQueueHost for FileRecords<'_> {
 
 // ---- the container's entry points (file I/O and tick)
 
-/// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
+/// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the file): the status.
 pub fn save_queue_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     q: &EeUnitsGoalQueue,
-    file: ee_base::fs::CppFile,
+    file: ee_base::fs::FileHandle,
     version: (u32, u32),
 ) -> i32 {
     save(q, &mut FileRecords { owner, file, version })
 }
 
-/// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
+/// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the file): the status.
 pub fn load_queue_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     q: &mut EeUnitsGoalQueue,
-    file: ee_base::fs::CppFile,
+    file: ee_base::fs::FileHandle,
     version: (u32, u32),
 ) -> i32 {
     load(q, &mut FileRecords { owner, file, version }, &mut ScopedGoals(owner))

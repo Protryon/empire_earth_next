@@ -85,20 +85,11 @@ pub(crate) fn next_after(map: &BTreeMap<Vec<u8>, usize>, key: Option<&[u8]>) -> 
     .map(|(k, v)| (k.clone(), *v))
 }
 
-/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without a
-/// stream).
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-pub unsafe fn write_dump(file: usize, text: &[u8]) {
-    extern "C" {
-        fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
-    }
-    let stream = unsafe { ee_base::fs::CppFile::from_raw(file as *mut std::ffi::c_void) }.as_file().as_spec().stream;
-    if !stream.is_null() {
-        let text = c_string(text);
-        fputs(text.as_ptr().cast(), stream);
-    }
+/// A managers' dump's text written to its file (`fprintf(*(FSFileSpec*)file, "%s", text)`; nothing without an
+/// open stream).
+pub fn write_dump(file: ee_base::fs::FileHandle, text: &[u8]) {
+    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    file.with(|f| f.spec_mut().write_stream(text));
 }
 
 static TEXTURE_NUMBER: AtomicU32 = AtomicU32::new(1);

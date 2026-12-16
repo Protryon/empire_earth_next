@@ -3,9 +3,9 @@
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use super::calamity_update::{CalamityHost, EeCalamityCall, EeCalamityOp as Op, EeCalamityReply, EeCalamityState};
+use crate::World;
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
-use crate::World;
 use std::sync::atomic::Ordering;
 
 fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
@@ -192,21 +192,23 @@ impl CalamityHost for Cast<'_> {
             Op::SpaceMap => out.ok = self.world.map().is_some_and(|m| m.terrain.is_space_map()),
             Op::CasterContinent | Op::TileContinent => {
                 let world = self.world;
-                use crate::astar::{cm_queries::unit_facts_in, continent_grid::EePoint, world_view::RegisteredManager};
+                use crate::astar::{
+                    cm_queries::unit_facts_in, continent_grid::TilePoint, world_view::RegisteredManager,
+                };
                 let manager =
                     RegisteredManager::in_world(world).record().expect("the continent manager's record is registered");
                 let tile = if c.op == Op::CasterContinent {
                     let (_, x, y) = unit_facts_in(world, self.caster);
-                    EePoint { x, y }
+                    TilePoint { x, y }
                 } else {
-                    EePoint { x: c.index, y: c.index2 }
+                    TilePoint { x: c.index, y: c.index2 }
                 };
                 out.value = manager.region_id_in(world, tile, PATH_NON_SPACE).into();
             }
             Op::InnerSphere => out.x = self.sphere,
             #[cfg(not(test))]
             Op::UnitsNear => {
-                use crate::units::uu_ffi::{collect_matching, RegionFilter};
+                use crate::units::uu_ffi::{RegionFilter, collect_matching};
                 let center = [c.x, c.y, c.z];
                 self.near.clear();
                 collect_matching(

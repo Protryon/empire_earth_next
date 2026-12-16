@@ -11,9 +11,6 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use core::ffi::c_void;
-
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
 
@@ -636,8 +633,7 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
             use ee_sim::scenario::entry::manager_save_for;
             let version = crate::tech_tree::objects::save_version();
             let manager = current_manager().expect("live scenario manager");
-            // SAFETY: p0 is the open file the caller passed for the transfer.
-            let file = unsafe { ee_base::fs::CppFile::from_raw(p[0] as *mut c_void) };
+            let file = ee_base::fs::FileHandle::from_raw(p[0] as usize);
             if op == EE_SCREENS_SEFMX_SM_SAVE {
                 owner.update(std::panic::Location::caller(), |world| manager_save_for(world, manager, file, version));
             } else {

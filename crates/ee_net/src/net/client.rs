@@ -29,10 +29,6 @@ pub const ERROR_NOT_OPEN: i32 = 4;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
 
-/// `TSEvent::WaitAny`'s answers besides an index
-pub const WAIT_ANY_TIMEOUT: i32 = -1;
-pub const WAIT_ANY_FAILED: i32 = -2;
-
 /// The thread kinds this object starts (`QHost::thread_new`; 0 and 1 are the lone queues' own)
 pub const THREAD_CL_LAG: u32 = 2;
 pub const THREAD_CL_PLAYBACK: u32 = 3;
@@ -93,27 +89,36 @@ pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 /// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
 /// the received file and the C++ class's virtual members.
 pub trait ClientHost: QHost {
-    /// `TSEvent::WaitAny`: the index of the set event (the lowest), WAIT_ANY_TIMEOUT or WAIT_ANY_FAILED
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32;
+    /// `TSEvent::WaitAny`
+    fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts.
     fn real_time(&self) -> u32 {
         self.time()
     }
     /// Real-time (unscaled) `TSEvent::WaitAny` for transport timeouts.
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
         self.wait_any(events, timeout)
     }
     /// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
-    fn thread_priority(&self, t: Thr);
+    fn thread_priority(&self, t: &Self::Thread);
 
     /// `NEProtocol::GetCount()`
     fn protocol_count(&self) -> u32;
     /// `NEProtocol::GetProtocol(0, out)`
     fn protocol_get(&self, out: &mut usize) -> i32;
     /// `Connect(name, host, address, 2, event, out, timeout)`
-    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32;
+    #[allow(clippy::too_many_arguments)]
+    fn connect(
+        &self,
+        name: &[u8],
+        host: &[u8],
+        address: &[u8],
+        event: &Self::Event,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32;
     /// `ConnectForXfer(connection, 1, event, out)`
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32;
+    fn connect_for_xfer(&self, connection: usize, event: &Self::Event, out: &mut usize) -> i32;
     /// `NEConnection::Close()`
     fn conn_close(&self, connection: usize) -> i32;
     /// `NEConnection::Receive(buffer's size, buffer, length)`
@@ -194,6 +199,8 @@ impl<H: ClientHost> ClientQ<H> {
 }
 
 impl<H: ClientHost> QHost for ClientQ<H> {
+    type Event = H::Event;
+    type Thread = H::Thread;
     fn time(&self) -> u32 {
         self.c().host.time()
     }
@@ -206,31 +213,31 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn fpu_check(&self) {
         self.c().host.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> H::Event {
         self.c().host.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &H::Event) {
         self.c().host.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &H::Event) {
         self.c().host.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &H::Event) {
         self.c().host.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<H::Thread> {
         let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
         let c = self.c();
         let h = c.self_handle.load(SeqCst);
-        c.host.thread_new(kind, if h != 0 { h } else { obj }, out)
+        c.host.thread_new(kind, if h != 0 { h } else { obj })
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &H::Thread, name: &str) {
         self.c().host.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: H::Thread) {
         self.c().host.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -325,9 +332,9 @@ pub struct Client<H: ClientHost + 'static> {
     connection: AtomicUsize,
     xfer_connection: AtomicUsize,
     start_connect_message: AtomicUsize,
-    main_thread: AtomicUsize,
-    receive_thread: AtomicUsize,
-    events: [AtomicUsize; EVENTS],
+    main_thread: ThreadSlot<H::Thread>,
+    receive_thread: ThreadSlot<H::Thread>,
+    events: [H::Event; EVENTS],
     current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
     last_user_input_time: AtomicU32,
@@ -349,14 +356,7 @@ impl<H: ClientHost> Client<H> {
         if host.protocol_get(&mut protocol) != ERROR_OK {
             host.verify(UNIT, 40);
         }
-        let events: [AtomicUsize; EVENTS] = std::array::from_fn(|_| AtomicUsize::new(0));
-        for (i, e) in events.iter().enumerate() {
-            let ev = host.event_new();
-            e.store(ev, SeqCst);
-            if ev == 0 {
-                host.verify(UNIT, 57 + i as u32);
-            }
-        }
+        let events: [H::Event; EVENTS] = std::array::from_fn(|_| host.event_new());
         let c = Arc::new(Client {
             host,
             comms,
@@ -372,8 +372,8 @@ impl<H: ClientHost> Client<H> {
             connection: AtomicUsize::new(0),
             xfer_connection: AtomicUsize::new(0),
             start_connect_message: AtomicUsize::new(0),
-            main_thread: AtomicUsize::new(0),
-            receive_thread: AtomicUsize::new(0),
+            main_thread: ThreadSlot::new(),
+            receive_thread: ThreadSlot::new(),
             events,
             current_physics_tick: AtomicU32::new(0),
             current_communications_tick: AtomicU32::new(0),
@@ -405,12 +405,12 @@ impl<H: ClientHost> Client<H> {
             self.host.msg_dereference(r);
         }
         self.search_for_game(false);
-        self.host.thread_free(self.receive_thread.load(SeqCst));
-        self.host.thread_free(self.main_thread.load(SeqCst));
+        self.receive_thread.free(&self.host);
+        self.main_thread.free(&self.host);
         self.rec().release();
         self.lag().release();
         for e in &self.events {
-            self.host.event_free(e.load(SeqCst));
+            self.host.event_free(e);
         }
     }
 
@@ -420,8 +420,8 @@ impl<H: ClientHost> Client<H> {
     pub fn rec(&self) -> &RecPlay<ClientQ<H>> {
         self.rec.get().unwrap()
     }
-    fn ev(&self, i: usize) -> Ev {
-        self.events[i].load(SeqCst)
+    fn ev(&self, i: usize) -> &H::Event {
+        &self.events[i]
     }
     fn verify(&self, ok: bool, line: u32) {
         if !ok {
@@ -504,20 +504,18 @@ impl<H: ClientHost> Client<H> {
     /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named. `me` is
     /// this object as the thread bodies' argument.
     pub fn start_threads(&self, me: usize) {
-        let mut t = 0;
-        let r = self.host.thread_new(THREAD_CL_MAIN, me, &mut t);
-        self.main_thread.store(t, SeqCst);
-        self.verify(r == ERROR_OK, 1245);
-        let mut t = 0;
-        let r = self.host.thread_new(THREAD_CL_RECEIVE, me, &mut t);
-        self.receive_thread.store(t, SeqCst);
-        self.verify(r == ERROR_OK, 1246);
-        self.host.thread_priority(self.main_thread.load(SeqCst));
-        self.host.thread_priority(self.receive_thread.load(SeqCst));
+        let t = self.host.thread_new(THREAD_CL_MAIN, me);
+        self.verify(t.is_some(), 1245);
+        self.main_thread.put(t);
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, me);
+        self.verify(t.is_some(), 1246);
+        self.receive_thread.put(t);
+        self.main_thread.with(|t| self.host.thread_priority(t));
+        self.receive_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(self.ev(EV_MAIN_STARTED), WAIT_INFINITE);
         self.host.event_wait(self.ev(EV_RECEIVE_STARTED), WAIT_INFINITE);
-        self.host.thread_name(self.main_thread.load(SeqCst), "CommMain");
-        self.host.thread_name(self.receive_thread.load(SeqCst), "CommRecv");
+        self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
+        self.receive_thread.with(|t| self.host.thread_name(t, "CommRecv"));
     }
 
     pub fn set_handle(&self, h: usize) {
@@ -641,7 +639,7 @@ impl<H: ClientHost> Client<H> {
         loop {
             self.host.fpu_check();
             match self.host.wait_any_real(&events, timeout) {
-                0 => {
+                WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
                     {
                         let _g = self.incoming_lock.lock();
@@ -655,21 +653,21 @@ impl<H: ClientHost> Client<H> {
                     }
                     self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
                 }
-                1 => {
+                WaitAny::Set(1) => {
                     self.host.event_clear(events[1]);
                     self.host.event_set(self.ev(EV_MAIN_FINISHED));
                     return 0;
                 }
-                2 => {
+                WaitAny::Set(2) => {
                     self.host.event_clear(events[2]);
                     timeout = 10000;
                 }
-                3 => {
+                WaitAny::Set(3) => {
                     self.host.event_clear(events[3]);
                     self.host.set_connection_state(2);
                     timeout = WAIT_INFINITE;
                 }
-                WAIT_ANY_TIMEOUT => {
+                WaitAny::TimedOut => {
                     let trys = self.num_connection_trys.load(SeqCst).wrapping_add(1);
                     self.num_connection_trys.store(trys, SeqCst);
                     let m = self.start_connect_message.load(SeqCst);
@@ -720,7 +718,7 @@ impl<H: ClientHost> Client<H> {
             self.host.fpu_check();
             self.host.real_time();
             match self.host.wait_any_real(&events, timeout) {
-                0 => 'packets: {
+                WaitAny::Set(0) => 'packets: {
                     self.host.event_clear(events[0]);
                     self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), WAIT_INFINITE);
                     self.host.event_clear(self.ev(EV_RECEIVE_CAN_GO));
@@ -758,13 +756,13 @@ impl<H: ClientHost> Client<H> {
                     }
                     self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
                 }
-                1 => {
+                WaitAny::Set(1) => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                     self.host.event_clear(events[1]);
                     exit = true;
                 }
-                2 => {
+                WaitAny::Set(2) => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                     self.host.event_clear(events[2]);
@@ -834,8 +832,8 @@ impl<H: ClientHost> Client<H> {
                         self.host.msg_dereference(x);
                     }
                 }
-                WAIT_ANY_TIMEOUT => timed_out = true,
-                WAIT_ANY_FAILED => {
+                WaitAny::TimedOut => timed_out = true,
+                WaitAny::Failed => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                 }

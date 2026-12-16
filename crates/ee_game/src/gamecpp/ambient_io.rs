@@ -8,8 +8,6 @@
 //! exercises them, no EE-SIM gate does.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -18,8 +16,8 @@ use crate::app::ambient::{
 
 use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_audio::sound::objects::node_dereference;
-use ee_base::fs::{CppFile, FsFile};
-use ee_base::random::EeURandom;
+use ee_base::fs::{FileHandle, FsFile};
+use ee_base::random::LcgRandom;
 
 use super::P;
 
@@ -241,7 +239,7 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 fn load_sounds(m: P, file: P) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = unsafe { CppFile::from_raw(file as *mut c_void) };
+    let mut cf = FileHandle::from_raw(file as usize);
     cf.open(1);
     // mRandom.SetSeed(TMGetTime())
     head(m).mRandom.seed = ee_base::time::current_time();
@@ -251,7 +249,7 @@ fn load_sounds(m: P, file: P) -> i32 {
         v.resize_with(count as usize, SoundM::new);
         store_sounds(m, v);
         for _ in 0..count {
-            result = cf.as_file_mut().read_bytes(&mut record).0 as i64;
+            result = cf.read_bytes(&mut record).0 as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let s = sound_at(m, slot as u32);
@@ -329,7 +327,7 @@ fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u
         if class.fields.mResourceType == RESOURCE_WOOD {
             c.mNumTrees += 1;
             if c.mForestType == 0 {
-                let point = ee_sim::astar::continent_grid::EePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+                let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
                 let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
                 if forest != 0 {
                     c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
@@ -350,12 +348,12 @@ fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u
 struct AmbientHead {
     fields: EeAppAmbientFields,
     mAnalyzer: EeAppAmbientCounts,
-    mRandom: EeURandom,
+    mRandom: LcgRandom,
     mSounds: [P; 3],
 }
 
 /// The manager's `mRandom`.
-fn random(m: P) -> *mut EeURandom {
+fn random(m: P) -> *mut LcgRandom {
     &mut head(m).mRandom
 }
 
@@ -370,7 +368,7 @@ pub(crate) fn init_game() {
     let m = head(game_ptr());
     ambient::clear(&mut m.mAnalyzer);
     m.mAnalyzer.mForestType = 0;
-    m.mRandom = EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+    m.mRandom = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     m.mSounds = [0; 3];
     m.fields = EeAppAmbientFields::default();
 }

@@ -673,21 +673,17 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         sd::file_free(f as P);
     }
     fn file_is_open(&self, f: usize) -> bool {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.is_open()
+        ee_base::fs::FileHandle::from_raw(f).is_open()
     }
     fn file_open(&self, f: usize) -> bool {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.open(1) == 0
+        ee_base::fs::FileHandle::from_raw(f).open(1) == 0
     }
     fn file_close(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
+        ee_base::fs::FileHandle::from_raw(f).close();
     }
     fn file_length(&self, f: usize) -> u32 {
         let mut length: u32 = 0;
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.length(&mut length);
+        ee_base::fs::FileHandle::from_raw(f).length(&mut length);
         length
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
@@ -760,12 +756,10 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
         nemsg::add_input(response, input)
     }
     fn file_close(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
+        ee_base::fs::FileHandle::from_raw(f).close();
     }
     fn file_delete(&self, f: usize) {
-        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
-        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.delete();
+        ee_base::fs::FileHandle::from_raw(f).delete();
     }
     /// the transfer's file spec (CreateXferFile's)
     fn file_free(&self, f: usize) {
@@ -897,7 +891,7 @@ mod tests {
         let session = sessions().insert(comms, Role::Client(client_record()), &owner);
         let frame = Frame::new(session, false);
         let random = &owner.random;
-        let mut expected = ee_base::random::EeURandom { seed: random.seed(), ..Default::default() };
+        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
         random.set_trace(Some(Arc::new(move |_, _| {
             assert_eq!(handles(session).comms, Some(comms));
         })));

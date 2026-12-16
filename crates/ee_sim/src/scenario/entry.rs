@@ -751,7 +751,7 @@ pub mod game {
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
     pub fn ee_scenario_en_media_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
-        mut file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::FileHandle,
         save: bool,
     ) -> i32 {
         super::super::stream::media_io(m, &mut file, save)
@@ -780,7 +780,7 @@ pub mod game {
     pub fn manager_load_for(
         world: &mut crate::World,
         manager: crate::ids::ScenarioManagerId,
-        mut file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::FileHandle,
         (major, minor): (u32, u32),
         source: crate::save_versions::LoadSource,
     ) -> ManagerLoad {
@@ -795,7 +795,7 @@ pub mod game {
     pub fn manager_save_for(
         world: &mut crate::World,
         mid: crate::ids::ScenarioManagerId,
-        mut file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::FileHandle,
         version: (u32, u32),
     ) -> i32 {
         manager_save_in(world.scenario_mut(), mid, &mut file, version)
@@ -871,13 +871,11 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         view: Option<crate::world::WorldView<'_>>,
         manager: Option<crate::ids::ScenarioManagerId>,
-        mut stream: ee_base::fs::CppFile,
+        file: &mut ee_base::fs::spec::EeFsSpec,
         export: bool,
         kind: u32,
         validate: bool,
     ) -> i32 {
-        let mut stream = stream.as_file_mut();
-        let file = stream.as_spec_mut();
         let scene = v::ScenarioContext { view, owner: Some(owner), ..Default::default() };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
         crate::scenario::text_file::transfer::<F>(scene, manager, file, export, kind, validate)

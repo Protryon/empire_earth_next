@@ -417,7 +417,7 @@ impl PendingPlanet {
             LandQuery::Region(x, y) => {
                 self.manager.record().expect("the continent manager's record is registered").region_id_in(
                     world,
-                    crate::astar::continent_grid::EePoint { x, y },
+                    crate::astar::continent_grid::TilePoint { x, y },
                     crate::astar::cm_unit::PATH_NON_SPACE,
                 )
             }

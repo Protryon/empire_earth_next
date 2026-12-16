@@ -56,7 +56,7 @@ pub(in crate::astar) struct Fake {
 const UNIT: u64 = 0x1000;
 
 use crate::astar::{
-    continent_grid::EePoint,
+    continent_grid::TilePoint,
     path_splice::{EePathBounds, EePathPoint},
 };
 type Tile = (i32, i32);
@@ -702,7 +702,7 @@ impl crate::astar::path_search::Bounded for Fake {
     fn reset_bounded(&mut self) {
         self.calls += 1;
     }
-    fn bounded_path(&mut self, _: bool) -> (Vec<EePoint>, Vec<EePoint>) {
+    fn bounded_path(&mut self, _: bool) -> (Vec<TilePoint>, Vec<TilePoint>) {
         self.calls += 1;
         (Vec::new(), Vec::new())
     }

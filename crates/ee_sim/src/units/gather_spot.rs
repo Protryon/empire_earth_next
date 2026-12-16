@@ -205,7 +205,7 @@ mod game {
         }
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
             let r = cm(self.0);
-            match r.sub_sector_id_at_in(self.0, crate::astar::continent_grid::EePoint { x, y }) {
+            match r.sub_sector_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }) {
                 0 => 0,
                 id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
             }

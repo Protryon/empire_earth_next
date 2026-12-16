@@ -8,7 +8,7 @@
 //! TileWorld supplies the map view, references and unit facts at each search boundary.
 //! The hooks note the capture's events as `EEAIAStarHooks` did, and `run` writes the ASRN record.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::modifier_obj;
@@ -35,8 +35,8 @@ const TOOK_NEAREST: usize = 5;
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarPathGoalRec {
     /// `mStartTile`, `mGoalTile`
-    pub start: EePoint,
-    pub goal: EePoint,
+    pub start: TilePoint,
+    pub goal: TilePoint,
     /// `mRevLimit`, `mMaxRevs` (-1: none)
     pub rev_limit: i32,
     pub max_revs: i32,
@@ -47,7 +47,7 @@ pub struct EeAStarPathGoalRec {
     pub goal_bounds: AStarRect,
     pub start_bounds: AStarRect,
     /// `mDestination`
-    pub destination: EePoint,
+    pub destination: TilePoint,
     /// `mUnit` (referenced), `mModifier` (referenced: an `EEAIPathGoalModifierBase*`)
     pub unit: u64,
     pub modifier: u64,
@@ -66,15 +66,15 @@ pub struct EeAStarPathGoalRec {
 impl EeAStarPathGoalRec {
     pub(crate) fn new() -> EeAStarPathGoalRec {
         EeAStarPathGoalRec {
-            start: EePoint::default(),
-            goal: EePoint::default(),
+            start: TilePoint::default(),
+            goal: TilePoint::default(),
             rev_limit: -1,
             max_revs: -1,
             flags: [false; 6],
             bounds24: AStarRect::default(),
             goal_bounds: AStarRect::default(),
             start_bounds: AStarRect::default(),
-            destination: EePoint::default(),
+            destination: TilePoint::default(),
             unit: 0,
             modifier: 0,
             l64: 0,
@@ -102,12 +102,12 @@ pub trait TileWorld: SearchSession {
     fn release_view(&mut self, _view: EeAStarWorldView) {}
     fn reference(&mut self, unit: u64, add: bool);
     fn goal_unit(&self, unit: u64) -> (u16, bool);
-    fn unit_tiles(&self, unit: u64) -> Vec<EePoint>;
-    fn blocked_tiles(&self, unit: u64, goal: EePoint, wide: bool) -> Vec<EePoint>;
+    fn unit_tiles(&self, unit: u64) -> Vec<TilePoint>;
+    fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint>;
 }
 
 /// `U2DRectangle<long>::Set(tile)` then `Grow(margin, true)`.
-fn around(tile: EePoint, margin: i32) -> AStarRect {
+fn around(tile: TilePoint, margin: i32) -> AStarRect {
     AStarRect {
         bottom: tile.y.wrapping_add(margin),
         left: tile.x.wrapping_sub(margin).max(0),
@@ -133,8 +133,8 @@ pub struct PathSearch {
     modifier: Option<modifier_obj::Modifier>,
     bounded_modifier: Option<modifier_obj::Modifier>,
     /// `mBlockedTiles`, `mUnitTiles`
-    blocked: Vec<EePoint>,
-    unit_tiles: Vec<EePoint>,
+    blocked: Vec<TilePoint>,
+    unit_tiles: Vec<TilePoint>,
     /// the goal's view (`mView`, on the goal's map): retained across search steps
     search_view: Option<EeAStarWorldView>,
 }
@@ -360,7 +360,7 @@ impl PathSearch {
         g.l64 = 0;
         g.goal_bounds.clear();
         g.bounds24.clear();
-        g.destination = EePoint::default();
+        g.destination = TilePoint::default();
         g.offset = [0.5, 0.5];
         g.continent = 0;
         g.is_bounded = false;
@@ -381,8 +381,8 @@ impl PathSearch {
         g.start_bounds.clear();
         g.goal_bounds.clear();
         // EEAIAStarGoalBase::Reset
-        g.start = EePoint::default();
-        g.goal = EePoint::default();
+        g.start = TilePoint::default();
+        g.goal = TilePoint::default();
         g.max_revs = -1;
         g.rev_limit = -1;
         g.flags = [false; 6];
@@ -501,12 +501,12 @@ impl PathSearch {
     }
 
     /// The found path's tiles in order (`GetPath`).
-    pub fn path(&mut self) -> Vec<EePoint> {
+    pub fn path(&mut self) -> Vec<TilePoint> {
         let mut out = Vec::new();
         if let Some((x, y)) = self.st.first_path_tile() {
-            out.push(EePoint { x, y });
+            out.push(TilePoint { x, y });
             while let Some((x, y)) = self.st.next_path_tile() {
-                out.push(EePoint { x, y });
+                out.push(TilePoint { x, y });
             }
         }
         out
@@ -522,11 +522,11 @@ impl PathSearch {
     }
 
     /// The closed, then the open nodes' tiles (`GetPath`'s visited tiles).
-    pub fn visited(&self) -> Vec<EePoint> {
+    pub fn visited(&self) -> Vec<TilePoint> {
         let mut out = Vec::new();
         for list in [List::FastClosed, List::FastOpen] {
             for n in self.st.list(list) {
-                out.push(EePoint { x: self.st.node(n).x, y: self.st.node(n).y });
+                out.push(TilePoint { x: self.st.node(n).x, y: self.st.node(n).y });
             }
         }
         out
@@ -597,19 +597,19 @@ impl PathSearch {
         let world_map = world.map_info().0;
         self.attach(world, world_map);
         self.set_unit(world, unit);
-        self.blocked = lists.blocked.iter().map(|p| EePoint { x: p[0], y: p[1] }).collect();
-        self.unit_tiles = lists.unit_tiles.iter().map(|p| EePoint { x: p[0], y: p[1] }).collect();
+        self.blocked = lists.blocked.iter().map(|p| TilePoint { x: p[0], y: p[1] }).collect();
+        self.unit_tiles = lists.unit_tiles.iter().map(|p| TilePoint { x: p[0], y: p[1] }).collect();
         let rect = |r: [i32; 4]| AStarRect { bottom: r[0], left: r[1], right: r[2], top: r[3] };
         let mut g = self.goal_mut();
-        g.start = EePoint { x: s.start[0], y: s.start[1] };
-        g.goal = EePoint { x: s.goal[0], y: s.goal[1] };
+        g.start = TilePoint { x: s.start[0], y: s.start[1] };
+        g.goal = TilePoint { x: s.goal[0], y: s.goal[1] };
         g.rev_limit = s.rev_limit;
         g.max_revs = s.max_revs;
         g.flags = s.flags;
         g.bounds24 = rect(s.bounds[0]);
         g.goal_bounds = rect(s.bounds[1]);
         g.start_bounds = rect(s.bounds[2]);
-        g.destination = EePoint { x: s.destination[0], y: s.destination[1] };
+        g.destination = TilePoint { x: s.destination[0], y: s.destination[1] };
         g.l64 = s.l64;
         g.offset = s.offset;
         g.continent = s.continent;
@@ -817,8 +817,8 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
 }
 
 type Tile = (i32, i32);
-fn point((x, y): Tile) -> EePoint {
-    EePoint { x, y }
+fn point((x, y): Tile) -> TilePoint {
+    TilePoint { x, y }
 }
 
 /// The reusable bounded search and the tile results used to splice a path.
@@ -835,7 +835,7 @@ pub trait Bounded {
     fn run_bounded(&mut self);
     fn bounded_tile(&mut self) -> Tile;
     fn reset_bounded(&mut self);
-    fn bounded_path(&mut self, include_visited: bool) -> (Vec<EePoint>, Vec<EePoint>);
+    fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>);
     fn start_bounded(&mut self, unit: u64, limit: i32, from: Tile, to: Tile);
     fn release_bounded_modifier(&mut self);
     fn run_detour(&mut self, unit: u64, limit: i32, from: Tile, to: Tile) -> bool;
@@ -898,7 +898,7 @@ impl<T: TileWorld> Bounded for T {
     fn reset_bounded(&mut self) {
         with_bounded(self, |s, host| s.reset(host))
     }
-    fn bounded_path(&mut self, include_visited: bool) -> (Vec<EePoint>, Vec<EePoint>) {
+    fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>) {
         with_bounded(self, |s, _| {
             let path = s.path();
             let visited = if include_visited { s.visited() } else { Vec::new() };
@@ -1015,7 +1015,7 @@ mod tests {
     struct Fake {
         owner: crate::world::game_hooks::TestOwner,
         refs: Vec<(bool, u64)>,
-        blocked: Vec<EePoint>,
+        blocked: Vec<TilePoint>,
         walls: Vec<(usize, usize)>,
         map_size: i64,
         views: i64,
@@ -1050,10 +1050,10 @@ mod tests {
         fn goal_unit(&self, _: u64) -> (u16, bool) {
             (3, true)
         }
-        fn unit_tiles(&self, _: u64) -> Vec<EePoint> {
+        fn unit_tiles(&self, _: u64) -> Vec<TilePoint> {
             Vec::new()
         }
-        fn blocked_tiles(&self, _: u64, _: EePoint, _: bool) -> Vec<EePoint> {
+        fn blocked_tiles(&self, _: u64, _: TilePoint, _: bool) -> Vec<TilePoint> {
             self.blocked.clone()
         }
     }
@@ -1089,8 +1089,8 @@ mod tests {
             assert!(s.goal().avoid_units);
             assert!(!s.run(fake));
             let path = s.path();
-            assert_eq!(path.first(), Some(&EePoint { x: 6, y: 3 }));
-            assert_eq!(path.last(), Some(&EePoint { x: 1, y: 3 }));
+            assert_eq!(path.first(), Some(&TilePoint { x: 6, y: 3 }));
+            assert_eq!(path.last(), Some(&TilePoint { x: 1, y: 3 }));
             assert!(path.iter().all(|p| !(p.x == 3 && (1..=5).contains(&p.y))), "{path:?}");
             assert_eq!(s.goal().start_bounds, AStarRect { bottom: 6, left: 0, right: 4, top: 0 });
         });
@@ -1101,15 +1101,15 @@ mod tests {
 
     #[test]
     fn blocked_tiles_are_marked_before_the_search() {
-        let mut fake = Fake { map_size: 8, blocked: vec![EePoint { x: 2, y: 2 }], ..Default::default() };
+        let mut fake = Fake { map_size: 8, blocked: vec![TilePoint { x: 2, y: 2 }], ..Default::default() };
         let mut s = PathSearch::new(false, 1, 0x5000);
         s.set_unit(&mut fake, 0x900);
-        s.goal_mut().start = EePoint { x: 0, y: 2 };
-        s.goal_mut().goal = EePoint { x: 4, y: 2 };
+        s.goal_mut().start = TilePoint { x: 0, y: 2 };
+        s.goal_mut().goal = TilePoint { x: 4, y: 2 };
         s.run(&mut fake);
         let notes = s.search_view.as_ref().unwrap().notes.take();
         assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
-        assert!(!s.path().contains(&EePoint { x: 2, y: 2 }));
+        assert!(!s.path().contains(&TilePoint { x: 2, y: 2 }));
         // the goal's offsets on the points
         assert_eq!(s.points()[0], EePathPoint { x: 4.5, y: 2.5, z: 0.0 });
         s.destroy(&mut fake);
@@ -1120,8 +1120,8 @@ mod tests {
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let mut s = PathSearch::new(false, 1, 0x5000);
         s.set_unit(&mut fake, 0x900);
-        s.goal_mut().start = EePoint { x: 0, y: 0 };
-        s.goal_mut().goal = EePoint { x: 7, y: 7 };
+        s.goal_mut().start = TilePoint { x: 0, y: 0 };
+        s.goal_mut().goal = TilePoint { x: 7, y: 7 };
         s.goal_mut().max_revs = 3;
         s.run(&mut fake);
         let mut rec = EePathSavedMachine::default();

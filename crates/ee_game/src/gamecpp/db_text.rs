@@ -17,7 +17,7 @@ use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
 
 use ee_base::fs::path_obj::new_memory_file;
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 
 use super::P;
 
@@ -44,22 +44,22 @@ const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open_read(file: P) -> i64 {
-    unsafe { CppFile::from_raw(file as *mut _) }.open(DX_READ) as i64
+    FileHandle::from_raw(file as usize).open(DX_READ) as i64
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) -> i64 {
-    unsafe { CppFile::from_raw(file as *mut _) }.close() as i64
+    FileHandle::from_raw(file as usize).close() as i64
 }
 
 /// `file->GetLength(length)`.
 pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
-    unsafe { CppFile::from_raw(file as *mut _) }.length(length) as i64
+    FileHandle::from_raw(file as usize).length(length) as i64
 }
 
 /// Read at most the supplied buffer's length.
 pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().read_bytes(buf);
+    let (status, got) = FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().read_bytes(buf));
     if let Some(n) = got {
         *read = n;
     }
@@ -68,8 +68,7 @@ pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
 
 /// `FSDeleteFile(file)` of a file a path found (a memory file too).
 pub(crate) fn file_delete(file: P) {
-    // SAFETY: the game's file handle, owned by the caller and not used again
-    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(file)) };
+    FileHandle::from_raw(file).free();
 }
 
 /// A whole file's bytes; None when it cannot be read.
@@ -112,12 +111,8 @@ fn read_text_table(table: &str) -> Option<Vec<u8>> {
     name.extend_from_slice(extension.as_bytes());
     let name = ee_base::ustring::UString::from_bytes(c_text(&name).as_bytes());
     let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let mut spec = std::ptr::null_mut();
-    let status = super::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut directory.0))?;
-    let spec = super::OwnedPtr::new(spec as usize, file_delete);
-    if status != ee_base::fs::status::OK {
-        return None;
-    }
+    let found = super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0))?.ok()?;
+    let spec = super::OwnedPtr::new(found.into_handle().raw(), file_delete);
     read_whole_file(spec.0)
 }
 
@@ -225,7 +220,7 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
         Err(status) => return i64::from(status),
     };
     let mem = ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true);
-    *file = new_memory_file(mem) as P;
+    *file = new_memory_file(mem).raw();
     DX_OK
 }
 

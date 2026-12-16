@@ -24,7 +24,7 @@ struct Inner {
 
 /// One conductor's state.
 struct SoundConductor {
-    lock: usize,
+    lock: sys::Section,
     performance: AtomicUsize,
     /// The folder the score files are read from (without its trailing separator).
     folder: Mutex<Vec<u8>>,
@@ -161,7 +161,7 @@ impl Host for Dm<'_> {
 impl SoundConductor {
     /// Runs `f` under the lock with the decisions' view.
     fn with<R>(&self, id: ConductorId, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> R {
-        sys::locked(self.lock, || {
+        sys::locked(&self.lock, || {
             let (mut table, mut fields, mixer, loader) = {
                 let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
@@ -183,7 +183,7 @@ impl SoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> ConductorId {
-    let lock = sys::ts_section_new();
+    let lock = sys::section_new();
     conductors().insert(SoundConductor {
         lock,
         performance: AtomicUsize::new(0),
@@ -206,7 +206,7 @@ pub(crate) fn destroy(c: ConductorId) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ts_section_free(cond.lock);
+    sys::section_free(&cond.lock);
     conductors().remove(c);
 }
 
@@ -326,7 +326,7 @@ impl ConductorId {
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
         let cond = lookup(self).ok_or(ConductorError::Invalid)?;
         let v = without_last_character(folder);
-        sys::locked(cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
+        sys::locked(&cond.lock, || *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v);
         Ok(())
     }
 
@@ -386,7 +386,7 @@ mod tests {
 
     fn conductor() -> SoundConductor {
         SoundConductor {
-            lock: 0,
+            lock: crate::sound::sys::section_new(),
             performance: AtomicUsize::new(0),
             folder: Mutex::new(b"x".to_vec()),
             inner: Mutex::new(Inner {

@@ -99,7 +99,7 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+    use ee_base::fs::spec::{EeFsString, TempSpec};
     use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
     use ee_render::ge::cppobj;
@@ -181,11 +181,14 @@ mod imp {
                 AppCmd::DataPathFindFile(name_h, out) => {
                     let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
-                    let mut spec: *mut EeFsSpec = core::ptr::null_mut();
-                    let r = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut dir.0))
-                        .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
+                    let found = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut dir.0))
+                        .unwrap_or(Err(ee_base::fs::status::NOT_FOUND));
+                    let (spec, r) = match found {
+                        Ok(found) => (found.into_handle().raw(), ee_base::fs::status::OK),
+                        Err(status) => (0, status),
+                    };
                     *out = spec as P;
-                    r
+                    r as i64
                 }
                 AppCmd::StPlayerIsLocalName(pl) => {
                     let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(

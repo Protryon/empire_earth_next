@@ -11,7 +11,7 @@ use super::save;
 use super::store::ScenarioStore;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::save_versions::LoadSource;
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::{FileHandle, FsFile, FsWrite};
 
 use super::trigger_members::TriggerList;
 
@@ -66,7 +66,7 @@ enum StreamTarget {
 
 struct EeScenarioStream<'a> {
     store: &'a mut ScenarioStore,
-    file: &'a mut CppFile,
+    file: &'a mut FileHandle,
     target: StreamTarget,
     version: (u32, u32),
 }
@@ -145,7 +145,7 @@ impl EeScenarioStream<'_> {
 pub(super) fn manager_save_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
-    file: &mut CppFile,
+    file: &mut FileHandle,
     version: (u32, u32),
 ) -> i32 {
     let manager = store.manager(id).expect("live manager");
@@ -161,7 +161,7 @@ pub(super) fn manager_save_in(
 pub(super) fn manager_load_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
-    file: &mut CppFile,
+    file: &mut FileHandle,
     version: (u32, u32),
     source: LoadSource,
 ) -> i32 {
@@ -182,7 +182,7 @@ pub(super) fn record_io_in(
     store: &mut ScenarioStore,
     kind: ScenarioElementKind,
     id: ScenarioElementId,
-    file: &mut CppFile,
+    file: &mut FileHandle,
     version: (u32, u32),
     save: bool,
 ) -> i32 {
@@ -243,7 +243,7 @@ pub(super) fn record_io_in(
     }
 }
 
-pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut CppFile, save: bool) -> i32 {
+pub(super) fn media_io(media: &mut super::elements::EESMMediaStrings, file: &mut FileHandle, save: bool) -> i32 {
     for slot in 0..7 {
         let text = media.string(slot);
         let status = if save { text.save(file) } else { text.load(file) };
@@ -690,23 +690,24 @@ mod tests {
         use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
         let owner = crate::scenario::world_views::TestOwner::new();
         let mut memory = MemoryFile::new(EeFsMemFile::new(1024, true, 1)).into_spec();
-        let mut file = CppFile::of_spec(&mut memory.0);
-        // The non-reentrant fixture catches any attempt to reacquire the World
-        // during scalar, child record, or manager I/O.
-        let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
-        owner.update(|world| {
-            let store = world.scenario_mut();
-            let mid = store.new_manager();
-            test(
-                &mut EeScenarioStream {
-                    store,
-                    file: &mut file,
-                    target: StreamTarget::Manager(mid, source),
-                    version: (1, 300),
-                },
-                mid,
-            );
-            store.remove_manager(mid);
+        FileHandle::lend_spec(&mut memory.0, |mut file| {
+            // The non-reentrant fixture catches any attempt to reacquire the World
+            // during scalar, child record, or manager I/O.
+            let source = if scenario { LoadSource::Scenario } else { LoadSource::SavedGame };
+            owner.update(|world| {
+                let store = world.scenario_mut();
+                let mid = store.new_manager();
+                test(
+                    &mut EeScenarioStream {
+                        store,
+                        file: &mut file,
+                        target: StreamTarget::Manager(mid, source),
+                        version: (1, 300),
+                    },
+                    mid,
+                );
+                store.remove_manager(mid);
+            });
         });
     }
 

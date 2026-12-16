@@ -79,13 +79,7 @@ impl InputQueue {
     }
     fn poll(&mut self) -> Option<InputEvent> {
         let (event_type, data) = self.0.pop_front()?;
-        Some(InputEvent {
-            event_type,
-            data,
-            time: crate::plat_core::time::milliseconds(),
-            window: GameWindow::current()
-                .map_or(std::ptr::null_mut(), |w| std::ptr::without_provenance_mut(w.to_raw())),
-        })
+        Some(InputEvent { event_type, data, time: crate::plat_core::time::milliseconds() })
     }
 }
 static INPUT: Mutex<InputQueue> = Mutex::new(InputQueue(VecDeque::new()));

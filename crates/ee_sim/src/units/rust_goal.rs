@@ -9,7 +9,6 @@ use crate::units::{
     goal_obj::{self, GoalFile},
     goals,
 };
-use std::ffi::c_void;
 
 use crate::units::build::{BuildHost, WorkSite, GOAL_BUILD_REPAIR};
 use crate::units::calamity::CalamityHost;
@@ -126,7 +125,7 @@ pub struct EeUnitsGoalIo {
 /// The callback borrows this context only for the duration of the command.
 #[derive(Debug, Default)]
 pub struct EeUnitsGoalContext {
-    pub file: *mut c_void,
+    pub file: ee_base::fs::FileHandle,
     pub dump: std::cell::RefCell<String>,
 }
 
@@ -301,7 +300,7 @@ pub(super) enum GoalUpdate {
         state: crate::units::explore::Explore,
         reset_attempts: bool,
     },
-    ExploreTile(crate::astar::continent_grid::EePoint),
+    ExploreTile(crate::astar::continent_grid::TilePoint),
 }
 
 impl GoalUpdate {
@@ -651,8 +650,8 @@ impl OpHost<'_> {
         #[cfg(test)]
         let _ = (unit, action);
     }
-    fn file(&self) -> ee_base::fs::CppFile {
-        unsafe { ee_base::fs::CppFile::from_raw(self.host.context.file) }
+    fn file(&self) -> ee_base::fs::FileHandle {
+        self.host.context.file
     }
 }
 

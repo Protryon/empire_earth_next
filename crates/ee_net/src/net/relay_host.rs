@@ -38,7 +38,7 @@ use ee_lobby_client::relay::{
     MAX_PAYLOAD,
 };
 use ee_net_tcp::host::{
-    net16, Adapter, Host, Sock, SockAddr, EVENT_READ, E_WOULD_BLOCK, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    net16, Adapter, Event, Host, Sock, SockAddr, EVENT_READ, E_WOULD_BLOCK, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use tokio::sync::{mpsc, watch, Notify};
 
@@ -81,9 +81,9 @@ fn fail<T>(error: u32, result: T) -> T {
     result
 }
 
-fn signal(events: impl IntoIterator<Item = usize>) {
+fn signal(events: impl IntoIterator<Item = Event>) {
     for event in events {
-        let _ = crate::net::native::handles::event_set(event);
+        event.set();
     }
 }
 
@@ -119,7 +119,7 @@ struct SocketId(Sock);
 struct Socket {
     non_blocking: bool,
     /// The event `select_event` asked for (0: none).
-    event: usize,
+    event: Option<Event>,
     kind: Kind,
 }
 
@@ -161,8 +161,8 @@ impl Socket {
     }
 
     /// The event to set now, if the socket has one and is readable.
-    fn ready_event(&self) -> Option<usize> {
-        (self.event != 0 && self.readable()).then_some(self.event)
+    fn ready_event(&self) -> Option<Event> {
+        self.event.clone().filter(|_| self.readable())
     }
 }
 
@@ -197,7 +197,7 @@ impl State {
     fn add(&mut self, kind: Kind) -> SocketId {
         self.next += 1;
         let id = SocketId(self.next);
-        self.sockets.insert(id, Socket { non_blocking: false, event: 0, kind });
+        self.sockets.insert(id, Socket { non_blocking: false, event: None, kind });
         id
     }
 
@@ -302,7 +302,7 @@ impl Shared {
         event: RelayEvent,
         joined: &watch::Sender<bool>,
         out: &mpsc::UnboundedSender<Outgoing>,
-    ) -> Vec<usize> {
+    ) -> Vec<Event> {
         let mut state = self.lock();
         let mut touched = Vec::new();
         match event {
@@ -688,7 +688,7 @@ impl Host for RelayHost {
             state.listened = true;
             let mut refused = Vec::new();
             let touched = state.replay(StreamChannel::Transfer, &mut refused);
-            let events: Vec<usize> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
+            let events: Vec<Event> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
             drop(state);
             self.refuse(refused);
             self.shared.changed.notify_all();
@@ -835,15 +835,14 @@ impl Host for RelayHost {
         self.read(socket, data, Some(from), false)
     }
 
-    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool {
+    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {
         let id = SocketId(socket);
         let mut state = self.shared.lock();
         let Some(entry) = state.sockets.get_mut(&id) else {
             return fail(WSAENOTSOCK, false);
         };
-        let event = if mask == 0 { 0 } else { event };
-        entry.event = event;
-        if event != 0 {
+        entry.event = (mask != 0).then(|| Event::clone(event));
+        if entry.event.is_some() {
             // WSAEventSelect makes the socket non-blocking.
             entry.non_blocking = true;
         }
@@ -855,7 +854,10 @@ impl Host for RelayHost {
                 let touched = state.replay(StreamChannel::Game, &mut Vec::new());
                 ready = touched.iter().map(|id| state.sockets.get(id).and_then(Socket::ready_event)).collect();
                 ready.push(state.sockets.get(&id).and_then(Socket::ready_event));
-                ready.dedup();
+                ready.dedup_by(|a, b| match (a, b) {
+                    (Some(a), Some(b)) => Event::ptr_eq(a, b),
+                    (a, b) => a.is_none() && b.is_none(),
+                });
             }
         }
         drop(state);

@@ -18,7 +18,7 @@ pub fn ee_astar_forest_regrow(
     random: &RandomStream,
 ) -> bool {
     let contains =
-        |x, y| owner.inspect(|w| cm_host::contains_in(w, forest, crate::astar::continent_grid::EePoint { x, y }));
+        |x, y| owner.inspect(|w| cm_host::contains_in(w, forest, crate::astar::continent_grid::TilePoint { x, y }));
     if !contains(x, y) {
         return false;
     }

@@ -1,10 +1,11 @@
 //! `FSPath` whole in Rust (LLE round 9): the search path's archives and directories in order, their adding and
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::sync::{Arc, Mutex};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
+use crate::fs::handle::FileHandle;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
@@ -31,15 +32,15 @@ impl FoundFile {
         &mut self.0 .0
     }
 
-    /// The file as a handle the caller owns (freed by [`delete_found_file`]).
-    pub fn into_raw(self) -> *mut EeFsSpec {
-        into_handle(self.0)
+    /// The file, owned.
+    pub fn into_spec(self) -> TempSpec {
+        self.0
     }
-}
 
-/// A file made a handle (`FSFileSpec*`, a memory file's too) for the game's records; [`delete_found_file`] frees it.
-pub fn into_handle(file: TempSpec) -> *mut EeFsSpec {
-    Box::into_raw(Box::new(file)).cast()
+    /// The file as a handle the caller owns (freed by [`FileHandle::free`]).
+    pub fn into_handle(self) -> FileHandle {
+        FileHandle::own(self.0)
+    }
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
@@ -49,28 +50,18 @@ pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, me
     FoundFile(MemoryFile::with_spec(spec, member).into_spec())
 }
 
-/// `new FSFileSpec` (a fresh spec: the startup volume and directory, no file, closed) as a handle.
-pub fn spec_object_new() -> *mut EeFsSpec {
+/// `new FSFileSpec` (a fresh spec: the startup volume and directory, no file, closed) as a handle (freed by
+/// [`FileHandle::free`]).
+pub fn spec_object_new() -> FileHandle {
     let mut fresh = TempSpec::new();
     fresh.0.basic_init();
     fresh.0.init(&startup_volume(), &startup_directory());
-    into_handle(TempSpec::clone_from(&fresh.0))
+    FileHandle::own(TempSpec::clone_from(&fresh.0))
 }
 
-/// `new FSMemoryFile(member, true)` as a handle.
-pub fn new_memory_file(member: EeFsMemFile) -> *mut c_void {
-    into_handle(MemoryFile::with_spec(TempSpec::startup(), member).into_spec()).cast()
-}
-
-/// `delete file` of a file handle ([`into_handle`] and the makers above; NULL: nothing).
-///
-/// # Safety
-/// `file` is NULL or a handle the caller owns, not used again.
-pub unsafe fn delete_found_file(file: *mut c_void) {
-    if !file.is_null() {
-        // SAFETY: the caller's contract; a handle is a boxed `TempSpec` (`repr(transparent)` over `EeFsSpec`)
-        drop(unsafe { Box::from_raw(file.cast::<TempSpec>()) });
-    }
+/// `new FSMemoryFile(member, true)` as a handle (freed by [`FileHandle::free`]).
+pub fn new_memory_file(member: EeFsMemFile) -> FileHandle {
+    FileHandle::own_memory(MemoryFile::with_spec(TempSpec::startup(), member))
 }
 
 /// The search path. Shared as `Arc<FsPath>` by the game and its resource managers.
@@ -188,16 +179,11 @@ impl FsPath {
         self.directories.get(index).map(|d| &d.0)
     }
 
-    /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; a new `FSFileSpec` (or a
-    /// memory file named after its archive) in `*out_file`; kErrorNotFound when neither has it.
-    pub fn find_file(&self, name: &EeFsString, out_file: &mut *mut EeFsSpec, out_directory: &mut EeFsSpec) -> i32 {
-        match self.lookup(name, out_directory) {
-            Ok(file) => {
-                *out_file = file.into_raw();
-                status::OK
-            }
-            Err(status) => status,
-        }
+    /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; the file (a spec, or a
+    /// memory file named after its archive), and its directory in `out_directory`; kErrorNotFound when neither has
+    /// it.
+    pub fn find_file(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
+        self.lookup(name, out_directory)
     }
 
     pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile, i32> {

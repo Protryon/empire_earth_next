@@ -2,19 +2,19 @@
 //!
 //! Replaces `tcp_host.rs`'s `PlatSocketSelectEvent` + POSIX poll-thread + Winsock re-arm machinery with
 //! `tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket}` tasks running on the game's single
-//! [`crate::runtime::NetHandle`], signalling `native::handles` events directly in safe Rust.
+//! [`crate::runtime::NetHandle`], signalling the engine's events (`ee_base::ts::Event`) directly.
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use ee_base::net_info;
 use ee_net_tcp::host::{
-    Adapter, Host, Sock, SockAddr, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
+    Adapter, Event, Host, Sock, SockAddr, E_WOULD_BLOCK, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use ee_net_tcp::plugin::{Connection, Server, Tcp, WOULD_BLOCK};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
@@ -94,9 +94,12 @@ fn from_v4(addr: SocketAddrV4) -> SockAddr {
     SockAddr::new(addr.port().to_be(), u32::from_ne_bytes(addr.ip().octets()))
 }
 
-fn signal_event(event: usize) {
-    if event != 0 {
-        let _ = crate::net::native::handles::event_set(event);
+/// The event a listening socket signals (none until one is selected).
+type EventSlot = Arc<Mutex<Option<Event>>>;
+
+fn signal_slot(slot: &EventSlot) {
+    if let Some(event) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        event.set();
     }
 }
 
@@ -106,7 +109,7 @@ type BoundUdp = (Arc<UdpSocket>, bool, Option<Arc<Notify>>);
 struct ListenerEntry {
     local_addr: SocketAddrV4,
     non_blocking: bool,
-    event: Arc<AtomicUsize>,
+    event: EventSlot,
     incoming: AcceptedQueue,
     notify: Arc<Notify>,
     closed: Arc<AtomicBool>,
@@ -408,7 +411,7 @@ impl Host for TokioHost {
             Err(e) => return fail_io(&e),
         };
 
-        let event = Arc::new(AtomicUsize::new(0));
+        let event: EventSlot = Arc::new(Mutex::new(None));
         let incoming = Arc::new(Mutex::new(VecDeque::new()));
         let notify = Arc::new(Notify::new());
         let closed = Arc::new(AtomicBool::new(false));
@@ -427,8 +430,7 @@ impl Host for TokioHost {
                             q.push_back((Arc::new(stream), peer));
                         }
                         not_task.notify_one();
-                        let ev = ev_task.load(Ordering::SeqCst);
-                        signal_event(ev);
+                        signal_slot(&ev_task);
                     }
                     Ok(_) => continue,
                     Err(_) => {
@@ -496,7 +498,7 @@ impl Host for TokioHost {
             };
             if let (Some(conn), more) = popped {
                 if more {
-                    signal_event(event.load(Ordering::SeqCst));
+                    signal_slot(&event);
                 }
                 break conn;
             }
@@ -849,20 +851,21 @@ impl Host for TokioHost {
         }
     }
 
-    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool {
+    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
         match table.get_mut(&socket) {
             Some(SocketEntry::StreamListening(l)) => {
-                if event == 0 || mask == 0 {
-                    l.event.store(0, Ordering::SeqCst);
+                let mut slot = l.event.lock().unwrap_or_else(|e| e.into_inner());
+                if mask == 0 {
+                    *slot = None;
                     return true;
                 }
                 // WSAEventSelect makes the socket non-blocking.
                 l.non_blocking = true;
-                l.event.store(event, Ordering::SeqCst);
+                *slot = Some(Arc::clone(event));
                 let has_pending = !l.incoming.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
                 if has_pending {
-                    signal_event(event);
+                    event.set();
                 }
                 true
             }
@@ -871,9 +874,10 @@ impl Host for TokioHost {
                     t.abort();
                 }
                 c.rearm = None;
-                if event == 0 || mask == 0 {
+                if mask == 0 {
                     return true;
                 }
+                let event = Arc::clone(event);
                 c.non_blocking = true;
                 let stream = Arc::clone(&c.stream);
                 let rearm = Arc::new(Notify::new());
@@ -883,7 +887,7 @@ impl Host for TokioHost {
                         if stream.readable().await.is_err() {
                             break;
                         }
-                        signal_event(event);
+                        event.set();
                         rearm_task.notified().await;
                     }
                 });
@@ -896,9 +900,10 @@ impl Host for TokioHost {
                     t.abort();
                 }
                 u.rearm = None;
-                if event == 0 || mask == 0 {
+                if mask == 0 {
                     return true;
                 }
+                let event = Arc::clone(event);
                 u.non_blocking = true;
                 let udp = Arc::clone(&u.socket);
                 let rearm = Arc::new(Notify::new());
@@ -908,7 +913,7 @@ impl Host for TokioHost {
                         if udp.readable().await.is_err() {
                             break;
                         }
-                        signal_event(event);
+                        event.set();
                         rearm_task.notified().await;
                     }
                 });
@@ -1194,14 +1199,14 @@ pub fn close_server(handle: usize) -> i32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: usize, adapter: u32) -> (i32, usize) {
+pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: &Event, adapter: u32) -> (i32, usize) {
     let mut out = None;
     let r = tcp().connect(name, host, address, kind, event, adapter, &mut out);
     let h = out.map_or(0, |c| alloc_handle(&CONNS, c));
     (r, h)
 }
 
-pub fn connect_for_xfer(host: usize, mode: i32, event: usize) -> (i32, usize) {
+pub fn connect_for_xfer(host: usize, mode: i32, event: &Event) -> (i32, usize) {
     let host_copy = with_handle(&CONNS, host, |c| *c);
     let mut out = None;
     let r = tcp().connect_for_xfer(host_copy.as_ref(), mode, event, &mut out);
@@ -1239,9 +1244,9 @@ pub fn publish(
     name: &[u8],
     address: &[u8],
     flags: u32,
-    data_event: usize,
-    listen_event: usize,
-    accept_event: usize,
+    data_event: &Event,
+    listen_event: &Event,
+    accept_event: &Event,
     flag55: bool,
     announce: bool,
     adapter: u32,

@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
 #[cfg(not(test))]
@@ -326,50 +326,50 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().volume.assign(&startup_path(false)));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
 pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     let mut d = b"data\\".to_vec();
     d.extend_from_slice(folder);
-    let mut handle = unsafe { CppFile::from_raw(file as *mut c_void) };
-    let mut view = handle.as_file_mut();
-    let dir = &mut view.as_spec_mut().directory;
-    dir.assign(&startup_path(true));
-    dir.append_bytes(&d);
+    FileHandle::from_raw(file as usize).with(|f| {
+        let dir = &mut f.spec_mut().directory;
+        dir.assign(&startup_path(true));
+        dir.append_bytes(&d);
+    });
 }
 
 /// `file->SetFile(name)`.
 pub(crate) fn file_set_file(file: P, name: &[u8]) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().file.assign_bytes(name);
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: P, access: u32) -> bool {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().open(access) == 0
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().open(access)) == 0
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().close();
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().close());
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: P) {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().basic_delete();
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().basic_delete());
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: P) -> bool {
-    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().create() == 0 && file_open(file, 2)
+    FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().as_spec_mut().create()) == 0 && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
 pub(crate) fn file_clone(file: P) -> P {
     let copy = super::file_spec_new();
-    let source = unsafe { CppFile::from_raw(file as *mut c_void) };
-    unsafe { CppFile::from_raw(copy as *mut c_void) }.as_file_mut().as_spec_mut().assign(source.as_file().as_spec());
+    let source = FileHandle::from_raw(file as usize);
+    FileHandle::from_raw(copy as usize).with(|f| source.with(|s| f.spec_mut().assign(s.spec())));
     copy
 }
 

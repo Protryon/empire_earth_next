@@ -152,7 +152,7 @@ impl Host for Mock {
             }
         }
     }
-    fn select_event(&self, socket: Sock, _event: usize, mask: u32) -> bool {
+    fn select_event(&self, socket: Sock, _event: &Event, mask: u32) -> bool {
         self.0.lock().unwrap().events.push((socket, mask));
         true
     }
@@ -249,8 +249,9 @@ fn tcp_cipher_apply(_tcp: &Tcp<Mock>, data: &mut [u8], key: u8) {
     cipher.apply(data, key);
 }
 
-fn null_event() -> usize {
-    0
+/// An event no one waits for.
+fn null_event() -> Event {
+    Arc::new(ee_base::ts::Event::new(true))
 }
 
 // ---- activate / deactivate
@@ -304,7 +305,7 @@ fn connect_datagram_by_dns() {
     let tcp = activated();
     tcp.host.0.lock().unwrap().resolve = vec![0x0a00_0001];
     let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, null_event(), 0, &mut out), OK);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.state, 2);
     assert_eq!(c.address.address, 0x0a00_0001);
@@ -320,7 +321,7 @@ fn connect_datagram_by_dns() {
 fn connect_kind_zero_is_unavailable() {
     let tcp = activated();
     let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 0, null_event(), 0, &mut out), UNAVAILABLE);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 0, &null_event(), 0, &mut out), UNAVAILABLE);
 }
 
 #[test]
@@ -333,7 +334,7 @@ fn connect_stream_failure_closes_the_socket() {
         s.last_error = 9;
     }
     let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 1, null_event(), 0, &mut out), NATIVE_ERROR);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 1, &null_event(), 0, &mut out), NATIVE_ERROR);
     assert!(out.is_none());
     assert_eq!(tcp.host.0.lock().unwrap().native_errors, vec![9]);
 }
@@ -347,7 +348,7 @@ fn connect_falls_back_to_a_dotted_address_and_reverse_lookup() {
         s.reverse_ok = true;
     }
     let mut out = None;
-    assert_eq!(tcp.connect(b"1.2.3.4", b"h", b"a", 2, null_event(), 0, &mut out), OK);
+    assert_eq!(tcp.connect(b"1.2.3.4", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.address.address, 0x0200_0002);
 }
@@ -358,7 +359,7 @@ fn connect_unknown_name_is_unavailable_and_closes_the_socket() {
     tcp.host.0.lock().unwrap().parse = INADDR_NONE;
     let mut out = None;
     let before = tcp.host.0.lock().unwrap().closed.len();
-    assert_eq!(tcp.connect(b"nowhere", b"h", b"a", 2, null_event(), 0, &mut out), UNAVAILABLE);
+    assert_eq!(tcp.connect(b"nowhere", b"h", b"a", 2, &null_event(), 0, &mut out), UNAVAILABLE);
     assert_eq!(tcp.host.0.lock().unwrap().closed.len(), before + 1);
 }
 
@@ -373,16 +374,16 @@ fn connect_uses_a_detected_game_when_the_list_is_not_empty() {
         stream_address: SockAddr::new(net16(2), 0x08),
     }]);
     let mut out = None;
-    assert_eq!(tcp.connect(b"n", b"h", b"a", 2, null_event(), 0, &mut out), OK);
+    assert_eq!(tcp.connect(b"n", b"h", b"a", 2, &null_event(), 0, &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.address.address, 0x07);
     assert_eq!(c.address.port, net16(33334), "the port is overwritten with the game's");
     let mut out = None;
-    assert_eq!(tcp.connect(b"n", b"h", b"a", 1, null_event(), 0, &mut out), OK);
+    assert_eq!(tcp.connect(b"n", b"h", b"a", 1, &null_event(), 0, &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.address.address, 0x08);
     let mut out = None;
-    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, null_event(), 0, &mut out), BAD_INDEX);
+    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, &null_event(), 0, &mut out), BAD_INDEX);
     assert!(out.is_none());
 }
 
@@ -396,7 +397,7 @@ fn connect_bind_failure_closes() {
         s.last_error = 3;
     }
     let mut out = None;
-    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, null_event(), 0, &mut out), NATIVE_ERROR);
+    assert_eq!(tcp.connect(b"srv", b"h", b"a", 2, &null_event(), 0, &mut out), NATIVE_ERROR);
     assert!(out.is_none());
 }
 
@@ -570,9 +571,9 @@ fn connect_for_xfer_validates_its_arguments() {
     let tcp = activated();
     let mut out = None;
     let host = Connection { socket: 1, address: SockAddr::new(net16(5), 0x7f00_0001), state: 2 };
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 2, null_event(), &mut out), 13, "bad mode");
-    assert_eq!(tcp.connect_for_xfer(None, 1, null_event(), &mut out), 13, "no host");
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, null_event(), &mut out), OK);
+    assert_eq!(tcp.connect_for_xfer(Some(&host), 2, &null_event(), &mut out), 13, "bad mode");
+    assert_eq!(tcp.connect_for_xfer(None, 1, &null_event(), &mut out), 13, "no host");
+    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event(), &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.state, 1);
     assert_eq!(c.address.address, 0x7f00_0001);
@@ -585,7 +586,7 @@ fn connect_for_xfer_validates_its_arguments() {
     let mut out = None;
     tcp.host.0.lock().unwrap().connect_ok = Some(false);
     tcp.host.0.lock().unwrap().last_error = 77;
-    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, null_event(), &mut out), NATIVE_ERROR);
+    assert_eq!(tcp.connect_for_xfer(Some(&host), 1, &null_event(), &mut out), NATIVE_ERROR);
 }
 
 // ---- publish
@@ -594,8 +595,19 @@ fn connect_for_xfer_validates_its_arguments() {
 fn publish_creates_its_sockets_and_the_shared_listen_socket() {
     let tcp = activated();
     let mut out = None;
-    let result =
-        tcp.publish(b"name", b"address", true, true, null_event(), null_event(), null_event(), &mut out, true, true, 0);
+    let result = tcp.publish(
+        b"name",
+        b"address",
+        true,
+        true,
+        &null_event(),
+        &null_event(),
+        &null_event(),
+        &mut out,
+        true,
+        true,
+        0,
+    );
     assert_eq!(result, OK);
     let server = out.unwrap();
     assert!(server.listening && server.xfer);
@@ -626,9 +638,9 @@ fn publish_with_any_port_binds_port_0_and_an_offset_moves_both_ports() {
             b"address",
             false,
             true,
-            null_event(),
-            null_event(),
-            null_event(),
+            &null_event(),
+            &null_event(),
+            &null_event(),
             &mut out,
             true,
             true,
@@ -654,8 +666,19 @@ fn publish_refuses_a_game_already_announced_at_that_address() {
     };
     tcp.host.0.lock().unwrap().recv_from.push_back((0x88, ann, SockAddr::new(net16(33334), 0x11)));
     let mut out = None;
-    let result =
-        tcp.publish(b"name", b"addr", true, false, null_event(), null_event(), null_event(), &mut out, false, true, 0);
+    let result = tcp.publish(
+        b"name",
+        b"addr",
+        true,
+        false,
+        &null_event(),
+        &null_event(),
+        &null_event(),
+        &mut out,
+        false,
+        true,
+        0,
+    );
     assert_eq!(result, NATIVE_ERROR);
     assert!(out.is_none());
 }
@@ -665,7 +688,19 @@ fn publish_flag55_skips_the_search() {
     let tcp = activated();
     let mut out = None;
     assert_eq!(
-        tcp.publish(b"name", b"addr", true, false, null_event(), null_event(), null_event(), &mut out, true, false, 0),
+        tcp.publish(
+            b"name",
+            b"addr",
+            true,
+            false,
+            &null_event(),
+            &null_event(),
+            &null_event(),
+            &mut out,
+            true,
+            false,
+            0
+        ),
         OK
     );
     assert!(out.is_some());
@@ -679,7 +714,7 @@ fn publish_socket_failure_cleans_up() {
     tcp.host.0.lock().unwrap().last_error = 3;
     let mut out = None;
     assert_eq!(
-        tcp.publish(b"n", b"a", true, false, null_event(), null_event(), null_event(), &mut out, true, false, 0),
+        tcp.publish(b"n", b"a", true, false, &null_event(), &null_event(), &null_event(), &mut out, true, false, 0),
         NATIVE_ERROR
     );
     assert!(out.is_none());
@@ -691,7 +726,7 @@ fn publish_listen_socket_failure_still_returns_the_server() {
     let mut out = None;
     tcp.host.0.lock().unwrap().listen_ok = Some(false);
     assert_eq!(
-        tcp.publish(b"n", b"a", false, true, null_event(), null_event(), null_event(), &mut out, true, false, 0),
+        tcp.publish(b"n", b"a", false, true, &null_event(), &null_event(), &null_event(), &mut out, true, false, 0),
         NATIVE_ERROR
     );
     assert!(out.is_some(), "the shared listen socket failing leaves the handle set, as the C++");
@@ -1098,7 +1133,7 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
         s.resolve = vec![0x0b, 0x0a];
     }
     let mut out = None;
-    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, null_event(), 1, &mut out), OK);
+    assert_eq!(tcp.connect(b"x", b"h", b"a", 2, &null_event(), 1, &mut out), OK);
     let c = out.unwrap();
     assert_eq!(c.state, 2);
     // the adapter index was 1 (the host's second address)

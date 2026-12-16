@@ -337,7 +337,7 @@ impl GoalMutation for (u64, GoalUpdate) {
     }
 }
 
-/// The typed calls of a C++ `FSFile` the goals make ([`ee_base::fs::cppfile::CppFile`]; a test file in the tests).
+/// The typed calls of a file the goals make ([`ee_base::fs::FileHandle`]; a test file in the tests).
 pub trait GoalFile {
     fn is_open(&mut self) -> bool;
     fn write_u32(&mut self, v: u32) -> i32;
@@ -350,33 +350,33 @@ pub trait GoalFile {
     fn read_bool(&mut self, v: &mut bool) -> i32;
 }
 
-impl GoalFile for ee_base::fs::cppfile::CppFile {
+impl GoalFile for ee_base::fs::FileHandle {
     fn is_open(&mut self) -> bool {
-        ee_base::fs::cppfile::CppFile::is_open(self)
+        ee_base::fs::FsFile::is_open(self)
     }
     fn write_u32(&mut self, v: u32) -> i32 {
         ee_base::fs::FsWrite::write_u32(self, v)
     }
     fn write_i32(&mut self, v: i32) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_i32(self, v)
+        ee_base::fs::FsWrite::write_i32(self, v)
     }
     fn write_f32(&mut self, v: f32) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_f32(self, v)
+        ee_base::fs::FsWrite::write_f32(self, v)
     }
     fn write_bool(&mut self, v: bool) -> i32 {
-        ee_base::fs::cppfile::CppFile::write_bool(self, v)
+        ee_base::fs::FsWrite::write_bool(self, v)
     }
     fn read_u32(&mut self, v: &mut u32) -> i32 {
         ee_base::fs::FsFile::read_u32(self, v)
     }
     fn read_i32(&mut self, v: &mut i32) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_i32(self, v)
+        ee_base::fs::FsFile::read_i32(self, v)
     }
     fn read_f32(&mut self, v: &mut f32) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_f32(self, v)
+        ee_base::fs::FsFile::read_f32(self, v)
     }
     fn read_bool(&mut self, v: &mut bool) -> i32 {
-        ee_base::fs::cppfile::CppFile::read_bool(self, v)
+        ee_base::fs::FsFile::read_bool(self, v)
     }
 }
 
@@ -1407,7 +1407,7 @@ mod tests {
     #[test]
     fn explore_goal_step_runs_isolated_on_independent_worlds_with_equal_ids() {
         use crate::astar::cm::EeAStarCmTable;
-        use crate::astar::continent_grid::EePoint;
+        use crate::astar::continent_grid::TilePoint;
         struct Owner(std::sync::Mutex<World>);
         impl crate::world::game_hooks::GameWorld for Owner {
             fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
@@ -1420,7 +1420,7 @@ mod tests {
         const CONTINENT: u64 = 0xc201;
         let action = Box::new(crate::units::script::Action::new(11002));
         let action_addr = std::ptr::from_ref(action.as_ref()).addr();
-        let make_world = |target: EePoint| {
+        let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
             let (goal, unit) = owner.update(|w| {
@@ -1461,8 +1461,8 @@ mod tests {
             });
             (cell, goal, unit)
         };
-        let (first_cell, goal_a, unit_a) = make_world(EePoint { x: 19, y: 23 });
-        let (second_cell, goal_b, unit_b) = make_world(EePoint { x: 61, y: 67 });
+        let (first_cell, goal_a, unit_a) = make_world(TilePoint { x: 19, y: 23 });
+        let (second_cell, goal_b, unit_b) = make_world(TilePoint { x: 61, y: 67 });
         assert_eq!(goal_a, goal_b);
         let first: &dyn crate::world::game_hooks::GameWorld = &first_cell;
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
