@@ -6,11 +6,12 @@
 use super::civ_file_calls::CivFileContext;
 use ee_sim::units::player_civ::EeGameCivFields;
 
-impl CivFileContext {
+impl CivFileContext<'_> {
     /// Each file operation resolves its player again. A context can outlive
     /// a player removed by an earlier upgrade callback.
     fn edit_civ<R: Default>(&self, edit: impl FnOnce(&mut EeGameCivFields) -> R) -> R {
-        ee_sim::units::player_objects::with_player_civ_mut(self.player as u64, |_, civ| edit(civ)).unwrap_or_default()
+        ee_sim::units::player_objects::with_player_civ_mut(self.owner, self.player as u64, |_, civ| edit(civ))
+            .unwrap_or_default()
     }
 }
 
@@ -46,18 +47,19 @@ pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
 }
 
 pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
-    crate::civilization::price(ctx.player as u64, upgrade).1
+    crate::civilization::price(ctx.owner, ctx.player as u64, upgrade).1
 }
 
 pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
-    crate::civilization::buy_for_player(ctx.player as u64, upgrade);
+    crate::civilization::buy_for_player(ctx.owner, ctx.player as u64, upgrade);
 }
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
 pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead) -> bool {
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
     let Some(id) = rec.o.mPicked else { return false };
-    super::hud_views::unit_owner(crate::gamecpp::records::UnitKey::Id(id), |world, _, owner| {
+    super::hud_views::unit_owner_in(owner, crate::gamecpp::records::UnitKey::Id(id), |world, _, owner| {
         let me = ee_sim::world::WorldView::from_world(world)
             .and_then(|view| view.current_player())
             .map_or(0, |player| player.id() as usize);

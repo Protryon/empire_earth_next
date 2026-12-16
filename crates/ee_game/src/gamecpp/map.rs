@@ -12,7 +12,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
@@ -21,7 +21,6 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use crate::app::world_capture::ee_app_capture_map_checksum;
-use ee_sim::terrain::ground::SlopeAxis;
 
 use super::db_media;
 use super::{fwrite_bytes, P};
@@ -82,7 +81,15 @@ pub(crate) fn editor_tile_at<T>(x: i32, y: i32, apply: impl FnOnce(&mut ee_sim::
 }
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
-pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_tiles: bool) {
+pub(crate) fn rts_create(
+    owner: &crate::sim_world::WorldCell,
+    m: P,
+    width: i32,
+    height: i32,
+    players: u32,
+    create_tiles: bool,
+) {
+    release_tile_holders(owner, m);
     crate::rts::map::create(map_mut(m), width, height, players, create_tiles);
 }
 
@@ -172,10 +179,17 @@ pub(crate) fn tile_doppelgangers(t: P) -> Vec<ee_sim::ids::DoppelgangerId> {
     tile_ref(t).doppelgangers().to_vec()
 }
 
-/// Clears every tile's unit list and drops the tile buffer on `Map`.
-#[cfg(not(test))]
-pub(crate) fn map_delete_tiles(m: P) {
-    map_mut(m).clear_tiles();
+/// Detach one tile list before each sequence of callbacks. A final release
+/// can destroy a unit and re-enter the map, so no tile borrow survives it.
+fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P) {
+    for i in 0..map_mut(m).tile_array_len() {
+        let Some(tile) = map_mut(m).tile_by_array_index_mut(i) else { break };
+        for unit in tile.take_units() {
+            if unit != 0 {
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+            }
+        }
+    }
 }
 
 /// `UMCeilUnsigned`: rounded to nearest, then up when below the value.
@@ -210,8 +224,7 @@ fn texture_set_id(m: P, x: u32, y: u32) -> u32 {
 }
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
-pub(crate) fn terrain_mesh(m: P, id: i64, load: bool) {
-    let render = super::rast::render_terrain_of_mut(m);
+fn terrain_mesh(render: &mut TerrainRender, id: i64, load: bool) {
     super::db_media::ee_gamecpp_db_terrain_mesh(db_media::terrain_get(id as i32) as *mut c_void, render, load);
 }
 
@@ -241,23 +254,24 @@ fn dims(m: P) -> EeAppMapDims {
 }
 
 /// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
-pub fn map_destroy(m: P) {
+pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P) {
     if world_map() == m {
         crate::rts::frame::clear_dynamic_meshes();
     }
     free_unit_regions(m);
     free_effect_regions(m);
-    #[cfg(not(test))]
-    map_delete_tiles(m);
-    let water = super::rast::render_terrain_of(m).global_water_set().0;
-    terrain_mesh(m, water as i64, false);
+    release_tile_holders(owner, m);
+    map_mut(m).clear_tiles();
+    let mut render = owner.terrain_views.take(m);
+    let water = render.global_water_set().0;
+    terrain_mesh(&mut render, water as i64, false);
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
     for x in 0..n {
         for y in 0..n {
             if super::rast::terrain_of(m).is_valid_tile(x, y)
                 && db_media::terrain_get(texture_set_id(m, x, y) as i32) != 0
             {
-                terrain_mesh(m, texture_set_id(m, x, y) as i64, false);
+                terrain_mesh(&mut render, texture_set_id(m, x, y) as i64, false);
             }
         }
     }
@@ -275,10 +289,10 @@ pub fn map_tile_count(m: P) -> u32 {
 
 /// EEMap::CreateMap's body (after its capture scope): the base map, fresh region tables, every tile on the base
 /// terrain (ee_app map.rs).
-pub fn map_create_map(m: P, width: i32, height: i32, players: u32) {
-    rts_create(m, width, height, players, true);
+pub fn map_create_map(owner: &crate::sim_world::WorldCell, m: P, width: i32, height: i32, players: u32) {
+    rts_create(owner, m, width, height, players, true);
     make_regions(m);
-    ee_gamecpp_map_edit(m as *mut c_void, 1, 0, 0, 0, 0, 0, 0);
+    ee_gamecpp_map_edit(owner, m, 1, [0; 6]);
 }
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
@@ -324,42 +338,34 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     super::map::map_tile(m, tx as i64, ty as i64) as *mut c_void
 }
 
-fn slope(m: P, t: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = ee_sim::terrain::ground::slope(super::rast::terrain_of(m), t, axis);
-    ee_sim::terrain::ground::capture_slope(axis, t, result);
-    result
-}
-
-/// EEMap::GetTerrainPitch: from the ground heights 0.65 ahead of and behind the location.
-pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
-    // SAFETY: the caller's transformation
-    let t = super::records::at_head_mut(t as usize, 0);
-    slope(map as P, t, SlopeAxis::Pitch)
-}
-
-/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
-/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
-/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
-pub fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_void) {
-    // kSightFogSeen, kSightExploreUnseen, kSightPrepareSave (ee/EESightCapture.h; EEMap.cpp checks them)
+/// Prepare the same published map used for visibility, then remove players
+/// from the doppelganger manager in slot order within the original capture.
+pub fn prepare_save() {
     use ee_sim::app::sight_capture::Sight;
-    const KINDS: [Sight; 3] = [Sight::FogSeen, Sight::ExploreUnseen, Sight::PrepareSave];
-    ee_sim::app::sight_capture::whole(KINDS[pass as usize], player as u64, || {
-        ee_sim::units::tile_sight_host::map_sight(KINDS[pass as usize], player as u64);
-        if pass == 2 {
-            for i in 1..rts(map as P).mU19561C as usize {
-                let player = crate::gamecpp::records::g_player(i);
-                ee_sim::units::dm_body::unregister_player(
-                    &mut ee_sim::units::dm_body::game::Game::default(),
-                    player as u64,
-                );
-            }
-        }
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let world = scope.view().expect("save world");
+        ee_sim::app::sight_capture::whole(
+            scope.token(),
+            ee_sim::app::sight_capture::map_recording(Some(world)).as_deref(),
+            Sight::PrepareSave,
+            0,
+            || {
+                let owner = scope.owner.expect("published save world");
+                ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token());
+                for i in 1..world.map().expect("save map").player_count() as usize {
+                    let player = world.player(i).map_or(0, |p| p.handle());
+                    ee_sim::units::dm_body::unregister_player(
+                        &mut ee_sim::units::dm_body::game::Game::for_owner(owner),
+                        player,
+                    );
+                }
+            },
+        );
     });
 }
 
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
-pub(super) fn map_initialize(map: &mut ee_sim::world::Map) {
+pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     map.fields.mU195650 = 0;
     // The original seeded the map's unused random generator with TMGetTime().
     let _ = ee_base::time::ee_time_get();
@@ -367,25 +373,25 @@ pub(super) fn map_initialize(map: &mut ee_sim::world::Map) {
     map.set_effect_regions_handle(0);
     map.clear_tiles();
     map.fields.mChecksumCursor = 0;
-    map_register_terrain_sets(map);
+    map_register_terrain_sets(map, render);
     map.fields.mMapCharacteristics = 0;
-    let render: &mut TerrainRender = map.render.get_mut().expect("a map's terrain render state");
     let water = render.global_water_set().0;
     db_media::ee_gamecpp_db_terrain_mesh(db_media::terrain_get(water as i32) as *mut c_void, render, true);
 }
 
 /// EEMap::SetTileTerrain: a tile's texture set, the new terrain's textures loaded (the old one's unloaded first).
-fn map_set_tile_terrain(m: P, x: i32, y: i32, set: i32, unload: bool) {
+fn map_set_tile_terrain(owner: &crate::sim_world::WorldCell, m: P, x: i32, y: i32, set: i32, unload: bool) {
+    let mut render = owner.terrain_views.write(m);
     if unload {
-        terrain_mesh(m, texture_set_id(m, x as u32, y as u32) as i64, false);
+        terrain_mesh(&mut render, texture_set_id(m, x as u32, y as u32) as i64, false);
     }
-    terrain_mesh(m, set as i64, true);
+    terrain_mesh(&mut render, set as i64, true);
     let id = db_media::terrain_texture_set_id(db_media::terrain_get(set)) as u32;
     super::rast::terrain_of_mut(m).set_texture_set(x as u32, y as u32, id as u8);
 }
 
 /// EEMap::LoadTile: the next tile from the saved game (saves up to 0.46 also carry its terrain).
-pub fn map_load_tile(m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P {
+pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P {
     let next = fields(m).mNextTile;
     let tile = map_tile_at(m, next as i64);
     fields(m).mNextTile = next.wrapping_add(1);
@@ -399,9 +405,9 @@ pub fn map_load_tile(m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P
         let t_ptr = db_media::terrain_get(terrain);
         if t_ptr != 0 {
             let set = db_media::terrain_texture_set_id(t_ptr);
-            map_set_tile_terrain(m, x, y, set, true);
+            map_set_tile_terrain(owner, m, x, y, set, true);
         } else {
-            map_set_tile_terrain(m, x, y, fields(m).mU195650 as i32, true);
+            map_set_tile_terrain(owner, m, x, y, fields(m).mU195650 as i32, true);
         }
     }
     super::tile::tile_load(tile, major, minor, file, rts(m).mU19561C);
@@ -409,7 +415,7 @@ pub fn map_load_tile(m: P, major: u32, minor: u32, file: P, x: i32, y: i32) -> P
 }
 
 /// EEMap::DumpOutOfSynch: every tile's state to the out-of-sync dump file.
-pub fn map_dump(m: P, file: P) {
+pub fn map_dump(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P, file: P) {
     fwrite_bytes(
         file,
         b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
@@ -423,7 +429,7 @@ pub fn map_dump(m: P, file: P) {
             }
             let title = format!("Tile X({}), Y({})\n", x, y);
             fwrite_bytes(file, title.as_bytes());
-            super::tile::tile_dump(tile, file, rts(m).mU19561C as u32);
+            super::tile::tile_dump(owner, tile, file, rts(m).mU19561C as u32);
             fwrite_bytes(file, b"\n");
         }
     }
@@ -431,12 +437,11 @@ pub fn map_dump(m: P, file: P) {
 
 /// EEMap::RegisterTerrainSets: every terrain's texture set and every terrain type's colour set registered with the
 /// terrain mesh, then the water state and the colour table.
-fn map_register_terrain_sets(map: &mut ee_sim::world::Map) {
+fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     let mut colors: Vec<[f32; 3]> = Vec::new();
     let mut set: Vec<u32> = Vec::new();
     let mut water_set = TextureSetId(0);
     let terrains = db_media::terrains_len();
-    let render: &mut TerrainRender = map.render.get_mut().expect("a map's terrain render state");
     for i in 0..terrains {
         let terrain = db_media::terrain_get(i as i32);
         let textures = (terrain != 0).then(|| {
@@ -478,24 +483,26 @@ fn map_register_terrain_sets(map: &mut ee_sim::world::Map) {
         }
     }
     let water = db_media::terrain_get(water_set.0 as i32);
-    let color_type = crate::gamecpp::records::terrain(water).mColorType;
-    let color_set = terrain_type_color_set(color_type);
-    let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
-    let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
-    render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
+    if water != 0 {
+        let color_type = crate::gamecpp::records::terrain(water).mColorType;
+        let color_set = terrain_type_color_set(color_type);
+        let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
+        let level = -(map.rts.mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
+        render.set_global_water_state(&mut map.terrain, water_set, color_set as u32, period as u32, level);
+    }
     render.set_color_table(&colors);
 }
 
 // ---- the save's compound operations (EEMapSaveOperation)
 
 /// TILE_SAVE: the tile at (x, y), if any, saved.
-pub fn map_save_tile(m: P, file: P, x: i32, y: i32) -> i32 {
+pub(super) fn map_save_tile(owner: &crate::sim_world::WorldCell, m: P, file: P, x: i32, y: i32) -> i32 {
     let size = rts(m).mSize;
     let tile = map_rts_tile(m, size.wrapping_mul(y).wrapping_add(x) as i64);
     if tile == 0 {
         return 0;
     }
-    super::tile::tile_save(tile, file, rts(m).mU19561C) as i32
+    super::tile::tile_save(owner, tile, file, rts(m).mU19561C) as i32
 }
 
 /// Resolve the saved terrain or select the configured default.
@@ -529,17 +536,17 @@ pub fn map_set_terrain_type(m: P, x: i32, y: i32, kind: i32) -> i32 {
 }
 
 /// SET_DEFAULT: the tile on the default terrain (its texture set, then its type).
-pub fn map_save_set_default(m: P, default: usize, x: i32, y: i32) -> i32 {
+pub fn map_save_set_default(owner: &crate::sim_world::WorldCell, m: P, default: usize, x: i32, y: i32) -> i32 {
     let set = db_media::terrain_texture_set_id(default);
-    map_set_tile_terrain(m, x, y, set, false);
+    map_set_tile_terrain(owner, m, x, y, set, false);
     map_set_terrain_type(m, x, y, (crate::gamecpp::records::terrain(default).mTerrainType as i64) as i32)
 }
 
 /// FINISH: fresh region tables, the cliffs over the whole map.
-pub fn map_save_finish(m: P) -> i32 {
+pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: P) -> i32 {
     make_regions(m);
     let size = rts(m).mSize as i64;
-    super::map_more::ee_gamecpp_mx_update_cliffs(m as *mut c_void, 0, size as i32, 0, size as i32);
+    super::map_more::ee_gamecpp_mx_update_cliffs(owner, m as *mut c_void, 0, size as i32, 0, size as i32);
     0
 }
 
@@ -548,21 +555,32 @@ pub fn map_save_finish(m: P) -> i32 {
 fn terrain_type_color_set(color_type: i32) -> i64 {
     let t =
         ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::TerrainTypes, color_type as u32 as usize) as P;
-    super::records::terrain_type(t).mColorSetID as i64
+    if t == 0 {
+        0
+    } else {
+        super::records::terrain_type(t).mColorSetID as i64
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Operation<'a> {
+    Edit(&'a crate::sim_world::WorldCell),
+    Checksum(&'a dyn ee_sim::world::game_hooks::GameWorld),
 }
 
 /// Direct Rust [`MapHost`] implementation for `EEMap`.
-struct MapIoHost {
+struct MapIoHost<'a> {
+    operation: Operation<'a>,
     map: P,
 }
-impl MapIoHost {
+impl MapIoHost<'_> {
     /// The map's terrain.
     fn field<'a>(&self) -> &'a mut TerrainField {
         super::rast::terrain_of_mut(self.map)
     }
 }
 
-impl MapHost for MapIoHost {
+impl MapHost for MapIoHost<'_> {
     fn tile(&mut self, x: i32, y: i32) -> bool {
         super::map::map_tile(self.map, x as i64, y as i64) != 0
     }
@@ -573,10 +591,14 @@ impl MapHost for MapIoHost {
         map_set_terrain_type(self.map, x, y, terrain_type);
     }
     fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
-        map_set_tile_terrain(self.map, x, y, texture_set, unload);
+        let Operation::Edit(owner) = self.operation else { unreachable!("checksums never edit terrain") };
+        map_set_tile_terrain(owner, self.map, x, y, texture_set, unload);
     }
     fn terrain(&mut self, id: i32) -> Terrain {
         let t = db_media::terrain_get(id);
+        if t == 0 {
+            return Terrain { texture_set: 0, terrain_type: 0, color_type: 0 };
+        }
         Terrain {
             texture_set: db_media::terrain_texture_set_id(t),
             terrain_type: (crate::gamecpp::records::terrain(t).mTerrainType as i64) as i32,
@@ -592,7 +614,8 @@ impl MapHost for MapIoHost {
     }
     fn tile_checksum(&mut self, x: i32, y: i32) -> i32 {
         let tile = super::map::map_tile(self.map, x as i64, y as i64);
-        super::tile::tile_checksum(tile, rts(self.map).mU19561C as u32)
+        let Operation::Checksum(owner) = self.operation else { unreachable!("terrain edits never checksum tiles") };
+        super::tile::tile_checksum(owner, tile, rts(self.map).mU19561C as u32)
     }
     fn z(&mut self, x: u32, y: u32) -> f32 {
         self.field().z(x, y)
@@ -622,11 +645,9 @@ impl MapHost for MapIoHost {
 
 /// One of the map's edits (0 the water, 1 the base terrain's fill, 2 the cliffs, 3 the flat cliffs, 4 a tile's
 /// paint, 5 a rectangle's, 6 cliff color sets).
-#[allow(clippy::too_many_arguments)]
-pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) {
-    let m = map as P;
+pub fn ee_gamecpp_map_edit(owner: &crate::sim_world::WorldCell, m: P, what: u32, [a, b, c, d, e, f]: [i32; 6]) {
     let dm = dims(m);
-    let mut host = MapIoHost { map: m };
+    let mut host = MapIoHost { operation: Operation::Edit(owner), map: m };
     match what {
         0 => app_map::update_water(&mut host, &dm, a, b),
         1 => app_map::fill_base_terrain(&mut host, &dm),
@@ -639,14 +660,18 @@ pub fn ee_gamecpp_map_edit(map: *mut c_void, what: u32, a: i32, b: i32, c: i32, 
 }
 
 /// EEMap::ComputeChecksum: the next 64 x 64 window's tile and corner-height checksums, the window advanced (MAPK).
-pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
+pub fn ee_gamecpp_map_checksum(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    recording: &ee_sim::app::capture::Recording,
+    map: *mut c_void,
+) -> i32 {
     let m = map as P;
     let before = fields(m).mChecksumCursor;
     let dm = dims(m);
-    let mut host = MapIoHost { map: m };
+    let mut host = MapIoHost { operation: Operation::Checksum(owner), map: m };
     // SAFETY: the map's record (read and written by the checksum in place)
     let sum = app_map::compute_checksum(&mut host, &dm, &mut fields(m).mChecksumCursor);
-    ee_app_capture_map_checksum(before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
+    ee_app_capture_map_checksum(recording, before, sum, fields(m).mChecksumCursor); // MAPK (TEST ONLY)
     sum
 }
 

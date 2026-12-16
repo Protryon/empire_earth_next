@@ -142,11 +142,11 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     p.group_movement = Some(true);
     p.i[2] = 1;
     p.i[3] = 0x1ff;
-    let (_, _, deferred) = prepare(p.clone(), false);
+    let (_, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
     assert_eq!(deferred.as_ref(), Some(&p));
-    let (seed, arg, deferred) = prepare(p, true);
+    world.goals_mut().enable_fixture_orders();
+    let (id, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
     assert!(deferred.is_none());
-    let id = seed.insert_in(&mut world, arg, true).unwrap();
     let goal = world.goals().get_raw(id).unwrap();
     assert!(goal.b1c);
     let crate::world::GoalKind::Location(l) = &goal.state else { panic!() };

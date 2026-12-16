@@ -1,7 +1,9 @@
 //! Live scenario text transport. Each import owns its line and error buffers.
 
+#[cfg(test)]
+use super::store;
 use super::text::*;
-use super::{lists::Element, store, world_views};
+use super::{lists::Element, world_views};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::wide_text::WideText;
 use ee_base::fs::spec::EeFsSpec;
@@ -43,38 +45,48 @@ fn error_message<F: FormatError>(kind: u32, id: i32, line: &[u8], name: &[u8]) -
     message
 }
 
-fn element_text<R: Default>(slot: u32, element: Element, access: impl FnOnce(&mut WideText) -> R) -> R {
+fn element_text<R: Default>(
+    scene: world_views::ScenarioContext<'_>,
+    slot: u32,
+    element: Element,
+    access: impl FnOnce(&mut WideText) -> R,
+) -> R {
     let id = ScenarioElementId::from_raw(element as usize as u64).expect("live text element");
-    if slot == EE_SCENARIO_TEXT_CHAT {
-        store::with_condition_mut(id, |c| access(&mut c.mChatText)).unwrap_or_default()
-    } else {
-        store::with_effect_mut(id, |e| {
-            access(match slot {
-                EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
-                EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
-                _ => &mut e.mDescription,
-            })
+    scene
+        .owner()
+        .update(|w| {
+            let elem = w.scenario_mut().element_mut(id)?;
+            if slot == EE_SCENARIO_TEXT_CHAT {
+                elem.as_condition_mut().map(|c| access(&mut c.mChatText))
+            } else {
+                elem.as_effect_mut().map(|e| {
+                    access(match slot {
+                        EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
+                        EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
+                        _ => &mut e.mDescription,
+                    })
+                })
+            }
         })
         .unwrap_or_default()
-    }
 }
 
 impl<F: FormatError> Text for Document<'_, F> {
     fn text(&mut self, slot: u32, element: Element) -> Vec<u8> {
-        element_text(slot, element, |s| s.bytes_vec())
+        element_text(self.scene, slot, element, |s| s.bytes_vec())
     }
     fn set_text(&mut self, slot: u32, element: Element, text: &[u8]) {
-        element_text(slot, element, |s| s.assign_bytes(before_nul(text)));
+        element_text(self.scene, slot, element, |s| s.assign_bytes(before_nul(text)));
     }
     fn players(&mut self) -> u32 {
         self.scene.players() as u32
     }
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
-        self.scene.player(player as usize).map(crate::units::player_objects::player_name)
+        self.scene.player(player as usize).map(|p| crate::units::player_objects::player_name(self.scene.owner(), p))
     }
     fn set_player_name(&mut self, player: u32, name: &[u8]) {
         if let Some(handle) = self.scene.player(player as usize) {
-            crate::units::player_objects::set_player_name(handle, before_nul(name));
+            crate::units::player_objects::set_player_name(self.scene.owner(), handle, before_nul(name));
         }
     }
     fn write(&mut self, text: &[u8]) -> bool {
@@ -106,19 +118,37 @@ impl<F: FormatError> Text for Document<'_, F> {
         Some(line)
     }
     fn clear_errors(&mut self) {
-        store::with_manager_mut(self.manager, |mgr| mgr.data.mImportErrors.clear());
+        let manager = self.manager;
+        self.scene.owner().update(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.data.mImportErrors.clear();
+            }
+        });
     }
     fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
         let message = error_message::<F>(kind, id, line, name);
-        store::with_manager_mut(self.manager, |mgr| mgr.data.mImportErrors.push(&message));
+        let manager = self.manager;
+        self.scene.owner().update(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.data.mImportErrors.push(&message);
+            }
+        });
     }
     fn media(&mut self, slot: u32) -> Vec<u8> {
-        store::with_manager_mut(self.manager, |mgr| mgr.media_strings.section(slot as usize).bytes_vec())
+        let manager = self.manager;
+        self.scene
+            .owner()
+            .update(|w| {
+                w.scenario_mut().manager_mut(manager).map(|mgr| mgr.media_strings.section(slot as usize).bytes_vec())
+            })
             .unwrap_or_default()
     }
     fn set_media(&mut self, slot: u32, text: &[u8]) {
-        store::with_manager_mut(self.manager, |mgr| {
-            mgr.media_strings.section(slot as usize).assign_bytes(before_nul(text))
+        let manager = self.manager;
+        self.scene.owner().update(|w| {
+            if let Some(mgr) = w.scenario_mut().manager_mut(manager) {
+                mgr.media_strings.section(slot as usize).assign_bytes(before_nul(text));
+            }
         });
     }
 }
@@ -144,6 +174,7 @@ mod tests {
     }
     #[test]
     fn the_text_stream_keeps_fgets_boundaries_and_embedded_nul_rules() {
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
         use ee_base::fs::{spec::TempSpec, status};
         let dir = std::env::temp_dir();
         let filename = format!("scenario-text-{}.txt", std::process::id());
@@ -153,10 +184,10 @@ mod tests {
         file.0.volume.assign_bytes(&game.as_bytes()[..2]);
         file.0.directory.assign_bytes(&game.as_bytes()[2..]);
         file.0.file.assign_bytes(filename.as_bytes());
-        let manager = store::new_manager();
+        let manager = store::new_manager(owner);
         assert_eq!(file.0.fopen(c"wb"), status::OK);
         let mut doc = Document::<Format> {
-            scene: Default::default(),
+            scene: world_views::fixture_scene(None),
             file: &mut file.0,
             manager,
             eof: false,
@@ -175,18 +206,19 @@ mod tests {
         assert_eq!(doc.read_line().unwrap(), b"last");
         assert!(doc.eof());
         assert_eq!(doc.file.close(), status::OK);
-        store::remove_manager(manager);
+        store::remove_manager(owner, manager);
         std::fs::remove_file(dir.join(filename)).unwrap();
     }
 
     #[test]
     fn text_transfer_uses_its_own_published_player_slots() {
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
         let mut file = ee_base::fs::spec::TempSpec::new();
-        let manager = store::new_manager();
+        let manager = store::new_manager(owner);
         let mut world = crate::world::view_tests::FakeWorld::default();
         world.rts.mNumPlayers = 4;
         let mut doc = Document::<Format> {
-            scene: crate::world::WorldView::fixture(&world).into(),
+            scene: world_views::fixture_scene(Some(crate::world::WorldView::fixture(&world))),
             file: &mut file.0,
             manager,
             eof: false,
@@ -195,9 +227,9 @@ mod tests {
         assert_eq!(doc.players(), 4);
         doc.set_player_name(1, b"missing");
         assert_eq!(doc.player_name(1), None);
-        doc.scene = Default::default();
+        doc.scene = world_views::fixture_scene(None);
         assert_eq!(doc.players(), 0);
-        store::remove_manager(manager);
+        store::remove_manager(owner, manager);
     }
 
     #[test]

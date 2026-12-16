@@ -190,7 +190,6 @@ ee_globals! {
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
     ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
-    ptr gPhysicsSteppingUnit = "?gPhysicsSteppingUnit@@3PEAVEEComplexUnit@@EA";
     ptr gEETestFixtureConfigure = "?gEETestFixtureConfigure@@3P6AXXZEA";
     ptr gEERenderCaptureFill = "?gEERenderCaptureFill@@3P6AXAEBUEERenderFrameInfo@@IM@ZEA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
@@ -309,8 +308,9 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 44);
+        assert_eq!(NAMES.len(), 43);
         for retired in [
+            "gPhysicsSteppingUnit",
             "gCollisionPeriod",
             "gGhostUnitsChanged",
             "gSightUpdatesEnabled",

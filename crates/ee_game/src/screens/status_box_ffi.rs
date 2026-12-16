@@ -42,7 +42,7 @@ impl BoxHost for Host<'_> {
                         self.write(a, BoxWrite::Reset);
                     }
                     let unit = if clear { 0 } else { crate::screens::uit_direct::status_box_unit(self.call) as usize };
-                    let portrait = crate::screens::portrait_ffi::hud_portrait(unit);
+                    let portrait = crate::screens::portrait_ffi::hud_portrait(self.call.owner, unit);
                     self.model(|m| m.portrait = portrait);
                     return 0;
                 }

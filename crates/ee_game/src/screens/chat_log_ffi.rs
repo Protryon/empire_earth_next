@@ -78,99 +78,128 @@ pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i
     }
 }
 
-pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], time: u32, kind: u32) {
-    crate::sim_world::shared().ui.post_chat(ChatMessage { colour, name, text, time, kind });
+pub(crate) enum ChatDuration {
+    Fixed(u32),
+    DisplayTimes(u32),
 }
 
-pub(crate) fn ee_screens_chat_entry_blank() -> usize {
-    crate::sim_world::shared().ui.pending_chat().insert(ChatLogEntry { colour: [1.0; 3], ..Default::default() })
-}
-
-pub(crate) fn ee_screens_chat_entry_set_text(id: usize, text: Vec<u8>) {
-    if let Some(line) = crate::sim_world::shared().ui.pending_chat().get_mut(id) {
-        line.text = text;
+pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDuration, kind: u32) {
+    if let Some(owner) = super::ui_objects::ui() {
+        // Resolve the display interval against the same session that receives the line.
+        let time = match duration {
+            ChatDuration::Fixed(time) => time,
+            ChatDuration::DisplayTimes(factor) => {
+                ee_sim::world::ui_posts::chat_time(&owner.session.data()).wrapping_mul(factor)
+            }
+        };
+        owner.session.ui.post_chat(ChatMessage { colour, name, text, time, kind });
     }
 }
 
-pub(crate) fn ee_screens_chat_entry_set_kind(id: usize, kind: u32) {
-    if let Some(line) = crate::sim_world::shared().ui.pending_chat().get_mut(id) {
-        line.kind = kind;
-    }
+pub(super) fn add(line: ChatLogEntry) {
+    CHAT_LOG.lock().unwrap().add(line);
 }
 
-pub(crate) fn ee_screens_chat_entry_kind(id: usize) -> i64 {
-    crate::sim_world::shared().ui.pending_chat().get(id).map_or(0, |line| i64::from(line.kind))
+fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
+    ChatLogEntry { colour: [1.0; 3], text, kind: 1, ..Default::default() }
 }
 
-pub(crate) fn entry(id: usize) -> Option<ChatLogEntry> {
-    crate::sim_world::shared().ui.pending_chat().get(id).cloned()
+/// Dialogs are already on the UI thread. They never enter the network chat queue.
+pub(crate) fn log_dialog(dialog: usize) {
+    let text = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
+        .and_then(|id| ee_sim::scenario::store::with_message(crate::sim_world::cell(), id, |msg| msg.mText.bytes_vec()))
+        .unwrap_or_default();
+    add(dialog_line(text));
 }
-
-pub(crate) fn ee_screens_chat_entry_log(id: usize) {
-    if let Some(line) = entry(id) {
-        CHAT_LOG.lock().unwrap().add(line);
-    }
-}
-
-pub(crate) fn ee_screens_chat_entry_free(id: usize) {
-    crate::sim_world::shared().ui.pending_chat().remove(id);
-}
-
-pub(crate) use ee_screens_chat_entry_free as ee_screens_chat_entry_delete;
-pub(crate) use ee_screens_chat_entry_log as ee_screens_chat_entry_add;
 
 #[cfg(test)]
 mod entry_tests {
     use super::*;
+    use crate::screens::ui_thread::{
+        handle_message, UiHost, EE_SCREENS_UI_OP_HAS_MANAGER, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_MAIN_FORM,
+        EE_SCREENS_UI_OP_UNLOCK,
+    };
+
+    #[derive(Default)]
+    struct Dispatch {
+        hud: bool,
+        locked: bool,
+        entry: Option<ChatLogEntry>,
+        shown: Vec<ChatLogEntry>,
+        log: ChatLog,
+    }
+
+    impl UiHost for Dispatch {
+        fn op(&mut self, op: u32, _: i64, _: i64, _: i64) -> i64 {
+            match op {
+                EE_SCREENS_UI_OP_HAS_MANAGER | EE_SCREENS_UI_OP_MAIN_FORM => return self.hud as i64,
+                EE_SCREENS_UI_OP_LOCK => {
+                    assert!(!self.locked);
+                    self.locked = true;
+                }
+                EE_SCREENS_UI_OP_UNLOCK => {
+                    assert!(self.locked);
+                    self.locked = false;
+                }
+                _ => panic!("unexpected op {op}"),
+            }
+            0
+        }
+        fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
+            assert_eq!(key, 3);
+            assert!(!self.locked);
+            self.entry.take()
+        }
+        fn show_chat(&mut self, line: &ChatLogEntry) {
+            assert!(self.locked);
+            self.shown.push(line.clone());
+        }
+        fn log_chat(&mut self, line: ChatLogEntry) {
+            assert!(!self.locked);
+            self.log.add(line)
+        }
+    }
 
     #[test]
-    fn a_posted_entry_logs_its_fields_and_frees() {
-        let shared = crate::sim_world::shared();
-        let id = std::thread::spawn(move || {
-            shared.ui.pending_chat().insert(
-                ChatMessage { colour: [0.5, 0.25, 1.0], name: b"Ann\0ignored", text: b"hello", time: 7, kind: 3 }
-                    .into(),
-            )
-        })
-        .join()
-        .unwrap();
-        assert_eq!(ee_screens_chat_entry_kind(id), 3);
-        ee_screens_chat_entry_set_kind(id, 1);
-        ee_screens_chat_entry_set_text(id, b"bye".to_vec());
-        ee_screens_chat_entry_add(id);
-        ee_screens_chat_entry_delete(id);
-        assert!(entry(id).is_none());
-        let mut log = CHAT_LOG.lock().unwrap();
-        let last = log.entries.pop_back().unwrap();
-        assert_eq!(last.colour, [0.5, 0.25, 1.0]);
-        assert_eq!(
-            (last.name.as_slice(), last.text.as_slice(), last.kind, last.time),
-            (&b"Ann"[..], &b"bye"[..], 1, 7)
-        );
+    fn one_delivery_shows_under_the_ui_lock_then_logs_once_unless_transient() {
+        for kind in [0, 1, 2, 3] {
+            let entry = std::thread::spawn(move || {
+                ChatLogEntry::from(ChatMessage {
+                    colour: [0.5, 0.25, 1.],
+                    name: b"Ann\0ignored",
+                    text: b"hello",
+                    time: 7,
+                    kind,
+                })
+            })
+            .join()
+            .unwrap();
+            assert_eq!(entry.name, b"Ann");
+            let mut host = Dispatch { hud: true, entry: Some(entry.clone()), ..Default::default() };
+            handle_message(&mut host, 0x418, 3, 0);
+            handle_message(&mut host, 0x418, 3, 0);
+            assert_eq!(host.shown, std::slice::from_ref(&entry));
+            assert_eq!(host.log.entries.len(), usize::from(kind != 2));
+            assert_eq!(host.log.entries.front(), (kind != 2).then_some(&entry));
+            assert!(!host.locked);
+        }
     }
 
     #[test]
     fn a_chat_message_arriving_after_the_hud_closed_releases_its_entry() {
-        use crate::screens::ui_thread::{handle_message, UiHost, EE_SCREENS_UI_OP_HAS_MANAGER};
-        struct NoHud;
-        impl UiHost for NoHud {
-            fn op(&mut self, op: u32, _: i64, _: i64, _: i64) -> i64 {
-                assert_eq!(op, EE_SCREENS_UI_OP_HAS_MANAGER);
-                0
-            }
-            fn discard_chat(&mut self, id: usize) {
-                ee_screens_chat_entry_free(id);
-            }
-        }
-        let id = ee_screens_chat_entry_blank();
-        handle_message(&mut NoHud, 0x418, id as i64, 0);
-        assert!(entry(id).is_none());
+        let mut host = Dispatch { entry: Some(ChatLogEntry::default()), ..Default::default() };
+        handle_message(&mut host, 0x418, 3, 0);
+        assert!(host.entry.is_none());
+        assert!(host.shown.is_empty() && host.log.entries.is_empty());
     }
 
     #[test]
-    fn a_blank_entry_is_white_and_empty() {
-        let id = ee_screens_chat_entry_blank();
-        assert_eq!(entry(id), Some(ChatLogEntry { colour: [1.0; 3], ..Default::default() }));
-        ee_screens_chat_entry_free(id);
+    fn dialogue_is_a_white_game_line_even_when_its_text_is_missing() {
+        for text in [Vec::new(), b"hello".to_vec()] {
+            assert_eq!(
+                dialog_line(text.clone()),
+                ChatLogEntry { colour: [1.; 3], kind: 1, text, ..Default::default() }
+            );
+        }
     }
 }

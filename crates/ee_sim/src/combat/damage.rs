@@ -86,10 +86,9 @@ fn hit_sources(class: u64, launcher: u64, special: Option<u64>) -> (u64, u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn hit_class(class: u64, unit: u64) -> HitClass {
+pub(super) fn hit_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> HitClass {
     use crate::world::view::{ClassView, UnitView};
-    let dead_food_share = crate::tech::civ::rules().combat.dead_food_share;
-    crate::combat::world_views::read_world(|w| {
+    owner.inspect(|w| {
         let source = UnitView::from_world_handle(w, unit);
         let launcher = source
             .as_ref()
@@ -101,7 +100,7 @@ pub(super) fn hit_class(class: u64, unit: u64) -> HitClass {
         });
         let (hit, splash) = hit_sources(class, launcher, special.then(|| w.unit_classes().handle_at(777).unwrap_or(0)));
         let mut result = HitClass {
-            dead_food_share,
+            dead_food_share: w.data.rules.combat.dead_food_share,
             shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
             ..Default::default()
         };

@@ -3,12 +3,13 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
-use crate::gfx::effect_state::{set_random_seed, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
+use crate::gfx::effect_state::{EffectRandom, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
     media: i32,
@@ -20,6 +21,9 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
     fn base_queue(&mut self) -> i32 {
         self.calls.push("base".into());
         self.base
@@ -408,11 +412,31 @@ fn ripple_sits_at_water_level_while_its_tile_is_blocked() {
 }
 
 #[test]
+fn interleaved_fire_trails_draw_once_from_their_own_host() {
+    let mut a = Host::default();
+    let mut b = Host::default();
+    let mut reference = ee_base::random::URandom::new(1);
+    let mut x = LogRaster::default();
+    let mut create = |host: &mut Host| {
+        let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE_TRAIL);
+        run(EeGfxEffect3DOp::Create, &mut r, &facts(), host, &mut x);
+        r.sprite.rotation
+    };
+    for _ in 0..3 {
+        let first = create(&mut a);
+        assert_eq!(b.random.random_seed(), reference.seed);
+        reference.generate();
+        assert_eq!(a.random.random_seed(), reference.seed);
+        assert_eq!(create(&mut b), first);
+        assert_eq!(b.random.random_seed(), reference.seed);
+    }
+}
+
+#[test]
 fn fire_trail_drifts_rises_and_glows() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(1);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE_TRAIL);
     let mut h = Host { complex: true, ..Default::default() };
+    h.random.set_random_seed(1);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);

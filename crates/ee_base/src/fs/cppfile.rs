@@ -6,7 +6,7 @@
 use std::ffi::{c_void, CStr};
 
 use crate::fs::ffi::{mem_close_disk, mem_copy_disk, mem_fopen_disk};
-use crate::fs::file::{FsFile, FsWrite};
+use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef};
 use crate::fs::status;
 
@@ -378,6 +378,17 @@ impl CppFile {
 }
 
 impl FsFile for CppFile {
+    fn text_decoding(&self) -> TextDecoding {
+        #[cfg(test)]
+        if tests::with_mem(self.0, |_| ()).is_some() {
+            return TextDecoding::Auto;
+        }
+        match self.as_file() {
+            FsFileRef::Mem(file) => file.state().text_decoding(),
+            FsFileRef::Spec(_) => TextDecoding::Auto,
+        }
+    }
+
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         #[cfg(test)]
         if let Some(res) = tests::with_mem(self.0, |m| m.read_u32(value)) {

@@ -6,8 +6,7 @@
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
-use crate::units::rec::MapSource;
-use crate::world::{MapView, TileView, WorldView};
+use crate::world::{MapView, TileView, WorldRead, WorldView};
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::thread::{current, ThreadId};
@@ -147,8 +146,14 @@ pub(crate) struct Scope {
     args: [f32; 5],
 }
 
-pub fn whole(kind: Sight, player: u64, run: impl FnOnce()) {
-    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(run)
+/// Clone only the live writer. A sight operation can reenter map code.
+pub fn map_recording(view: Option<WorldView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
+    let display = view?.map()?.as_map().sight_display.as_ref()?;
+    display.recording.active().then(|| display.recording.clone())
+}
+
+pub fn whole(token: &WorldRead, owner: Option<&capture::Recording>, kind: Sight, player: u64, run: impl FnOnce()) {
+    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, run)
 }
 
 /// Captures refer to the active map only once the game publishes it.
@@ -168,22 +173,27 @@ impl Scope {
     pub(crate) fn circle(kind: Sight, player: u64, args: [f32; 5]) -> Self {
         Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
     }
-    pub(crate) fn run(self, run: impl FnOnce()) {
-        let Some(owner) = capture::active_recording() else { return run() };
+    pub(crate) fn run(self, token: &WorldRead, owner: Option<&capture::Recording>, run: impl FnOnce()) {
+        let Some(owner) = owner.filter(|r| r.active()) else { return run() };
         let outer = owner.sight.enter();
         run();
         let maps = matches!(self.kind, MapAdd | MapRemove);
-        if (outer.is_none() && !maps) || !crate::world::game_hooks::is_installed() {
+        if outer.is_none() && !maps {
             return;
         }
-        // The published map may be absent during loading. Resolve both the map
-        // and its tile under one owner, then release it before calling the writer.
-        let Some((map_record, sight)) = MapSource::Active(0).read(|world, map| {
-            let Some(map) = published_map(WorldView::from_world(world), map) else { return (None, None) };
+        // The game may have staged a newer map during the callbacks. Resolve
+        // the initiating publication against the same writer and active map,
+        // and release the arena before committing either record.
+        let Some(view) = token.view() else { return };
+        let Some((map_record, sight)) = token.inspect(|world| {
+            if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
+                return None;
+            }
+            let map = published_map(Some(view), world.map()?)?;
             let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
             let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
             let sight = outer.is_some().then(|| self.capture_sight(map, player));
-            (map_record, sight)
+            Some((map_record, sight))
         }) else {
             return;
         };
@@ -260,6 +270,21 @@ fn capture_map(map: MapView, player: u32, [x, y, _, _, radius]: [f32; 5], shared
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpublished_sight_still_runs_nested_updates_without_emitting_records() {
+        let mut updates = 0;
+        let data = capture::tests::recorded(|recording| {
+            let token = WorldRead::unpublished();
+            whole(&token, Some(recording), Snapshot, 0, || {
+                updates += 1;
+                Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), || updates += 1);
+            });
+            assert!(recording.sight.enter().is_some());
+        });
+        assert_eq!(updates, 2);
+        assert!(data.is_empty());
+    }
 
     #[test]
     fn sight_waits_for_publication_of_the_active_map() {

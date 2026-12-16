@@ -130,60 +130,78 @@ pub use game::*;
 mod game {
 
     use super::*;
-    use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::world_view::{unit_id_in, write_world};
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+    use crate::astar::world_view::unit_id_in;
     use crate::units::goals;
     use crate::units::waypoints as wp;
+    use crate::world::game_hooks::GameWorld;
+
+    /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`) in `world`.
+    fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> (i32, i32) {
+        let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
+        let l = crate::astar::objects::inspect_sub_in(world, h, |s, _| s.location).unwrap_or_default();
+        (l.x as i32, l.y as i32)
+    }
 
     /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`).
-    fn sub_location(id: i32) -> (i32, i32) {
-        let r = crate::astar::world_view::cm().expect("the continent manager");
-        let h = r.tables().tables[EeAStarCmTable::PathSubSectors as usize][id as u16 as usize];
-        let l = crate::astar::objects::with_sub(h, |s, _| s.location).unwrap_or_default();
-        (l.x as i32, l.y as i32)
+    fn sub_location(owner: &dyn GameWorld, id: i32) -> (i32, i32) {
+        owner.inspect(|world| {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world);
+            let r = manager.record().expect("the continent manager");
+            sub_location_in(world, r, id)
+        })
     }
 
     /// `EEPathManager::RequestUnitPaths(unit, request, path, from)`: the found graph path's sub sector ids `path` (the
     /// goal's first) given to the unit as location goals (before a pending attack, or replacing its goal), or to the
     /// request as tiles.
-    pub fn request_unit_paths(unit: u64, request: u64, path: &[i32], from: u64) {
+    pub fn request_unit_paths(owner: &dyn GameWorld, unit: u64, request: u64, path: &[i32], from: u64) {
         if unit != 0 {
-            let Some(UnitPath { attack, forced }) = write_world(|world| prepare_unit_path(world, unit)) else {
+            let Some(UnitPath { attack, forced }) = owner.update(|world| prepare_unit_path(world, unit)) else {
                 return;
             };
             if path.len() > 1 {
                 let mut set = false;
                 for &id in &path[..unit_goal_count(path.len())] {
-                    let tile = sub_location(id);
+                    let tile = sub_location(owner, id);
                     let g = wp::new_auto_waypoint(
+                        owner,
                         unit,
                         wp::WaypointSource::Individual { forced },
                         [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
                     );
                     if !attack {
-                        goals::ee_units_unit_set_goal(unit, g, true, 0);
+                        goals::unit_set_goal_in(owner, unit, goals::QueueEntry { index: 0, goal: g }, true);
                         set = true;
                     } else {
-                        goals::add_goal(unit, 0, 1, g);
-                        goals::refresh_both(unit);
+                        goals::add_goal_in(owner, unit, goals::QueueEntry { index: 0, goal: g }, 1);
+                        goals::refresh_both_for(owner, unit);
                     }
                 }
-                goals::refresh_both(unit);
+                goals::refresh_both_for(owner, unit);
                 if set {
-                    wp::prepare_to_move(unit);
+                    wp::prepare_to_move_in(owner, unit);
                 }
             }
         } else if request != 0 {
-            let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location(id)).collect();
-            let start = crate::astar::objects::with_sub(from, |s, _| (s.location.x as i32, s.location.y as i32));
+            let (locations, start) = owner.inspect(|world| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager");
+                let locations: Vec<(i32, i32)> = path.iter().map(|&id| sub_location_in(world, r, id)).collect();
+                let start = crate::astar::objects::inspect_sub_in(world, from, |s, _| {
+                    (s.location.x as i32, s.location.y as i32)
+                });
+                (locations, start)
+            });
             let (tiles, length) = request_path(&locations, start);
-            crate::astar::request::set_path(request, &tiles, length);
+            crate::astar::request::set_path(owner, request, &tiles, length);
         }
     }
 
     /// Count every request, including detached units and parts omitted from the history.
-    pub fn count_request(unit: u64) -> bool {
-        write_world(|w| {
+    pub fn count_request(owner: &dyn GameWorld, unit: u64) -> bool {
+        owner.update(|w| {
             let Some(id) = unit_id_in(w, unit) else {
                 return false;
             };
@@ -200,8 +218,8 @@ mod game {
         })
     }
 
-    pub fn path_done(unit: u64) {
-        write_world(|w| {
+    pub fn path_done(owner: &dyn GameWorld, unit: u64) {
+        owner.update(|w| {
             if let Some(u) = unit_id_in(w, unit).and_then(|id| w.units_mut().get_mut(id)) {
                 super::complete_path(u);
             }

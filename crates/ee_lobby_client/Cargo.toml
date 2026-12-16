@@ -1,0 +1,24 @@
+# ee_lobby_client: the game's side of the lobby service (docs/progress/lobby-protocol-plan.md P2, P5): an async
+# client on tokio and reqwest, the event stream, and the relay connection. No game crate: ee_net wraps it for the UI.
+[package]
+name = "ee_lobby_client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+ee_lobby_api = { path = "../ee_lobby_api" }
+reqwest = { workspace = true, features = ["json", "stream"] }
+tokio = { workspace = true }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.143"
+url = "2.5.9"
+
+[dev-dependencies]
+ee_lobby_server = { path = "../ee_lobby_server" }

@@ -28,18 +28,18 @@ impl Game {
 }
 
 /// Each call logged as the op it was on the screens' host.
-impl ChoiceCalls for Game {
+impl ChoiceCalls<Tables> for Game {
     fn string(&mut self, id: u32) -> Option<Vec<u8>> {
         Some(format!("S{id}").into_bytes())
     }
-    fn civilizations(&mut self) -> u32 {
+    fn civilizations(&mut self, _: &Tables) -> u32 {
         self.call(EE_SCREENS_GAME_PDCS_CIVS, 0);
         self.civs.len() as u32
     }
-    fn civilization_name(&mut self, i: u32) -> Option<Vec<u8>> {
+    fn civilization_name(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
         self.civs.get(i as usize).map(|c| c.0.as_bytes().to_vec())
     }
-    fn civilization_file(&mut self, i: u32) -> Option<Vec<u8>> {
+    fn civilization_file(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
         self.civs.get(i as usize).map(|c| c.1.as_bytes().to_vec())
     }
     fn load(&mut self, file: &[u8]) -> u32 {

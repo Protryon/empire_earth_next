@@ -4,12 +4,13 @@ use super::*;
 use crate::gfx::effect_2d::effect2d;
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
 use crate::gfx::effect_sprite::EeGfx2DPoint;
-use crate::gfx::effect_state::set_random_seed;
+use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
     parts: Vec<EeGfx2DPart>,
@@ -19,6 +20,9 @@ struct Host {
 }
 
 impl Effect2DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
     fn base_queue(&mut self) -> i32 {
         self.calls.push("base".into());
         self.base
@@ -160,8 +164,6 @@ fn explosion_animates_its_parts_until_all_are_done() {
 
 #[test]
 fn fire_burns_more_parts_the_more_damaged() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(5);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FIRE);
     let mut h = Host {
         frames: EeGfxFrames { start: 2, time: 100, count: 4, last: 5 },
@@ -169,6 +171,7 @@ fn fire_burns_more_parts_the_more_damaged() {
         follow: true,
         ..Default::default()
     };
+    h.random.set_random_seed(5);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut x);
@@ -188,10 +191,9 @@ fn fire_burns_more_parts_the_more_damaged() {
 
 #[test]
 fn exhaust_trail_spins_and_grows() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(2);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EXHAUST_TRAIL);
     let mut h = Host { frames: EeGfxFrames { start: 1, time: 100, count: 4, last: 4 }, ..Default::default() };
+    h.random.set_random_seed(2);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut x);
@@ -211,12 +213,11 @@ fn exhaust_trail_spins_and_grows() {
 
 #[test]
 fn muzzle_blast_trails_its_puffs() {
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    set_random_seed(3);
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST);
     r.sprite.start = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
     r.sprite.draw_position = Ge3DPoint { x: 4.0, y: 5.0, z: 1.0 };
     let mut h = Host::default();
+    h.random.set_random_seed(3);
     let mut x = LogRaster::default();
     let g = facts();
     run(EeGfxEffect3DOp::CreateBetween, &mut r, &g, &mut h, &mut x);

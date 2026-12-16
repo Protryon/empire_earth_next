@@ -576,10 +576,13 @@ mod tests {
         fn with_effect_objects(&mut self, _: Element, _: &mut dyn FnMut(&mut [u32])) {
             unimplemented!()
         }
-        fn entry_count(&mut self, _: Element, _: bool) -> usize {
+        fn edit_references(&mut self, _: bool, _: &mut dyn FnMut(&mut u32)) {
             unimplemented!()
         }
-        fn with_entry(&mut self, _: Element, _: bool, _: usize, _: &mut dyn FnMut(&mut u32)) {
+        fn effect_count(&mut self, _: Element) -> usize {
+            unimplemented!()
+        }
+        fn effect_index(&mut self, _: Element, _: usize) -> usize {
             unimplemented!()
         }
         fn resource(&mut self, _: usize) -> Vec<u8> {

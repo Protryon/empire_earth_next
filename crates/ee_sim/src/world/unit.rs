@@ -26,8 +26,15 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 #[derive(Clone, Copy)]
 pub enum UnitKey {
     Handle(u64),
+    /// Published player slot and hash bucket, including staged reloads.
+    PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
+    /// Resolve a passenger in the carrier's current cargo list, including holes.
+    Cargo {
+        carrier: u64,
+        index: usize,
+    },
     /// A building image points to its source unit through the image arena.
     Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
@@ -57,7 +64,13 @@ impl UnitKey {
         let units = world.units();
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::PlayerBucket(id) => {
+                units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
+            }
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::Cargo { carrier, index } => {
+                units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
+            }
             Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
@@ -536,6 +549,8 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    heap_complex_units: bool,
+    check_links: bool,
     /// First unit of the x-sorted world chain.
     pub(crate) chain_first: Option<UnitId>,
     /// Gatherers using each resource, keyed by the RTS unit id. Like the original
@@ -550,6 +565,20 @@ pub struct Units {
 }
 
 impl Units {
+    /// The allocation and chain diagnostics belong to this arena, including across map resets.
+    pub fn configure_diagnostics(&mut self, heap_complex_units: bool, check_links: bool) {
+        self.heap_complex_units = heap_complex_units;
+        self.check_links = check_links;
+    }
+
+    pub(crate) fn checks_links(&self) -> bool {
+        cfg!(test) || self.check_links
+    }
+
+    pub(crate) fn pools_complex_units(&self) -> bool {
+        !self.heap_complex_units
+    }
+
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()
@@ -755,6 +784,11 @@ impl Units {
         id.and_then(|id| self.handle_of(id)).unwrap_or(0)
     }
 
+    /// The first live unit of the x-sorted placement chain.
+    pub fn first_placed(&self) -> Option<&Unit> {
+        self.get(self.chain_first?)
+    }
+
     /// Looks up a unit by transitional `u64` handle.
     #[inline]
     pub fn get_by_handle(&self, handle: u64) -> Option<&Unit> {
@@ -881,6 +915,23 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn cargo_selection_keeps_holes_and_requires_the_passenger_generation() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut vehicle = Box::new(Unit::new(true));
+        vehicle.complex.mCargo = vec![None, Some(id)];
+        let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let key = UnitKey::Cargo { carrier, index: 1 };
+        assert_eq!(key.resolve(&world).unwrap().0, id);
+        for index in [0, 2] {
+            assert!(UnitKey::Cargo { carrier, index }.resolve(&world).is_none());
+        }
+        world.units_mut().remove(id);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert!(key.resolve(&world).is_none());
+    }
 
     #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {

@@ -169,7 +169,10 @@ impl UaiHost for Mock {
             return ObstacleState::Blocked;
         }
         self.log.push((Step::ActiveGoal, 0, 0, 0));
-        ObstacleState::Waiting { goal: self.answers.get(&(Step::ActiveGoal, 0)).copied().unwrap_or(0) as u64 }
+        let goal = self.answers.get(&(Step::ActiveGoal, 0)).copied().unwrap_or(0) as u64;
+        self.log.push((Step::Random, 0, 0, 0));
+        let random = self.floats.get(&(Step::Random, 0)).copied().unwrap_or_default();
+        ObstacleState::Waiting { goal, random }
     }
     fn is_land_building(&mut self, target: u64) -> bool {
         self.log.push((Step::IsLandBuilding, target, 0, 0));
@@ -240,11 +243,6 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::Stray, 0, 0, 0));
         self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
-    }
-    fn random(&mut self, low: f32, high: f32) -> f32 {
-        self.log.push((Step::Random, 0, 0, 0));
-        assert_eq!((low, high), (0.75, 1.25));
-        self.floats.get(&(Step::Random, 0)).copied().unwrap_or_default()
     }
     fn motion(&mut self, unit: u64) -> Motion {
         assert_eq!(unit, 7);

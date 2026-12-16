@@ -35,6 +35,9 @@ pub struct Player {
     /// Shared with the owning world on registration. Player callbacks may
     /// already hold a world borrow when they write a decision trace.
     pub(super) ai_session: Option<std::sync::Arc<crate::ai::Session>>,
+    /// The same installation binds the game's records. AI reactions can
+    /// run before a script opens or while the arena is already borrowed.
+    pub(super) published_rts: Option<super::view::PublishedWorld>,
     pub kind: EeUnitsPlayerKind,
     pub rts: EeUnitsRtsPlayerFields,
     pub saved: EeUnitsPlayerSaved,
@@ -59,6 +62,7 @@ impl Default for Player {
     fn default() -> Self {
         Self {
             ai_session: None,
+            published_rts: None,
             kind: EeUnitsPlayerKind::default(),
             rts: EeUnitsRtsPlayerFields::default(),
             saved: EeUnitsPlayerSaved::default(),
@@ -78,8 +82,19 @@ impl Default for Player {
 }
 
 impl Player {
+    /// The configured AI switches used by this registered player's decisions and game log.
+    pub fn ai_switches(&self) -> crate::ai::personality::Settings<'_> {
+        self.ai_session().switches()
+    }
+
     pub(crate) fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
         self.ai_session.as_ref().expect("AI callback on unregistered player")
+    }
+
+    /// Staged and installed players share the recording of their owner.
+    /// Detached construction records do not yet participate in a capture.
+    pub(crate) fn recording(&self) -> Option<&std::sync::Arc<crate::app::capture::Recording>> {
+        self.ai_session.as_ref().map(|session| &session.shared.recording)
     }
 
     /// Creates a fresh default player (plain kind, no computer-player state).
