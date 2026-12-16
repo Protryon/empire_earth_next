@@ -3,6 +3,7 @@
 //! safe functions; the graphics system that owns them is [`crate::renderer::system`].
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
+use crate::dx7::screen::CaptureState;
 use std::ffi::c_void;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
@@ -111,6 +112,8 @@ pub(crate) struct Display {
     displays: Slots<DirectDraw>,
     devices: Slots<Device>,
     buffers: Slots<VertexBuffer>,
+    /// the screens' capture count (`DX7Screen`'s `sScreensCaptured`, `sFirstCaptureWasAttachedToDesktop`)
+    capture: CaptureState,
 }
 
 impl Display {
@@ -120,6 +123,7 @@ impl Display {
             displays: Slots::default(),
             devices: Slots::default(),
             buffers: Slots::default(),
+            capture: CaptureState::default(),
         }
     }
 
@@ -153,6 +157,15 @@ fn run_present(guard: &ReentrantMutexGuard<'static, System>, outcome: Outcome) -
         system::present(guard, &request);
     }
     outcome.result
+}
+
+/// The screens' capture count.
+pub fn capture_state() -> CaptureState {
+    with(|display| display.capture)
+}
+
+pub fn set_capture_state(state: CaptureState) {
+    with(|display| display.capture = state);
 }
 
 /// The window size the game plays at for a render percentage (windowed: 4/5 of the display).

@@ -6,6 +6,8 @@
 
 use core::ffi::c_void;
 
+pub use crate::dx7::screen::CaptureState;
+
 pub type H = *mut c_void;
 pub(crate) const NULL: H = core::ptr::null_mut();
 
@@ -209,6 +211,22 @@ pub trait Gx {
     fn device_set_render_state(&mut self, d: H, state: u32, value: u32) -> i32;
     fn device_set_stage_state(&mut self, d: H, stage: u32, state: u32, value: u32) -> i32;
     fn device_validate(&mut self, d: H) -> (i32, u32);
+
+    // ---- the display's state
+    /// `DX7Screen`'s capture statics, kept by the display (the game: under the graphics system's lock).
+    #[cfg(not(test))]
+    fn capture_state(&mut self) -> CaptureState;
+    #[cfg(not(test))]
+    fn set_capture_state(&mut self, state: CaptureState);
+    /// The fakes' display: the tests' capture count (`scrobj::capture_state`).
+    #[cfg(test)]
+    fn capture_state(&mut self) -> CaptureState {
+        crate::dx7::scrobj::capture_state()
+    }
+    #[cfg(test)]
+    fn set_capture_state(&mut self, state: CaptureState) {
+        crate::dx7::scrobj::set_test_capture_state(state);
+    }
 }
 
 /// The C++ services the plug-in's algorithms call, apart from GX: `PlatSleep`, `ESRecordNativeError`.

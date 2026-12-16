@@ -326,6 +326,12 @@ impl Gx for RawGx {
     fn device_validate(&mut self, _d: H) -> (i32, u32) {
         (GX_OK, 1)
     }
+    fn capture_state(&mut self) -> CaptureState {
+        gxffi::capture_state()
+    }
+    fn set_capture_state(&mut self, state: CaptureState) {
+        gxffi::set_capture_state(state);
+    }
 }
 
 fn device_caps() -> DevCaps {
