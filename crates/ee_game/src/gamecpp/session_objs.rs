@@ -397,7 +397,6 @@ pub fn client_new() {
         Box::new(crate::lle::nemsg::GameQueue),
         crate::lle::nemsg::message_io(recording),
         comms,
-        true,
     );
     sessions().live.get_mut(&id).expect("new session").net.client = client;
     client_init(id);

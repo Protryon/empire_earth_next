@@ -8,26 +8,13 @@ use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg, QHost, Thr};
+use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny};
 
-/// The client's calls out besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the answer as
-/// isize.
+/// The client's calls out to the game besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the
+/// answer as isize. The engine's own calls (events, threads, the protocol) never go through the game.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetClOp {
-    WaitAny = 0,
-    ThreadPriority = 1,
-    ProtocolCount = 4,
-    ProtocolGet = 5,
-    Connect = 6,
-    ConnectForXfer = 7,
-    ConnClose = 8,
-    ConnReceive = 9,
-    ConnSend = 10,
-    DetectedGameCount = 11,
-    DetectedGame = 12,
-    SearchForGame = 13,
-    XferReceive = 14,
     XferExportSize = 15,
     MsgType = 16,
     MsgCountsTowardsThrottle = 17,
@@ -72,12 +59,13 @@ pub struct ClFfiHost {
     ctx: usize,
     f: EeNetClHostFn,
     q: QueueAdapter,
-    tcp: Option<AtomicUsize>,
+    /// The protocol the client got (`protocol_get`).
+    protocol: AtomicUsize,
 }
 
 impl ClFfiHost {
-    fn p(&self) -> Option<usize> {
-        self.tcp.as_ref().map(|p| p.load(SeqCst))
+    fn p(&self) -> usize {
+        self.protocol.load(SeqCst)
     }
     fn call(&self, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize {
         (self.f)(self.ctx, op, a, b, c, d)
@@ -85,6 +73,8 @@ impl ClFfiHost {
 }
 
 impl QHost for ClFfiHost {
+    type Event = native::Event;
+    type Thread = native::Thread;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -97,28 +87,28 @@ impl QHost for ClFfiHost {
     fn fpu_check(&self) {
         self.q.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &native::Event) {
         self.q.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.q.thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        self.q.thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -166,99 +156,60 @@ impl QHost for ClFfiHost {
 }
 
 impl ClientHost for ClFfiHost {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any(events, timeout);
-        }
-        self.call(EeNetClOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
+    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
-        if self.tcp.is_some() {
-            return native::real_time();
-        }
-        self.time()
+        native::real_time()
     }
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any_real(events, timeout);
-        }
-        self.wait_any(events, timeout)
+    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: Thr) {
-        if self.tcp.is_some() {
-            return native::thread_priority(t);
-        }
-        self.call(EeNetClOp::ThreadPriority, t, 0, 0, 0);
+    fn thread_priority(&self, t: &native::Thread) {
+        native::thread_priority(t)
     }
     fn protocol_count(&self) -> u32 {
-        if self.tcp.is_some() {
-            return pr_count();
-        }
-        self.call(EeNetClOp::ProtocolCount, 0, 0, 0, 0) as u32
+        pr_count()
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
-        if let Some(slot) = &self.tcp {
-            let r = pr_get(0, out);
-            slot.store(*out, SeqCst);
-            return r;
-        }
-        self.call(EeNetClOp::ProtocolGet, out as *mut usize as usize, 0, 0, 0) as i32
+        let r = pr_get(0, out);
+        self.protocol.store(*out, SeqCst);
+        r
     }
-    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_connect(p, name, host, address, 2, event, out, timeout);
-        }
-        self.call(EeNetClOp::Connect, 0, event, out as *mut usize as usize, timeout as usize) as i32
+    fn connect(
+        &self,
+        name: &[u8],
+        host: &[u8],
+        address: &[u8],
+        event: &native::Event,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32 {
+        pr_connect(self.p(), name, host, address, 2, event, out, timeout)
     }
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_connect_for_xfer(p, connection, 1, event, out);
-        }
-        self.call(EeNetClOp::ConnectForXfer, connection, event, out as *mut usize as usize, 0) as i32
+    fn connect_for_xfer(&self, connection: usize, event: &native::Event, out: &mut usize) -> i32 {
+        pr_connect_for_xfer(self.p(), connection, 1, event, out)
     }
     fn conn_close(&self, connection: usize) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_close(p, connection, false);
-        }
-        self.call(EeNetClOp::ConnClose, connection, 0, 0, 0) as i32
+        pr_close(self.p(), connection, false)
     }
     fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_receive(p, connection, buf, length);
-        }
-        let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
-        self.call(EeNetClOp::ConnReceive, connection, p, n, length as *mut u32 as usize) as i32
+        pr_receive(self.p(), connection, buf, length)
     }
     fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_send(p, connection, data);
-        }
-        self.call(EeNetClOp::ConnSend, connection, data.as_mut_ptr() as usize, data.len(), 0) as i32
+        pr_send(self.p(), connection, data)
     }
     fn detected_game_count(&self) -> u32 {
-        if let Some(p) = self.p() {
-            return pr_detected_game_count(p);
-        }
-        self.call(EeNetClOp::DetectedGameCount, 0, 0, 0, 0) as u32
+        pr_detected_game_count(self.p())
     }
     fn detected_game(&self, index: u32) -> (i32, Option<DetectedGameInfo>) {
-        if let Some(p) = self.p() {
-            return pr_detected_game(p, index);
-        }
-        (self.call(EeNetClOp::DetectedGame, index as usize, 0, 0, 0) as i32, None)
+        pr_detected_game(self.p(), index)
     }
     fn search_for_game(&self, start: bool) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_search_for_game(p, SERVICE, start);
-        }
-        self.call(EeNetClOp::SearchForGame, start as usize, 0, 0, 0) as i32
+        pr_search_for_game(self.p(), SERVICE, start)
     }
     fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
-        if let Some(p) = self.p() {
-            return pr_xfer_receive(p, buf, received);
-        }
-        let (p, n) = (buf.as_mut_ptr() as usize, buf.len());
-        self.call(EeNetClOp::XferReceive, p, n, received as *mut u32 as usize, 0) as i32
+        pr_xfer_receive(self.p(), buf, received)
     }
     fn xfer_export_size(&self) -> u32 {
         self.call(EeNetClOp::XferExportSize, 0, 0, 0, 0) as u32
@@ -353,7 +304,7 @@ impl ClientHost for ClFfiHost {
         self.call(EeNetClOp::ProcessLocalUserInput, m, player as usize, 0, 0) as i32
     }
     fn native(&self) -> bool {
-        self.tcp.is_some()
+        true
     }
 }
 
@@ -393,11 +344,9 @@ pub fn cl_new(
     queue: Box<dyn QueueServices>,
     io: MessageIo,
     comms: EeNetComms,
-    tcp: bool,
 ) -> EeNetClient {
     let q = QueueAdapter { services: queue, io };
-    let tcp = tcp.then(|| AtomicUsize::new(0));
-    let h = ClFfiHost { ctx, f: host, q, tcp };
+    let h = ClFfiHost { ctx, f: host, q, protocol: AtomicUsize::new(0) };
     alloc_client(Client::new(h, comms_of(comms)))
 }
 

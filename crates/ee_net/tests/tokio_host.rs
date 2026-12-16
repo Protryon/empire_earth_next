@@ -1,7 +1,7 @@
 //! Loopback integration tests for `ee_net::net::tokio_host::TokioHost` (docs/progress/c2-tokio-plan.md C2.2).
 //!
 //! Covers:
-//! - TCP listen / accept / connect / send / recv / peek / close with `ee_net::net::native::handles` event signalling
+//! - TCP listen / accept / connect / send / recv / peek / close with `ee_net::net::native` event signalling
 //! - UDP datagram send_to / recv_from with async readability event re-arming
 //! - UDP LAN query (`collect_datagrams`) with a real-time `tokio::time` window (no busy poll)
 //! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish + UDP game channel + TCP xfer channel loopback
@@ -12,7 +12,8 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_net::net::native::handles::{event_clear, event_free, event_new, event_wait};
+use ee_net::net::native::{self, Event};
+use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{
@@ -26,13 +27,17 @@ fn loopback_addr(port_host: u16) -> SockAddr {
 
 // Readiness is advisory. A nonblocking peek or recv can still report E_WOULD_BLOCK,
 // which rearms the watcher. Require a fresh event for each retry within the original timeout.
-fn wait_for_tcp_read(host: &TokioHost, event: usize, reason: &str, mut read: impl FnMut() -> i32) -> i32 {
+fn wait_for_tcp_read(host: &TokioHost, event: &Event, reason: &str, mut read: impl FnMut() -> i32) -> i32 {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(!remaining.is_zero(), "timed out waiting for {reason}");
-        assert_eq!(event_wait(event, remaining.as_millis().max(1) as u32), 0, "read_ev should fire on {reason}");
-        event_clear(event);
+        assert_eq!(
+            native::event_wait(event, remaining.as_millis().max(1) as u32),
+            Wait::Set,
+            "read_ev should fire on {reason}"
+        );
+        native::event_clear(event);
         let n = read();
         if n != -1 {
             return n;
@@ -47,10 +52,8 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     let host = TokioHost::new(rt.net_handle());
     assert!(host.startup());
 
-    let accept_ev = event_new(true);
-    let read_ev = event_new(true);
-    assert_ne!(accept_ev, 0);
-    assert_ne!(read_ev, 0);
+    let accept_ev = native::event_new();
+    let read_ev = native::event_new();
 
     // 1. Bind & listen on 127.0.0.1:0
     let listener = host.open(SOCK_STREAM);
@@ -61,7 +64,7 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert!(host.get_name(listener, &mut bound));
     assert_ne!(bound.port, 0);
     assert!(host.listen(listener, MAX_BACKLOG));
-    assert!(host.select_event(listener, accept_ev, EVENT_ACCEPT));
+    assert!(host.select_event(listener, &accept_ev, EVENT_ACCEPT));
 
     // No connection yet -> E_WOULD_BLOCK
     assert_eq!(host.accept(listener, None), SOCK_INVALID);
@@ -72,8 +75,8 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert_ne!(client, SOCK_INVALID);
     assert!(host.connect(client, &bound));
 
-    assert_eq!(event_wait(accept_ev, 2_000), 0, "accept_ev should fire on incoming TCP connection");
-    event_clear(accept_ev);
+    assert_eq!(native::event_wait(&accept_ev, 2_000), Wait::Set, "accept_ev should fire on incoming TCP connection");
+    native::event_clear(&accept_ev);
 
     let mut peer = SockAddr::default();
     let server_conn = host.accept(listener, Some(&mut peer));
@@ -82,7 +85,7 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     assert_ne!(peer.port, 0);
 
     // 3. Register readability event on accepted connection
-    assert!(host.select_event(server_conn, read_ev, EVENT_READ));
+    assert!(host.select_event(server_conn, &read_ev, EVENT_READ));
     let mut buf = [0u8; 64];
     assert_eq!(host.recv(server_conn, &mut buf), -1);
     assert_eq!(host.last_error(), E_WOULD_BLOCK);
@@ -95,7 +98,7 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     // 4. Client -> Server send/recv with event notification and peek
     let msg = b"hello tokio lockstep";
     assert_eq!(host.send(client, msg), msg.len() as i32);
-    let peeked = wait_for_tcp_read(&host, read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
+    let peeked = wait_for_tcp_read(&host, &read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
     assert_eq!(peeked, 1);
     assert_eq!(peek_byte[0], b'h');
 
@@ -112,15 +115,15 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
 
     // 6. Client closes -> server observes EOF (0)
     assert!(host.close(client));
-    let eof = wait_for_tcp_read(&host, read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
+    let eof = wait_for_tcp_read(&host, &read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
     assert_eq!(eof, 0);
 
     assert!(host.close(server_conn));
     assert!(host.close(listener));
     assert!(host.cleanup());
 
-    event_free(read_ev);
-    event_free(accept_ev);
+    drop(read_ev);
+    drop(accept_ev);
 }
 
 #[test]
@@ -128,8 +131,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let host = TokioHost::new(rt.net_handle());
 
-    let rx_ev = event_new(true);
-    assert_ne!(rx_ev, 0);
+    let rx_ev = native::event_new();
 
     let rx = host.open(SOCK_DGRAM);
     let tx = host.open(SOCK_DGRAM);
@@ -141,7 +143,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     assert!(host.get_name(rx, &mut rx_addr));
     assert!(host.get_name(tx, &mut tx_addr));
 
-    assert!(host.select_event(rx, rx_ev, EVENT_READ));
+    assert!(host.select_event(rx, &rx_ev, EVENT_READ));
 
     // Empty initially -> E_WOULD_BLOCK
     let mut buf = [0u8; 64];
@@ -158,8 +160,8 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let mut got = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(2);
     while got.len() < 3 && Instant::now() < deadline {
-        assert_eq!(event_wait(rx_ev, 2_000), 0);
-        event_clear(rx_ev);
+        assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set);
+        native::event_clear(&rx_ev);
         loop {
             let n = host.recv_from(rx, &mut buf, &mut from);
             if n > 0 {
@@ -179,8 +181,8 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
     let mut after_drain = None;
     let deadline = Instant::now() + Duration::from_secs(2);
     while after_drain.is_none() && Instant::now() < deadline {
-        assert_eq!(event_wait(rx_ev, 2_000), 0, "rx_ev must re-arm after E_WOULD_BLOCK drain");
-        event_clear(rx_ev);
+        assert_eq!(native::event_wait(&rx_ev, 2_000), Wait::Set, "rx_ev must re-arm after E_WOULD_BLOCK drain");
+        native::event_clear(&rx_ev);
         let n = host.recv_from(rx, &mut buf, &mut from);
         if n > 0 {
             after_drain = Some(buf[..n as usize].to_vec());
@@ -192,7 +194,7 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 
     assert!(host.close(tx));
     assert!(host.close(rx));
-    event_free(rx_ev);
+    drop(rx_ev);
 }
 
 #[test]
@@ -237,11 +239,11 @@ fn udp_lan_query_collect_datagrams_real_time_window() {
 #[test]
 fn tcp_plugin_lockstep_and_xfer_loopback() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
-    let data_ev = event_new(true);
-    let listen_ev = event_new(true);
-    let accept_ev = event_new(true);
-    let client_ev = event_new(true);
-    let xfer_ev = event_new(true);
+    let data_ev = native::event_new();
+    let listen_ev = native::event_new();
+    let accept_ev = native::event_new();
+    let client_ev = native::event_new();
+    let xfer_ev = native::event_new();
 
     // 1. Publish server (xfer=true -> UDP game port + TCP xfer listen port, flag55=true skips LAN broadcast)
     // Both peers need the same offset for the adjacent UDP/TCP ports. The old fixed pair 50434/50435
@@ -260,9 +262,9 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
             b"TestHost",
             false,
             true,
-            data_ev,
-            listen_ev,
-            accept_ev,
+            &data_ev,
+            &listen_ev,
+            &accept_ev,
             &mut server,
             true,
             false,
@@ -283,7 +285,7 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
 
     // 2. Client connects over UDP game channel (kind = 2) to 127.0.0.1
     let mut client_conn = None;
-    let r = client_tcp.connect(b"127.0.0.1", b"", b"", 2, client_ev, 0, &mut client_conn);
+    let r = client_tcp.connect(b"127.0.0.1", b"", b"", 2, &client_ev, 0, &mut client_conn);
     assert_eq!(r, OK, "client UDP connect should succeed");
     let client_conn = client_conn.expect("client connection");
 
@@ -291,8 +293,8 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];
     assert_eq!(client_tcp.send(&client_conn, &mut hello), OK);
 
-    assert_eq!(event_wait(data_ev, 2_000), 0, "server data_ev should fire on client UDP packet");
-    event_clear(data_ev);
+    assert_eq!(native::event_wait(&data_ev, 2_000), Wait::Set, "server data_ev should fire on client UDP packet");
+    native::event_clear(&data_ev);
 
     let mut recv_buf = [0u8; 0x200];
     let mut received = 0u32;
@@ -306,8 +308,8 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     let mut tick_pkt = vec![0u8, 0x77, 0xAA, 0xBB, 0xCC];
     assert_eq!(server_tcp.send_to(&server, 0, &mut tick_pkt), OK);
 
-    assert_eq!(event_wait(client_ev, 2_000), 0, "client_ev should fire on server UDP reply");
-    event_clear(client_ev);
+    assert_eq!(native::event_wait(&client_ev, 2_000), Wait::Set, "client_ev should fire on server UDP reply");
+    native::event_clear(&client_ev);
     assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf, &mut received), OK);
     assert_eq!(received, 5);
     assert_eq!(&recv_buf[1..5], &[0x77, 0xAA, 0xBB, 0xCC]);
@@ -317,19 +319,23 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
 
     // 5. Client opens TCP xfer connection; server accepts and sends xfer payload
     let mut xfer_conn = None;
-    assert_eq!(client_tcp.connect_for_xfer(Some(&client_conn), 1, xfer_ev, &mut xfer_conn), OK);
+    assert_eq!(client_tcp.connect_for_xfer(Some(&client_conn), 1, &xfer_ev, &mut xfer_conn), OK);
     let xfer_conn = xfer_conn.expect("xfer connection");
 
-    assert_eq!(event_wait(accept_ev, 2_000), 0, "server accept_ev should fire on client xfer TCP connect");
-    event_clear(accept_ev);
+    assert_eq!(
+        native::event_wait(&accept_ev, 2_000),
+        Wait::Set,
+        "server accept_ev should fire on client xfer TCP connect"
+    );
+    native::event_clear(&accept_ev);
     let mut accepted_xfer = None;
     assert_eq!(server_tcp.accept_for_xfer(&mut server, &mut accepted_xfer), OK);
     assert!(accepted_xfer.is_some());
 
     let xfer_payload = b"scenario-transfer-chunk";
     assert_eq!(server_tcp.xfer_send_to(&server, 0, xfer_payload), OK);
-    assert_eq!(event_wait(xfer_ev, 2_000), 0, "client xfer_ev should fire on TCP xfer data");
-    event_clear(xfer_ev);
+    assert_eq!(native::event_wait(&xfer_ev, 2_000), Wait::Set, "client xfer_ev should fire on TCP xfer data");
+    native::event_clear(&xfer_ev);
     assert_eq!(client_tcp.xfer_receive(&mut recv_buf, &mut received), OK);
     assert_eq!(&recv_buf[..received as usize], xfer_payload);
 
@@ -343,9 +349,9 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     assert_eq!(client_tcp.deactivate(), OK);
     assert_eq!(server_tcp.deactivate(), OK);
 
-    event_free(xfer_ev);
-    event_free(client_ev);
-    event_free(accept_ev);
-    event_free(listen_ev);
-    event_free(data_ev);
+    drop(xfer_ev);
+    drop(client_ev);
+    drop(accept_ev);
+    drop(listen_ev);
+    drop(data_ev);
 }

@@ -7,6 +7,7 @@ use crate::net::ffi_protocol::*;
 
 /// The stand-in plug-in (the names `ffi_protocol` calls under `cfg(test)`)
 pub mod stub {
+    use crate::net::ffi_protocol::Event;
     use std::sync::Mutex;
 
     pub static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -70,12 +71,13 @@ pub mod stub {
         answer()
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: usize, adapter: u32) -> (i32, usize) {
-        log(format!("connect {} {} {} {kind} {event:x} {adapter}", text(name), text(host), text(address)));
+    pub fn connect(name: &[u8], host: &[u8], address: &[u8], kind: i32, event: &Event, adapter: u32) -> (i32, usize) {
+        let event = event_name(event);
+        log(format!("connect {} {} {} {kind} {event} {adapter}", text(name), text(host), text(address)));
         open()
     }
-    pub fn connect_for_xfer(host: usize, mode: i32, event: usize) -> (i32, usize) {
-        log(format!("connect_for_xfer {host:x} {mode} {event:x}"));
+    pub fn connect_for_xfer(host: usize, mode: i32, event: &Event) -> (i32, usize) {
+        log(format!("connect_for_xfer {host:x} {mode} {}", event_name(event)));
         open()
     }
     pub fn get_client_address(server: usize, index: u32) -> (i32, Vec<u8>) {
@@ -117,17 +119,20 @@ pub mod stub {
         name: &[u8],
         address: &[u8],
         flags: u32,
-        data_event: usize,
-        listen_event: usize,
-        accept_event: usize,
+        data_event: &Event,
+        listen_event: &Event,
+        accept_event: &Event,
         flag55: bool,
         announce: bool,
         adapter: u32,
     ) -> (i32, usize) {
         log(format!(
-            "publish {} {} {flags} {data_event:x} {listen_event:x} {accept_event:x} {flag55} {announce} {adapter}",
+            "publish {} {} {flags} {} {} {} {flag55} {announce} {adapter}",
             text(name),
             text(address),
+            event_name(data_event),
+            event_name(listen_event),
+            event_name(accept_event),
         ));
         open()
     }
@@ -179,9 +184,18 @@ pub mod stub {
         log(format!("xfer_send_to {server:x} {index} {}", data.len()));
         answer()
     }
-    /// an event is its own handle + 1 here
-    pub fn event_handle(event: usize) -> usize {
-        event + 1
+    /// The names of the events the tests made (`named_event`).
+    static EVENTS: Mutex<Vec<(Event, String)>> = Mutex::new(Vec::new());
+
+    /// A new event logged as `name`.
+    pub fn named_event(name: &str) -> Event {
+        let event = std::sync::Arc::new(ee_base::ts::Event::new(true));
+        EVENTS.lock().unwrap().push((event.clone(), name.to_string()));
+        event
+    }
+    fn event_name(event: &Event) -> String {
+        let events = EVENTS.lock().unwrap();
+        events.iter().find(|(e, _)| std::sync::Arc::ptr_eq(e, event)).map_or_else(|| "?".into(), |(_, n)| n.clone())
     }
 }
 
@@ -236,22 +250,22 @@ fn opens_hand_on_the_handle_only_on_success() {
     let _g = script(&[0]);
     let p = pr_new();
     log();
-    let ev = 0x40;
+    let ev = stub::named_event("41");
     let mut out = 7usize;
-    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 0);
+    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, &ev, &mut out, 900), 0);
     assert_eq!(out, stub::NEW);
     *stub::ANSWERS.lock().unwrap() = vec![6, 0, 7, 9];
-    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, ev, &mut out, 900), 6);
+    assert_eq!(pr_connect(p, b"n", b"h", b"a", 2, &ev, &mut out, 900), 6);
     assert_eq!(out, 0);
     let mut c = 0;
     assert_eq!(pr_accept(p, 0x77, false, &mut c), 0);
     assert_eq!(c, stub::NEW);
     assert_eq!(pr_accept(p, 0x77, true, &mut c), 7);
     assert_eq!(c, 0);
-    assert_eq!(pr_connect_for_xfer(p, 0x88, 1, ev, &mut c), 9);
+    assert_eq!(pr_connect_for_xfer(p, 0x88, 1, &ev, &mut c), 9);
     assert_eq!(c, 0);
-    let events = [0x10, 0x20, 0x30];
-    assert_eq!(pr_publish(p, b"EEService", b"me", 2, events, &mut c, true, false, 3), 0);
+    let events = [stub::named_event("11"), stub::named_event("21"), stub::named_event("31")];
+    assert_eq!(pr_publish(p, b"EEService", b"me", 2, [&events[0], &events[1], &events[2]], &mut c, true, false, 3), 0);
     assert_eq!(c, stub::NEW);
     assert_eq!(
         log(),
