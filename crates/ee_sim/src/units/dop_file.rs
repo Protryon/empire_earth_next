@@ -85,27 +85,17 @@ fn tile_center(tile: [i32; 2], half: f32, height: impl FnOnce(f32, f32) -> f32) 
     [x, y, height(x, y)]
 }
 
-/// `RestoreLoadedContacts()`: each loaded unit's contacts as saved, put back at the first tick in two passes (clear
-/// every unit's, then add each unit's ids last first), skipping a unit that is no longer the world's of its id.
-pub(crate) fn restore_loaded_contacts(
-    saved: Vec<(u64, u32, Vec<u32>)>,
-    mut find: impl FnMut(u32) -> u64,
-    mut resolve: impl FnMut(u32) -> u64,
-    mut clear_if_current: impl FnMut(u64, u32),
-    mut add: impl FnMut(u64, u64),
-) {
-    for &(unit, id, _) in &saved {
-        clear_if_current(unit, id);
-    }
+/// The add pass cannot reenter. Revalidate saved identities after every
+/// unit's contacts have been cleared, then prepend peers in reverse order.
+pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64, u32, Vec<u32>)>) {
+    use super::player_units::UnitQuery;
     for (unit, id, ids) in saved {
-        if find(id) != unit {
+        if UnitQuery::WorldId(id).resolve(world) != Some(unit) {
             continue;
         }
-        // AddContact inserts at the head.
         for id in ids.into_iter().rev() {
-            let peer = resolve(id);
-            if peer != 0 {
-                add(unit, peer);
+            if let Some(peer) = UnitQuery::WorldComplex(id).resolve(world) {
+                super::cu_cargo::add_contact_in(world, unit, peer);
             }
         }
     }

@@ -329,11 +329,13 @@ pub trait UnitActions {
     #[cfg(test)]
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn capture_ignore(&mut self, unit: u64, target: u64);
+    #[cfg(test)]
     fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
     #[cfg(test)]
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
+    #[cfg(test)]
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn add_event(&mut self, unit: u64, event: i32);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);

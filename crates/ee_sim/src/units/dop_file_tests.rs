@@ -1,29 +1,40 @@
 use super::*;
 
 #[test]
-fn the_contacts_are_cleared_then_added_last_first() {
-    let log = std::cell::RefCell::new(Vec::new());
-    let checks = std::cell::Cell::new(0);
-    let find = |id| {
-        checks.set(checks.get() + 1);
-        match id {
-            70 => 7,
-            80 if checks.get() <= 3 => 8,
-            _ => 0,
+fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    let [unit, first, last, plain] = [1u32, 2, 3, 4].map(|index| {
+        let mut record = Box::new(crate::world::Unit::new(index != 4));
+        record.rts.mUnitID = 0x0100_0000 | index;
+        if index != 4 {
+            record.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
         }
-    };
+        let (_, handle) = world.units_mut().insert(record, true);
+        let bucket = &mut player.buckets[index as usize];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        handle
+    });
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let two = 0x0100_0002;
+    let three = 0x0100_0003;
     restore_loaded_contacts(
-        vec![(7, 70, vec![91, 0, 93]), (8, 80, vec![92]), (5, 51, vec![9])],
-        find,
-        |id| u64::from(id) * 10,
-        |unit, id| {
-            if find(id) == unit {
-                log.borrow_mut().push((unit, None));
-            }
-        },
-        |unit, peer| log.borrow_mut().push((unit, Some(peer))),
+        &mut world,
+        vec![(last, two, vec![two]), (unit, 0x0100_0001, vec![two, 0x0100_0004, 0, three, two])],
     );
-    assert_eq!(log.into_inner(), [(7, None), (8, None), (7, Some(930)), (7, Some(910))]);
+    let get = |handle| world.units().get_by_handle(handle).unwrap();
+    assert_eq!(get(unit).contacts(), &[last, first]);
+    assert!(get(last).contacts().is_empty());
+    assert_eq!(get(first).reference_count, 2);
+    assert_eq!(get(last).reference_count, 2);
+    assert_eq!(get(plain).reference_count, 1);
 }
 
 /// A file of bytes: reads from the front (0x12 on a short read, the value kept), writes appended.

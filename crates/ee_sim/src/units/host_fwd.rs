@@ -53,11 +53,6 @@ pub fn player_class_media(
 
 use crate::units::upgrade_media::game::unit_class_media;
 
-/// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
-pub(crate) fn is_space_map(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-    crate::units::rec::MapSource::terrain(0).read(owner, |_, m| m.terrain.is_space_map()).unwrap_or(false)
-}
-
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
 pub(crate) fn add_event(
     session: &dyn crate::world::game_hooks::GameWorld,
@@ -250,7 +245,6 @@ pub(super) fn tile_stray_distance(world: &crate::World) -> f32 {
 
 use ee_data::world_constants::EEWorldConstant as W;
 
-use crate::astar::cm_unit::PATH_NON_SPACE;
 use crate::world::preload::MediaPost;
 
 pub(super) enum UnitMedia {
@@ -930,28 +924,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             0,
             0,
         );
-    }
-    fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool {
-        use super::cu_world::PlanetDestination;
-        self.world_owner().inspect(|w| {
-            let manager =
-                crate::astar::world_view::RegisteredManager::in_world(w).record().expect("live continent manager");
-            let current = manager.unit_region_id_in(w, unit, PATH_NON_SPACE);
-            match destination {
-                PlanetDestination::Tile([x, y]) => {
-                    current
-                        != manager.region_id_in(
-                            w,
-                            crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 },
-                            PATH_NON_SPACE,
-                        )
-                }
-                PlanetDestination::Planet(id) => i64::from(current) != id,
-            }
-        })
-    }
-    fn is_space_map(&mut self, _unit: u64) -> bool {
-        is_space_map(crate::units::cu_body::CuHost::world_owner(self))
     }
     fn add_event(&mut self, unit: u64, event: i32) {
         crate::units::player_events::UnitAlert::Text(event)
