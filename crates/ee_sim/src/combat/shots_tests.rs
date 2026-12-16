@@ -59,6 +59,7 @@ pub(super) struct Shot<'a> {
     position_z: f32,
     physics: bool,
     after_fire: Option<Flight>,
+    goal_after_draw: Option<i32>,
     after_step: Option<Flight>,
     events: Vec<Event>,
 }
@@ -84,13 +85,11 @@ impl Shot<'_> {
         assert_eq!(effect, self.impact.death);
         self.events.push(DeathEffect);
     }
-    pub(super) fn death_sound(&mut self) {
+    pub(super) fn begin_impact(&mut self) {
         if self.death_sound {
             self.events.push(Sound);
         }
-    }
-    pub(super) fn physics_action(&mut self, action: u32) {
-        self.events.push(PhysicsAction(action));
+        self.events.push(PhysicsAction(2));
     }
     pub(super) fn set_animation(&mut self, animation: i32) {
         self.events.push(Animation(animation));
@@ -130,11 +129,17 @@ impl Shot<'_> {
         self.state.health = 0;
         self.events.push(ClearHealth);
     }
-    pub(super) fn ignition_roll(&mut self) -> Option<IgnitionRoll> {
-        self.in_set.then(|| {
-            self.events.push(Random);
-            IgnitionRoll::from_draw(self.draw)
-        })
+    pub(super) fn ignition(&mut self) -> (i32, Option<IgnitionRoll>) {
+        (
+            self.state.goal,
+            (self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW).then(|| {
+                self.events.push(Random);
+                if let Some(goal) = self.goal_after_draw {
+                    self.state.goal = goal;
+                }
+                IgnitionRoll::from_draw(self.draw)
+            }),
+        )
     }
     pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
         self.events.push(Chance);
@@ -164,7 +169,8 @@ impl Shot<'_> {
     pub(super) fn base_action(&mut self) {
         self.events.push(BaseAction);
     }
-    pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
+    pub(super) fn goal_location(&self, goal: u64) -> ([f32; 3], bool) {
+        assert_eq!(goal, self.target.goal);
         self.attack_location
     }
     pub(super) fn release_population(&mut self) {
@@ -276,6 +282,17 @@ fn firing_can_replace_the_goal_before_untint_and_death() {
     m.after_fire = Some(Flight { goal: GOAL_ATTACK_UNIT, ..m.state });
     m.run(projectile_action);
     assert_eq!(m.events[3..], [Fire, Untint, ClearHealth, Start(A_DEAD), ActionChanged]);
+}
+
+#[test]
+fn the_goal_after_the_ignition_draw_controls_the_death_action() {
+    let mut m = Shot::new(A_HIT_TARGET);
+    m.state.goal = GOAL_ATTACK_UNIT;
+    m.state.unit_type = TYPE_FLAMING_ARROW;
+    m.in_set = true;
+    m.goal_after_draw = Some(GOAL_ATTACK_GROUND);
+    m.run(projectile_action);
+    assert!(m.events.ends_with(&[Random, Chance, Cast, Start(A_DYING), ActionChanged]));
 }
 
 #[test]
