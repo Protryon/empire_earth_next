@@ -250,15 +250,12 @@ fn convert_target<H: ConversionHost + ?Sized>(
     s.h.release(unit);
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
-    let stats = s.h.stats(converted);
-    if let Some(radius) = s.h.area_conversion_radius(unit) {
-        let location = s.h.physical_position(converted);
-        let near = s.h.nearby(location, radius);
-        for &other in near.iter().rev() {
-            let complex = s.h.complex_handle(other);
-            if complex != 0 && s.h.seen(unit, other) && can_convert(s.h, unit, complex).0 {
-                convert(s.h, other);
-            }
+    let (stats, near) = s.h.conversion_area(unit, converted);
+    for other in near.into_iter().rev() {
+        // A previous conversion can replace a unit, so resolve the part afresh.
+        let Some(complex) = s.h.visible_complex(unit, other) else { continue };
+        if can_convert(s.h, unit, complex).0 {
+            convert(s.h, other);
         }
     }
     let cost = s.h.cost(unit);
@@ -380,10 +377,8 @@ trait ConversionHost: UcHost {
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
-    fn stats(&self, unit: u64) -> u64;
-    fn area_conversion_radius(&self, unit: u64) -> Option<f32>;
-    fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64>;
-    fn seen(&self, unit: u64, other: u64) -> bool;
+    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>);
+    fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64>;
     fn started(&self, unit: u64) -> bool;
     fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
@@ -792,36 +787,42 @@ pub mod game {
                 rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
             })
         }
-        fn stats(&self, unit: u64) -> u64 {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    t.unit().map(|u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                })
-                .unwrap_or_default()
-        }
-        fn area_conversion_radius(&self, unit: u64) -> Option<f32> {
+        fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
             use ee_data::world_constants::EEWorldConstant;
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
-                t.view()?
-                    .player()?
-                    .player()
-                    .fields
-                    .mAreaConversion
-                    .then(|| t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue)
-            })
+            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
+                self.records.owner,
+                |t| {
+                    let source = rec::unit_in(t.world, converted);
+                    let stats = crate::ids::StatsHandle::opt_u64(source.and_then(|u| u.unit.mStats));
+                    if !t.view().and_then(|u| u.player()).is_some_and(|p| p.player().fields.mAreaConversion) {
+                        return (stats, Vec::new());
+                    }
+                    let radius = t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+                    let location = source.map_or([0.; 3], |u| {
+                        let m = &u.physical_model.location.m;
+                        [m[0][3], m[1][3], m[2][3]]
+                    });
+                    (stats, crate::units::uu_ffi::units_near_in(t.world, location, radius))
+                },
+            )
         }
-        fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_near_in(self.records.owner, at, radius)
-        }
-        fn seen(&self, unit: u64, other: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
-                let player = t.view().and_then(|u| u.player());
-                let pid = player.as_ref().map_or(0, |p| p.id() as usize);
-                crate::world::UnitView::from_world_handle(t.world, other)
-                    .and_then(|u| u.tile())
-                    .is_some_and(|tile| tile.visibility(pid) > 1)
-                    || player.is_some_and(|p| p.sees_all())
-            })
+        fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64> {
+            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
+                self.records.owner,
+                |t| {
+                    let complex = rec::complex_handle_in(t.world, other);
+                    if complex == 0 {
+                        return None;
+                    }
+                    let player = t.view().and_then(|u| u.player());
+                    let pid = player.as_ref().map_or(0, |p| p.id() as usize);
+                    let visible = crate::world::UnitView::from_world_handle(t.world, other)
+                        .and_then(|u| u.tile())
+                        .is_some_and(|tile| tile.visibility(pid) > 1)
+                        || player.is_some_and(|p| p.sees_all());
+                    visible.then_some(complex)
+                },
+            )
         }
         fn started(&self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }

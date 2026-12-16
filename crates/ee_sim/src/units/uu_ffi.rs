@@ -1348,15 +1348,6 @@ pub(crate) enum RegionFilter<'a> {
     Morale { slot: usize, area: &'a crate::tech::area_effect::BuildingSearch, types: &'a [i32] },
 }
 
-pub(crate) fn collect_matching_in(
-    owner: &dyn GameWorld,
-    rect: uu_reads::TileRect,
-    filter: RegionFilter<'_>,
-    out: &mut Vec<u64>,
-) -> i32 {
-    owner.inspect(|world| collect_matching(world, rect, filter, out))
-}
-
 pub(crate) fn collect_matching(
     world: &crate::World,
     rect: uu_reads::TileRect,
@@ -1397,22 +1388,18 @@ pub(crate) fn collect_matching(
     uu_reads::units_in_rectangle(regions, rect, footprint, keep, out)
 }
 
-pub fn collect_units_in(owner: &dyn GameWorld, rect: uu_reads::TileRect, out: &mut Vec<u64>) -> i32 {
-    collect_matching_in(owner, rect, RegionFilter::All, out)
-}
-
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
-pub fn units_near_in(owner: &dyn GameWorld, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_in(world: &crate::World, center: [f32; 3], radius: f32) -> Vec<u64> {
     let mut out = Vec::new();
-    collect_matching_in(owner, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
+    collect_matching(world, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
     out
 }
 
 /// `EEGetUnitsInRadius`: the units around (x, y).
-pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) -> Vec<u64> {
+pub fn units_in_radius_in(world: &crate::World, [x, y]: [f32; 2], radius: f32) -> Vec<u64> {
     let mut units = Vec::new();
     if let Some(rect) = uu_reads::radius_rect([x, y], radius) {
-        collect_units_in(owner, rect, &mut units);
+        collect_matching(world, rect, RegionFilter::All, &mut units);
     }
     units
 }

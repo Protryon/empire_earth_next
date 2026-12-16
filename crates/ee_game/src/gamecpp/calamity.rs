@@ -431,7 +431,12 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
 
 /// The map tiles within the class's radius of the target (EECCAreaEffect 0xaf411: minus those an area effect makes
 /// immune when immunity blocks it; EECCLeprosy 0xb1a97: all).
-fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
+struct AffectedArea {
+    tiles: Vec<[i32; 2]>,
+    units: Vec<u64>,
+}
+
+fn affected_area(run: &Run<'_>, immunity: bool, include_units: bool) -> AffectedArea {
     let (areas, host, kl, c) = (run.areas, run.host, run.kl, run.c);
     let at = target_location(c);
     let v = host_tiles(host);
@@ -444,24 +449,33 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         v,
     );
     let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    run.owner
-        .inspect(std::panic::Location::caller(), |world| {
-            let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
-            let map = world.map_by_handle(published as u64)?;
-            let mut tiles: Vec<_> = v
-                .iter()
-                .copied()
-                .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
-                .collect();
-            if let Some(player) = player {
-                let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
-                tiles.retain(|[x, y]| {
-                    search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
-                });
-            }
-            Some(tiles)
-        })
-        .unwrap_or_default()
+    let radius = klass(kl).mRadiusTiles as f32;
+    run.owner.inspect(std::panic::Location::caller(), |world| {
+        let tiles = ee_sim::world::WorldView::from_world(world)
+            .and_then(|view| {
+                let published = view.rts().get().mMap;
+                let map = world.map_by_handle(published as u64)?;
+                let mut tiles: Vec<_> = v
+                    .iter()
+                    .copied()
+                    .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
+                    .collect();
+                if let Some(player) = player {
+                    let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
+                    tiles.retain(|[x, y]| {
+                        search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
+                    });
+                }
+                Some(tiles)
+            })
+            .unwrap_or_default();
+        let units = if include_units {
+            ee_sim::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius)
+        } else {
+            Vec::new()
+        };
+        AffectedArea { tiles, units }
+    })
 }
 
 /// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's
@@ -471,9 +485,7 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
 fn apply_effect(run: &Run<'_>) {
     let (host, kl, c) = (run.host, run.kl, run.c);
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
-    let at = target_location(c);
-    affected_tiles(run, !leprosy);
-    let units = ee_sim::units::uu_ffi::units_in_radius_in(run.owner, [at.x, at.y], klass(kl).mRadiusTiles as f32);
+    let units = affected_area(run, !leprosy, true).units;
     *host_scratch(host) = units.clone();
     let helper = cal(c).mIntPlaceHolder1;
     for &u in units.iter().rev() {
@@ -517,7 +529,7 @@ fn apply_effect(run: &Run<'_>) {
 /// random point on every affected tile.
 fn leprosy_effects(run: &Run<'_>) {
     let (random, kl, c) = (run.random, run.kl, run.c);
-    let tiles = affected_tiles(run, false);
+    let tiles = affected_area(run, false, false).tiles;
     let source = if caster(c) != 0 { position(&location(complex(caster(c)))) } else { target_location(c) };
     for t in tiles {
         let x = t[0] as f32 + (random.generate() - 0.5) + 0.5;
@@ -1193,7 +1205,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
-            ch(host).units = ee_sim::units::uu_ffi::units_near_in(r.owner, at, call.w);
+            ch(host).units = r.owner.inspect(std::panic::Location::caller(), |world| {
+                ee_sim::units::uu_ffi::units_near_in(world, at, call.w)
+            });
             let near = ch(host).units.len() as i32;
             capture(cap::CAL_W_UNITS_NEAR, near as i64, 0, 0.0, 0.0);
             out.value = near;

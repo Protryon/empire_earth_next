@@ -21,10 +21,27 @@ const UNIT_TYPE_AIRPORT_RUNWAY: i32 = 0xf0;
 /// the build/repair search radius (0x447404)
 const BUILD_REPAIR_RADIUS: f32 = 4.0;
 
+pub enum BuildRange {
+    Repair,
+    Sight,
+    DoubleSight,
+}
+
+impl BuildRange {
+    pub(super) fn circle(self, unit: &EeUnitsBuildUnit) -> ([f32; 2], f32) {
+        let radius = match self {
+            Self::Repair => BUILD_REPAIR_RADIUS,
+            Self::Sight => unit.line_of_sight,
+            Self::DoubleSight => unit.line_of_sight * 2.,
+        };
+        ([unit.tile_x as f32, unit.tile_y as f32], radius)
+    }
+}
+
 /// The world queries of the searches (the FFI adapter; the tests' mock).
 pub trait WorldHost: BuildHost {
-    /// `EEGetUnitsInRadius(center, radius, units)`: the units, in its order
-    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64>;
+    /// Resolve the unit and its ordered region scan before any goal callbacks.
+    fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>);
     /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
     fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
     fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
@@ -40,15 +57,10 @@ pub trait WorldHost: BuildHost {
     fn set_gather_storage(&mut self, goal: u64, storage: u64);
 }
 
-fn tile_center(r: &EeUnitsBuildUnit) -> [f32; 2] {
-    [r.tile_x as f32, r.tile_y as f32]
-}
-
 /// 0x61eb31 `EEHelpBuildNearby`: the unit helps build the first unbuilt, paid-for land building of its player
 /// within 4 tiles of the target (a build goal, the move to the site)
 pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64) {
-    let t = h.build_unit(target);
-    let units = h.units_in_radius(tile_center(&t), BUILD_REPAIR_RADIUS);
+    let (_, units) = h.build_area(target, BuildRange::Repair);
     let player = h.build_unit(unit).player;
     for u in units {
         let r = h.build_unit(u);
@@ -64,8 +76,7 @@ pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64) {
 /// 0x62333b `BuildFarms`' search: a build goal (queued, the gather goal's storage) for each unfinished living
 /// settlement or town centre of the gatherer's player within its line of sight, the list walked from its end
 pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: u64) {
-    let u = h.build_unit(unit);
-    let units = h.units_in_radius(tile_center(&u), u.line_of_sight);
+    let (u, units) = h.build_area(unit, BuildRange::Sight);
     for &x in units.iter().rev() {
         let r = h.build_unit(x);
         if (r.unit_type != UNIT_TYPE_SETTLEMENT && r.unit_type != UNIT_TYPE_TOWN_CENTER)
@@ -85,8 +96,7 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: u64) {
 /// 0x623675 `FindUnfinishedFarm`: the last unfinished living settlement within twice the gatherer's line of sight
 /// (0 for none)
 pub fn unfinished_farm(h: &mut dyn WorldHost, unit: u64) -> u64 {
-    let u = h.build_unit(unit);
-    let units = h.units_in_radius(tile_center(&u), u.line_of_sight * 2.0);
+    let (_, units) = h.build_area(unit, BuildRange::DoubleSight);
     for &x in units.iter().rev() {
         let r = h.build_unit(x);
         if r.unit_type == UNIT_TYPE_SETTLEMENT && r.hit_points > 0 && !r.built {
@@ -183,9 +193,11 @@ mod tests {
     use crate::units::build::tests::{World, P};
 
     impl WorldHost for World {
-        fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
+        fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
+            let record = self.build_unit(unit);
+            let (center, radius) = range.circle(&record);
             self.log.push(format!("radius {center:?} {radius}"));
-            self.radius_units.clone()
+            (record, self.radius_units.clone())
         }
         fn footprint_tiles(&mut self, _unit: u64) -> Vec<(i32, i32)> {
             self.footprint.clone()

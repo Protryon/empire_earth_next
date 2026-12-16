@@ -1122,8 +1122,24 @@ impl ExploreHost for OpHost<'_> {
 }
 
 impl crate::units::world::WorldHost for OpHost<'_> {
-    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
-        crate::units::uu_direct::units_in_radius(self.owner, center[0], center[1], radius)
+    fn build_area(&mut self, unit: u64, range: super::world::BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
+        #[cfg(not(test))]
+        return super::uu_cases::read_records_in(self.owner, |records| {
+            let world = records.0;
+            let record = if unit == 0 {
+                EeUnitsBuildUnit::default()
+            } else {
+                let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+                build_unit_in(world, &view, false)
+            };
+            let (center, radius) = range.circle(&record);
+            (record, super::uu_ffi::units_in_radius_in(world, center, radius))
+        });
+        #[cfg(test)]
+        {
+            let _ = (unit, range);
+            unreachable!("live region query")
+        }
     }
     fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
         crate::units::uu_direct::footprint_tiles(self.owner, unit).into_iter().map(|t| (t[0], t[1])).collect()

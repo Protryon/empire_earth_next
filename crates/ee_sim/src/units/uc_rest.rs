@@ -171,7 +171,6 @@ pub trait UcRestRust {
     fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
     fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
 
-    fn sight_range(&mut self, unit: u64) -> f32;
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -180,8 +179,6 @@ pub trait UcRestRust {
     }
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
-    /// `ee_units_uu_units_near(center, radius, units)`: the units
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
     #[cfg(test)]
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
@@ -466,16 +463,15 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     }
 }
 
-pub trait HealingSearch: UcHost + UcRestRust {
+pub trait HealingSearch {
+    fn healing_area(&mut self, unit: u64, range: f32) -> Vec<u64>;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
 }
 
 /// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
 pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
-    let range = if range == 0.0 { h.sight_range(unit) } else { range };
-    let position = h.world_position(unit);
-    h.units_near(position, range)
+    h.healing_area(unit, range)
         .into_iter()
         .rev()
         .find(|&candidate| h.healing_candidate(unit, candidate) && h.target_reachable(unit, candidate))
@@ -792,6 +788,13 @@ pub mod game {
     }
 
     impl HealingSearch for crate::units::uc_body::game::SessionGame<'_> {
+        fn healing_area(&mut self, unit: u64, range: f32) -> Vec<u64> {
+            self.map_records(|world| {
+                let range = if range == 0. { sight_range(world, unit) } else { range };
+                let at = crate::units::unit_geom::position_of_in(world, unit);
+                crate::units::uu_ffi::units_near_in(world, at, range)
+            })
+        }
         fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other) != 0
         }
@@ -819,10 +822,6 @@ pub mod game {
         }
         fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
             crate::units::uu_ffi::doppler_pitch_in(self.records.owner, unit, volume, pitch, true);
-        }
-
-        fn sight_range(&mut self, unit: u64) -> f32 {
-            self.map_records(|world| sight_range(world, unit))
         }
 
         fn missing_volcano(&mut self) {
@@ -856,10 +855,6 @@ pub mod game {
                     .tile(i64::from(x as u32), i64::from(y as u32))
                     .map(|t| t.height())
             })
-        }
-
-        fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_near_in(self.records.owner, center, radius)
         }
     }
 
