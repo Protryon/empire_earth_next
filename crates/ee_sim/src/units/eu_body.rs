@@ -19,9 +19,10 @@ const RESOURCES_END: i64 = 7;
 const TERRAIN_DEEP_WATER: i64 = 1;
 
 /// Read together before any off-map, visibility or movement callback.
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub struct MoveOrigin {
-    pub off_map_time: u32,
+    release: Option<super::cu_records::FinalRelease>,
     pub coords: (i64, i64),
     pub regions: u64,
     pub on_tile: bool,
@@ -55,7 +56,7 @@ impl MoveOrigin {
     pub(super) fn read(world: &crate::World, unit: &crate::world::Unit) -> Self {
         let map = world.map();
         Self {
-            off_map_time: 0,
+            release: None,
             visibility: MoveVisibility::default(),
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
             regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
@@ -99,16 +100,28 @@ pub(super) fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), up
         write_position(world, unit, to);
         return None;
     }
-    let mut origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
-    if to.0 == OFF_MAP {
-        origin.off_map_time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+    let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
+    Some(origin.prepare(world, unit, to))
+}
+
+impl MoveOrigin {
+    /// Only a final release interrupts the collision pass. List maintenance
+    /// itself needs no callback and shares the origin read.
+    fn prepare(mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Self {
+        use super::player_lists::{move_off_map, OffMapOp};
+        if to.0 == OFF_MAP {
+            let (x, y) = self.coords;
+            let time = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
+            let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
+            self.release = move_off_map(world, self.owner, op);
+        } else if self.coords.0 == OFF_MAP {
+            self.release = move_off_map(world, self.owner, OffMapOp::Remove { unit });
+        }
+        if self.release.is_none() {
+            self.visibility = finish_collision(world, unit, self.complex);
+        }
+        self
     }
-    // Off-map list changes can release a reference. Only ordinary moves can
-    // finish the collision pass before those callbacks.
-    if origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
-        origin.visibility = finish_collision(world, unit, origin.complex);
-    }
-    Some(origin)
 }
 
 /// Each phase releases its world borrow before a callback can reenter movement.
@@ -142,34 +155,15 @@ fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
     unit: u64,
-    origin: MoveOrigin,
+    mut origin: MoveOrigin,
     to: (i64, i64),
 ) {
     use super::placement::Change::Resort;
-    let visibility = if origin.coords.0 == OFF_MAP || to.0 == OFF_MAP {
-        use super::player_lists::{move_off_map, OffMapOp};
-        let change = if to.0 == OFF_MAP {
-            let (x, y) = origin.coords;
-            OffMapOp::Add { unit, x: x as i32, y: y as i32, time: origin.off_map_time }
-        } else {
-            OffMapOp::Remove { unit }
-        };
-        match owner.records(|world| {
-            if let Some(release) = move_off_map(world, origin.owner, change) {
-                return Err(release);
-            }
-            Ok(finish_collision(world, unit, origin.complex))
-        }) {
-            Ok(visibility) => visibility,
-            Err(release) => {
-                h.release_off_map(release);
-                owner.records(|world| finish_collision(world, unit, origin.complex))
-            }
-        }
-    } else {
-        origin.visibility
-    };
-    h.refresh_visibility(visibility, to);
+    if let Some(release) = origin.release.take() {
+        h.release_off_map(release);
+        origin.visibility = owner.records(|world| finish_collision(world, unit, origin.complex));
+    }
+    h.refresh_visibility(origin.visibility, to);
     let same_region = h.leave(&origin, to);
     let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
     let entered = owner.records(|world| {
