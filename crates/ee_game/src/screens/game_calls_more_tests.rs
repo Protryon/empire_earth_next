@@ -137,9 +137,6 @@ fn the_civ_choice() {
     f.answer("civ_request_new", &[5]).answer("comms_multiplayer", &[1]);
     run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0);
     assert_eq!(f.calls(), "civ_request_new()\ncomms_multiplayer()\nsend_to_server(5)");
-    let mut f = Fake::default();
-    f.answer("pdcs_civs_count", &[7]);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_PDCS_CIVS, 0, 0, 0, 0), Some(7));
 }
 
 #[test]

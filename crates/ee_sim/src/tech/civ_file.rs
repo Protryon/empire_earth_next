@@ -183,6 +183,7 @@ pub fn request_upgrades_for(owner: &dyn crate::world::game_hooks::GameWorld, h: 
 /// `EECBRequestUpgrades`: a player's request granted when allowed (one purchase when the options limit it), valid
 /// (a premade civilization unless custom ones are allowed, a scenario or the editor) and affordable; otherwise
 /// refused. The host's name is the requested civilization's (the premade test reads it as the file's too).
+#[cfg(test)]
 pub fn request_upgrades(h: &mut impl UpgradeRequest) -> bool {
     let tables = civ::catalog();
     request_upgrades_in(h, &tables)

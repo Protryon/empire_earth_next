@@ -1867,26 +1867,6 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&EDITOR_LINES.lock().unwrap()[index as usize]);
 }
 
-static PDCS_CIVS: std::sync::Mutex<Vec<ee_sim::tech::civ::EeTechCivEntry>> = std::sync::Mutex::new(Vec::new());
-
-pub(crate) fn pdcs_civs_clear() {
-    PDCS_CIVS.lock().unwrap().clear();
-}
-pub(crate) fn pdcs_civs_get() {
-    let entries = ee_sim::tech::civ::premade_civilizations();
-    *PDCS_CIVS.lock().unwrap() = entries;
-}
-pub(crate) fn pdcs_civs_count() -> u32 {
-    PDCS_CIVS.lock().unwrap().len() as u32
-}
-pub(crate) fn tt_pdcs_civ_name_id(index: u32) -> u32 {
-    PDCS_CIVS.lock().unwrap()[index as usize].mNameID as u32
-}
-pub(crate) fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) {
-    let list = PDCS_CIVS.lock().unwrap();
-    out.0.extend(list[index as usize].mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8));
-}
-
 pub(crate) fn tt_spec_scan_server(spec: usize) {
     let mut file = CppFile(spec as *mut c_void);
     let mut file = file.as_file_mut();

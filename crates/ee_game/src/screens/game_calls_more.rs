@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 use crate::screens::chat::EE_SCREENS_OP_CH_SEND_KEYS;
-use crate::screens::civ_choice::{EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_REQUEST};
+use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_REQUEST;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::hot_keys::EE_SCREENS_GAME_HK_PLAYER_EVENT;
 use crate::screens::lobby_form::EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS;
@@ -188,11 +188,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         // the civilization choice form's (civ_choice.rs)
-        EE_SCREENS_GAME_PDCS_CIVS => {
-            c.pdcs_civs_clear();
-            c.pdcs_civs_get();
-            c.pdcs_civs_count()
-        }
         EE_SCREENS_GAME_PDCS_REQUEST => {
             let request = c.civ_request_new();
             if c.comms_multiplayer() {

@@ -154,7 +154,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         }
     }
     fn is_epoch(&mut self, tech: i64) -> bool {
-        tech >= 0 && tech < i64::from(crate::tech::tech_ids::ee_tech_epoch_count())
+        tech >= 0 && tech < i64::from(crate::tech::tech_ids::epoch_count_in(self.0))
     }
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(goal)
@@ -169,7 +169,8 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         })
     }
     fn add_patrol_group(&mut self, player: u64, group: u64) {
-        crate::units::player_lists::player_op(
+        crate::units::player_lists::player_op_in(
+            self.0,
             player,
             crate::units::player_lists::PlayerList::Patrols,
             crate::units::player_lists::ListOp::Add(group),

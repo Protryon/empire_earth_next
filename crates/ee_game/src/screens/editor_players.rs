@@ -262,7 +262,7 @@ impl PlayerPage {
 
 /// The form, its controls and the world.
 pub trait SeplHost {
-    fn civilizations(&mut self) -> civs::Catalog {
+    fn civilizations(&mut self, #[cfg(not(test))] _owner: &dyn ee_sim::world::game_hooks::GameWorld) -> civs::Catalog {
         Default::default()
     }
     fn civilization(&mut self, _player: u32) -> Vec<u8> {
@@ -702,8 +702,11 @@ impl DiplomacyGrid {
 }
 
 /// The player tab (`EESEPlayerScreen`).
-#[derive(Debug, Default)]
+#[derive(Debug)]
+#[cfg_attr(test, derive(Default))]
 pub struct Players {
+    #[cfg(not(test))]
+    owner: &'static crate::sim_world::WorldCell,
     model: crate::screens::editor_form::SharedEditorModel,
     pub rows: [Row; 17],
 }
@@ -882,6 +885,7 @@ impl Players {
         h: &mut H,
         index: &mut u32,
         model: crate::screens::editor_form::SharedEditorModel,
+        #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
     ) -> Players {
         let mut rules = [0i32; 4];
         h.op(EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES, [0; 3], &mut rules, &mut [0.0; 4]);
@@ -907,7 +911,12 @@ impl Players {
             state.game_options = GameOptions::new(game + 2, rules);
             *index = game + 2 + GameOptions::SLOTS;
         }
-        Players { model, rows: std::array::from_fn(|player| Row { player }) }
+        Players {
+            #[cfg(not(test))]
+            owner,
+            model,
+            rows: std::array::from_fn(|player| Row { player }),
+        }
     }
 }
 
@@ -1199,7 +1208,10 @@ impl Players {
     pub fn load<H: SeplHost + ?Sized>(&self, h: &mut H) {
         self.refresh(h);
         let n = num_players(h);
-        let catalog = h.civilizations();
+        let catalog = h.civilizations(
+            #[cfg(not(test))]
+            self.owner,
+        );
         for i in 0..n.min(17) {
             let file = if i == 0 { Vec::new() } else { h.civilization(i) };
             self.model.lock().player_civs[i as usize].load(catalog.clone(), &file);
@@ -1366,6 +1378,8 @@ impl Players {
         let request = {
             let model = self.model.lock();
             tech::Request {
+                #[cfg(not(test))]
+                owner: self.owner,
                 filter: model.tech_filter,
                 player: model.player_selector.index() as u32 + 1,
                 by_epoch: model.display_epochs,
