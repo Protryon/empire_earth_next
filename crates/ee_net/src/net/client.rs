@@ -268,7 +268,7 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn file_delete(&self, f: FileH) -> i32 {
         self.c().host.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
+    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
         self.c().host.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {

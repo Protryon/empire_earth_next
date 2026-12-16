@@ -201,7 +201,7 @@ impl QHost for Replay {
     fn file_delete(&self, _f: FileH) -> i32 {
         self.fail("no record file".into())
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
+    fn file_open(&self, _f: FileH, _access: FileAccess) -> i32 {
         self.fail("no record file".into())
     }
     fn file_close(&self, _f: FileH) {

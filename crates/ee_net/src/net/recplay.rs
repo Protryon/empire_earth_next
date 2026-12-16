@@ -211,7 +211,7 @@ impl<H: QHost> RecPlay<H> {
             let r = self.host.file_create(f);
             self.verify(r == ERROR_OK, 369);
         }
-        let r = self.host.file_open(f, ACCESS_WRITE);
+        let r = self.host.file_open(f, FileAccess::Write);
         self.verify(r == ERROR_OK, 371);
         self.record_file.store(f, SeqCst);
         self.record_target.store(TARGET_FILE, SeqCst);
@@ -233,7 +233,7 @@ impl<H: QHost> RecPlay<H> {
     /// object as its argument) and named; the thread's creation result.
     pub fn playback_mode_file(&self, me: usize, f: FileH) -> i32 {
         self.switch_modes(MODE_PLAYING);
-        let r = self.host.file_open(f, ACCESS_READ);
+        let r = self.host.file_open(f, FileAccess::Read);
         self.verify(r == ERROR_OK, 428);
         self.playback_file.store(f, SeqCst);
         self.playback_target.store(TARGET_FILE, SeqCst);

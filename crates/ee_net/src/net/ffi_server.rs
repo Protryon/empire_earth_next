@@ -4,7 +4,7 @@ use ee_base::lle_enums::ESError;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
-use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, EeNetQHostFn, MessageIo, QFfiHost};
+use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
@@ -193,7 +193,7 @@ pub struct SvFfiHost {
     ctx: usize,
     callbacks: ServerCallbacks,
     mm: EeNetMmHostFn,
-    q: QFfiHost,
+    q: QueueAdapter,
     tcp: Option<SvTcp>,
 }
 
@@ -280,7 +280,7 @@ impl QHost for SvFfiHost {
     fn file_delete(&self, f: FileH) -> i32 {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
+    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
         self.q.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {
@@ -549,7 +549,7 @@ pub fn ee_net_sv_new_game(
     ctx: usize,
     host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
-    qhost: EeNetQHostFn,
+    queue: Box<dyn QueueServices>,
     io: MessageIo,
     comms: EeNetComms,
     max_players: u8,
@@ -586,7 +586,7 @@ pub fn ee_net_sv_new_game(
         announce,
         network_adapter,
     };
-    ee_net_sv_new(ctx, host, mmhost, qhost, io, &args, comms)
+    ee_net_sv_new(ctx, host, mmhost, queue, io, &args, comms)
 }
 
 /// The constructor (published or not: `ee_net_sv_get(s, GameWasPublished)`).
@@ -595,7 +595,7 @@ pub fn ee_net_sv_new(
     ctx: usize,
     host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
-    qhost: EeNetQHostFn,
+    queue: Box<dyn QueueServices>,
     io: MessageIo,
     a: &EeNetSvArgs,
     comms: EeNetComms,
@@ -607,7 +607,7 @@ pub fn ee_net_sv_new(
         protocol: AtomicUsize::new(0),
         server: AtomicUsize::new(0),
     });
-    let q = QFfiHost { ctx, f: qhost, io, native: a.tcp };
+    let q = QueueAdapter { services: queue, io };
     let h = SvFfiHost { ctx, callbacks: host, mm: mmhost, q, tcp };
     let sa = ServerArgs {
         max_players: a.max_players,

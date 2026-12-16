@@ -359,7 +359,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
             },
         },
         server_mm_host,
-        crate::lle::nemsg::queue_host,
+        Box::new(crate::lle::nemsg::GameQueue),
         crate::lle::nemsg::message_io(recording),
         comms,
         16,
@@ -394,7 +394,7 @@ pub fn client_new() {
     let client = ee_net::net::ffi_client::ee_net_cl_new(
         id,
         client_game_host,
-        crate::lle::nemsg::queue_host,
+        Box::new(crate::lle::nemsg::GameQueue),
         crate::lle::nemsg::message_io(recording),
         comms,
         true,

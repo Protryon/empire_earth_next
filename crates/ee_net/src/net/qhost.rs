@@ -16,9 +16,44 @@ pub const ERROR_ALREADY_EXISTS: i32 = 2;
 pub const ERROR_TIMEOUT: i32 = 0x11;
 /// `kTSWaitInfinite`
 pub const WAIT_INFINITE: u32 = 0xffff_ffff;
-/// `kFileAccessRead` / `kFileAccessWrite`
-pub const ACCESS_READ: u32 = 1;
-pub const ACCESS_WRITE: u32 = 2;
+
+/// How a record file is opened (`kFileAccessRead` / `kFileAccessWrite`).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileAccess {
+    Read = 1,
+    Write = 2,
+}
+
+impl FileAccess {
+    /// The engine's `FSFileAccess` value.
+    pub fn bits(self) -> u32 {
+        self as u32
+    }
+}
+
+/// A failed record-file operation: the engine's nonzero error code (`kErrorAlreadyExists`, ...), kept as it came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileError(core::num::NonZeroI32);
+
+impl FileError {
+    pub const ALREADY_EXISTS: Self = Self(core::num::NonZeroI32::new(ERROR_ALREADY_EXISTS).unwrap());
+
+    /// The engine's code.
+    pub fn code(self) -> i32 {
+        self.0.get()
+    }
+
+    /// An engine status: `Ok` for kErrorOK, the code otherwise.
+    pub fn check(status: i32) -> Result<(), FileError> {
+        core::num::NonZeroI32::new(status).map_or(Ok(()), |code| Err(Self(code)))
+    }
+
+    /// A result as the engine's status (kErrorOK or the code).
+    pub fn status(result: Result<(), FileError>) -> i32 {
+        result.err().map_or(ERROR_OK, Self::code)
+    }
+}
 
 /// The thread a `thread_new` starts: its body is `LagLoss::lag_thread` / `RecPlay::playback_thread` of `obj`.
 pub const THREAD_LAG: u32 = 0;
@@ -61,7 +96,7 @@ pub trait QHost {
     fn deliver(&self, kind: u32, m: Msg) -> i32;
     fn file_create(&self, f: FileH) -> i32;
     fn file_delete(&self, f: FileH) -> i32;
-    fn file_open(&self, f: FileH, access: u32) -> i32;
+    fn file_open(&self, f: FileH, access: FileAccess) -> i32;
     fn file_close(&self, f: FileH);
     fn file_write(&self, f: FileH, data: &[u8]) -> i32;
     fn file_write_u32(&self, f: FileH, value: u32) -> i32;

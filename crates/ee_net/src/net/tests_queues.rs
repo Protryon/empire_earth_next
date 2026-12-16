@@ -201,8 +201,8 @@ impl QHost for Replay {
     fn file_delete(&self, f: FileH) -> i32 {
         self.num(format!("19 f{f}")) as i32
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
-        self.num(format!("20 f{f} {access}")) as i32
+    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
+        self.num(format!("20 f{f} {}", access.bits())) as i32
     }
     fn file_close(&self, f: FileH) {
         self.num(format!("21 f{f}"));
@@ -457,7 +457,7 @@ impl QHost for Plain {
     fn file_delete(&self, _f: FileH) -> i32 {
         0
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
+    fn file_open(&self, _f: FileH, _access: FileAccess) -> i32 {
         0
     }
     fn file_close(&self, _f: FileH) {}

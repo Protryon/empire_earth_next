@@ -4,11 +4,11 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use crate::net::client::*;
-use crate::net::ffi::{EeNetQHostFn, MessageIo, QFfiHost};
+use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileH, Msg, QHost, Thr};
+use crate::net::qhost::{Ev, FileAccess, FileH, Msg, QHost, Thr};
 
 /// The client's calls out besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the answer as
 /// isize.
@@ -71,7 +71,7 @@ const SERVICE: &[u8] = b"EEService";
 pub struct ClFfiHost {
     ctx: usize,
     f: EeNetClHostFn,
-    q: QFfiHost,
+    q: QueueAdapter,
     tcp: Option<AtomicUsize>,
 }
 
@@ -145,7 +145,7 @@ impl QHost for ClFfiHost {
     fn file_delete(&self, f: FileH) -> i32 {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
+    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
         self.q.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {
@@ -390,12 +390,12 @@ fn cl(c: EeNetClient) -> Option<Arc<Client<ClFfiHost>>> {
 pub fn ee_net_cl_new(
     ctx: usize,
     host: EeNetClHostFn,
-    qhost: EeNetQHostFn,
+    queue: Box<dyn QueueServices>,
     io: MessageIo,
     comms: EeNetComms,
     tcp: bool,
 ) -> EeNetClient {
-    let q = QFfiHost { ctx, f: qhost, io, native: tcp };
+    let q = QueueAdapter { services: queue, io };
     let tcp = tcp.then(|| AtomicUsize::new(0));
     let h = ClFfiHost { ctx, f: host, q, tcp };
     alloc_client(Client::new(h, comms_of(comms)))

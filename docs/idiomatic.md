@@ -157,10 +157,12 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 - [Audio mixer](../crates/ee_audio/src/sound/mixerobj.rs#L268) exposes
   `ee_sound_mixer_get(index: u32, out: &mut usize) -> i32`. Return a typed mixer ID through
   `Option` or `Result` according to the actual failure modes. Test invalid and removed mixers.
-- [Network queue](../crates/ee_net/src/net/ffi.rs#L258) takes an operation and four `usize`
-  slots and returns `isize`. Give each operation typed arguments and results. Verify queue
-  ordering and error propagation. [Texture operations](../crates/ee_render/src/ge/texobj.rs)
-  use a similar convention.
+- Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
+  trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
+  carrying the engine's code, `FileAccess` for the open mode. Clock, events and threads are
+  always the engine's own. Tests cover call order and error-code propagation. The message
+  manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
+  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.
