@@ -212,8 +212,8 @@ fn move_camera_to_start(owner: &crate::sim_world::WorldCell, manager: ee_sim::id
     }
 }
 
-/// Borrow only for scheduling. Presentation, capture and trigger callbacks
-/// can all change the manager before the next step.
+/// Borrow through scheduling and capture assembly. Publish records and run
+/// all presentation and trigger callbacks after releasing that borrow.
 pub(crate) fn update_manager(
     manager: ee_sim::ids::ScenarioManagerId,
     difficulty: i32,
@@ -228,16 +228,17 @@ pub(crate) fn update_manager(
     let mut host = entry::begin_round::<Game>(manager, difficulty, view, owner, shared);
     let mut schedule = Schedule::new(view.game_speed(), g_physics_saved().mTickSeconds);
     loop {
-        match owner.update(std::panic::Location::caller(), |world| host.resume(world, &mut schedule)) {
+        let (work, capture) =
+            owner.update(std::panic::Location::caller(), |world| host.advance_round(world, &mut schedule));
+        if let Some(records) = capture {
+            records.publish(&shared.recording);
+        }
+        match work {
             Work::Dialog => present_dialog(owner, view, manager),
             Work::Camera => move_camera_to_start(owner, manager),
             Work::Trigger(trigger) => host.evaluate_trigger(trigger),
             Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
-            Work::Idle => break,
-            Work::CompletedRound => {
-                host.record_round();
-                break;
-            }
+            Work::Idle | Work::CompletedRound => break,
         }
     }
     let ending = owner.inspect(std::panic::Location::caller(), |world| {

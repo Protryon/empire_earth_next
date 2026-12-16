@@ -38,7 +38,6 @@ impl sm_capture::CaptureFiles for Files {
         version: EeScenarioCapVersion,
     ) -> i64 {
         use sm_capture::CaptureSave;
-        let version = ((version >> 32) as u32, version as u32);
         i64::from(ee_base::fs::FileHandle::lend_memory(file, |mut file| match target {
             CaptureSave::Element(kind, id) => {
                 super::stream::record_io_in(world.scenario_mut(), kind, id, &mut file, version, true)
@@ -182,16 +181,6 @@ pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
     version: EeScenarioCapVersion,
 ) {
     sm_capture::effect(&mut Game::<G>::new(scene), effect.to_raw(), cinematic, seed, version);
-}
-
-/// SMUP (and every 120th round SMSV).
-pub(crate) fn ee_scenario_cap_update<G: ScenarioGame>(
-    scene: ScenarioContext<'_>,
-    manager: crate::ids::ScenarioManagerId,
-    human: bool,
-    version: EeScenarioCapVersion,
-) {
-    sm_capture::update(&mut Game::<G>::new(scene), manager, human, version);
 }
 
 /// SMPA.
