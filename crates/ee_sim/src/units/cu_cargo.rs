@@ -1125,6 +1125,37 @@ impl super::cu_records::RecordQuery for UnloadStart {
     }
 }
 
+/// Placement callbacks may have changed both the manifest and class.
+/// Only a carrier that began as a transport uses a class-specific message.
+#[derive(Clone, Copy)]
+struct UnloadFailure {
+    transport: bool,
+}
+impl super::cu_records::RecordQuery for UnloadFailure {
+    type Value = Option<i32>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let (carrier, class) = super::rec::unit_and_class_in(world, unit)?;
+        if carrier.complex.mCargo.is_empty() {
+            return None;
+        }
+        if !self.transport {
+            return Some(-1);
+        }
+        Some(
+            class
+                .filter(|c| transport_handle(c) != 0)
+                .map_or(0, |c| super::cls_dispatch::unload_message(c.fields.mCategory)),
+        )
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        if Query::CargoCount.recorded(None, &mut read) == 0 {
+            return None;
+        }
+        Some(if self.transport { read(super::cu_records::Trace::UnloadFailedText, 0, 0) as i32 } else { -1 })
+    }
+}
+
 /// Recheck life after the room callback. A live passenger's search parameters
 /// all come from the same carrier generation before the placement callback.
 #[derive(Clone, Copy)]
@@ -1213,8 +1244,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
         }
         i -= 1;
     }
-    if h.read_record(unit, Query::CargoCount) != 0 {
-        let event = if transport { h.unload_failed_text(unit) } else { -1 };
+    if let Some(event) = h.read_record(unit, UnloadFailure { transport }) {
         h.add_event(unit, event);
     }
 }

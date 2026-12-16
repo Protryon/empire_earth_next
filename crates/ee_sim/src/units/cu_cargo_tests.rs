@@ -278,6 +278,27 @@ fn order_repair_puts_the_target_first() {
 }
 
 #[test]
+fn unload_message_rechecks_the_class_and_remaining_cargo() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut item = crate::world::UnitClass::new();
+    item.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    world.unit_classes_mut().insert(class, item);
+    let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.unit.mUnitClass = Some(class);
+    carrier.complex.mCargo.push(None);
+    let (key, unit) = world.units_mut().insert(carrier, true);
+    let failure = UnloadFailure { transport: true };
+    assert_eq!(failure.resolve(&world, unit), Some(0x7c38));
+    assert_eq!(UnloadFailure { transport: false }.resolve(&world, unit), Some(-1));
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None;
+    assert_eq!(failure.resolve(&world, unit), Some(0));
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.clear();
+    assert_eq!(failure.resolve(&world, unit), None);
+}
+
+#[test]
 fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     use crate::units::cu_records::RecordQuery;
     let mut world = crate::World::new();

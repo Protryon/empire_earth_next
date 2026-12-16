@@ -164,13 +164,6 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
     crate::units::rec::ClassRef::Handle(class).resolve(world).is_some_and(crate::units::cls_dispatch::is_aircraft)
 }
 
-/// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
-pub(crate) fn transport_class(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    owner.inspect(|w| {
-        rec::unit_and_class_in(w, unit).and_then(|(_, cls)| cls).map_or(0, crate::units::cu_cargo::transport_handle)
-    })
-}
-
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn set_land_planet(&mut self, unit: u64) {
         crate::units::uu_cloak::game::set_land_planet(self.world_owner(), unit);
@@ -331,13 +324,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             pa,
             pi,
         );
-    }
-    fn swim_animation(&mut self, unit: u64) -> Option<(bool, i64)> {
-        use crate::units::{cu_records::Query, pm_host};
-        self.world_owner().inspect(|w| {
-            pm_host::has_swim_animation_in(w, unit)
-                .then(|| (pm_host::is_swimming_in(w, unit), Query::Animation.get(w, unit)))
-        })
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
@@ -532,6 +518,13 @@ impl Relocation for OwnedLiveUnit<'_> {
     }
 }
 
+fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<crate::app::minimap::live::UnitDot> {
+    if super::uu_reads::cloaked_from_viewer(world, record) {
+        return None;
+    }
+    crate::app::minimap::live::UnitDot::read(world, record)
+}
+
 impl OwnedLiveUnit<'_> {
     fn death_sound(&mut self) {
         use crate::units::audio::{self, Playback};
@@ -553,10 +546,6 @@ impl OwnedLiveUnit<'_> {
             // Parameter lookup can invoke class behavior, so read the sound again.
             audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
         }
-    }
-
-    fn cloaked_enemy(&self) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
     }
 }
 
@@ -626,13 +615,28 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
         complex
     }
-    fn take(&mut self, amount: i32) -> bool {
-        self.owner.update(|w| take_resource(w, self.unit, amount))
+    fn take_and_hide(&mut self, amount: i32) -> bool {
+        use crate::app::minimap::live::Movement;
+        let Some(dot) = UnitStep::for_owner(self.owner, self.unit, |step| {
+            if !take_resource(step.world, step.handle, amount) {
+                return None;
+            }
+            let unit = rec::unit_in(step.world, step.handle)?;
+            Some(departing_dot(step.world, unit))
+        }) else {
+            return false;
+        };
+        if let Some(dot) = dot {
+            dot.apply(Movement::Hide);
+        }
+        true
     }
     fn leave_minimap(&mut self) {
-        use crate::app::minimap::live::{move_unit, Movement};
-        if !self.cloaked_enemy() {
-            move_unit(self.owner, self.unit, Movement::MoveTo([crate::units::eu_body::OFF_MAP as i32; 2]));
+        use crate::app::minimap::live::Movement;
+        if let Some(Some(dot)) =
+            rec::with_world_unit_in(self.owner, self.unit, |world, _, unit| departing_dot(world, unit))
+        {
+            dot.apply(Movement::Hide);
         }
     }
     fn release_camera(&mut self) {

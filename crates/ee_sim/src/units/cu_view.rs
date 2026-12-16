@@ -365,17 +365,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (x, y) = tile;
         crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), false);
     }
-    fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32)) {
-        let (x, y) = tile;
-        crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), update);
-    }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
 
-    fn unit_tile(&mut self, unit: u64) -> u64 {
-        rec::TileSource::Unit(unit).handle(self.world_owner())
-    }
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::queue_count(self.world_owner(), unit)
     }

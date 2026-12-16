@@ -76,39 +76,34 @@ pub(crate) fn model_parts(owner: &dyn GameWorld, obj: u64) -> i32 {
     model.assets.graphics.turret_count(model.handle) as i32
 }
 
-/// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
-pub(crate) fn has_swim_animation_in(w: &crate::World, obj: u64) -> bool {
-    let Some(u) = rec::unit_in(w, obj) else { return false };
-    let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
+/// Missing swim support differs from an available animation on dry ground.
+pub(super) fn swim_state(w: &crate::World, obj: u64) -> Option<bool> {
+    let (u, class) = rec::unit_and_class_in(w, obj)?;
+    let c = class?;
     let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
     if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
-        return false;
+        return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
-}
-
-/// `kTerrainDeepWater`
-const TERRAIN_DEEP_WATER: i64 = 1;
-
-/// `IsSwimming()`: it has a swim animation, stands on deep water and cruises above the ground.
-pub(crate) fn is_swimming_in(w: &crate::World, obj: u64) -> bool {
-    let Some(u) = crate::units::rec::unit_in(w, obj) else { return false };
-    let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
-    if !has_swim_animation_in(w, obj) {
-        return false;
+    if model.assets.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
+        return None;
     }
+    const TERRAIN_DEEP_WATER: i64 = 1;
     let deep = u
         .rts
         .mTile
         .and_then(|pos| w.map()?.tile_at_pos(pos))
         .is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER);
     if !deep {
-        return false;
+        return Some(false);
     }
     let m = &u.physical_model.location.m;
     let z = crate::units::rec::MapSource::terrain(0).select(w).expect("terrain map").terrain.mesh_z(m[0][3], m[1][3]);
-    c.fields.mCruiseAltitude > z
+    Some(c.fields.mCruiseAltitude > z)
+}
+
+pub(crate) fn is_swimming_in(w: &crate::World, obj: u64) -> bool {
+    swim_state(w, obj).unwrap_or(false)
 }
 
 /// The class's effects (`GetEffects()` indexes): the death, splash and shell hole effects

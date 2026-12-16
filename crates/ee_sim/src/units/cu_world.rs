@@ -454,25 +454,110 @@ pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
     field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
 }
 
-/// `MoveToLocation(x, y, update_tiles)`: the unit to the tile under a point, its contacts, flight height and swim
-/// animation refreshed.
-pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
-    let s = &mut S { h, unit };
-    let old_tile = s.h.unit_tile(s.unit);
-    let tx = s.h.floor_coordinate(s.unit, x);
-    let ty = s.h.floor_coordinate(s.unit, y);
-    let moved = (s.h.read_record(s.unit, Query::Collidable) != 0)
-        && (i64::from(tx) != s.h.read_record(s.unit, Query::TileX)
-            || i64::from(ty) != s.h.read_record(s.unit, Query::TileY));
-    s.h.move_to_update(s.unit, update, (tx, ty));
-    if moved {
-        clear_contacts(s.h, unit);
-        crate::units::cu_body::find_contacts(s.h, unit);
+/// The old tile and collision decision precede even the fast position write
+/// for moves with tile updates disabled.
+struct ContactMove {
+    old_tile: u64,
+    moved: bool,
+}
+impl ContactMove {
+    fn start(
+        step: super::step::UnitStep<'_>,
+        to: (i64, i64),
+        update: bool,
+    ) -> (Self, Option<super::eu_body::MoveOrigin>) {
+        let unit = step.handle;
+        let old_tile = super::rec::TileSource::Unit(unit).in_world(step.world).map_or(0, crate::world::Tile::as_handle);
+        let moved = Query::Collidable.get(step.world, unit) != 0
+            && (to.0 != Query::TileX.get(step.world, unit) || to.1 != Query::TileY.get(step.world, unit));
+        let origin = super::eu_body::begin_move(step.world, unit, to, update);
+        (Self { old_tile, moved }, origin)
     }
-    s.h.follow_waypoint(unit, old_tile);
-    match s.h.swim_animation(s.unit) {
-        Some((false, ANIMATION_WALK)) => s.h.set_animation_state(s.unit, ANIMATION_SWIM),
-        Some((true, ANIMATION_SWIM)) => s.h.set_animation_state(s.unit, ANIMATION_WALK),
+}
+
+#[cfg(not(test))]
+enum AfterContacts {
+    Height { class: u64, point: [f32; 3] },
+    Animation(Option<(bool, i64)>),
+}
+#[cfg(not(test))]
+fn swim_animation(world: &crate::World, unit: u64) -> Option<(bool, i64)> {
+    Some((super::pm_host::swim_state(world, unit)?, Query::Animation.get(world, unit)))
+}
+#[cfg(not(test))]
+impl ContactMove {
+    fn after_contacts(self, step: super::step::UnitStep<'_>) -> AfterContacts {
+        let unit = step.handle;
+        let world = step.world;
+        if self.moved {
+            super::cu_body::find_contacts_in(world, unit);
+        }
+        let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
+        if tile != self.old_tile {
+            if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
+                if follows_height(|field| Query::Class(field).get(world, unit)) {
+                    return AfterContacts::Height { class: super::rec::unit_class_handle_in(world, unit), point };
+                }
+            }
+        }
+        AfterContacts::Animation(swim_animation(world, unit))
+    }
+}
+
+/// `MoveToLocation`: contact release and flight height callbacks may each
+/// replace the route. Read the current animation only after both finish.
+pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
+    #[cfg(test)]
+    let old_tile = h.unit_tile(unit);
+    let tx = h.floor_coordinate(unit, x);
+    let ty = h.floor_coordinate(unit, y);
+    let to = (i64::from(tx), i64::from(ty));
+    #[cfg(not(test))]
+    let movement = {
+        let owner = h.world_owner();
+        let (movement, origin) =
+            super::step::UnitStep::for_owner(owner, unit, |step| ContactMove::start(step, to, update));
+        if let Some(origin) = origin {
+            super::eu_body::game::finish_move(owner, unit, origin, to);
+        }
+        movement
+    };
+    #[cfg(test)]
+    let movement = {
+        let moved = h.read_record(unit, Query::Collidable) != 0
+            && (to.0 != h.read_record(unit, Query::TileX) || to.1 != h.read_record(unit, Query::TileY));
+        h.move_to_update(unit, update, (tx, ty));
+        ContactMove { old_tile, moved }
+    };
+    if movement.moved {
+        clear_contacts(h, unit);
+        #[cfg(test)]
+        super::cu_body::find_contacts(h, unit);
+    }
+    #[cfg(not(test))]
+    let animation = {
+        use super::step::UnitStep;
+        let owner = h.world_owner();
+        match UnitStep::for_owner(owner, unit, |step| movement.after_contacts(step)) {
+            AfterContacts::Animation(animation) => animation,
+            AfterContacts::Height { class, point } => {
+                let height =
+                    super::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
+                UnitStep::for_owner(owner, unit, |step| {
+                    super::uc_body::UnitEdit::Height(height).apply_in(step.world, unit);
+                    swim_animation(step.world, unit)
+                })
+            }
+        }
+    };
+    #[cfg(test)]
+    let animation = {
+        h.follow_waypoint(unit, movement.old_tile);
+        h.swim_animation(unit)
+    };
+    match animation {
+        Some((false, ANIMATION_WALK)) => h.set_animation_state(unit, ANIMATION_SWIM),
+        Some((true, ANIMATION_SWIM)) => h.set_animation_state(unit, ANIMATION_WALK),
         _ => {}
     }
 }
