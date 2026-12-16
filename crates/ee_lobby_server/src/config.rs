@@ -1,7 +1,10 @@
 //! The server's settings: from the environment in the binary, from [`ServerConfig::default`] in tests.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
+
+use url::Url;
 
 /// Everything the server is told at start-up.
 #[derive(Debug, Clone)]
@@ -29,6 +32,12 @@ pub struct ServerConfig {
     pub terms: Option<Terms>,
     /// Rooms, chat and presence ([`crate::social::SocialConfig`]).
     pub social: crate::social::SocialConfig,
+    /// `EE_LOBBY_PUBLIC_URL`: the service's URL as clients reach it (launches derive the relay's URL from it).
+    pub public_url: Url,
+    /// `EE_LOBBY_FILES_DIR`: where uploaded scenarios and saved games are stored, named by their SHA-256.
+    pub files_dir: PathBuf,
+    /// `EE_LOBBY_MAX_FILE_BYTES`: the largest uploaded file.
+    pub max_file_bytes: u64,
 }
 
 /// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
@@ -52,6 +61,9 @@ impl Default for ServerConfig {
             news: Vec::new(),
             terms: None,
             social: crate::social::SocialConfig::default(),
+            public_url: Url::parse("http://127.0.0.1:8080/").expect("a valid default URL"),
+            files_dir: PathBuf::from("lobby-files"),
+            max_file_bytes: 16 * 1024 * 1024,
         }
     }
 }
@@ -95,6 +107,17 @@ impl ServerConfig {
             let version =
                 version.parse().map_err(|error| ConfigError(format!("EE_LOBBY_TERMS_VERSION {version:?}: {error}")))?;
             config.terms = Some(Terms { text, version });
+        }
+        if let Ok(url) = std::env::var("EE_LOBBY_PUBLIC_URL") {
+            config.public_url =
+                Url::parse(&url).map_err(|error| ConfigError(format!("EE_LOBBY_PUBLIC_URL {url:?}: {error}")))?;
+        }
+        if let Ok(dir) = std::env::var("EE_LOBBY_FILES_DIR") {
+            config.files_dir = PathBuf::from(dir);
+        }
+        if let Ok(bytes) = std::env::var("EE_LOBBY_MAX_FILE_BYTES") {
+            config.max_file_bytes =
+                bytes.parse().map_err(|error| ConfigError(format!("EE_LOBBY_MAX_FILE_BYTES {bytes:?}: {error}")))?;
         }
         Ok(config)
     }

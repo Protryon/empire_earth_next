@@ -39,6 +39,8 @@ pub fn app(state: AppState) -> Router {
         .merge(relay::routes())
         .fallback(|| async { ApiError::from(ee_lobby_api::ProblemCode::NotFound) })
         .layer(RequestBodyLimitLayer::new(body_limit))
+        // Uploaded files have their own, larger limit (`max_file_bytes`), outside the JSON body limit.
+        .merge(games::file_routes())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
