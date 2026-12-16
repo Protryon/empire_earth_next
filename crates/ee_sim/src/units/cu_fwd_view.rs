@@ -428,16 +428,8 @@ pub(super) struct OwnedLiveUnit<'a> {
 }
 
 impl Relocation for OwnedLiveUnit<'_> {
-    fn off_map(&mut self, origin: &MoveOrigin, leaving: bool) {
-        use crate::units::player_lists::{player_off_map_in, OffMapOp};
-        let unit = self.unit;
-        let change = if leaving {
-            let (x, y) = origin.coords;
-            OffMapOp::Add { unit, x: x as i32, y: y as i32, time: origin.off_map_time }
-        } else {
-            OffMapOp::Remove { unit }
-        };
-        player_off_map_in(self.owner, origin.owner, change);
+    fn release_off_map(&mut self, release: super::cu_records::FinalRelease) {
+        release.finish(self.owner);
     }
     fn refresh_visibility(&mut self, MoveVisibility { draw, sight_origin }: MoveVisibility, (x, y): (i64, i64)) {
         use crate::app::minimap::live::{move_unit, Movement};
@@ -538,23 +530,23 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
         let unit = self.unit;
-        let query = super::unit_queries::UnitQueries { unit, class: 0 };
-        let Some((tile, off_map_owner, origin)) = query.inspect_link_for(self.owner, |w, u| {
-            let start = DeathStart::read(w, u?)?;
+        use super::player_lists::{move_off_map, OffMapOp};
+        let Some((tile, removal, origin)) = UnitStep::for_owner(self.owner, unit, |step| {
+            let w = step.world;
+            let start = DeathStart::read(w, rec::unit_in(w, unit)?)?;
             let origin = match (start.off_map_owner, start.sight) {
                 (None, Some((x, y))) => Some((PreparedSight::read(w, unit), [x, y])),
                 _ => None,
             };
-            Some((start.tile, start.off_map_owner, origin))
+            let removal = start.off_map_owner.map(|player| move_off_map(w, player, OffMapOp::Remove { unit }));
+            Some((start.tile, removal, origin))
         }) else {
             return false;
         };
-        if let Some(player) = off_map_owner {
-            crate::units::player_lists::player_off_map_in(
-                self.owner,
-                player,
-                crate::units::player_lists::OffMapOp::Remove { unit },
-            );
+        if let Some(release) = removal {
+            if let Some(release) = release {
+                release.finish(self.owner);
+            }
             // Off-map removal can run a destructor before sight changes.
             sight(self.owner, unit, None, false);
         } else if let Some((prepared, at)) = origin {

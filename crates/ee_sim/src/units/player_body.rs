@@ -101,7 +101,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn list_clear(&mut self, player: u64, list: PlayerList, release: bool) {
         self.list_op(player, list, ListOp::Clear(release));
     }
-    /// Replace the saved point IDs of an owned patrol.
+    /// Clear off-map records and drain their unit references in order.
     fn clear_off_map(&mut self, player: u64);
 }
 
@@ -1874,13 +1874,26 @@ pub mod game {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps);
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
-                    crate::units::player_lists::player_op_in(self.world_owner(), player, list, op)
+                    let edit = player_lists::ListEdit::Entry(player.into(), list, op);
+                    let (result, drain) = self.update_world(|world| edit.begin(world));
+                    self.drain_list(drain);
+                    result
                 }
                 fn clear_off_map(&mut self, player: u64) {
-                    player_lists::player_off_map_in(self.world_owner(), player, player_lists::OffMapOp::Clear);
+                    let edit = player_lists::ListEdit::OffMap(player, player_lists::OffMapOp::Clear);
+                    let (_, drain) = self.update_world(|world| edit.begin(world));
+                    self.drain_list(drain);
                 }
             }
         };
+    }
+
+    impl OwnedGroups<'_> {
+        fn drain_list(&mut self, mut drain: player_lists::ListDrain) {
+            while drain.run(self.world_owner()) {
+                self.update_world(|world| drain.advance(world));
+            }
+        }
     }
 
     impl_player_body_host!(OwnedGroups<'_>);

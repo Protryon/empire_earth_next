@@ -469,9 +469,6 @@ mod game {
         fn pay(&mut self, class: u64, player: u64) {
             host_fwd::pay_class(self.0, player, class);
         }
-        fn add_construction_site(&mut self, unit: u64) {
-            crate::units::player_lists::register_site(self.0, unit);
-        }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
                 &mut crate::units::uu_body::game::Game::for_owner(self.0),
@@ -479,8 +476,13 @@ mod game {
                 false,
             );
         }
-        fn ensure_paid(&mut self, unit: u64) {
-            UnitStep::for_owner(self.0, unit, |step| step.ensure_paid());
+        fn finish_wall(&mut self, unit: u64, foundation: bool) {
+            UnitStep::for_owner(self.0, unit, |step| {
+                if foundation && View(step.world).is_wall_not_tower(unit) {
+                    crate::units::player_lists::register_site(step.world, unit);
+                }
+                step.ensure_paid();
+            });
         }
         fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]> {
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);

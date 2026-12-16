@@ -959,14 +959,11 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
             for (i, &pl) in players.iter().enumerate() {
                 if tail(st).mInScenarioEditor == false && i as u32 >= max {
                     super::state::loaded_push(pl);
-                    for j in 0..super::state::players_len() {
-                        // SAFETY: two live players (EEPlayer::RemoveAlly)
-                        ee_sim::units::player_rest::remove_ally(
-                            &mut ee_sim::units::player_rest::game::Lists(owner),
-                            super::state::player(j) as u64,
-                            pl as u64,
-                        );
-                    }
+                    let retained: Vec<_> =
+                        (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
+                    owner.update(std::panic::Location::caller(), |world| {
+                        ee_sim::units::player_rest::remove_ally(world, &retained, pl as u64);
+                    });
                     let options = crate::gamecpp::records::state_options_ptr(st);
                     crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32 - 1))
                         .mType = 4;
