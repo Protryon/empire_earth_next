@@ -11,12 +11,17 @@ pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell) {
 
 /// `EEUnitClass::CreateUnitClasses()`
 pub fn create_unit_classes(owner: &crate::sim_world::WorldCell) {
-    let objects = super::unit_class_host::load_objects();
-    ee_sim::units::uc_class::game::load_classes(
-        |batch| owner.update(std::panic::Location::caller(), |world| batch.apply_in(world)),
-        objects,
-        &mut super::unit_ai_host::UnitScript::default(),
-    );
+    let rows = super::unit_class_host::load_objects().unwrap_or_else(|line| {
+        // Ignoring verification still rebuilds the technology media index.
+        ee_base::error::verify("EEUnitClass.cpp", line, "verify");
+        Default::default()
+    });
+    let mut load = rows.begin();
+    let mut source = super::unit_ai_host::UnitScript::default();
+    while let Some(pending) = owner.update(std::panic::Location::caller(), |world| load.apply_in(world)) {
+        let script = ee_sim::units::script::prepare_script(pending.script_name(), &mut source);
+        load.resume(pending, script);
+    }
 }
 
 pub fn cu_set_scaled_model(owner: &crate::sim_world::WorldCell, complex: P, model: P) {

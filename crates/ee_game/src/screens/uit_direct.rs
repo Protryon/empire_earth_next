@@ -539,8 +539,9 @@ pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool {
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
     let attribute = usize::try_from(attribute).ok()?;
-    with_unit_class(unit, None, |c| {
-        let improvements = ee_data::tables::upgrade_by_addr(c.links().mImprovements.raw() as usize)?;
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |world, record| {
+        let class = world.class(record.unit.mUnitClass?)?;
+        let improvements = world.data.upgrade_by_addr(class.links.mImprovements.raw())?;
         improvements.mFactors.get(attribute).copied()
     })
 }

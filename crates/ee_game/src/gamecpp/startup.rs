@@ -1540,7 +1540,6 @@ fn ee_gamecpp_startup_delete_database(
     if calamities.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env);
     }
-    ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
     let shared = cell.shared();
     crate::preload_media::unload_effects(&shared);

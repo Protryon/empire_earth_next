@@ -40,9 +40,9 @@ impl PlayerMutation for UpgradeRecord {
             world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(self.index)).copied().unwrap_or(0)
         };
         let mut transfer = |id| {
-            let Some((upgrade, table)) = world.upgrade_and_class_table_mut(id) else { return OK };
+            let Some((upgrade, table, data)) = world.upgrade_with_data_mut(id) else { return OK };
             let classes = upgrade.linked_classes(table);
-            let mut record = improvement::Record { upgrade, file: SaveCtx(self.file.file), classes };
+            let mut record = improvement::Record { upgrade, data, file: SaveCtx(self.file.file), classes };
             if self.stand_in.is_some() {
                 improvement::upgrade_load(&mut record, self.file.major, self.file.minor)
             } else {
