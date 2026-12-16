@@ -121,6 +121,12 @@ impl World {
     }
 }
 impl HerdHost for World {
+    fn hull_bounds(&mut self) -> EeHerdRect {
+        AreaBounds::hull_bounds(self)
+    }
+    fn random_long(&mut self, min: i32, max: i32) -> i32 {
+        AreaBounds::random_long(self, min, max)
+    }
     fn cancel_request(&mut self, request: u64) {
         crate::astar::request::cancel_and_release(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
@@ -185,8 +191,8 @@ impl HerdHost for World {
     fn num_tiles(&mut self) -> i64 {
         self.tiles
     }
-    fn closest_hull(&mut self, _: i32, _: i32) -> (i32, i32) {
-        (0, 0)
+    fn within_range(&mut self, x: i32, y: i32, continent: u16, radius_squared: i32) -> bool {
+        (continent == 0 || continent == 1) && within_radius(x, y, radius_squared, self.hull_contains(x, y), || (0, 0))
     }
     fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
         if nearest_herd(herds, |_| 0.) == 0 {
@@ -241,8 +247,8 @@ impl HerdHost for World {
             self.height
         }
     }
-    fn map_size(&mut self) -> MapSize {
-        MapSize::default()
+    fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
+        None
     }
     fn other_herds(&mut self, _: u64) -> Vec<Candidate> {
         if self.prey.is_empty() {
@@ -250,15 +256,15 @@ impl HerdHost for World {
         }
         vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
-    fn goals(&mut self, _: u64) -> usize {
-        0
+    fn exit_state(&mut self, _: u64) -> ExitState {
+        if self.off_map {
+            ExitState::Outside
+        } else {
+            ExitState::NeedsGoal
+        }
     }
-    fn goal_location(&mut self, _: u64, _: usize) -> Option<[f32; 2]> {
-        None
-    }
-    fn physical(&mut self, u: u64) -> [f32; 2] {
-        let u = self.units[&u];
-        [u.tile_x as f32 + 0.5, u.tile_y as f32 + 0.5]
+    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
+        exit_tile(point, |x, y| self.map_tile(x, y))
     }
     fn flags(&mut self) -> (bool, bool) {
         (false, false)
@@ -277,8 +283,8 @@ impl HerdHost for World {
     fn player_id(&mut self, _: u64) -> u32 {
         4
     }
-    fn unit_by_id(&mut self, _: u32) -> u64 {
-        0
+    fn restored_handle(&mut self, _: u32) -> u32 {
+        NO_UNIT
     }
     fn animal_on_map(&mut self, _: u64) -> bool {
         true
@@ -295,8 +301,14 @@ impl HerdTickHost for World {
     fn area_point(&mut self, _: u64) -> EeHerdPoint {
         EeHerdPoint::default()
     }
-    fn set_grow_time(&mut self, u: u64, t: u32) {
-        self.units.get_mut(&u).unwrap().grow_time = t
+    fn finish_growth(&mut self, u: u64, t: u32) -> u64 {
+        let u = self.units.get_mut(&u).unwrap();
+        u.grow_time = t;
+        if u.growth >= 1. {
+            u.holder
+        } else {
+            0
+        }
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
         let units =
@@ -311,7 +323,8 @@ impl HerdTickHost for World {
             self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
         (units, slots)
     }
-    fn release_holder(&mut self, u: u64) {
+    fn release_holder(&mut self, u: u64, holder: u64) {
+        assert_eq!(self.units[&u].holder, holder);
         self.units.get_mut(&u).unwrap().holder = 0
     }
     fn birth(&mut self, _: u64, _: u64) {}
@@ -618,4 +631,23 @@ fn nearest_herd_uses_reverse_tie_order_and_resets_after_zero_distance() {
     assert_eq!(order, [3, 2, 1]);
     assert_eq!(chosen, 1);
     assert_eq!(nearest_herd(&[], |_| unreachable!()), 0);
+}
+
+#[test]
+fn range_short_circuits_on_the_hull_and_includes_the_radius_boundary() {
+    assert!(within_radius(1, 2, 0, true, || panic!("already inside")));
+    assert!(within_radius(1, 2, 25, false, || (4, 6)));
+    assert!(!within_radius(1, 2, 24, false, || (4, 6)));
+}
+
+#[test]
+fn an_exit_takes_the_first_missing_corner_clockwise() {
+    let mut visited = Vec::new();
+    let exit = exit_tile(EeHerdPoint::new(2, 8), |x, y| {
+        visited.push((x, y));
+        y < 0
+    });
+    assert_eq!(visited, [(-8, -2), (12, -2), (12, 18)]);
+    assert_eq!(exit, EeHerdPoint::new(12, 18));
+    assert_eq!(exit_tile(EeHerdPoint::default(), |_, _| true), EeHerdPoint::new(-10000, -10000));
 }
