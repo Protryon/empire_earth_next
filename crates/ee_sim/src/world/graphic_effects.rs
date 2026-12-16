@@ -209,50 +209,59 @@ impl GraphicEffects {
         loading: bool,
         on_demand: bool,
     ) {
-        self.load_with(graphics, handle, loading, on_demand, |_, row, load| {
-            row.load_media(owner, load);
-        });
+        for row in self.media_rows(graphics, handle, loading, on_demand) {
+            row.load_media(owner, loading);
+        }
     }
 
-    /// Render passes and game preloaders run their own loader without borrowing
-    /// the world. Keep the same visit and reference-count order as simulation loads.
-    pub fn load_with(
-        &self,
-        graphics: &GraphicLibrary,
+    /// Consume in order. Each step releases both registries before yielding
+    /// the row. A load can replace the catalog before the next lookup.
+    pub fn media_rows<'a>(
+        &'a self,
+        graphics: &'a GraphicLibrary,
         handle: usize,
         loading: bool,
         on_demand: bool,
-        mut apply: impl FnMut(&GraphicLibrary, std::sync::Arc<crate::geom::graphic_store::GraphicRow>, bool),
-    ) {
-        self.visit(handle, loading, &mut |object, id| {
-            if let Some(row) = graphics.lookup(object) {
-                if on_demand && row.usage.count() == 0 {
-                    if let Some(id) = id {
-                        self.ids.lock().unwrap().insert(id);
-                    }
+    ) -> impl Iterator<Item = std::sync::Arc<crate::geom::graphic_store::GraphicRow>> + 'a {
+        let mut first = Some(handle);
+        let mut links: Vec<(usize, std::array::IntoIter<usize, 3>)> = Vec::new();
+        let mut objects = Vec::new().into_iter();
+        std::iter::from_fn(move || loop {
+            if let Some(object) = objects.next() {
+                if let Some(row) = graphics.lookup(object) {
+                    return Some(row);
                 }
-                apply(graphics, row, loading);
+                continue;
             }
-        });
-    }
-
-    fn visit(&self, handle: usize, loading: bool, apply: &mut impl FnMut(usize, Option<u32>)) {
-        let Some((object, kind, id, linked)) = self.read(handle, |record| {
-            record.loads.fetch_add(if loading { 1 } else { -1 }, std::sync::atomic::Ordering::Relaxed);
-            (record.object, record.fields.mKind, record.fields.mID, record.linked)
-        }) else {
-            return;
-        };
-        if object != 0 {
-            apply(object, Some(id));
-        } else {
-            for object in self.kind_list(GraphicKind(kind)) {
-                apply(object, None);
+            let next = first.take().or_else(|| loop {
+                let (_, children) = links.last_mut()?;
+                if let Some(child) = children.find(|&child| child != 0) {
+                    // Ignore a cycle, but visit repeated siblings in full.
+                    if !links.iter().any(|(ancestor, _)| *ancestor == child) {
+                        return Some(child);
+                    }
+                } else {
+                    links.pop();
+                }
+            })?;
+            let Some((object, kind, id, linked)) = self.read(next, |record| {
+                record.loads.fetch_add(if loading { 1 } else { -1 }, std::sync::atomic::Ordering::Relaxed);
+                (record.object, GraphicKind(record.fields.mKind), record.fields.mID, record.linked)
+            }) else {
+                continue;
+            };
+            if linked != [0; 3] {
+                links.push((next, linked.into_iter()));
             }
-        }
-        for next in linked.into_iter().filter(|&next| next != 0) {
-            self.visit(next, loading, apply);
-        }
+            if object == 0 {
+                objects = self.kind_list(kind).into_iter();
+            } else if let Some(row) = graphics.lookup(object) {
+                if on_demand && row.usage.count() == 0 {
+                    self.ids.lock().unwrap().insert(id);
+                }
+                return Some(row);
+            }
+        })
     }
 }
 

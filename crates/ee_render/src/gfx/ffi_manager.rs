@@ -391,7 +391,7 @@ pub(crate) fn create(
 ) -> i32 {
     let g = token.graphic(args.graphic_effect as usize).fields();
     let detail_ok = g.mDetailLevel as u32 <= token.session.graphic_effects.detail();
-    let kind = effect_store::EffectKind(g.mKind as i32);
+    let kind = ee_sim::world::graphic_effects::GraphicKind(g.mKind as i32);
     use crate::gfx::effect_ctor::{self, Geometry};
     use ee_sim::world::UnitView;
     let (plan, geometry) = if !detail_ok

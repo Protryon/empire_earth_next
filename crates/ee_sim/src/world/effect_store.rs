@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::effects::EFFECT_NOT_MADE;
+use super::graphic_effects::GraphicKind;
 /// `kEffect3DMultiEffect`: created unsaved.
 const MULTI_EFFECT: i32 = 0x3b;
 
@@ -48,12 +49,8 @@ enum Needs {
     Both,
 }
 
-/// Database kind, including unknown values that some entry points ignore.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EffectKind(pub i32);
-
 /// The kinds an entry point creates and the units each needs (None: the entry's default).
-fn needs(entry: EffectEntry, kind: EffectKind) -> Option<Needs> {
+fn needs(entry: EffectEntry, kind: GraphicKind) -> Option<Needs> {
     use EffectEntry::*;
     use Needs::*;
     match entry {
@@ -107,7 +104,7 @@ fn needs(entry: EffectEntry, kind: EffectKind) -> Option<Needs> {
 /// The entry point's choice for a graphic effect of `kind`: nothing above the detail setting (0); a kind the entry
 /// does not create (10, but 0 for the point pair and the weather); a kind without the living units it needs (10);
 /// else create it (the multi-effect unsaved).
-pub fn plan(entry: EffectEntry, kind: EffectKind, detail_ok: bool, from_alive: bool, to_alive: bool) -> EffectPlan {
+pub fn plan(entry: EffectEntry, kind: GraphicKind, detail_ok: bool, from_alive: bool, to_alive: bool) -> EffectPlan {
     let none = |result| EffectPlan { create: false, saved: true, result };
     if !detail_ok {
         return none(0);
@@ -268,35 +265,35 @@ mod tests {
         let c = |saved| EffectPlan { create: true, saved, result: 0 };
         let n = |result| EffectPlan { create: false, saved: true, result };
         // above the detail setting: nothing, 0, whatever the kind
-        assert_eq!(plan(Unit, EffectKind(4), false, true, true), n(0));
-        assert_eq!(plan(Unit, EffectKind(99), false, true, true), n(0));
+        assert_eq!(plan(Unit, GraphicKind(4), false, true, true), n(0));
+        assert_eq!(plan(Unit, GraphicKind(99), false, true, true), n(0));
         // unknown kinds: 10, but 0 for the point pair and the weather
         for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
-            assert_eq!(plan(entry, EffectKind(0x11), true, true, true), n(10), "{entry:?}");
-            assert_eq!(plan(entry, EffectKind(-1), true, true, true), n(10), "{entry:?}");
+            assert_eq!(plan(entry, GraphicKind(0x11), true, true, true), n(10), "{entry:?}");
+            assert_eq!(plan(entry, GraphicKind(-1), true, true, true), n(10), "{entry:?}");
         }
-        assert_eq!(plan(Between, EffectKind(0x11), true, true, true), n(0));
-        assert_eq!(plan(Weather, EffectKind(4), true, true, true), n(0));
+        assert_eq!(plan(Between, GraphicKind(0x11), true, true, true), n(0));
+        assert_eq!(plan(Weather, GraphicKind(4), true, true, true), n(0));
         // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, EffectKind(4), true, false, false), c(true));
-        assert_eq!(plan(Unit, EffectKind(9), true, false, false), n(10));
-        assert_eq!(plan(Unit, EffectKind(9), true, true, false), c(true));
-        assert_eq!(plan(Unit, EffectKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Unit, GraphicKind(4), true, false, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind(9), true, false, false), n(10));
+        assert_eq!(plan(Unit, GraphicKind(9), true, true, false), c(true));
+        assert_eq!(plan(Unit, GraphicKind(0x3b), true, false, false), c(false));
         // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, EffectKind(0x40), true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, EffectKind(0x40), true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, EffectKind(0x16), true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, EffectKind(0x26), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, EffectKind(0x41), true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, EffectKind(0x43), true, false, false), n(10));
-        assert_eq!(plan(Placed, EffectKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Placed, EffectKind(0x3c), true, false, false), c(true));
-        assert_eq!(plan(Line, EffectKind(0x3b), true, false, false), c(false));
-        assert_eq!(plan(Transformation, EffectKind(0x32), true, false, false), c(true));
-        assert_eq!(plan(Between, EffectKind(0x2d), true, false, false), c(true));
-        assert_eq!(plan(Weather, EffectKind(0x3d), true, false, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, false), n(10));
+        assert_eq!(plan(BetweenUnits, GraphicKind(0x40), true, true, true), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind(0x16), true, true, false), c(true));
+        assert_eq!(plan(BetweenUnits, GraphicKind(0x26), true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind(0x41), true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, GraphicKind(0x43), true, false, false), n(10));
+        assert_eq!(plan(Placed, GraphicKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Placed, GraphicKind(0x3c), true, false, false), c(true));
+        assert_eq!(plan(Line, GraphicKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Transformation, GraphicKind(0x32), true, false, false), c(true));
+        assert_eq!(plan(Between, GraphicKind(0x2d), true, false, false), c(true));
+        assert_eq!(plan(Weather, GraphicKind(0x3d), true, false, false), c(true));
         // every kind each entry creates (the C++ switches' cases)
-        let count = |entry| (-1..0x60).filter(|&k| needs(entry, EffectKind(k)).is_some()).count();
+        let count = |entry| (-1..0x60).filter(|&k| needs(entry, GraphicKind(k)).is_some()).count();
         assert_eq!(
             [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line, Between, Weather].map(count),
             [37, 6, 6, 17, 2, 5, 3, 2]

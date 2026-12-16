@@ -1137,7 +1137,9 @@ pub(crate) fn load_graphic_effect(
     if graphic == 0 {
         return None;
     }
-    table.load_with(&session.graphics, graphic, true, false, effect_graphic);
+    for row in table.media_rows(&session.graphics, graphic, true, false) {
+        effect_graphic(&session.graphics, row, true);
+    }
     Some((graphic, std::sync::Arc::clone(table)))
 }
 
@@ -1147,18 +1149,24 @@ pub(crate) fn effect_batch(indices: impl IntoIterator<Item = i64>, loading: bool
     for i in indices {
         let handle = session.graphic_effects.get(i as u32);
         if handle != 0 {
-            session.graphic_effects.load_with(&session.graphics, handle, loading, false, effect_graphic);
+            for row in session.graphic_effects.media_rows(&session.graphics, handle, loading, false) {
+                effect_graphic(&session.graphics, row, loading);
+            }
         }
     }
 }
 
 pub fn effect_load(effect: P, on_demand: bool) {
     let shared = crate::sim_world::shared();
-    shared.graphic_effects.load_with(&shared.graphics, effect, true, on_demand, effect_graphic);
+    for row in shared.graphic_effects.media_rows(&shared.graphics, effect, true, on_demand) {
+        effect_graphic(&shared.graphics, row, true);
+    }
 }
 pub fn effect_unload(effect: P) {
     let shared = crate::sim_world::shared();
-    shared.graphic_effects.load_with(&shared.graphics, effect, false, false, effect_graphic);
+    for row in shared.graphic_effects.media_rows(&shared.graphics, effect, false, false) {
+        effect_graphic(&shared.graphics, row, false);
+    }
 }
 
 #[cfg(test)]

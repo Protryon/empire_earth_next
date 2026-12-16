@@ -57,12 +57,12 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.active_fields(1), None);
     assert_eq!(table.active_fields(0), None);
     let load = |handle, loading, on_demand| {
-        table.load_with(&world.graphics, handle, loading, on_demand, |_, row, loading| {
+        for row in table.media_rows(&world.graphics, handle, loading, on_demand) {
             // Re-enter the registry during each synchronous load and unload.
             let _ = table.count();
             let id = row.storage.lock().unwrap().record.fields.mMediaIndex;
             calls.lock().unwrap().push((loading, id as usize));
-        });
+        }
     };
     load(first, true, true);
     load(second, true, true);
@@ -72,8 +72,13 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
         vec![(true, 21), (true, 51), (true, 52), (true, 22), (false, 21), (false, 51), (false, 52)]
     );
     assert_eq!(table.ids(), vec![20]);
+    // A replacement while processing the first row retires its link.
+    // Never prefetch and use that link after its registry entry is gone.
+    let mut pending = table.media_rows(&world.graphics, first, true, false);
+    assert!(pending.next().is_some());
     table.retain(second);
     table.replace(vec![None, None]);
+    assert!(pending.next().is_none());
     assert_eq!(table.active_fields(second as u64), None);
     assert_eq!(table.fields(1), None);
     assert_eq!(table.read(first, |_| ()), None);
@@ -85,6 +90,13 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     load(second, true, false);
     load(0, true, false);
     assert_eq!(*calls.lock().unwrap(), vec![(false, 22)]);
+    table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
+    let rows: Vec<_> = table
+        .media_rows(&world.graphics, table.get(0), true, false)
+        .take(4)
+        .map(|row| row.storage.lock().unwrap().record.fields.mMediaIndex)
+        .collect();
+    assert_eq!(rows, [21, 22, 22]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);
 }

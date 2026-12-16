@@ -135,7 +135,9 @@ impl EffectMedia {
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        self.table.load_with(&self.graphics, self.handle, false, false, world().effect_graphic);
+        for row in self.table.media_rows(&self.graphics, self.handle, false, false) {
+            (world().effect_graphic)(&self.graphics, row, false);
+        }
         self.table.release(self.handle);
     }
 }
@@ -441,13 +443,14 @@ pub fn ee_gfx_effect_attach(
     rec(e).kind = kind;
     rec(e).keeps_unit = keeps_unit;
     if graphic_effect != 0 {
-        token.session.graphic_effects.load_with(
+        for row in token.session.graphic_effects.media_rows(
             &token.session.graphics,
             graphic_effect as usize,
             true,
             !(w.loading_saved_game)(),
-            w.effect_graphic,
-        );
+        ) {
+            (w.effect_graphic)(&token.session.graphics, row, true);
+        }
     }
     ee_gfx_effect_begin(e, kind);
 }
@@ -974,13 +977,9 @@ pub unsafe fn ee_gfx_effect_load(
         head(e).graphic_effect = g;
         if g != 0 {
             obj(e).media = Some(EffectMedia::retain(token, g as usize));
-            token.session.graphic_effects.load_with(
-                &token.session.graphics,
-                g as usize,
-                true,
-                false,
-                world().effect_graphic,
-            );
+            for row in token.session.graphic_effects.media_rows(&token.session.graphics, g as usize, true, false) {
+                (world().effect_graphic)(&token.session.graphics, row, true);
+            }
         }
     }
     if loaded.has_unit {

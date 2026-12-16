@@ -533,14 +533,15 @@ fn effects_and_volcanoes_advance_only_their_own_session() {
 
 #[test]
 fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
-    use ee_sim::world::effect_store::{plan, EffectEntry, EffectKind, EffectStore};
+    use ee_sim::world::effect_store::{plan, EffectEntry, EffectStore};
+    use ee_sim::world::graphic_effects::GraphicKind;
     use ee_sim::world::Unit;
 
     fn run(store: &WorldStore) -> (u32, u32, u32) {
         let owner: &dyn GameWorld = store;
         let mut effects = EffectStore::new();
         let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
-        assert!(plan(EffectEntry::Unit, EffectKind(9), true, true, false).create);
+        assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
         let first = effects.add(1, true, 0);
         let held = owner.retain_effect_unit(unit);
         assert_eq!(held, Some(id));

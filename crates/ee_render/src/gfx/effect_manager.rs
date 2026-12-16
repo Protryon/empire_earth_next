@@ -466,7 +466,7 @@ mod tests {
         let e = h.new_fx(Fx { kind, saved: true, ..Fx::default() });
         let p = ee_sim::world::effect_store::plan(
             ee_sim::world::effect_store::EffectEntry::Placed,
-            ee_sim::world::effect_store::EffectKind(kind),
+            ee_sim::world::graphic_effects::GraphicKind(kind),
             true,
             false,
             false,
