@@ -163,9 +163,9 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, mode: Execution, id: EEMessageID, values: &[V]) {
+fn exec(g: &Game<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
-    case_ops::exec(g, &m);
+    case_ops::exec(g, s, &m, None);
 }
 
 fn tree(g: &Game<'_>) -> Option<crate::ids::TechTreeId> {
@@ -990,6 +990,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
+        s,
         Execution::Borrowed,
         EEMessageID::kMessageImproveUnit,
         &[V::I(unit.id() as i64), V::I(improvement as i64)],
@@ -1036,6 +1037,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_id = g.me.id() as i64;
     exec(
         &g,
+        s,
         Execution::AsIs,
         EEMessageID::kMessageBuildGate,
         &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)],
@@ -1152,6 +1154,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
+        s,
         Execution::BorrowedChecked,
         EEMessageID::kMessageExchangeResources,
         &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
@@ -1251,6 +1254,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     exec(
         &g,
+        s,
         Execution::Borrowed,
         EEMessageID::kMessageHackANewUnit,
         &[V::I(unit_type as i64), V::P(x as f32, y as f32), V::I(player as u8 as i64)],
