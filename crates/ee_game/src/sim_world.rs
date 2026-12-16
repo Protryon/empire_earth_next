@@ -5,7 +5,7 @@
 //! ([`read_lock`] / [`read_unlock`]) or exclusive write guard ([`write_lock`] / [`write_unlock`])
 //! around their frame, UI, preload, or physics-tick scope; transitional hooks ([`with_world`] and
 //! [`with_world_mut`]) assert in debug builds that the calling thread holds a [`WorldCell`] guard while
-//! [`WorldAccess`] rejects nested leaf borrows. The inner mutex serializes transitional leaf mutations
+//! [`WorldStore`] rejects nested leaf borrows. The inner mutex serializes transitional leaf mutations
 //! made under shared UI/session read scopes.
 
 use std::cell::Cell;
@@ -13,12 +13,8 @@ use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
-use ee_sim::world::game_hooks::WorldAccess;
+use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
-
-/// Reentry reaches the owner's borrow check instead of blocking on a mutex
-/// already held by the same thread. Other threads still wait for the callback.
-type WorldStore = parking_lot::ReentrantMutex<WorldAccess>;
 
 /// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
 /// at once, so AddressSanitizer cannot see a unit released one reference too early).
@@ -64,7 +60,7 @@ fn owned_world() -> WorldStore {
         eprintln!("EE-UNITLIST: checking the unit chains (EE_CHECK_UNIT_LIST)");
     }
     world.units_mut().configure_diagnostics(heap, check);
-    WorldStore::new(WorldAccess::new(world))
+    WorldStore::new(world)
 }
 
 #[derive(Default)]
@@ -189,7 +185,7 @@ impl WorldCell {
         #[cfg(not(test))]
         let world = owned_world();
         #[cfg(not(test))]
-        let shared = world.lock().shared();
+        let shared = world.shared();
         Self {
             gate: RwGate::new(),
             farms: Default::default(),
@@ -211,13 +207,13 @@ impl WorldCell {
 
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
-        let access = WorldAccess::new(World::new());
+        let access = WorldStore::new(World::new());
         let shared = access.shared();
         Self {
             gate: RwGate::new(),
             farms: Default::default(),
             session: OnceLock::new(),
-            world: Some(WorldStore::new(access)),
+            world: Some(access),
             shared: Some(shared),
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
@@ -505,14 +501,14 @@ impl WorldCell {
     #[cfg(not(test))]
     pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
-        self.world.lock().read(caller, f)
+        self.world.read_at(caller, f)
     }
 
     #[cfg(test)]
     pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&World) -> R) -> R {
         self.check_access(caller);
         match &self.world {
-            Some(world) => world.lock().read(caller, f),
+            Some(world) => world.read_at(caller, f),
             None => ee_sim::world::game_hooks::with_world_at(caller, f),
         }
     }
@@ -520,7 +516,7 @@ impl WorldCell {
     #[cfg(not(test))]
     fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
-        self.world.lock().write(caller, |world| {
+        self.world.write_at(caller, |world| {
             let out = f(world);
             self.has_teams.store(world.has_teams(), Ordering::Release);
             out
@@ -531,7 +527,7 @@ impl WorldCell {
     fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
         match &self.world {
-            Some(world) => world.lock().write(caller, f),
+            Some(world) => world.write_at(caller, f),
             None => ee_sim::world::game_hooks::with_world_mut_at(caller, f),
         }
     }
@@ -811,17 +807,17 @@ mod tests {
         let inner = Location::caller();
         for write in [false, true] {
             let result = catch_unwind(AssertUnwindSafe(|| {
-                world.lock().read(outer, |_| {
+                world.read_at(outer, |_| {
                     if write {
-                        world.lock().write(inner, |_| ());
+                        world.write_at(inner, |_| ());
                     } else {
-                        world.lock().read(inner, |_| ());
+                        world.read_at(inner, |_| ());
                     }
                 });
             }));
             let panic = result.unwrap_err().downcast::<String>().unwrap();
             assert!(panic.contains(&format!("inner at {inner}, outer already held at {outer}")));
-            world.lock().write(outer, World::clear);
+            world.write_at(outer, World::clear);
         }
     }
 

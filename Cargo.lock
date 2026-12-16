@@ -1115,6 +1115,7 @@ dependencies = [
  "ee_data",
  "libc",
  "mlua-sys",
+ "parking_lot",
  "serde",
 ]
 

@@ -1,27 +1,8 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
 #[cfg(feature = "test-world")]
 use ee_sim::world::game_hooks;
-use ee_sim::world::game_hooks::{GameWorld, WorldAccess};
+use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
-
-#[derive(Default)]
-struct TestOwner(std::sync::Mutex<World>);
-impl TestOwner {
-    fn inspect<R>(&self, f: impl FnOnce(&World) -> R) -> R {
-        f(&self.0.try_lock().expect("nested world access"))
-    }
-    fn update<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
-        f(&mut self.0.try_lock().expect("nested world access"))
-    }
-}
-impl GameWorld for TestOwner {
-    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
-        self.inspect(f);
-    }
-    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
-        self.update(f);
-    }
-}
 
 #[test]
 fn standalone_owners_keep_separate_state_on_the_same_thread() {
@@ -210,10 +191,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::world::group::GroupKind;
     use ee_sim::world::{Player, UnitClass};
 
-    let first = TestOwner::default();
-    let second = TestOwner::default();
+    let first = WorldStore::default();
+    let second = WorldStore::default();
 
-    let setup = |owner: &TestOwner, unit_type: u32| {
+    let setup = |owner: &WorldStore, unit_type: u32| {
         owner.update(|w| {
             let mut cls = UnitClass::new();
             cls.fields.mUnitType = unit_type;
@@ -362,8 +343,8 @@ mod goals {
 
     #[test]
     fn equal_location_handles_execute_clone_and_retire_in_their_own_worlds() {
-        let first = TestOwner::default();
-        let second = TestOwner::default();
+        let first = WorldStore::default();
+        let second = WorldStore::default();
         let start =
             EeUnitsLocationGoal { location: [12.5, 17.25, 1.0], yaw: 0.75, forced_move: true, ..Default::default() };
         let other = EeUnitsLocationGoal { location: [50.5, 8.0, 7.0], ..Default::default() };
@@ -397,7 +378,7 @@ mod goals {
         assert!(second.inspect(|w| w.goals().is_empty()));
     }
 
-    fn add_unit(owner: &TestOwner, id: u32, x: f32) -> u64 {
+    fn add_unit(owner: &WorldStore, id: u32, x: f32) -> u64 {
         owner.update(|w| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
             unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -409,15 +390,15 @@ mod goals {
         })
     }
 
-    fn holders(owner: &TestOwner, unit: u64) -> u32 {
+    fn holders(owner: &WorldStore, unit: u64) -> u32 {
         owner.inspect(|w| w.units().get_by_handle(unit).unwrap().reference_count)
     }
 
     #[test]
     fn patrol_clones_keep_the_route_and_previous_point_alive() {
         use ee_sim::units::{patrol, patrol_group};
-        let first = TestOwner::default();
-        let second = TestOwner::default();
+        let first = WorldStore::default();
+        let second = WorldStore::default();
         let seed = empty_patrol_in(&first, true);
         let other = empty_patrol_in(&second, true);
         let route = patrol::group(&first, seed);
@@ -451,7 +432,7 @@ mod goals {
     fn clearing_a_mixed_unit_queue_releases_targets_and_combat_goals() {
         use ee_sim::combat::goal_dispatch::GOAL_ATTACK_GROUND;
         use ee_sim::units::goals::{clear_queue_in, grow_unit_goal_queues, queue_len, unit_queue_goal_in, QueueEntry};
-        let owner = TestOwner::default();
+        let owner = WorldStore::default();
         let worker = add_unit(&owner, 1, 2.0);
         owner.update(|w| grow_unit_goal_queues(w.units_mut().get_by_handle_mut(worker).unwrap(), 1));
         let resource = add_unit(&owner, 2, 9.0);
@@ -470,4 +451,22 @@ mod goals {
         assert_eq!((holders(&owner, resource), holders(&owner, storage)), (1, 1));
         assert!(owner.inspect(|w| w.goals().is_empty()));
     }
+}
+
+#[test]
+fn standalone_effects_need_no_renderer_and_remain_local() {
+    use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest, EFFECT_NOT_MADE};
+    use ee_sim::world::outputs::Output;
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let owner: &dyn GameWorld = &first;
+    let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
+    let answer = owner.create_effect(request);
+    assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
+    owner.destroy_effect(EffectHandle(1));
+    assert!(second.update(World::take_outputs).is_none());
+    let outputs = first.update(World::take_outputs).unwrap();
+    assert!(matches!(&outputs[0], Output::Effect { request: sent, reply: Some(_) } if *sent == request));
+    assert_eq!(outputs[1], Output::DestroyEffect(EffectHandle(1)));
+    assert!(first.update(World::take_outputs).is_none());
 }

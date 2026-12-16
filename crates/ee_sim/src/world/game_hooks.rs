@@ -205,6 +205,58 @@ thread_local! {
     static TEST_WORLD: WorldAccess = WorldAccess::new(crate::World::new());
 }
 
+/// A complete arena owner for callers without a game installation. The game
+/// uses the same store inside its frame gate. Reentry takes the recursive
+/// mutex and reaches the nested-borrow check instead of deadlocking.
+///
+/// Standalone drivers should consume [`crate::World::take_outputs`] between
+/// operations. No renderer answers are supplied by this store.
+pub struct WorldStore(parking_lot::ReentrantMutex<WorldAccess>);
+
+impl WorldStore {
+    pub fn new(world: crate::World) -> Self {
+        Self(parking_lot::ReentrantMutex::new(WorldAccess::new(world)))
+    }
+
+    pub fn shared(&self) -> Arc<SharedWorld> {
+        self.0.lock().shared()
+    }
+
+    #[track_caller]
+    pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.read_at(Location::caller(), f)
+    }
+
+    #[track_caller]
+    pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.write_at(Location::caller(), f)
+    }
+
+    pub fn read_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.0.lock().read(caller, f)
+    }
+
+    pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.0.lock().write(caller, f)
+    }
+}
+
+impl Default for WorldStore {
+    fn default() -> Self {
+        Self::new(crate::World::new())
+    }
+}
+
+impl GameWorld for WorldStore {
+    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        self.read_at(caller, f);
+    }
+
+    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        self.write_at(caller, f);
+    }
+}
+
 /// Owns the simulation world and checks each leaf borrow, independently of any
 /// other world on the thread. The game synchronizes access between threads.
 /// Even a read requires an exclusive borrow because callbacks may mutate the
