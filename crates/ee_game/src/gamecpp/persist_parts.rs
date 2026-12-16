@@ -1124,6 +1124,30 @@ mod tests {
     }
 
     #[test]
+    fn header_version_changes_decoding_only_after_the_description_and_resets_on_failure() {
+        use ee_base::fs::{FsFile, TextDecoding};
+        for (minor, player) in [(254_u32, "\u{c3}\u{a9}"), (255, "é")] {
+            let header = Header::new();
+            let mut memory = super::super::persistent::MemFile::new(64, 1);
+            let text = [3, 0, 0, 0, 0xc3, 0xa9, 0];
+            let file = memory.state();
+            assert_eq!(file.write(&text), (0, 7));
+            assert_eq!(file.write(&text), (0, 7));
+            assert_eq!(file.write(&0_u32.to_le_bytes()), (0, 4));
+            assert_eq!(file.write(&minor.to_le_bytes()), (0, 4));
+            assert_eq!(file.write(&text), (0, 7));
+            assert_eq!(file.set_position(0, 0), 0);
+            file.set_text_decoding(TextDecoding::Windows1252);
+            // Stop before the date to exercise the failed header cleanup.
+            assert_ne!(load_save_header(header.0, &mut memory), PF_OK);
+            assert_eq!(hdr_mut(header.0).mName.bytes(), "é".as_bytes());
+            assert_eq!(hdr_mut(header.0).mDescription.bytes(), "é".as_bytes());
+            assert_eq!(hdr_mut(header.0).mPlayerNames.bytes(), player.as_bytes());
+            assert_eq!(memory.state().text_decoding(), TextDecoding::Auto);
+        }
+    }
+
+    #[test]
     fn new_headers_own_distinct_names_media_and_chunk_lists() {
         let a = Header::new();
         let b = Header::new();
