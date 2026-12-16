@@ -315,10 +315,13 @@ impl Action {
                 w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[Killed].clear();
                 Self::Done
             }
-            Self::Invalidate(unit) if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid => {
-                Self::InvalidUnit(unit)
-            }
-            Self::Invalidate(unit) | Self::InvalidUnit(unit) => {
+            action @ (Self::Invalidate(unit) | Self::InvalidUnit(unit)) => {
+                if matches!(action, Self::Invalidate(_)) {
+                    super::eu_more::deactivate(w, unit);
+                    if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
+                        return Self::InvalidUnit(unit);
+                    }
+                }
                 detach(w.units_mut(), unit);
                 if w.units().get_by_handle(unit).unwrap().rts.mTileNode.is_some() {
                     super::placement::Change::Unlink.apply_in(w, unit);
@@ -751,6 +754,28 @@ mod tests {
         assert_eq!(w.unit_store.object_of(0x0200_0009), Some(unit));
         assert_eq!(w.unit_store.object_of(0x0200_0007), None);
         assert_eq!(w.player_by_handle(player).unwrap().rts.mUnitCount, 1);
+    }
+
+    #[test]
+    fn invalidation_queues_deactivation_only_once_across_a_warning() {
+        let mut world = World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let class = crate::ids::ClassId::new(1);
+        world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.unit.mUnitClass = Some(class);
+        u.rts.mUnitID = u32::MAX;
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = 5;
+        u.rts.mIsValid = false;
+        let warning = Invalidate(unit).advance(&mut world, 0);
+        assert_eq!(warning, InvalidUnit(unit));
+        assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
+        let pending =
+            |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
+        assert_eq!(pending(&mut world), [unit]);
+        assert_eq!(warning.advance(&mut world, 0), Done);
+        assert!(pending(&mut world).is_empty());
     }
 
     #[test]
