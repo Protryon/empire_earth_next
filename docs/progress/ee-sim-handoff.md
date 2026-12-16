@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 78, 2026-12-16. Code checkpoint `8e5f7e7b3f`. Fetch `origin/rust`
+Round 79, 2026-12-16. Code checkpoint `a3ca46f292`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -40,6 +40,8 @@ git worktree list
 python3 -I tools/port/unsafe_census.py --world-sites ee_sim
 python3 -I tools/port/unsafe_census.py --world-sites ee_game
 python3 -I tools/port/unsafe_census.py --owner-sites ee_sim | wc -l
+mkdir -p build
+python3 -I tools/port/sim_owner_calls.py "$base" > build/owner-calls.txt
 python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
@@ -76,6 +78,7 @@ removed from the count before measuring round 65.
 | 76 (`63af4e8a6d`) | 0 | 0 | 0 | 0 | 0 |
 | 77 (`10fd42681d`) | 0 | 0 | 0 | 0 | 0 |
 | 78 (`8e5f7e7b3f`) | 0 | 0 | 0 | 0 | 0 |
+| 79 (`a3ca46f292`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -445,6 +448,41 @@ Binary capture and driver trace writers now retain write failures until
 flush. The driver returns a failure on incomplete writes even when the
 storage recovers before exit. Continue checking available space.
 
+## Round 79 direct World calls and unit replay
+
+Count direct access through the explicit owner separately from global
+access. [sim_owner_calls.py](../../tools/port/sim_owner_calls.py) uses
+Cargo diagnostics for two methods on `dyn GameWorld`. It instruments
+a temporary copy of a committed revision. Run it on both revisions with
+the same toolchain and target. These Linux library counts exclude tests.
+
+| Round | inspect | update | Direct sites | Explicit owner type mentions |
+|---|---:|---:|---:|---:|
+| 78 | 1,180 | 489 | 1,669 | 1,714 |
+| 79 | 1,179 | 488 | 1,667 | 1,669 |
+
+Use the direct sites for the next reductions. Type mentions include
+parameters, casts and fields. Removing a helper can move calls into
+multiple callers. This round 23 fewer sites in some files were offset
+by 21 more in others. Each method use counts once per source location.
+The compiler sees aliases and excludes unrelated methods. Calls into
+wrappers, concrete stores and other targets need separate review.
+Diagnostics suppressed by lint settings can hide uses.
+
+Player trades and losses, order linking, gate lookups and waypoint
+changes share borrows. Unit class notes resolve inputs before gameplay
+and recheck outputs afterward. The simulation computes smoke generation,
+damage child scheduling, emitter motion and energy wall timing. The
+renderer retains records and applies events.
+
+The standalone replay now installs prepared scripts and exercises two
+active units. A missing game roster previously left their timer steps at
+zero. Both drivers now use the published session clock. A pause and
+reactivation change update order before the fixture checkpoint. The
+restored USTM digest verifies reverse traversal independently of the
+final timer values. This still leaves full AI and storms outside the
+standalone fixture.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -505,6 +543,23 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 79 evidence.** The Linux Rust gate passed with 8,711 tests and
+eight ignored. The release and test builds, live tour, AI and LAN games,
+19 standalone tests, two physics replays and four contagion tests passed.
+The editor matched 9,358 lines. All 28 scenarios, 16 reloads and 686 ticks
+after the 2,100-second save matched expectations. The unsafe ratchet,
+globals scan, guard tests, compiler probe tests and WON coverage passed.
+
+The usual 11 profiles matched 1,684 golden digests and 1,094 additional
+round 78 digests. Space seeds 2–7 and late seeds 4 and 6 matched 778
+more golden digests. Keep their 110 unreferenced results for comparison
+with round 80. No goldens changed.
+
+Windows x64 cross-target Clippy passed using the MSVC target and MinGW
+headers for native dependencies. A local build-only symlink exposed
+`llvm-rc-21` as `llvm-rc.exe`, so Cargo generated `ee_aoc.res`. Native
+Windows linking and execution remain unverified.
 
 **Round 78 evidence.** The Rust gate passed with 8,695 tests and eight
 ignored. The standalone suite passed all 19 cases, the expanded physics
