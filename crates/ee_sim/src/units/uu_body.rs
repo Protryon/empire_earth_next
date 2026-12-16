@@ -469,13 +469,6 @@ pub enum Removal {
     Replaced,
 }
 
-/// Target searches release the profile read before walking the candidate lists.
-pub trait TargetSearchHost {
-    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
-}
-
 /// The recorder and source identity captured together before a utility
 /// can mutate its inputs. The stream is entered after releasing the read.
 pub struct UtilityInput {
@@ -1431,25 +1424,14 @@ pub(super) fn linked_graphic(
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
-    search(h, unit, Some(tile), scale)
+#[cfg(not(test))]
+pub(crate) fn find_target_near(h: &mut game::Search<'_>, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
+    h.execute(unit, Some(tile), scale, false)
 }
 
-pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    search(h, unit, None, 1.)
-}
-
-fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
-    let plan = h.target_search(unit, tile, scale);
-    search_prepared(h, unit, plan)
-}
-
-fn search_prepared<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, plan: Option<TargetSearch>) -> u64 {
-    match plan {
-        Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
-        Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
-        None => 0,
-    }
+#[cfg(not(test))]
+pub(crate) fn find_nearby_target(h: &mut game::Search<'_>, unit: u64) -> u64 {
+    h.execute(unit, None, 1., false)
 }
 
 #[cfg(not(test))]
@@ -1958,43 +1940,26 @@ pub mod game {
 
     impl Search<'_> {
         pub(crate) fn exploration_target(&mut self, unit: u64) -> u64 {
-            let plan = self.prepare(unit, None, 1., true);
-            search_prepared(self, unit, plan)
+            self.execute(unit, None, 1., true)
         }
-        fn prepare(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> Option<TargetSearch> {
-            self.0.inspect(|world| {
+
+        pub(super) fn execute(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> u64 {
+            let prepared = self.0.inspect(|world| {
                 if require_other && world.units().len() <= 1 {
                     return None;
                 }
-                let u = crate::units::rec::unit_in(world, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
+                let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
+                let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
                     let Some((table, size)) =
                         crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
                     else {
                         return false;
                     };
                     influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-                })
-            })
-        }
-    }
-    impl TargetSearchHost for Search<'_> {
-        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            self.prepare(unit, tile, scale, false)
-        }
-        fn search_regions(
-            &mut self,
-            unit: u64,
-            [bottom, left, right, top]: [i32; 4],
-            tile: [i32; 2],
-            scale: f32,
-        ) -> u64 {
-            let area = [left, top, right, bottom];
-            crate::units::uu_search::game::search_target_in(self.0, unit, area, tile, scale)
-        }
-        fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uu_search::game::search_along_list_in(self.0, unit, tile, 1.)
+                })?;
+                Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
+            });
+            prepared.map_or(0, |search| search.run(self.0, unit))
         }
     }
 
