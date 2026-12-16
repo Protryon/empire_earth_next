@@ -517,23 +517,35 @@ mod tests {
         assert!(!empty.advance(&mut world));
         let mut empty = RosterWalk::removals(5);
         assert!(!empty.advance(&mut world));
-        let id = super::super::group_obj::new_active_group(&mut world, first);
-        world.player_by_handle_mut(first).unwrap().group_lists =
-            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
+        // Empty groups without goals can now be retired inline. Give each
+        // player a goal whose destructor interrupts the roster walk.
+        let running = |world: &mut World, player| {
+            let id = super::super::group_obj::new_active_group(world, player);
+            let goal = world.goals_mut().alloc(0, false, 0);
+            world.groups_mut().get_raw_mut(id).unwrap().goal = goal.to_raw();
+            world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
+            goal
+        };
+        let first_goal = running(&mut world, first);
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==first));
         let second = install(&mut world, 4);
-        let id = super::super::group_obj::new_active_group(&mut world, second);
-        world.player_by_handle_mut(second).unwrap().group_lists =
-            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
+        let second_goal = running(&mut world, second);
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
         walk.groups.as_mut().unwrap().deliver(&mut host);
-        assert!(store.update(|w| walk.advance(w)));
+        store.update(|w| {
+            assert!(walk.advance(w));
+            assert!(w.goals().get(first_goal).is_none());
+            assert!(w.goals().get(second_goal).is_some());
+        });
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
         walk.groups.as_mut().unwrap().deliver(&mut host);
-        assert!(!store.update(|w| walk.advance(w)));
+        store.update(|w| {
+            assert!(!walk.advance(w));
+            assert!(w.goals().get(second_goal).is_none());
+        });
     }
 
     #[test]
