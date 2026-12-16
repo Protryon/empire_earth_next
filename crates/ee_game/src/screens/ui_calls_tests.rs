@@ -25,14 +25,13 @@ fn resizes_the_game_screen() {
     let mut f = Fake::default();
     f.answer("game_window_width", &[800]).answer("game_window_height", &[600]);
     resize_game_screen(&mut f, 800, 600, false, false);
-    assert_eq!(f.calls(), "pointer_shown()\ngame_window_width()\ngame_window_height()");
+    assert_eq!(f.calls(), "game_window_width()\ngame_window_height()");
     let mut f = Fake::default();
-    f.answer("pointer_shown", &[1, 1, 0, 0]).answer("mini_map", &[5]);
+    f.answer("mini_map", &[5]);
     resize_game_screen(&mut f, 1024, 768, true, true);
     assert_eq!(
         f.calls(),
-        "pointer_shown()\ngame_window_width()\npointer_post(1026)\npointer_shown()\nsleep(1)\npointer_shown()\n\
-         pointer_shown()\nchange_game_screen(1024, 768, true)\nmanager_relayout_all()\npointer_post(1028)\nmini_map()\n\
+        "game_window_width()\nchange_game_screen(1024, 768, true)\nmanager_relayout_all()\nmini_map()\n\
          world_write_lock()\nmini_map_redraw_all()\nworld_write_unlock()"
     );
 }
@@ -45,10 +44,10 @@ fn changes_the_rasterizer() {
     change_rasterizer(&mut f, 1, 0);
     let calls = f.calls();
     assert!(calls.starts_with(
-        "game_window_client_origin()\npointer_post(1026)\npointer_shown()\nrasterizer_screen_count()\n\
+        "game_window_client_origin()\nrasterizer_screen_count()\n\
          rasterizer_release_screen(0)\nrasterizer_screen_count()\nrasterizer_release_screen(1)\nrasterizer_screen_count()\n\
          delete_effect_batch_buffers()\nrasterizer_deactivate()\nverify_rasterizer_deactivated(0)\nrasterizer_select(1)\n\
-         gfx_post_set_rasterizer(0)\nmenu_width()\nmenu_height()\npointer_shown()"
+         gfx_post_set_rasterizer(0)\nmenu_width()\nmenu_height()\ngame_window_width()"
     ));
     assert!(calls.ends_with("change_game_screen(1024, 768, false)\nmanager_relayout_all()\nmini_map()"));
 }
@@ -94,10 +93,6 @@ fn the_game_starts() {
     let mut f = Fake::default();
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_FPU, 0, 0);
     assert_eq!(f.calls(), "fpu_set_precision_53()");
-    let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_POINTER_POST, 0x405, 0);
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_POINTER_POST, 0x404, 0);
-    assert_eq!(f.calls(), "pointer_post_surface(1029)\npointer_post(1028)");
     let mut f = Fake::default();
     f.answer("communications", &[1]);
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0);

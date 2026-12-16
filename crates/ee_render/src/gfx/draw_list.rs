@@ -18,11 +18,12 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::geval::viewport::GeViewport;
 use crate::gfx::effect_batch::BatchRecorder;
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
+    EeGfxFogAttributes, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 use crate::gfx::raster_direct;
@@ -306,7 +307,7 @@ pub enum DrawItem {
     AmbientIntensity(f32),
     /// a graphic object's colour group `part` coloured (its tag store's)
     GroupColor {
-        object: EeGfxObject,
+        object: Gobj,
         color: EeGfxColor,
         part: u32,
     },
@@ -677,8 +678,11 @@ impl DrawList {
         self.track(|s| s.set_ambient_intensity(value));
         self.push(DrawItem::AmbientIntensity(value));
     }
-    pub fn group_color(&mut self, object: EeGfxObject, color: EeGfxColor, part: u32) {
-        self.push(DrawItem::GroupColor { object, color, part });
+    /// A graphic object's colour group `part` coloured (none: nothing).
+    pub fn group_color(&mut self, object: Option<Gobj>, color: EeGfxColor, part: u32) {
+        if let Some(object) = object {
+            self.push(DrawItem::GroupColor { object, color, part });
+        }
     }
     /// A loaded model's sub-model offset at `scale` (its geometry, read now).
     pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
@@ -1104,7 +1108,7 @@ impl DrawItem {
             DrawItem::FogRange(start, end) => format!("fog range {start} {end}"),
             DrawItem::AmbientIntensity(v) => format!("ambient intensity {v}"),
             DrawItem::GroupColor { object, color: c, part } => {
-                format!("group {} {} {} {} {part}", *object as usize, c.red, c.green, c.blue)
+                format!("group {} {} {} {} {part}", object.0, c.red, c.green, c.blue)
             }
             DrawItem::SubModelOffset { model, scale } => format!("offset {} {scale}", log_id(*model)),
             DrawItem::BarSet { slot, rect, colors } => {

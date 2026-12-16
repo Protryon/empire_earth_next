@@ -99,8 +99,6 @@ pub const EE_SCREENS_UG_OP_THREAD_NAME: u32 = 41;
 pub const EE_SCREENS_UG_OP_LOCALE: u32 = 42;
 /// `CreateRenderObject()`: its result.
 pub const EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT: u32 = 43;
-/// `gMousePointer->mThread->Post(a, the primary surface (0x405) or NULL, NULL, true)`.
-pub const EE_SCREENS_UG_OP_POINTER_POST: u32 = 44;
 /// Invalidate the first frame before resuming graphics.
 pub const EE_SCREENS_UG_OP_GRAPHICS_START: u32 = 45;
 /// The FPU: a 0 `UMSetFloatingPointPrecision(kFPPrecision53)`; a 1 the precision and rounding put back when they
@@ -143,8 +141,6 @@ pub const EE_SCREENS_UG_PLAYER_TOWN_GROUPS: i64 = 5;
 /// (0x405) and start (0x404) messages.
 const PHYSICS_START: i64 = 0x404;
 const PHYSICS_STOP: i64 = 0x402;
-const POINTER_SURFACE: i64 = 0x405;
-const POINTER_START: i64 = 0x404;
 
 fn op(h: &mut impl UiHost, op: u32, a: i64) -> i64 {
     h.op(op, a, 0, 0)
@@ -305,8 +301,6 @@ pub fn run(h: &mut impl UiQueue) -> i64 {
     if op(h, EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT, 0) as i32 != 0 {
         return 0;
     }
-    op(h, EE_SCREENS_UG_OP_POINTER_POST, POINTER_SURFACE);
-    op(h, EE_SCREENS_UG_OP_POINTER_POST, POINTER_START);
     op(h, EE_SCREENS_UG_OP_GRAPHICS_START, 0);
     op(h, EE_SCREENS_UG_OP_FPU, 0);
     let mut messages = Vec::new();
