@@ -593,7 +593,7 @@ fn te_effects(_: *mut c_void) {
 
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
-pub fn terrain_render_scene(_ro: *mut c_void) {
+pub fn terrain_render_scene() {
     let scene = EeGfxTerrainScene { context: std::ptr::null_mut(), draw_terrain: te_draw, draw_effects: te_effects };
     // SAFETY: the raster table and the scene live through the call
     ee_gfx_ro_terrain_render(raster(), &scene);

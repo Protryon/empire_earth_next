@@ -50,7 +50,6 @@ pub fn pass(
     kind: u8,
     which: u32,
 ) {
-    let ro = core::ptr::null_mut();
     if which == 2 && kind == TERRAIN {
         #[cfg(not(test))]
         {
@@ -63,7 +62,7 @@ pub fn pass(
         (EFFECTS, 0) => render_object::queue_effects(owner, session),
         (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
         (TERRAIN, 0) => ro_views::terrain_frame_starting(owner, session),
-        (TERRAIN, 2) => ro_views::terrain_render_scene(ro),
+        (TERRAIN, 2) => ro_views::terrain_render_scene(),
         (GROUND_SHADOWS, 0) => {
             render_object::frame_clocks_and_camera(owner, &session.camera);
             render_object::fill_render_lists(owner, session);
