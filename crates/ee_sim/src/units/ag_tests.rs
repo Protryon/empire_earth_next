@@ -95,8 +95,8 @@ impl Mock {
     }
 }
 
-impl AgHost for Mock {
-    fn group(&mut self, g: u64) -> EeUnitsAgGroup {
+impl AgRecords for Mock {
+    fn group(&self, g: u64) -> EeUnitsAgGroup {
         let m = &self.groups[&g];
         let kind = if m.goal != 0 { self.goals[&m.goal].kind } else { -1 };
         EeUnitsAgGroup {
@@ -110,8 +110,65 @@ impl AgHost for Mock {
             special_attack: m.special as u8,
         }
     }
-    fn group_unit(&mut self, g: u64, i: u32) -> u64 {
+    fn group_unit(&self, g: u64, i: u32) -> u64 {
         self.groups[&g].units[i as usize]
+    }
+    fn unit(&self, u: u64) -> EeUnitsAgUnit {
+        self.units.get(&u).copied().unwrap_or_default()
+    }
+    fn queued_goal(&self, _u: u64, _q: u32) -> u64 {
+        0
+    }
+    fn can_take(&self, _storage: u64, _t: u32) -> bool {
+        self.can_take
+    }
+    fn nearest_footprint(&self, _u: u64, target: u64) -> (i32, i32) {
+        let t = self.units[&target];
+        (t.tile_x - 1, t.tile_y)
+    }
+    fn has_tile(&self, x: i32, y: i32) -> bool {
+        x >= 0 && y >= 0
+    }
+    fn tile_at(&self, _p: [f32; 3]) -> Option<(f32, i32)> {
+        self.tile
+    }
+    fn can_attack_class(&self, _u: u64, _c: u64) -> bool {
+        self.can_attack
+    }
+    fn command_type(&self, _u: u64) -> i32 {
+        ACTION_IDLE
+    }
+    fn num_cargo(&self, _u: u64) -> u32 {
+        1
+    }
+    fn tile_units(&self, x: i32, y: i32) -> Vec<u64> {
+        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.tile_size > 1).map(|u| u.obj).collect()
+    }
+    fn passable_by(&self, _o: u64, _b: u64) -> bool {
+        false
+    }
+    fn can_cast(&self, u: u64, _spell: (u64, u64)) -> bool {
+        self.units[&u].power >= 5
+    }
+    fn location_fields(&self, goal: u64) -> LocationFields {
+        self.goals[&goal].fields
+    }
+    fn goal_b1c(&self, goal: u64) -> bool {
+        self.goals[&goal].fields.b1c
+    }
+    fn gather_targets(&self, goal: u64) -> Option<(u64, u64)> {
+        let record = self.goals.get(&goal)?;
+        (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
+    }
+    fn patrol_point(&self, goal: u64) -> u64 {
+        self.goals[&goal].target
+    }
+}
+
+impl AgHost for Mock {
+    type Records = Self;
+    fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
+        phase(self)
     }
     fn remove(&mut self, g: u64, u: u64) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
@@ -180,12 +237,6 @@ impl AgHost for Mock {
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
     }
-    fn unit(&mut self, u: u64) -> EeUnitsAgUnit {
-        self.units.get(&u).copied().unwrap_or_default()
-    }
-    fn queued_goal(&mut self, _u: u64, _q: u32) -> u64 {
-        0
-    }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
         self.say(format!("clear queue {u} {q}"));
     }
@@ -219,19 +270,6 @@ impl AgHost for Mock {
     fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
         self.say(format!("place {u} {slot:?} {rank}"));
     }
-    fn can_take(&mut self, _storage: u64, _u: u64, _t: u32) -> bool {
-        self.can_take
-    }
-    fn nearest_footprint(&mut self, _u: u64, target: u64, _x: i32, _y: i32) -> (i32, i32) {
-        let t = self.units[&target];
-        (t.tile_x - 1, t.tile_y)
-    }
-    fn has_tile(&mut self, x: i32, y: i32) -> bool {
-        x >= 0 && y >= 0
-    }
-    fn tile_at(&mut self, _p: [f32; 3]) -> Option<(f32, i32)> {
-        self.tile
-    }
     fn can_get_to(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
         self.can_get_to
     }
@@ -239,17 +277,8 @@ impl AgHost for Mock {
         *flag = true;
         true
     }
-    fn can_attack_class(&mut self, _u: u64, _c: u64) -> bool {
-        self.can_attack
-    }
     fn has_action(&mut self, _c: u64, _a: i32) -> bool {
         false
-    }
-    fn command_type(&mut self, _u: u64) -> i32 {
-        ACTION_IDLE
-    }
-    fn num_cargo(&mut self, _u: u64) -> u32 {
-        1
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         if from[1] < to[1] {
@@ -258,20 +287,11 @@ impl AgHost for Mock {
             3.0
         }
     }
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.tile_size > 1).map(|u| u.obj).collect()
-    }
-    fn passable_by(&mut self, _o: u64, _b: u64) -> bool {
-        false
-    }
     fn seen_by(&mut self, _t: u64, _p: u64) -> bool {
         self.seen
     }
     fn can_priest_convert(&mut self, _u: u64, _t: u64) -> bool {
         true
-    }
-    fn can_cast(&mut self, u: u64, _c: u64, _n: u64) -> bool {
-        self.units[&u].power >= 5
     }
     fn reference(&mut self, u: u64) {
         self.say(format!("ref {u}"));
@@ -290,12 +310,6 @@ impl AgHost for Mock {
     }
     fn delete_goal(&mut self, goal: u64) {
         self.say(format!("delete {goal}"));
-    }
-    fn location_fields(&mut self, goal: u64) -> LocationFields {
-        self.goals[&goal].fields
-    }
-    fn goal_b1c(&mut self, goal: u64) -> bool {
-        self.goals[&goal].fields.b1c
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         self.goals[&goal].location
@@ -324,10 +338,6 @@ impl AgHost for Mock {
             self.say(format!("path state {goal}"));
         }
     }
-    fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
-        let record = self.goals.get(&goal)?;
-        (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
-    }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         self.say(format!("storage {goal} {storage}"));
     }
@@ -348,9 +358,6 @@ impl AgHost for Mock {
     }
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32) {
         self.say(format!("explore tile {goal} {x} {y}"));
-    }
-    fn patrol_point(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].target
     }
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         let g = self.goal(MockGoal { kind: 2, target, ..Default::default() });
@@ -672,4 +679,21 @@ fn plan_explore_and_patrol() {
     plan(&mut m, g);
     assert!(m.log[0].starts_with("new location") && m.log[0].contains("[8.0, 9.0, 0.0] true true"));
     assert!(m.has(&format!("act {walker} {ACTION_PREPARE_TO_MOVE}")));
+}
+
+#[test]
+fn member_scan_resumes_on_the_shifted_member_after_removal() {
+    let mut h = Mock::new();
+    let first = h.soldier(0., 0.);
+    let second = h.soldier(0., 1.);
+    let last = h.soldier(0., 2.);
+    let group = h.group_of(&[first, second, last], 0, 0);
+    h.set(second, |s| s.hit_points = 0);
+    let dead = |s: &EeUnitsAgUnit| s.hit_points <= 0;
+    let (index, unit, _) = next_member(&h, group, 0, dead).unwrap();
+    assert_eq!((index, unit), (1, second));
+    h.remove(group, unit);
+    h.set(last, |s| s.hit_points = 0);
+    let (index, unit, _) = next_member(&h, group, index, dead).unwrap();
+    assert_eq!((index, unit), (1, last));
 }
