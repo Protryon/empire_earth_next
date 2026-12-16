@@ -943,6 +943,10 @@ fn the_player_group_lists_keep_the_vectors_order() {
 // ---- the player's bodies (player_body.rs) over the same world
 
 impl World {
+    fn world_long(&mut self, row: u32) -> i32 {
+        self.log.push(format!("body world_long 0x0 {} 0", row));
+        self.answer("world_long") as i32
+    }
     fn answer(&mut self, name: &str) -> i64 {
         self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
     }
@@ -1079,10 +1083,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn atc_repair(&mut self, _player: u64, index: usize) -> i32 {
         self.log.push(format!("body atc_repair 0x0 {} 0", index));
         self.answer("atc_repair") as i32
-    }
-    fn world_long(&mut self, row: u32) -> i32 {
-        self.log.push(format!("body world_long 0x0 {} 0", row));
-        self.answer("world_long") as i32
     }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
