@@ -57,6 +57,18 @@ fn a_missile_waits_its_launch_delay() {
 }
 
 #[test]
+fn only_live_moving_projectiles_consult_the_trail_detail() {
+    let mut h = Mock::default().with_life(&[true, false]).with_velocity(0.5);
+    h.shots.trail = 1;
+    projectile_effects(&mut h, 1, 2);
+    projectile_effects(&mut h, 1, 2);
+    assert_eq!(h.life_reads, [2, 2]);
+    assert_eq!(h.velocity_reads, [2]);
+    assert_eq!(h.shots.events, [Event::Detail]);
+    assert_eq!(h.trail_reads, [2]);
+}
+
+#[test]
 fn a_still_projectile_leaves_no_trail() {
     let mut h = Mock::default().with_life(&[true]);
     h.shots.trail = 1;

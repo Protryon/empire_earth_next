@@ -421,7 +421,12 @@ impl RippleStep {
     }
 
     #[cfg(not(test))]
-    pub(super) fn read(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Option<Self> {
+    pub(super) fn read(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        projectile: bool,
+    ) -> Option<Self> {
         use crate::units::uc_view::ClassEffect;
         let queries = crate::units::unit_queries::UnitQueries { class, unit };
         let (timer, rate, tick, effect, model, pose, scale) = queries.inspect_target_for(owner, |target| {
@@ -447,6 +452,9 @@ impl RippleStep {
             ))
         })?;
         // Lock the effect catalog only after releasing the world.
+        if projectile && !effect.as_ref().is_some_and(|r| r.linked() && r.detailed()) {
+            return None;
+        }
         let interval = effect.map_or([0; 2], |r| {
             let fx = r.fields();
             [fx.mTime1, fx.mTime2 as u32]
@@ -476,18 +484,25 @@ impl RippleStep {
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some(step) = h.ripple_step(class, unit) else { return };
-    let RippleStep { timer, rate, interval: [min, max], tick, .. } = step;
-    if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
-        if tick != 0 {
-            h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+    if let Some(step) = h.ripple_step(class, unit, false) {
+        step.advance(h, class, unit);
+    }
+}
+
+impl RippleStep {
+    pub(super) fn advance(self, h: &mut (impl UnitActionHost + ?Sized), class: u64, unit: u64) {
+        let RippleStep { timer, rate, interval: [min, max], tick, .. } = self;
+        if (timer as f32) < max as f32 - max.wrapping_sub(min) as f32 * rate {
+            if tick != 0 {
+                h.edit_unit(unit, UnitEdit::WakeTimer(timer.wrapping_add(tick)));
+            }
+        } else {
+            if let Some(source) = self.source(h, unit) {
+                create_ripples(h, class, unit, source);
+            }
+            // The edit compares the live timer after all emission callbacks.
+            h.edit_unit(unit, UnitEdit::WakeTimer(0));
         }
-    } else {
-        if let Some(source) = step.source(h, unit) {
-            create_ripples(h, class, unit, source);
-        }
-        // The edit compares the live timer after all emission callbacks.
-        h.edit_unit(unit, UnitEdit::WakeTimer(0));
     }
 }
 
