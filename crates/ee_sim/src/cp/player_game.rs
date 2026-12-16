@@ -25,17 +25,9 @@ use super::{read_unit_in, UnitKey};
 use crate::units::player_kind as pk;
 use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
-use crate::world::view::{ClassView, PlayerView, RecordRead, UnitView, WorldView};
+use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 use super::player_world as pw;
-
-fn with_player_view<R>(player: u64, f: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| crate::cp::cp_player_view(t, player).map(f))
-}
-
-fn with_class_view<R>(class: u64, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| crate::cp::cp_class_view(t, class).map(f))
-}
 
 fn is_node_epoch(world: &crate::World, node: u64) -> bool {
     crate::ids::TechNodeId::from_raw(node)
@@ -669,7 +661,7 @@ pub fn flare_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, fr
         return;
     }
     if cp.units_state().is_some() {
-        let id = with_player_view(from, |p| p.id()).unwrap_or(0) as i32;
+        let id = owner.inspect(|world| PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32));
         crate::ai::units_bind::on_flare_in(owner, cp.cp_handle(), id, pos);
     }
 }
@@ -755,7 +747,8 @@ pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 pub fn pay_improvement_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::PAY_IMPROVEMENT);
-    let unit_type = with_class_view(class, |c| c.unit_type() as i32).unwrap_or(-1);
+    let unit_type =
+        owner.inspect(|world| ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32));
     s.i(unit_type as i64).i(improvement as i64);
     pk::own_pay_improvement(owner, player, class, improvement);
 }

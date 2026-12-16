@@ -239,7 +239,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 
 /// `EECPTraceUnitLost`: a unit leaving the player (not swapped), by kind, for the next stats line.
 pub(crate) fn ee_ai_trace_unit_lost(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
-    me.read_world(|t| {
+    me.read_world(owner, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let session = &g.session;
         let id = g.id();
@@ -324,7 +324,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
     if !trace_on(session) {
         return;
     }
-    me.read_world(|t| {
+    me.read_world(owner, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if id as usize >= MAX_TRACED {
@@ -607,7 +607,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
         );
-        if experiment(session, me, c"spending") {
+        if experiment(session, g.id(), c"spending") {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];

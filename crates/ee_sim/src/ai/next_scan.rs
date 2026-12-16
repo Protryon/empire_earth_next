@@ -5,9 +5,9 @@ use crate::world::{PlayerView, RecordRead, UnitView};
 /// Resolve the head together with the first scan. Once a callback can run,
 /// resume with the prefetched successor, never from a re-read list head.
 pub(super) enum Scan<'t> {
-    Head(&'t RecordRead, u64),
+    Head(&'t RecordRead<'t>, u64),
     Next(Option<UnitView<'t>>),
-    Tile(&'t RecordRead, &'t [u64]),
+    Tile(&'t RecordRead<'t>, &'t [u64]),
 }
 
 /// A borrowed walk can be paired with a second list for an uninterrupted
@@ -48,12 +48,12 @@ impl<'t> Iterator for Walk<'_, '_, 't> {
 }
 
 impl<'t> Scan<'t> {
-    pub(super) fn new(token: &'t RecordRead, player: &PlayerView<'_>) -> Self {
+    pub(super) fn new(token: &'t RecordRead<'t>, player: &PlayerView<'_>) -> Self {
         Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
     }
 
     /// Visit tile occupants in prepend order, skipping missing handles.
-    pub(super) fn on_tile(token: &'t RecordRead, tile: crate::world::TileView<'t>) -> Self {
+    pub(super) fn on_tile(token: &'t RecordRead<'t>, tile: crate::world::TileView<'t>) -> Self {
         Self::Tile(token, tile.as_tile().units())
     }
 

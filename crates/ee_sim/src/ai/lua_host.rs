@@ -104,7 +104,7 @@ pub struct Config {
 struct AllocState {
     // Keep the read outside the mutable host. A binding may call back into
     // the host or raise via longjmp, so its stack cannot own this token.
-    world: Option<(crate::world::WorldRead, &'static dyn crate::world::game_hooks::GameWorld)>,
+    world: Option<(crate::world::WorldRead<'static>, &'static dyn crate::world::game_hooks::GameWorld)>,
     host: RefCell<Host>,
     bytes: AtomicUsize,
     peak: AtomicUsize,
@@ -209,7 +209,7 @@ pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
 
 /// The token is immutable and does not hold a lock. Restrict the reference to
 /// this callback, even if the binding invokes another callback on the same host.
-pub(super) fn with_binding_read<R>(l: LuaCtx<'_>, f: impl FnOnce(Option<&crate::world::WorldRead>) -> R) -> R {
+pub(super) fn with_binding_read<R>(l: LuaCtx<'_>, f: impl FnOnce(Option<&crate::world::WorldRead<'static>>) -> R) -> R {
     with_alloc(l, |alloc| f(alloc.world.as_ref().map(|(token, _)| token)))
 }
 
@@ -1153,7 +1153,7 @@ impl LuaHost {
     /// Create a state before installing any libraries. The unit bindings'
     /// golden driver installs a smaller set and measures every allocation.
     fn allocate(mut config: Config) -> LuaHost {
-        let world = config.world.take().map(|(publication, owner)| (publication.read(), owner));
+        let world = config.world.take().map(|(publication, owner)| (publication.read_for(owner), owner));
         let rng = config.seed;
         let limit = config.memory_limit;
         let host = RefCell::new(Host {

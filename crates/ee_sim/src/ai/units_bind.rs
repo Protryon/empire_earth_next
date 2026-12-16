@@ -213,7 +213,7 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 pub(super) struct BindingWorld<'t> {
     commands: Option<&'t dyn CommandExecutor>,
     owner: &'t dyn crate::world::game_hooks::GameWorld,
-    token: &'t WorldRead,
+    token: &'t WorldRead<'t>,
     world: Option<WorldView<'t>>,
     player: CpHandle,
 }
@@ -221,7 +221,7 @@ pub(super) struct BindingWorld<'t> {
 impl<'t> BindingWorld<'t> {
     pub(super) fn new(
         owner: &'t dyn crate::world::game_hooks::GameWorld,
-        token: &'t WorldRead,
+        token: &'t WorldRead<'t>,
         player: CpHandle,
     ) -> Self {
         Self { owner, token, world: token.view(), player, commands: None }
@@ -249,7 +249,7 @@ impl<'t> BindingWorld<'t> {
 pub(super) struct Game<'t> {
     commands: Option<&'t dyn CommandExecutor>,
     owner: &'t dyn crate::world::game_hooks::GameWorld,
-    pub(super) t: &'t WorldRead,
+    pub(super) t: &'t WorldRead<'t>,
     pub(super) world: WorldView<'t>,
     pub(super) me: PlayerView<'t>,
     pub(super) me_ptr: CpHandle,

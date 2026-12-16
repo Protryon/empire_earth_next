@@ -37,7 +37,7 @@ pub struct ScriptInputs<'a> {
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
     open: lua_host::OpenFn,
-    world: &'a WorldRead,
+    world: &'a WorldRead<'a>,
 }
 
 impl<'a> ScriptInputs<'a> {
@@ -45,7 +45,7 @@ impl<'a> ScriptInputs<'a> {
     /// Neither a temporary read token nor a borrowed record may escape.
     pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
-        token: &'a WorldRead,
+        token: &'a WorldRead<'a>,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
@@ -186,19 +186,15 @@ fn with_state_g<R>(
     me: CpHandle,
     f: impl FnOnce(&G<'_>, &NextState) -> R,
 ) -> Option<R> {
-    me.read_world(|t| with_next_mut(owner, me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
-}
-
-fn player_id(me: CpHandle) -> u32 {
-    crate::world::RecordRead::scope(|t| crate::units::rec::player_view(t, me.0).map_or(0, |p| p.id()))
+    me.read_world(owner, |t| with_next_mut(owner, me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
 }
 
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
 
-fn experiment(session: &Session, me: CpHandle, name: &CStr) -> bool {
-    session.switches().experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
+fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
+    session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
 }
 
 fn in_danger(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> bool {
@@ -406,7 +402,7 @@ impl<'t> Game<'t> {
 }
 
 impl<'t> G<'t> {
-    fn new(owner: &'t dyn crate::world::game_hooks::GameWorld, t: &'t WorldRead, me_ptr: CpHandle) -> Option<Self> {
+    fn new(owner: &'t dyn crate::world::game_hooks::GameWorld, t: &'t WorldRead<'t>, me_ptr: CpHandle) -> Option<Self> {
         let game = BindingWorld::new(owner, t, me_ptr).game()?;
         Some(Self { session: game.me.player().ai_session().clone(), game })
     }
@@ -1421,7 +1417,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
 
     v.events = s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
     army_view(g, s, &mut v);
-    if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, me, c"sitetrace") {
+    if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
         trace_sites(g, &v);
     }
     v
@@ -1632,7 +1628,7 @@ pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: 
     if !has_state_in(owner, me) {
         return;
     }
-    me.read_world(|t| {
+    me.read_world(owner, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
@@ -1694,7 +1690,7 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
     if !has_state_in(owner, me) {
         return;
     }
-    me.read_world(|t| {
+    me.read_world(owner, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
@@ -1962,7 +1958,7 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 }
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
-    let id = player_id(me);
+    let id = scripts.owner.inspect(|world| PlayerView::from_world_handle(world, me.0).map_or(0, |p| p.id()));
     let (need_open, ok_early) = with_next_mut(scripts.owner, me, |s| {
         if s.script.is_empty() {
             s.script = choose_script(session, id, s, scripts.catalog);
@@ -2401,7 +2397,7 @@ pub(super) fn next_site_blocked(owner: &dyn crate::world::game_hooks::GameWorld,
     if id <= 0 {
         return (BLOCKED_UNEXPLORED, 0);
     }
-    me.read_world(|token| {
+    me.read_world(owner, |token| {
         let Some(unit) = UnitView::of(token, crate::world::unit::UnitKey::PlayerBucket(id as u32))
             .filter(|u| u.valid() && u.tile_pos().is_some())
         else {
