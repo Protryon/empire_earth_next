@@ -121,14 +121,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         8
     }
 }
-impl crate::units::uc_body::UnitActionHost for Mock {
-    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
-        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
-            return Some(EffectCreated::default());
-        };
-        self.requests.push(request);
-        Some(self.created)
-    }
+impl Mock {
     fn heal_target(&self, goal: u64) -> u64 {
         assert_eq!(goal, 7);
         if self.animations.is_empty() {
@@ -137,11 +130,21 @@ impl crate::units::uc_body::UnitActionHost for Mock {
             10
         }
     }
+}
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
+            return Some(EffectCreated::default());
+        };
+        self.requests.push(request);
+        Some(self.created)
+    }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+        let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
         self.in_range
