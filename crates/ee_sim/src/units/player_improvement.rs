@@ -251,6 +251,116 @@ impl PlayerEdit<'_> {
     }
 }
 
+/// A sight sweep snapshots complex handles. A hit point sweep only
+/// snapshots membership, since earlier notifications may change health.
+enum LevelNotice {
+    Sight(Vec<u64>, bool),
+    Selected(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+}
+
+struct HealthChange {
+    units: std::vec::IntoIter<u64>,
+    old: i32,
+    new: i32,
+}
+
+impl HealthChange {
+    fn resume(&mut self, world: &mut crate::World) -> Option<LevelNotice> {
+        for unit in self.units.by_ref() {
+            let u = crate::units::player_views::unit_info(world, unit);
+            let Some(value) = u.rescaled_health(self.old, self.new) else { continue };
+            if let Some(ui) = crate::units::eu_body::set_points_in(world, unit, i64::from(value)) {
+                return Some(LevelNotice::Selected(ui));
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
+    let mut world = crate::World::new();
+    let units = [(3, true), (7, false), (0, true)].map(|(hp, built)| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = hp;
+        u.complex.mIsBuilt = built;
+        (id, handle)
+    });
+    let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
+    assert!(change.resume(&mut world).is_none());
+    assert_eq!(units.map(|(id, _)| world.units().get(id).unwrap().unit.mHitPoints), [5, 7, 0]);
+}
+
+impl<H: PlayerHost + ?Sized> Player<'_, H> {
+    pub(in crate::units) fn apply_level(
+        &mut self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        (unit_type, index): (i32, i32),
+        lower: bool,
+    ) {
+        use crate::units::player_units::ImprovedUnits;
+        let Ok(unit_type) = u32::try_from(unit_type) else { return };
+        let order = Order { unit_type, index };
+        let mut health: Option<HealthChange> = None;
+        let mut before = index == 11;
+        let sight = |edit: &PlayerEdit<'_>| {
+            ImprovedUnits(unit_type)
+                .read(edit.world, player)
+                .into_iter()
+                .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
+                .collect::<Vec<_>>()
+        };
+        loop {
+            let notice = PlayerEdit::run(self.h.live().owner, player, |edit| {
+                if let Some(pass) = &mut health {
+                    return pass.resume(edit.world);
+                }
+                if before {
+                    crate::units::player_upgrades::UpgradeStats(unit_type as usize).read(edit.world, player)?;
+                    before = false;
+                    let units = sight(edit);
+                    if !units.is_empty() {
+                        return Some(LevelNotice::Sight(units, false));
+                    }
+                }
+                let change = edit.change_level(order, if lower { -1 } else { 1 });
+                if index == 11 {
+                    return Some(LevelNotice::Sight(sight(edit), true));
+                }
+                let (old, new) = change?;
+                let units = ImprovedUnits(unit_type)
+                    .read(edit.world, player)
+                    .into_iter()
+                    .map(|(unit, _)| unit)
+                    .collect::<Vec<_>>()
+                    .into_iter();
+                health.insert(HealthChange { units, old, new }).resume(edit.world)
+            });
+            match notice {
+                None => break,
+                Some(LevelNotice::Sight(units, on)) => {
+                    for unit in units {
+                        self.h.complex_sight(session, unit, on);
+                    }
+                    if on {
+                        break;
+                    }
+                }
+                Some(LevelNotice::Selected(ui)) => {
+                    if let Some(posts) = ui.ui.current() {
+                        posts.icon_bar_once();
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Order {
     pub(super) fn remove(self, queue: &mut EeUnitsQueued, not_running: bool) -> Option<usize> {
         let entry = queue.map.get_mut(&self.unit_type)?;

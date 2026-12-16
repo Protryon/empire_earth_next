@@ -110,6 +110,14 @@ impl Capacity {
     }
 }
 impl EeUnitsPlayerUnit {
+    pub(super) fn rescaled_health(&self, old: i32, new: i32) -> Option<i32> {
+        if self.hit_points <= 0 || (self.complex != 0 && !self.built) || old == 0 {
+            return None;
+        }
+        let scaled = self.hit_points as f32 / old as f32 * new as f32;
+        Some(trunc_long(crate::units::load::um_ceil(scaled) as f32))
+    }
+
     pub(super) fn starts_active(&self) -> bool {
         (!self.inactive || self.hit_points <= 0) && self.first_part && self.tile_x != OFF_MAP
     }
@@ -147,6 +155,7 @@ pub trait UnitChanges {
     fn wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool);
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
+    #[cfg(test)]
     fn hit_points(&mut self, unit: u64, value: i32);
 }
 
@@ -184,9 +193,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
             self.player as u64,
             on,
         );
-    }
-    fn hit_points(&mut self, unit: u64, value: i32) {
-        super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
     }
 }
 /// `kAIKindHero`
@@ -1708,9 +1714,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// the player's units of unit type `unit_type`, in list order (taken before the walk's calls: none of them adds
     /// or removes a unit)
+    #[cfg(test)]
     fn units_of(&mut self, unit_type: u32) -> Vec<(u64, EeUnitsPlayerUnit)> {
         self.h.improved_units(unit_type)
     }
+    #[cfg(test)]
     fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit_type: u32, on: bool) {
         for (_, u) in self.units_of(unit_type) {
             if u.complex != 0 {
@@ -1728,26 +1736,33 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         improvement: i32,
         lower: bool,
     ) {
-        let ty = unit_type as u32;
-        if improvement == 11 {
-            if self.h.upgrade_values(unit_type).is_none() {
-                return;
+        match &self.backing {
+            super::player::PlayerBacking::World(player) => {
+                self.apply_level(session, *player, (unit_type, improvement), lower)
             }
-            self.complex_sight(session, ty, false);
-        }
-        if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 }) {
-            for (x, _) in self.units_of(ty) {
-                let u = self.unit(x);
-                if u.hit_points <= 0 || (u.complex != 0 && !u.built) {
-                    continue;
+            #[cfg(not(test))]
+            super::player::PlayerBacking::_Marker(_) => unreachable!(),
+            #[cfg(test)]
+            super::player::PlayerBacking::Test { .. } => {
+                let ty = unit_type as u32;
+                if improvement == 11 {
+                    if self.h.upgrade_values(unit_type).is_none() {
+                        return;
+                    }
+                    self.complex_sight(session, ty, false);
                 }
-                let scaled = u.hit_points as f32 / old as f32 * hit_points as f32;
-                let value = trunc_long(crate::units::load::um_ceil(scaled) as f32);
-                self.h.changes().hit_points(x, value);
+                if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 })
+                {
+                    for (x, _) in self.units_of(ty) {
+                        if let Some(value) = self.unit(x).rescaled_health(old, hit_points) {
+                            self.h.changes().hit_points(x, value);
+                        }
+                    }
+                }
+                if improvement == 11 {
+                    self.complex_sight(session, ty, true);
+                }
             }
-        }
-        if improvement == 11 {
-            self.complex_sight(session, ty, true);
         }
     }
 

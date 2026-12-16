@@ -2,7 +2,7 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type NodeRow = (i32, bool, i64, i32, i32, i32, bool, bool, Vec<i32>, [i32; 7]);
+type NodeRow = (i32, bool, i64, i32, i32, i32, bool, Vec<i32>, [i32; 7]);
 type ClassRow = (i64, i32, i64, i32, bool, bool, bool);
 type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 
@@ -10,7 +10,7 @@ type UpgradeRow = (i64, [i32; 13], [i32; 13], i32, bool);
 /// per improvement), the resources the takes and adds change, and the calls made.
 #[derive(Default)]
 struct World {
-    /// id -> (makes unit, unit class, cost resource, required statistic, required value, available, researched,
+    /// id -> (makes unit, unit class, cost resource, required statistic, required value, available,
     /// unit classes, costs [7])
     nodes: Vec<NodeRow>,
     /// type -> (tech, weight, population, teleporter, hero, improvements)
@@ -121,19 +121,15 @@ impl PlayerHost for World {
             required_statistic: n.4,
             required_value: n.5,
             kind: 0,
-            unit_classes: n.8.len() as i64,
-            researched: n.7,
+            has_producer: !n.7.is_empty(),
         }
     }
     fn available(&mut self, node: u64) -> bool {
         self.node_at(node).6
     }
-    fn node_class(&mut self, node: u64, index: usize) -> i32 {
-        self.node_at(node).8[index]
-    }
     fn cost(&mut self, node: u64, resource: i32, _: i32) -> i32 {
         self.log.push(format!("cost {} {}", self.node_at(node).0, resource));
-        self.node_at(node).9[resource as usize]
+        self.node_at(node).8[resource as usize]
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
         cost * self.scale
@@ -189,7 +185,7 @@ impl Run {
 }
 
 fn node(id: i32, costs: [i32; 7]) -> NodeRow {
-    (id, false, 0, 0, 0, 0, true, false, vec![], costs)
+    (id, false, 0, 0, 0, 0, true, vec![], costs)
 }
 
 #[test]
@@ -280,7 +276,7 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     let mut n = node(1003, [0; 7]);
     n.1 = true;
     n.2 = 40;
-    n.8 = vec![1];
+    n.7 = vec![1];
     let mut r = Run::new(World {
         nodes: vec![n],
         classes: vec![(40, 1003, 1, 2, false, true, false)],
@@ -317,7 +313,9 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
-    r.w.nodes[0].8.clear();
+    // The listed producer has no class record. Presence alone suffices.
+    assert!(r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
+    r.w.nodes[0].7.clear();
     assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
 }
 
@@ -711,9 +709,11 @@ fn live_cancellation_and_queue_repair_each_publish_once() {
         // A prepaid order still checks availability before touching the queue.
         p.queue_improvement(2, 5, true, None);
         assert_eq!(current()[&2], (0., vec![2]));
+        // A missing sight upgrade must return before invoking any callbacks.
+        p.apply_improvement(&owner, 2, 11, false);
         // Neither class exists in the newly loaded database.
         p.requeue();
         assert!(current().is_empty());
     });
-    assert_eq!(owner.writes.load(Ordering::Relaxed), 4);
+    assert_eq!(owner.writes.load(Ordering::Relaxed), 5);
 }
