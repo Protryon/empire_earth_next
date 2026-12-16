@@ -699,8 +699,22 @@ fn home_building(t: &WorldRead, player: &PlayerView, plan: &mut OrderPlan) {
     }
 }
 
-fn can_gather(worker: &UnitView, unit: &UnitView, x: i64, y: i64, a: bool, b: bool) -> bool {
-    Call::new(Op::CanGather).h(worker.handle()).h2(unit.handle()).i(&[x, y, i64::from(a), i64::from(b)]).go() != 0
+fn can_gather(
+    scope: &crate::sim_world::WorldScope,
+    worker: &UnitView,
+    unit: &UnitView,
+    x: i64,
+    y: i64,
+    visible: bool,
+) -> bool {
+    scope.owner.is_some_and(|owner| {
+        ee_sim::units::eu_body::game::run_can_gather_in(
+            owner,
+            (worker.handle(), unit.handle()),
+            (x, y),
+            (visible, false),
+        )
+    })
 }
 
 fn seen_by(unit: &UnitView, player: &PlayerView) -> bool {
@@ -709,7 +723,13 @@ fn seen_by(unit: &UnitView, player: &PlayerView) -> bool {
 
 /// Gather: the world player's resource nearest `worker` that it could gather were its tile in view and that it can
 /// reach, into `plan.scout`.
-fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut OrderPlan) {
+fn scout_target(
+    scope: &crate::sim_world::WorldScope,
+    t: &WorldRead,
+    world: &WorldView,
+    worker: &UnitView,
+    plan: &mut OrderPlan,
+) {
     let mut best = -1i64;
     let Some(nature) = world.player(0) else { return };
     let (wx, wy) = worker.tile_xy();
@@ -722,7 +742,7 @@ fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut 
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
             || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
-            || !can_gather(worker, &u, x, y, true, false)
+            || !can_gather(scope, worker, &u, x, y, true)
             || Call::new(Op::CanGetTo).h(worker.handle()).i(&[x, y]).go() == 0
         {
             continue;
@@ -798,7 +818,7 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
                 || !seen_by(&u, &player)
                 || !{
                     let (x, y) = u.tile_xy();
-                    can_gather(&worker, &u, x, y, false, false)
+                    can_gather(scope, &worker, &u, x, y, false)
                 }
             {
                 continue;
@@ -812,7 +832,7 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
         }
         if plan.target < 0 {
             plan.refusal = Some("no-target");
-            scout_target(t, &world, &worker, plan);
+            scout_target(scope, t, &world, &worker, plan);
         }
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {
@@ -953,7 +973,7 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             let player = scope.view().and_then(|w| w.current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
-                    u.resource_amount() > 0 && seen_by(&u, &p) && can_gather(&w, &u, x, y, false, false)
+                    u.resource_amount() > 0 && seen_by(&u, &p) && can_gather(scope, &w, &u, x, y, false)
                 }
                 _ => false,
             }

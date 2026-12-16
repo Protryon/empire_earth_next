@@ -367,7 +367,6 @@ pub mod game {
     use crate::units::cu_fwd_view::OwnedLiveUnit;
     use crate::units::eu_more::UnitRecords;
     use crate::world::game_hooks::GameWorld;
-    use std::os::raw::c_void;
 
     struct OwnedRecords<'a>(&'a dyn GameWorld);
     impl UnitRecords for OwnedRecords<'_> {
@@ -383,9 +382,6 @@ pub mod game {
             update_move(&mut records, &mut live, unit, origin, to);
         }
     }
-    pub fn move_to(unit: u64, to: (i64, i64), update: bool) {
-        move_to_in(&crate::astar::world_view::RegisteredWorld, unit, to, update);
-    }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         super::set_hit_points(&mut OwnedLiveUnit { owner, unit }, points)
     }
@@ -398,12 +394,7 @@ pub mod game {
     pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
         super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
     }
-    pub(crate) fn run_can_gather_in(
-        owner: &dyn GameWorld,
-        units: (u64, u64),
-        tile: (i64, i64),
-        flags: (bool, bool),
-    ) -> bool {
+    pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
         owner
             .inspect(|world| {
                 let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
@@ -413,26 +404,6 @@ pub mod game {
                 }))
             })
             .unwrap_or(false)
-    }
-
-    /// Safe internal entry for `EEUnit::CanGather`.
-    pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        run_can_gather_in(&crate::astar::world_view::RegisteredWorld, units, tile, flags)
-    }
-
-    /// `EEUnit::CanGather(other, x, y, visible, ignore_amount)` on `unit`.
-    ///
-    /// # Safety
-    /// `unit` and `other` are live `EEUnit`s, on the simulation thread.
-    pub fn ee_units_eu_can_gather(
-        unit: *mut c_void,
-        other: *mut c_void,
-        x: i64,
-        y: i64,
-        visible: u8,
-        ignore: u8,
-    ) -> u8 {
-        u8::from(run_can_gather((unit as usize as u64, other as usize as u64), (x, y), (visible != 0, ignore != 0)))
     }
 
     pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {

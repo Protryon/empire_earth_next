@@ -927,7 +927,7 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
         &[um_cos(-0.707) * crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
     );
     t.set_orientation(RotationOrder::Ypr, yaw, -0.707, 0.0);
-    ee_sim::units::uu_body::game::update_tile(Some(owner), meteor as u64, &t.m);
+    ee_sim::units::uu_body::game::update_tile(owner, meteor as u64, &t.m);
 }
 
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power

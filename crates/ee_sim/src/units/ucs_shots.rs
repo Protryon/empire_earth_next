@@ -38,7 +38,7 @@ impl LaunchSnapshot {
     }
 }
 
-pub(crate) trait ShotHost: UcHost {
+pub(crate) trait ShotHost: PlacementHost {
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
     fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
     fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {

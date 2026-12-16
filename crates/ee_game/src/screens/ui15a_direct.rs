@@ -1000,22 +1000,14 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
     let Some(owner) = ctx.owner else { return false };
     let grp = ctx.group as usize;
     let target = ctx.target as usize;
-    let rts = r::rts(target);
-    // SAFETY: live selected group and target unit
+    let tile = r::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
     {
         let u = ee_sim::units::group_obj::find_unit_with_flags(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             crate::gamecpp::message::group(grp),
             flags as u32,
         ) as usize;
-        ee_sim::units::eu_body::game::ee_units_eu_can_gather(
-            ptr::<c_void>(u as usize),
-            ctx.target,
-            rts.mTileX as i64,
-            rts.mTileY as i64,
-            0,
-            0,
-        ) != 0
+        ee_sim::units::eu_body::game::run_can_gather_in(owner, (u as u64, target as u64), tile, (false, false))
     }
 }
 

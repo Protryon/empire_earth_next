@@ -277,7 +277,7 @@ impl PmHost for Game<'_> {
         );
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
-        crate::units::uu_body::game::update_tile(Some(self.owner), obj, &t.m);
+        crate::units::uu_body::game::update_tile(self.owner, obj, &t.m);
     }
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
         super::step::UnitStep::for_owner(self.owner, obj, |step| step.scale_on_carrier(z, animal));
@@ -805,7 +805,7 @@ impl FlightHost for Game<'_> {
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
-        crate::units::uu_body::game::update_tile(Some(self.owner), obj, &matrix);
+        crate::units::uu_body::game::update_tile(self.owner, obj, &matrix);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
         let Some(owner) = self.recording else { return };

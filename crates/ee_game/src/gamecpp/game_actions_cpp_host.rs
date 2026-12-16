@@ -215,7 +215,6 @@ mod sys {
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
     pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
-    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
@@ -293,18 +292,15 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_CAN_GATHER => {
             #[cfg(not(test))]
             {
+                let Some(owner) = owner else { return 0 };
                 let other = i[0] as usize;
-                let rts = rec::rts(other);
-                i64::from(
-                    sys::ee_units_eu_can_gather(
-                        p as *mut c_void,
-                        other as *mut c_void,
-                        rts.mTileX as i64,
-                        rts.mTileY as i64,
-                        0,
-                        0,
-                    ) != 0,
-                )
+                let tile = rec::with_unit_in(owner, other, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+                i64::from(ee_sim::units::eu_body::game::run_can_gather_in(
+                    owner,
+                    (p as u64, other as u64),
+                    tile,
+                    (false, false),
+                ))
             }
             #[cfg(test)]
             0
