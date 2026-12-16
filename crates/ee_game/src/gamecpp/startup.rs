@@ -467,7 +467,7 @@ fn shutdown_persistents(_: bool) {
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_create(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -487,7 +487,7 @@ pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::effect_batch::release_planes);
     super::ro_units::ee_gamecpp_ru_release_media();
     super::ro_views::ee_gamecpp_te_release_sky_models();
     // SAFETY: the same
