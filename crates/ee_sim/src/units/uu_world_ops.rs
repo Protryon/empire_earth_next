@@ -68,8 +68,6 @@ pub trait UuOps {
     fn space_wall_available(&mut self, player: u64) -> bool;
     fn space_energy_wall(&mut self, unit: u64);
     fn ensure_paid(&mut self, unit: u64);
-    fn path_area(&mut self, x: i32, y: i32) -> u64;
-    fn path_area_id(&mut self, area: u64) -> u16;
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
     fn box_top(&mut self, unit: u64) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
@@ -225,15 +223,6 @@ pub fn drop_point<H: UuOps + ?Sized>(h: &mut H, target: u64) -> [f32; 3] {
         top[1] *= r.scale(target);
         r.apply(target, top)
     })
-}
-
-pub fn path_area_id<H: UuOps + ?Sized>(h: &mut H, x: i32, y: i32) -> u16 {
-    let area = h.path_area(x, y);
-    if area == 0 {
-        0
-    } else {
-        h.path_area_id(area)
-    }
 }
 
 #[cfg(test)]

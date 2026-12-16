@@ -624,7 +624,7 @@ pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add
     while piece != 0 {
         let p = view(h, piece);
         clear_under_building(h, p.tile_x(), p.tile_y(), p.class().tile_size());
-        piece = if p.on_map() { h.part(p.0.complex, true) } else { 0 };
+        piece = if p.on_map() { h.read_placement(|r| r.linked_part(p.0.complex, true)) } else { 0 };
     }
 }
 
