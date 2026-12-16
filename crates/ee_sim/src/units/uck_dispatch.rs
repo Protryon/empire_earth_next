@@ -233,7 +233,7 @@ fn creation_at(
 }
 
 /// Only fortress cargo leaves its owner's population total while aboard.
-fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool) -> Option<()> {
+pub(super) fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool) -> Option<()> {
     use super::rec;
     let fortress = rec::unit_in(world, unit)?;
     let category = world.class(fortress.unit.mUnitClass?)?.fields.mCategory;
@@ -426,10 +426,6 @@ pub mod game {
         };
         ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, start);
     }
-    pub(crate) fn cargo_population(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, add: bool) {
-        owner.update(|world| adjust_population(world, unit, cargo, add));
-    }
-
     pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         owner.inspect(|world| part_left_out_in(world, class, unit))
     }

@@ -1067,8 +1067,9 @@ pub trait UcHost {
             .unwrap_or_default();
         (profile.handle, profile)
     }
+    #[cfg(test)]
     fn class_of_unit(&mut self, unit: u64) -> u64 {
-        self.action_owner().inspect(|w| crate::units::rec::unit_class_handle_in(w, unit))
+        panic!("unexpected class lookup for {unit}")
     }
     fn passenger_count(&self, unit: u64) -> u32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
@@ -1686,7 +1687,8 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64;
     fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld;
     fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32);
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]);
+    /// Return the dispatch class from before movement can trigger callbacks.
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64;
     /// Apply the transformation and let the movement code repair an off-map position.
     fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]);
 }
@@ -1975,9 +1977,16 @@ pub(crate) mod game {
                 );
             });
         }
-        fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+        fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64 {
             let to = (i64::from(xy[0]), i64::from(xy[1]));
-            crate::units::eu_body::game::move_to_in(self.placement_owner(), unit, to, true);
+            let (class, origin) = self.records.records(|world| {
+                let class = crate::units::rec::unit_class_handle_in(world, unit);
+                (class, crate::units::eu_body::begin_move(world, unit, to, true))
+            });
+            if let Some(origin) = origin {
+                crate::units::eu_body::game::finish_move(self.placement_owner(), unit, origin, to);
+            }
+            class
         }
         fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
             crate::units::uu_body::game::update_tile(self.placement_owner(), unit, matrix);

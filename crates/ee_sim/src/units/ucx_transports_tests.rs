@@ -54,8 +54,9 @@ impl UcxRust for Mock {
         self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
         self.transport.height
     }
-    fn total_population(&self, _: u64) -> i32 {
-        self.transport.population
+    fn population_with_cargo(&mut self, _: u64, cargo: u64) -> i32 {
+        let class = self.class_of_unit(cargo);
+        self.transport.population.wrapping_add(self.class_profile(class).weight)
     }
     fn clear_built(&mut self, unit: u64) {
         self.transport.cleared = Some((unit, self.log.len()))

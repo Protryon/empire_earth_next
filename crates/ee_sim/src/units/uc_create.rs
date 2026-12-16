@@ -915,8 +915,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = h.class_of_unit(cargo);
-        h.move_unit_to(cargo, [x as i32, y as i32]);
+        shot_class = h.move_unit_to(cargo, [x as i32, y as i32]);
     }
     if created == 0 {
         let (projectile, id) = h.projectile_spawn(class, unit);

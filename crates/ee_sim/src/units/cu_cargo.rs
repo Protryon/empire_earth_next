@@ -685,7 +685,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
 /// carrier class and the passenger's latest off-map entry only afterwards.
 #[derive(Clone, Copy)]
 enum Stow {
-    Load,
+    Load { preserve_population: bool },
     Garrison,
 }
 
@@ -693,7 +693,7 @@ impl Stow {
     fn reason(self, carrier: impl FnOnce() -> (bool, i64)) -> Option<i32> {
         match self {
             Self::Garrison => Some(7),
-            Self::Load => match carrier() {
+            Self::Load { .. } => match carrier() {
                 (true, UNIT_TYPE_FORTRESS) => Some(6),
                 (true, _) => Some(1),
                 (false, UNIT_TYPE_AIRPORT) => Some(5),
@@ -709,10 +709,13 @@ impl Stow {
         if let Some(reason) = reason {
             super::player_lists::set_reason_in(world, cargo, reason);
         }
+        if matches!(self, Self::Load { preserve_population: false }) {
+            super::uck_dispatch::adjust_population(world, unit, cargo, false);
+        }
     }
     fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
         #[cfg(not(test))]
-        h.world_owner().update(|world| self.apply(world, unit, cargo));
+        UnitStep::for_owner(h.world_owner(), unit, |step| self.apply(step.world, unit, cargo));
         #[cfg(test)]
         {
             use super::cu_records::Trace;
@@ -745,7 +748,8 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         h.reference_unit(unit);
     }
     h.take_off_map(unit, cargo);
-    Stow::Load.finish(h, unit, cargo);
+    Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo);
+    #[cfg(test)]
     h.cargo_added(unit, cargo, arg3);
     h.notice_if_selected(unit, cargo);
     0
@@ -935,11 +939,39 @@ impl crate::units::cu_records::RecordQuery for CargoIndex {
     }
 }
 
+/// Return the passenger's weight exactly once, before the selection
+/// notice and holder releases can change the transport.
+fn release_passenger(mut step: UnitStep<'_>, cargo: u64) -> bool {
+    use super::cu_records::RecordQuery;
+    let Some(index) = CargoIndex::Last(cargo).resolve(step.world, step.handle) else { return false };
+    super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
+    step.change(Change::UnloadCargo { cargo, index });
+    true
+}
+
+/// Unloading leaves the slot in place while transformation and activity
+/// callbacks run. Dead passengers do not change the population.
+fn prepare_unload(step: UnitStep<'_>, index: usize) -> (u64, bool) {
+    let cargo = Query::Cargo(index).get(step.world, step.handle) as u64;
+    let alive = long(Query::HitPoints.get(step.world, cargo)) > 0;
+    if alive {
+        super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
+    }
+    (cargo, alive)
+}
+
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
 pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    let Some(index) = h.read_record(unit, CargoIndex::Last(cargo)) else { return };
-    h.cargo_removed(unit, cargo);
-    h.write_record(unit, Change::UnloadCargo { cargo, index });
+    #[cfg(not(test))]
+    if !UnitStep::for_owner(h.world_owner(), unit, |step| release_passenger(step, cargo)) {
+        return;
+    }
+    #[cfg(test)]
+    {
+        let Some(index) = h.read_record(unit, CargoIndex::Last(cargo)) else { return };
+        h.cargo_removed(unit, cargo);
+        h.write_record(unit, Change::UnloadCargo { cargo, index });
+    }
     h.notice_if_selected(unit, 0);
     h.dereference(unit, cargo);
     h.unit_container_dereference(cargo);
@@ -987,8 +1019,15 @@ fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
 /// activated, idle; it leaves the list and its container; the answer is the cargo when something else still
 /// references it, else 0.
 pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
-    let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-    if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0 {
+    #[cfg(not(test))]
+    let (cargo, alive) = UnitStep::for_owner(h.world_owner(), unit, |step| prepare_unload(step, index as u32 as usize));
+    #[cfg(test)]
+    let (cargo, alive) = {
+        let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
+        (cargo, long(h.read_peer(unit, cargo, Query::HitPoints)) > 0)
+    };
+    if alive {
+        #[cfg(test)]
         h.cargo_unloaded(unit, cargo);
         h.set_unit_transformation(unit, cargo, location);
         if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {

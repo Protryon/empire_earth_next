@@ -104,8 +104,11 @@ pub trait UnitProperties {
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64));
     fn unit_start_action(&mut self, other: u64, action: i64);
     fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64);
+    #[cfg(test)]
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool);
+    #[cfg(test)]
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));

@@ -2115,19 +2115,29 @@ impl GatherHost for OpHost<'_> {
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
         #[cfg(not(test))]
         {
-            let (class, category) = super::rec::with_unit_and_class_in(self.owner, unit, |_, _, c| {
-                c.map(|c| (c.as_handle(), c.fields.mCategory))
+            use super::uc_rest::ResourceOrigin;
+            use crate::astar::cm_unit::ReachCheck;
+            let (origin, check) = super::rec::with_unit_and_class_in(self.owner, unit, |world, citizen, class| {
+                let origin = ResourceOrigin::read(world, citizen, class);
+                let check = (origin.storage != 0).then(|| {
+                    let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                    ReachCheck::read(world, origin.storage, (x, y))
+                });
+                (origin, check)
             })
-            .flatten()
             .unwrap_or_default();
-            let search =
-                ResourceSearch { class, category, unit, resource, kind: kind as u32, taken: passed, farms: true };
-            super::uc_rest::find_next_resource(
-                &mut super::uc_body::game::Game::for_owner(self.owner),
-                class,
+            // Complete any continent callbacks before searching either center.
+            let reachable = check.is_some_and(|check| check.finish(self.owner));
+            let search = ResourceSearch {
+                class: origin.class,
+                category: origin.category,
                 unit,
-                |center, range| search.around(self.owner, center, range),
-            )
+                resource,
+                kind: kind as u32,
+                taken: passed,
+                farms: true,
+            };
+            origin.search(unit, reachable, |center, range| search.around(self.owner, center, range))
         }
         #[cfg(test)]
         {

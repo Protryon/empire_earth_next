@@ -291,17 +291,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             }
         });
     }
-    fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
-        if !flag {
-            crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, false);
-        }
-    }
-    fn cargo_removed(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, true);
-    }
-    fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
-        crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, true);
-    }
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
         crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
