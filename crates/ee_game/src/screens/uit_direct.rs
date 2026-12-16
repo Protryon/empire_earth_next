@@ -4,7 +4,11 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::gamecpp::records::{self, read_unit, UnitKey};
+use crate::gamecpp::records::{self, read_unit_in, UnitKey};
+
+fn scope_owner() -> &'static crate::sim_world::WorldCell {
+    crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell)
+}
 
 type Cpp = *mut core::ffi::c_void;
 
@@ -30,7 +34,7 @@ use super::main_form_fields::{with_fields, with_objects};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
-    read_unit(UnitKey::Handle(unit), |w, u| {
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |w, u| {
         Some(u.unit.mHitPoints > 0 && u.rts.mTileNode.is_some() && w.units().get(u.unit.mComplexUnit?).is_some())
     })
     .unwrap_or(false)
@@ -83,7 +87,7 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
-    crate::gamecpp::records::unit_handle_opt(call.o.mUnit) as i64
+    crate::gamecpp::records::unit_handle_opt_in(call.owner(), call.o.mUnit) as i64
 }
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
@@ -130,69 +134,75 @@ use crate::tech_tree::objects as tt;
 use ee_sim::world::ClassView;
 
 macro_rules! node_data {
-    ($node:expr, $default:expr, $f:ident) => {
+    ($owner:expr, $node:expr, $default:expr, $f:ident) => {
         tt::node_of_handle($node)
-            .and_then(|id| ee_sim::tech::tree_objects::with_node_data(id, |data| data.fields.$f))
+            .and_then(|id| ee_sim::tech::tree_objects::with_node_data_in($owner, id, |data| data.fields.$f))
             .unwrap_or($default)
     };
 }
 
 pub(crate) fn mg_unit_complex(unit: usize) -> usize {
-    records::complex_of(unit)
+    records::complex_of_in(scope_owner(), unit)
 }
 pub(crate) fn mg_unit_alive(unit: usize) -> bool {
-    records::try_with_unit(unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.unit.mHitPoints != 0).unwrap_or(false)
 }
 pub(crate) fn sh_unit_has_complex(unit: usize) -> bool {
-    records::complex_of(unit) != 0
+    records::complex_of_in(scope_owner(), unit) != 0
 }
 pub(crate) fn mg_unit_id(unit: usize) -> u32 {
-    records::try_with_unit(unit, |u| u.rts.mUnitID).unwrap_or(0)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.rts.mUnitID).unwrap_or(0)
 }
 pub(crate) fn mg_unit_class_type(unit: usize) -> u32 {
-    records::try_with_unit_class(unit, |c| c.fields.mUnitType as u32).unwrap_or(0)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mUnitType as u32).unwrap_or(0)
 }
 /// `mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn mg_class_command(unit: usize, index: u32) -> u64 {
-    records::try_with_unit_class(unit, |c| c.fields.mCommands.get(index as usize).copied())
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mCommands.get(index as usize).copied())
         .flatten()
         .map_or(0, |v| v as u64)
 }
 pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
-    records::try_with_unit_class(unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| c.fields.mNameStringID as i64).unwrap_or(0)
 }
 pub(crate) fn mf_picked_is_wall(rec: &FormCallHead) -> bool {
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return false };
     rec.o
         .mPicked
-        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall)))
+        .and_then(|id| read_unit_in(owner, UnitKey::Id(id), |w, u| Some(w.class(u.unit.mUnitClass?)?.fields.mIsWall)))
         .unwrap_or(false)
 }
 pub(crate) fn mf_picked_tile_x(rec: &FormCallHead) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64))).unwrap_or(0)
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return 0 };
+    rec.o.mPicked.and_then(|id| read_unit_in(owner, UnitKey::Id(id), |_, u| Some(u.rts.mTileX as i64))).unwrap_or(0)
 }
 pub(crate) fn mf_picked_tile_y(rec: &FormCallHead) -> i64 {
-    rec.o.mPicked.and_then(|id| read_unit(UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
+    let Some(owner) = rec.owner.or(rec.scope.owner) else { return 0 };
+    rec.o.mPicked.and_then(|id| read_unit_in(owner, UnitKey::Id(id), |_, u| Some(u.rts.mTileY as i64))).unwrap_or(0)
 }
 pub(crate) fn mg_complex_built(complex: usize) -> bool {
-    records::try_with_unit(complex, |u| u.complex.mIsBuilt).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), complex, |u| u.complex.mIsBuilt).unwrap_or(false)
 }
 pub(crate) fn mg_complex_commandable(complex: usize) -> bool {
-    records::try_with_unit(complex, |u| u.complex.mIsCommandable).unwrap_or(false)
+    records::try_with_unit_in(scope_owner(), complex, |u| u.complex.mIsCommandable).unwrap_or(false)
 }
 /// `(long)mPower`.
 pub(crate) fn sbt_unit_power(unit: usize) -> i64 {
-    records::try_with_unit(unit, |u| u.complex.mPower as i64).unwrap_or(0)
+    records::try_with_unit_in(scope_owner(), unit, |u| u.complex.mPower as i64).unwrap_or(0)
 }
 pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
+    let owner = call.owner();
     call.o
         .mUnit
-        .and_then(|id| read_unit(UnitKey::Id(id), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked)))
+        .and_then(|id| {
+            read_unit_in(owner, UnitKey::Id(id), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsLocked))
+        })
         .unwrap_or(false)
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
 pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
     let Some(id) = call.o.mUnit else { return 0 };
-    read_unit(UnitKey::Id(id), |world, unit| {
+    read_unit_in(call.owner(), UnitKey::Id(id), |world, unit| {
         let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
         let class = world.class(stats.class_id()?)?;
         class.fields.mArmor.get(usize::try_from(index).ok()?).copied().map(i64::from)
@@ -202,7 +212,7 @@ pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
 /// The upgrade's own armor, independent of the base class.
 pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
     let Some(id) = call.o.mUnit else { return 0.0 };
-    read_unit(UnitKey::Id(id), |world, unit| {
+    read_unit_in(call.owner(), UnitKey::Id(id), |world, unit| {
         let stats = world.upgrade(unit.unit.mStats?.raw() as u64)?;
         stats.fields.mArmor.get(usize::try_from(index).ok()?).copied()
     })
@@ -224,32 +234,35 @@ pub(crate) fn portrait_build_scale(unit: usize, node: usize) -> Option<f32> {
 
 /// The complex unit's `mStats->mButton`.
 pub(crate) fn unit_stats_button(unit: usize) -> usize {
-    read_unit(UnitKey::Handle(unit), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize))
-        .unwrap_or(0)
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |w, u| {
+        Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize)
+    })
+    .unwrap_or(0)
 }
 
-pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
-    node_data!(node, false, mMakesUnit)
+pub(crate) fn pt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> bool {
+    node_data!(owner, node, false, mMakesUnit)
 }
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
 pub(crate) fn mf_node_calamity(rec: &FormCallHead) -> i64 {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    node_data!(node, 0, mCalamity) as i64
+    let owner = rec.tech_owner();
+    node_data!(owner, node, 0, mCalamity) as i64
 }
-pub(crate) fn sbt_node_kind(node: usize) -> i64 {
-    node_data!(node, 0, mKind) as i64
+pub(crate) fn sbt_node_kind(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mKind) as i64
 }
-pub(crate) fn sbt_node_class(node: usize) -> i64 {
-    node_data!(node, 0, mUnitClass) as i64
+pub(crate) fn sbt_node_class(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mUnitClass) as i64
 }
-pub(crate) fn sbt_node_makes_unit(node: usize) -> i64 {
-    node_data!(node, false, mMakesUnit) as i64
+pub(crate) fn sbt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, false, mMakesUnit) as i64
 }
-pub(crate) fn sbt_node_calamity(node: usize) -> i64 {
-    node_data!(node, 0, mCalamity) as i64
+pub(crate) fn sbt_node_calamity(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mCalamity) as i64
 }
-pub(crate) fn sbt_node_name_id(node: usize) -> i64 {
-    node_data!(node, 0, mNameID) as i64
+pub(crate) fn sbt_node_name_id(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mNameID) as i64
 }
 pub(crate) fn mg_node_object(node: usize) -> usize {
     tt::node_of_handle(node).map_or(0, |id| tt::nf(id).mButton.raw())
@@ -259,15 +272,23 @@ pub(crate) fn mg_node_allowed(node: usize) -> bool {
 }
 
 pub(crate) fn mg_player_observer(player: usize) -> bool {
-    ee_sim::units::player::with_player(player as u64, |p| p.rts.mObserverMode).unwrap_or(false)
+    super::ui_objects::ui().is_some_and(|ui| {
+        ui.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, player as u64, |p| p.rts.mObserverMode).unwrap_or(false)
+        })
+    })
 }
 pub(crate) fn mg_player_jit_on(player: usize) -> bool {
-    ee_sim::units::player::with_player(player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+    super::ui_objects::ui().is_some_and(|ui| {
+        ui.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+        })
+    })
 }
 
 pub(crate) fn select_default_scenario(name: super::game_cpp::EeScreensShimText) {
-    // The game's world hook publishes the address of the static WorldM object.
-    let published = ee_sim::world::game_hooks::is_installed();
+    // The session publishes the address of the static WorldM object.
+    let published = crate::sim_world::installed_cell().is_some();
     crate::gamecpp::global_objects::with_world_options(|options| {
         options.select_default_scenario(published, name.bytes())
     });
@@ -294,7 +315,12 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
 
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    rec.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64)).unwrap_or(0)
+    rec.o
+        .mMessage
+        .and_then(|id| {
+            ee_sim::scenario::store::with_message(rec.owner.or(rec.scope.owner)?, id, |m| m.mFields.mDuration as i64)
+        })
+        .unwrap_or(0)
 }
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
@@ -302,26 +328,43 @@ use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
 /// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
 pub(crate) fn cur_flags(ctx: &CursorRead) -> i32 {
     let group = ctx.group as u64;
-    ee_sim::units::group_obj::kind_flags_of(group)
+    ee_sim::world::GroupView::of(ctx.token, group).map_or(0, |g| g.kind_flags())
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
 pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
+    let Some(owner) = ctx.owner else { return false };
     let target = ctx.target as usize;
-    read_unit(UnitKey::Handle(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled))
+    read_unit_in(owner, UnitKey::Handle(target), |w, u| Some(w.units().get(u.unit.mComplexUnit?)?.complex.mIsDisabled))
         .unwrap_or(false)
 }
 
-pub(crate) fn ghost_can_place(ghost: u32) -> bool {
-    GhostKey::Index(ghost as usize).snapshot().is_some_and(|g| g.fields.mCanPlace)
+pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .is_some_and(|g| g.fields.mCanPlace)
 }
-pub(crate) fn ghost_tile_x(ghost: u32) -> i64 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileX))
+pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| i64::from(g.fields.mTileX))
 }
-pub(crate) fn ghost_tile_y(ghost: u32) -> i64 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| i64::from(g.fields.mTileY))
+pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| i64::from(g.fields.mTileY))
 }
-pub(crate) fn ghost_type(ghost: u32) -> u32 {
-    GhostKey::Index(ghost as usize).snapshot().map_or(0, |g| g.class.kind as u32)
+pub(crate) fn ghost_type(rec: &FormCallHead, ghost: u32) -> u32 {
+    rec.owner
+        .and_then(|owner| {
+            owner.inspect(std::panic::Location::caller(), |world| GhostKey::Index(ghost as usize).snapshot_in(world))
+        })
+        .map_or(0, |g| g.class.kind as u32)
 }
 
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
@@ -378,12 +421,16 @@ pub(crate) fn map_dimensions() -> super::mini_map::EeScreensMiniMapUpdate {
 
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: usize) -> usize {
-    records::unit_player(unit)
+    records::unit_player_in(scope_owner(), unit)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    records::try_with_unit(target, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+    let owner = match ctx.owner {
+        Some(owner) => owner,
+        None => crate::sim_world::cell(),
+    };
+    records::try_with_unit_in(owner, target, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
 pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
@@ -406,7 +453,8 @@ pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
     rec.o.mFirst.is_some()
 }
 pub(crate) fn mf_unit(rec: &FormCallHead) -> usize {
-    crate::gamecpp::records::unit_handle_opt(rec.o.mUnit)
+    let owner = rec.owner.or(rec.scope.owner).unwrap_or_else(crate::sim_world::cell);
+    crate::gamecpp::records::unit_handle_opt_in(owner, rec.o.mUnit)
 }
 pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
     rec.o.mCaster.is_some()
@@ -424,8 +472,10 @@ pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
     !rec.o.mMedia.is_null()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
-pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
-    ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
+pub(crate) fn md_damage(rec: &FormCallHead, a: i64, b: i64) -> f32 {
+    rec.owner.map_or(0.0, |owner| {
+        owner.inspect(std::panic::Location::caller(), |world| world.unit_classes().damage_factor(a as i32, b as i32))
+    })
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
     rec.o.mPicked.is_some()
@@ -444,17 +494,14 @@ pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
-    let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
+    let Some(first) = rec.o.mFirst else { return false };
     let Some(caster) =
         with_objects(call_form(rec), |r| (r.mCalamity.handle() != 0).then(|| r.mCalamity.fields().mCasterID)).flatten()
     else {
         return false;
     };
-    records::try_with_unit(first, |u| u.rts.mUnitID == caster as u32).unwrap_or(false)
-}
-/// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
-pub(crate) fn cu_camera_zoom() -> f32 {
-    crate::gamecpp::camera_io::zoom()
+    let owner = rec.owner.or(rec.scope.owner).unwrap_or_else(crate::sim_world::cell);
+    read_unit_in(owner, UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32)).unwrap_or(false)
 }
 
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
@@ -462,41 +509,11 @@ pub(crate) fn cu_camera_zoom() -> f32 {
 
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
-/// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
-fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    usize::try_from(index).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |c| f(&c))).unwrap_or(default)
-}
 /// The unit's class's view over `f`.
 fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
-    records::try_with_unit_class(unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
+    records::try_with_unit_class_in(scope_owner(), unit, |c| f(&ClassView::from_class(c))).unwrap_or(default)
 }
 
-pub(crate) fn uh_class_exists(index: i32) -> bool {
-    with_class_at(index as i64, false, |_| true)
-}
-pub(crate) fn uh_class_enabled(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsEnabled)
-}
-pub(crate) fn uh_class_placeable(index: i32) -> bool {
-    with_class_at(index as i64, false, |c| c.unit_class().fields.mIsPlayerPlaceable)
-}
-pub(crate) fn uh_class_category(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.category() as i32)
-}
-pub(crate) fn uh_class_type(index: i32) -> i32 {
-    with_class_at(index as i64, 0, |c| c.unit_type() as i32)
-}
-/// `(int64_t)gUnitClassTable[(long)class]->mNameStringID`.
-pub(crate) fn sh_class_name_id(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mNameStringID as i64)
-}
-pub(crate) fn sh_class_epoch(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.unit_class().fields.mEpoch as i64)
-}
-/// `(int64_t)mFamily` (an `unsigned long`).
-pub(crate) fn sh_class_family(unit_class: i64) -> i64 {
-    with_class_at(unit_class as i32 as i64, 0, |c| c.family() as i64)
-}
 /// The unit's class turns (`mAngularAcceleration > 0`).
 pub(crate) fn sh_unit_turns(unit: usize) -> bool {
     with_unit_class(unit, false, |c| c.unit_class().fields.mAngularAcceleration > 0.0)
@@ -506,26 +523,25 @@ pub(crate) fn mg_complex_airport(complex: usize) -> bool {
 }
 /// The status box call's unit is a gate.
 pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
+    let owner = call.owner();
     call.o
         .mUnit
         .and_then(|id| {
-            read_unit(UnitKey::Id(id), |w, u| {
+            read_unit_in(owner, UnitKey::Id(id), |w, u| {
                 Some(w.class(u.unit.mUnitClass?)?.fields.mCategory == EEUnitCategory::kUnitCategoryGate as u32)
             })
         })
         .unwrap_or(false)
 }
-pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
-    ee_sim::units::rec::with_class_ref(class as u64, |c, _| {
-        c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32
-    })
-    .unwrap_or(false)
+pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64) -> bool {
+    rec.class_at(index, |c| c.fields.mCategory == EEUnitCategory::kUnitCategoryNavalBuilding as u32).unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
 fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
     let attribute = usize::try_from(attribute).ok()?;
-    with_unit_class(unit, None, |c| {
-        let improvements = ee_data::tables::upgrade_by_addr(c.links().mImprovements.raw() as usize)?;
+    read_unit_in(scope_owner(), UnitKey::Handle(unit), |world, record| {
+        let class = world.class(record.unit.mUnitClass?)?;
+        let improvements = world.data().upgrade_by_addr(class.links.mImprovements.raw())?;
         improvements.mFactors.get(attribute).copied()
     })
 }
@@ -538,8 +554,9 @@ pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let class = node_data!(node, -1, mUnitClass) as i64;
-    with_class_at(class, false, |_| true)
+    let owner = rec.tech_owner();
+    let class = node_data!(owner, node, -1, mUnitClass) as i64;
+    rec.class_at(class, |_| ()).is_some()
 }
 
 // A call may point at the editor's tools instead of the main form's own
@@ -577,7 +594,9 @@ pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32) 
 }
 #[cfg(not(test))]
 pub(crate) fn md_gate_clear(rec: &FormCallHead) {
-    placement::ee_screens_gate_clear_ghosts(&call_gate(rec))
+    if let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) {
+        placement::ee_screens_gate_clear_ghosts(&call_gate(rec), owner, session);
+    }
 }
 
 fn form_wall(form: usize) -> Placement<WallF> {
@@ -603,26 +622,35 @@ pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
+    let owner = rec.tech_owner();
+    let class = rec.class_at(node_data!(owner, node, -1, mUnitClass) as i64, |c| c.as_handle() as usize).unwrap_or(0);
     form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {
     let player = super::hud_views::local_player_id();
-    placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_wall_initialize(owner, &form_wall(call_form(rec)), player)
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
     let player = super::hud_views::local_player_id();
-    placement::ee_screens_gate_initialize(&form_gate(call_form(rec)), player)
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_gate_initialize(owner, &form_gate(call_form(rec)), player)
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead) {
-    placement::ee_screens_wall_terminate(&form_wall(call_form(rec)))
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_wall_terminate(owner, &form_wall(call_form(rec)))
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: &FormCallHead) {
-    placement::ee_screens_gate_terminate(&form_gate(call_form(rec)))
+    if let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) {
+        placement::ee_screens_gate_terminate(&form_gate(call_form(rec)), owner, session);
+    }
 }
 /// `(int64_t)mBuildGate.mDirection`.
 pub(crate) fn mf_gate_direction(rec: &FormCallHead) -> i64 {
@@ -641,22 +669,29 @@ pub(crate) fn mf_set_wall_state(rec: &FormCallHead, value: i64) {
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
 #[cfg(not(test))]
 pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
-    placement::ee_screens_gate_clear_ghosts(&form_gate(form))
+    let Some(state) = super::world_form::get_by_key(form) else { return };
+    let Some(hud) = state.hud.as_ref() else { return };
+    placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, &hud.session)
+}
+
+/// Retain the dispatching HUD through the clear, including the first ghost count.
+#[cfg(not(test))]
+pub(crate) fn sc_mg_clear_ghosts(form: usize) {
+    let Some(state) = super::world_form::get_by_key(form) else { return };
+    let Some(hud) = state.hud.as_ref() else { return };
+    let _ghosts = hud.session.ghost_units.section.lock();
+    crate::gamecpp::world::clear_ghosts(hud.owner);
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
     let class = records::unit_class(target) as u64;
-    ee_sim::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
+    ctx.owner.is_some_and(|owner| ee_sim::units::uu_ffi::targetable_in(owner, 0, class))
 }
 
 // ---- the actions' and the chat log's Rust functions, called directly (LLE/UI round 4, fork D)
 
-#[cfg(not(test))]
-pub(crate) fn actions_process() {
-    crate::screens::actions_ffi::ee_screens_actions_process()
-}
 #[cfg(not(test))]
 pub(crate) fn chat_log_clear() {
     crate::screens::chat_log_ffi::ee_screens_chat_log_clear()

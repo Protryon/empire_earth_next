@@ -198,13 +198,14 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     source.rts.mTileY = 4;
     let (_, unit) = w.units_mut().insert(source, false);
     let image = w.register_doppelganger(Default::default());
-    let Observed::Complex(Some(model)) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
+    let (assets, Observed::Complex(Some(model))) = (ObserveUnit { unit, complex }).apply(&mut w, image.to_raw()) else {
         panic!("missing complex image")
     };
+    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared));
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
-    let Observed::Simple { model, tile, scale, half } =
+    let (_, Observed::Simple { model, tile, scale, half }) =
         (ObserveUnit { unit, complex: 0 }).apply(&mut w, image.to_raw())
     else {
         panic!("missing simple image")

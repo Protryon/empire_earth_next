@@ -102,94 +102,49 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
+pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
+    init_with_owner(log).1
+}
+
+/// Initialize a session and return the world that owns its game callbacks.
+pub fn init_with_owner(
+    log: impl Fn(&str) + Send + Sync + 'static,
+) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
+    let (owner, session) = init_game(log);
+    session.ai.configure_modules(cp_engine::lua_modules());
+    (owner, session)
+}
+
+/// The game entry keeps the same owner for its startup and shutdown work.
+fn init_game(
+    log: impl Fn(&str) + Send + Sync + 'static,
+) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
     ee_base::panic::install(log);
-    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
+    let owner = sim_world::cell();
     #[cfg(not(test))]
-    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
-    // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
+    let session = owner.publish();
     #[cfg(not(test))]
-    let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
-        effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
-        after_load: physics::after_load_sim,
-        after_load_world: physics::after_load_world_rust,
-        msg_group_command: |group, target, player_id, command, queue| {
-            gamecpp::message::ee_gamecpp_msg_group_command(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
-                player_id,
-                command,
-                queue,
-            )
-        },
-        world: sim_world::cell(),
-        world_address: gamecpp::records::g_world() as u64,
-        world_rts_fields: |w| {
-            core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
-        },
-        world_fields: |w| {
-            core::ptr::with_exposed_provenance_mut(
-                w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, fields),
-            )
-        },
-        world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
-        world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
-        tech_host: &tech_tree::host::Game,
-        physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
-        physics_saved: || {
-            let p = gamecpp::globals::get!(gPhysics) as usize;
-            if p == 0 {
-                core::ptr::null()
-            } else {
-                core::ptr::with_exposed_provenance(p + core::mem::offset_of!(physics::EePhysicsObject, saved))
-            }
-        },
-        physics_generate: physics::random_generate,
-        effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
-    });
+    session.ai.configure(ai_host::inputs());
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {
-        driver.prepare_recording();
+        session.shared.log.attach_diagnostics(std::io::stderr());
+        driver.prepare_recording(&session.shared);
     }
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
     unsafe {
-        gamecpp::global_objects::init_globals();
+        gamecpp::global_objects::init_globals(owner, &session.shared.camera);
     }
-    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
-    // global_objects.rs'; never freed, as the process ends with it)
-    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
-    // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
-    ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
-        new: tech_tree::objects::player_tree_new,
-        delete: tech_tree::objects::player_tree_delete,
-        copy_global: tech_tree::objects::player_tree_copy_global,
-        file: tech_tree::objects::player_tree_file,
-        save_version: tech_tree::objects::save_version,
+    // The database tree belongs to the active world's technology store.
+    owner.update(std::panic::Location::caller(), |world| {
+        let store = world.tech_mut();
+        let tree = store.global_tree();
+        store.initialize_tree(tree);
     });
-    // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
-    #[cfg(not(test))]
-    ee_sim::ai::llm::register_transport(&session, std::sync::Arc::new(dispatch_llm_request));
     #[cfg(test)]
     let session = Default::default();
-    session
-}
-
-/// Bridges `ee_sim::ai::llm` requests onto `ee_net::llm` (`reqwest` + `rustls`/`ring` on the `ee_net` Tokio runtime).
-#[cfg(not(test))]
-fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::ai::llm::CompleteFn) -> bool {
-    let player = req.player;
-    let seq = req.seq;
-    let post = ee_net::llm::LlmPostRequest {
-        url: req.url,
-        api_key: req.api_key,
-        body: req.body,
-        timeout: std::time::Duration::from_secs(req.timeout_s),
-    };
-    ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
-        on_complete(ee_sim::ai::llm::LlmResponse { player, seq, answer: answer.into_bytes() });
-    })
+    (owner, session)
 }
 
 #[cfg(test)]

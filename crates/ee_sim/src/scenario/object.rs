@@ -75,6 +75,17 @@ pub fn pick_unit_type<H: Host>(host: &mut H, o: &EeScenarioObjectFilter) -> i32 
     if o.class != 0 {
         return o.class as i32;
     }
+    let classes = host.eligible_classes(o.family);
+    if classes.is_empty() {
+        -1
+    } else {
+        classes[host.read(ScenarioRead::Random(0, classes.len() as i32 - 1)) as usize]
+    }
+}
+
+/// Collect type numbers in table order. Keep duplicates and signed values so
+/// the subsequent random draw has the original bounds and weighting.
+pub(super) fn eligible_classes<H: Host>(host: &mut H, family: u32) -> Vec<i32> {
     let mut classes = Vec::new();
     let count = host.read(ScenarioRead::ClassCount) as i32;
     for i in 0..count {
@@ -85,15 +96,11 @@ pub fn pick_unit_type<H: Host>(host: &mut H, o: &EeScenarioObjectFilter) -> i32 
             continue;
         }
         let kind = host.read(ScenarioRead::ClassType(i)) as i32;
-        if family_matches(host, o.family, i, kind) == Some(true) {
+        if family_matches(host, family, i, kind) == Some(true) {
             classes.push(kind);
         }
     }
-    if classes.is_empty() {
-        -1
-    } else {
-        classes[host.read(ScenarioRead::Random(0, classes.len() as i32 - 1)) as usize]
-    }
+    classes
 }
 
 #[cfg(test)]

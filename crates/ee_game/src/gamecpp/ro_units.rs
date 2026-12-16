@@ -46,7 +46,14 @@ fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
 
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
 /// front of the near clipping plane); whether it is drawn translucent.
-pub(super) fn unit_opacity(unit: P, stats_scale: f32, show_hidden: i32, opacity: &mut f32) -> bool {
+pub(super) fn unit_opacity(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    unit: P,
+    stats_scale: f32,
+    show_hidden: i32,
+    opacity: &mut f32,
+) -> bool {
     let host = EeGfxOpacityHost {
         context: std::ptr::null_mut(),
         model_center: opacity_model_center,
@@ -56,13 +63,13 @@ pub(super) fn unit_opacity(unit: P, stats_scale: f32, show_hidden: i32, opacity:
     let viewport = super::rast::game_viewport_ref();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
-    let facts = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, unit| {
+    let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
         Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
     })
     .expect("a unit");
     ee_render::gfx::fill::unit_opacity_from_facts(
         &facts,
-        || crate::sim_world::shared().camera.free(),
+        || camera.free(),
         cinematic,
         orthographic,
         viewport,
@@ -81,20 +88,19 @@ fn ru_units_effects(_: *mut c_void) {
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
-pub fn ee_gamecpp_ru_draw(labels: bool) {
+pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets, labels: bool) {
     let frame = lists_view();
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
-    let shared = crate::sim_world::shared();
     let scene = EeGfxUnitsScene {
         context: std::ptr::null_mut(),
-        viewport: &shared.camera.frame,
+        viewport: &camera.frame,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
         interpolate_frames: super::global_objects::with_pref(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_pref(|p| p.mModelDetail),
-        free_camera: shared.camera.free(),
+        free_camera: camera.free(),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
         camera_yaw: super::render_object::camera_yaw(),
@@ -120,9 +126,9 @@ pub fn ee_gamecpp_ru_draw(labels: bool) {
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
-pub fn ee_gamecpp_ru_frame_done() {
+pub fn ee_gamecpp_ru_frame_done(camera: &ee_sim::world::camera_targets::CameraTargets) {
     if !super::ro_views::snapshot().in_cinematic {
-        ee_gamecpp_ru_draw(true);
+        ee_gamecpp_ru_draw(camera, true);
     }
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(3);

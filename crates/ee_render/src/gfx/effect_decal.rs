@@ -109,7 +109,7 @@ fn particle<H: Effect2DHost>(
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
                 r.bounding_radius = g.size;
-                particle_set_up(r, &s);
+                particle_set_up(&h.effect_random(), r, &s);
             }
             h.object_media()
         }

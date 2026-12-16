@@ -1,0 +1,342 @@
+//! Outputs of one simulation update. The game consumes them in sequence
+//! after releasing the world and before the next simulation operation.
+
+use super::effects::{EffectHandle, EffectRequest};
+use crate::ids::UnitId;
+use crate::units::ag::GroupMarker;
+
+/// Both generations are held by the swap queue until the two notifications
+/// have returned. A deferred consumer must still resolve them in this world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitSwap {
+    pub old: UnitId,
+    pub new: UnitId,
+}
+
+impl UnitSwap {
+    pub fn handles(self, world: &crate::World) -> Option<[u64; 2]> {
+        Some([world.units().handle_of(self.old)?, world.units().handle_of(self.new)?])
+    }
+}
+
+/// One player's alert playback lifetime, independent of reusable player slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AlertChannel(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerAlert {
+    Open(AlertChannel),
+    Close(AlertChannel),
+    Tile { x: i32, y: i32, show: bool },
+    PlayIfIdle { channel: AlertChannel, sound: crate::units::player_events::AlertSound },
+    Ping { x: i32, y: i32 },
+    StopPing,
+    Text(i32),
+}
+
+/// Ordered CONT capture records for the active contagion helper.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ContagionEvent {
+    Helper(crate::tech::contagion_store::ContagionEvent),
+    Damage { id: u32, damage: i32 },
+    Infect { id: u32 },
+    Cure { id: u32 },
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Output {
+    Audio(crate::units::audio::Audio),
+    Llm(crate::ai::llm::LlmRequest),
+    PlayerAlert(PlayerAlert),
+    Effect {
+        request: EffectRequest<'static>,
+        reserved: Option<EffectHandle>,
+    },
+    DestroyEffect(EffectHandle),
+    FinishFire(EffectHandle),
+    Contagion(ContagionEvent),
+    StartCalamity(crate::tech::calamity_record::CalamityStart),
+    Replant {
+        unit_id: u32,
+    },
+    SwapCamera(UnitSwap),
+    SwapEffects(UnitSwap),
+    RefreshGroup,
+    WonderStarted {
+        player: Vec<u8>,
+        name_id: i32,
+    },
+    MayNotUnpack,
+    UpdateJit,
+    GroupMarker(GroupMarker),
+    ImprovementRejected(Vec<u8>),
+    ShowEpochName,
+    TechMedia {
+        player: usize,
+        kind: crate::tech::node_media::Media,
+        id: i32,
+        load: bool,
+    },
+    ScenarioSound(std::num::NonZeroUsize),
+    GraphicMedia(crate::geom::graphic_store::GraphicRequest),
+    SoundMedia {
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
+    },
+    #[cfg(test)]
+    Researched(i32),
+}
+
+impl crate::World {
+    #[cfg(not(test))]
+    pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
+        if self.shared.recording.active() {
+            self.outputs.push(Output::Contagion(event));
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn finish_fire(&mut self, handle: EffectHandle) {
+        self.outputs.push(Output::FinishFire(handle));
+    }
+
+    pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
+        self.outputs.push(Output::Audio(request));
+    }
+
+    pub(crate) fn graphic_request(&mut self, request: crate::geom::graphic_store::GraphicRequest) {
+        self.outputs.push(Output::GraphicMedia(request));
+    }
+
+    pub(crate) fn sound_media(
+        &mut self,
+        handle: usize,
+        load: bool,
+        upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
+    ) {
+        self.outputs.push(Output::SoundMedia { handle, load, upgrade });
+    }
+
+    pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {
+        self.outputs.push(Output::Llm(request));
+    }
+
+    pub(crate) fn open_alerts(&mut self) -> AlertChannel {
+        self.last_alert_channel = self.last_alert_channel.checked_add(1).expect("alert channel IDs exhausted");
+        let channel = AlertChannel(self.last_alert_channel);
+        self.player_alert(PlayerAlert::Open(channel));
+        channel
+    }
+
+    pub(crate) fn player_alert(&mut self, alert: PlayerAlert) {
+        self.outputs.push(Output::PlayerAlert(alert));
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
+        if crate::units::player_units::Roster::Current.resolve(self) == player {
+            self.outputs.push(event);
+        }
+    }
+
+    pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
+        self.outputs.push(Output::StartCalamity(start));
+    }
+
+    pub(crate) fn tech_media(&mut self, player: usize, kind: crate::tech::node_media::Media, id: i32, load: bool) {
+        self.outputs.push(Output::TechMedia { player, kind, id, load });
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
+        self.outputs.push(Output::ScenarioSound(sound));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn researched(&mut self, id: i32) {
+        self.outputs.push(Output::Researched(id));
+    }
+
+    /// Keep the epoch title in the owning tree before notifying the local UI.
+    pub(crate) fn show_epoch_name(&mut self, tree: crate::ids::TechTreeId, epoch: i32) {
+        let title = self.tech().epoch_title_id(epoch);
+        self.tech_mut().tree_fields_mut(tree).mEpochNameID = title;
+        self.outputs.push(Output::ShowEpochName);
+    }
+
+    pub fn update_tech_interface(&mut self, tree: crate::ids::TechTreeId, changed: bool) {
+        let Some(current) = super::WorldView::from_world(self).and_then(|v| v.current_player()) else { return };
+        let fields = self.tech().tree_fields(tree);
+        let player_id = self.player_by_handle(current.handle()).map_or(0, |p| p.raw_id());
+        if i64::from(fields.mPlayerIndex) != i64::from(player_id) {
+            return;
+        }
+        if changed {
+            self.show_epoch_name(tree, fields.mCurrentEpoch);
+        } else {
+            self.refresh_group();
+        }
+    }
+
+    pub fn request_replant(&mut self, unit_id: u32) {
+        self.outputs.push(Output::Replant { unit_id });
+    }
+
+    pub(crate) fn refresh_group(&mut self) {
+        self.outputs.push(Output::RefreshGroup);
+    }
+
+    /// A wonder or its builder may be gone before a host displays the chat.
+    pub(crate) fn announce_wonder(&mut self, builder: u64, building: u64) {
+        let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
+        let Some(player) = self.player_by_handle(self.player_handle(id)) else { return };
+        let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
+            return;
+        };
+        self.outputs.push(Output::WonderStarted {
+            player: player.names.mName.bytes_vec(),
+            name_id: class.fields.mNameStringID,
+        });
+    }
+
+    pub(crate) fn begin_unit_swap(&mut self, old: u64, new: u64) -> UnitSwap {
+        let pair = UnitSwap {
+            old: self.units().id_of_handle(old).expect("held original unit"),
+            new: self.units().id_of_handle(new).expect("held replacement unit"),
+        };
+        self.outputs.push(Output::SwapCamera(pair));
+        pair
+    }
+
+    pub(crate) fn finish_unit_swap(&mut self, pair: UnitSwap, manager: Option<crate::ids::ScenarioManagerId>) {
+        self.swap_contagions(pair);
+        if let Some(manager) = manager {
+            let old = self.units().get(pair.old).expect("held original unit").rts.mUnitID;
+            let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
+            self.scenario_mut().replace_unit(manager, old, new);
+        }
+        self.outputs.push(Output::SwapEffects(pair));
+    }
+
+    pub fn show_group_marker(&mut self, marker: GroupMarker) {
+        self.outputs.push(Output::GroupMarker(marker));
+    }
+
+    pub fn improvement_rejected(&mut self, bytes: Vec<u8>) {
+        self.outputs.push(Output::ImprovementRejected(bytes));
+    }
+
+    /// Return owned events in production order so no borrow spans host I/O.
+    pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
+        (!self.outputs.is_empty()).then(|| std::mem::take(&mut self.outputs))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wonder_announcement_survives_builder_and_player_removal() {
+        use crate::ids::{ClassId, PlayerId};
+        use crate::world::{Player, Unit, UnitClass};
+
+        let mut world = crate::World::new();
+        let id = PlayerId::new(1).unwrap();
+        let mut player = Box::<Player>::default();
+        player.names.mName = crate::wide_text::WideText::new();
+        player.names.mName.assign_bytes(b"builder");
+        world.set_player(id, player);
+        let class_id = ClassId::new(8);
+        let mut class = UnitClass::new();
+        class.fields.mNameStringID = 42;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut actor = Unit::new(true);
+        actor.rts.mPlayer = Some(id);
+        let (key, builder) = world.units_mut().insert(Box::new(actor), true);
+        let mut wonder = Unit::new(true);
+        wonder.unit.mUnitClass = Some(class_id);
+        let (_, building) = world.units_mut().insert(Box::new(wonder), true);
+
+        world.announce_wonder(builder, building);
+        world.units_mut().remove(key);
+        world.take_player(id);
+        world.announce_wonder(builder, building);
+        world.refresh_group();
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::WonderStarted { player: b"builder".to_vec(), name_id: 42 }, Output::RefreshGroup]
+        );
+    }
+
+    #[test]
+    fn swaps_rewrite_only_the_selected_scenario_between_notifications() {
+        use crate::scenario::lists::ScenarioElementKind::Objects;
+        use crate::world::Unit;
+
+        let mut world = crate::World::new();
+        let mut insert = |id| {
+            let mut unit = Unit::new(true);
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(Box::new(unit), false)
+        };
+        let (key, old) = insert(0xff00_0012);
+        let (_, new) = insert(5);
+        let store = world.scenario_mut();
+        let a = store.new_manager();
+        let b = store.new_manager();
+        let [first, second, other] = [a, a, b].map(|manager| {
+            let id = store.new_element(Objects);
+            store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(id);
+            store.element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items = vec![0xff00_0012, 3, 0xff00_0012];
+            id
+        });
+        let ids =
+            |world: &crate::World, id| world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.clone();
+        let pair = world.begin_unit_swap(old, new);
+        assert_eq!(world.take_outputs().unwrap(), [Output::SwapCamera(pair)]);
+        assert_eq!(ids(&world, first), [0xff00_0012, 3, 0xff00_0012]);
+
+        // The preceding operation can change the replacement's saved ID.
+        world.units_mut().get_mut(pair.new).unwrap().rts.mUnitID = u32::MAX;
+        world.finish_unit_swap(pair, Some(a));
+        assert_eq!(world.take_outputs().unwrap(), [Output::SwapEffects(pair)]);
+        for id in [first, second] {
+            assert_eq!(ids(&world, id), [u32::MAX, 3, u32::MAX]);
+        }
+        assert_eq!(ids(&world, other), [0xff00_0012, 3, 0xff00_0012]);
+        assert_eq!(pair.handles(&world), Some([old, new]));
+        world.units_mut().remove(key);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert_eq!(pair.handles(&world), None);
+    }
+
+    #[test]
+    fn outputs_are_ordered_and_isolated_and_do_not_cross_reset() {
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        let marker = GroupMarker { group: 3, target: 4, player_id: 1, command: 5, queue: 0 };
+        first.request_replant(17);
+        second.refresh_group();
+        first.show_group_marker(marker);
+        first.refresh_group();
+        first.request_replant(0x8000_0001);
+        first.improvement_rejected(vec![123]);
+        assert_eq!(
+            first.take_outputs().unwrap(),
+            [
+                Output::Replant { unit_id: 17 },
+                Output::GroupMarker(marker),
+                Output::RefreshGroup,
+                Output::Replant { unit_id: 0x8000_0001 },
+                Output::ImprovementRejected(vec![123]),
+            ]
+        );
+        assert!(first.take_outputs().is_none());
+        assert_eq!(second.take_outputs().unwrap(), [Output::RefreshGroup]);
+        second.request_replant(12);
+        second.clear();
+        assert!(second.take_outputs().is_none());
+    }
+}

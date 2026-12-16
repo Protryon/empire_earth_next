@@ -133,3 +133,26 @@ fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
     let notes = loud.notes.take();
     assert_eq!(notes, vec![(EV_VIEW, [Q_FIRST_BLOCKER, 3, 4, 9, 2], 1)]);
 }
+
+#[test]
+fn callbacks_use_the_current_search_session_even_when_unit_ids_match() {
+    use crate::world::game_hooks::TestOwner;
+    fn session(state: i32) -> (TestOwner, crate::ids::UnitId, Unit) {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mWaterState = state;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        (TestOwner(std::sync::Mutex::new(world)), id, handle as Unit)
+    }
+    let (a, first_id, first) = session(2);
+    let (b, second_id, second) = session(3);
+    assert_eq!(first_id, second_id);
+    let callbacks = world_view_callbacks(EeAStarWorldView::default());
+    let left = CView { callbacks: &callbacks, owner: &a };
+    let right = CView { callbacks: &callbacks, owner: &b };
+    assert_eq!((callbacks.water_state)(&left, first), 2);
+    assert_eq!((callbacks.water_state)(&right, second), 3);
+    assert_eq!((callbacks.water_state)(&right, first), 0);
+    assert_eq!((callbacks.water_state)(&left, second), 0);
+    assert_eq!((callbacks.water_state)(&left, first), 2);
+}

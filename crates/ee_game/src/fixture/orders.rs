@@ -162,7 +162,7 @@ fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bo
     unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| std::ptr::eq(cx, unit))
 }
 
-fn unit_by_id(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
+fn unit_by_id<'a>(t: &'a WorldRead<'a>, id: i64) -> Option<UnitView<'a>> {
     let h = (crate::gamecpp::map::world_unit(id) as i64) as u64;
     // SAFETY: the world's lookup names a live unit (the caller holds the world's lock)
     {
@@ -171,7 +171,7 @@ fn unit_by_id(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
 }
 
 /// `gWorld.GetUnit(id)` when it is its own complex unit.
-fn own_complex(t: &WorldRead, id: i64) -> Option<UnitView<'_>> {
+fn own_complex<'a>(t: &'a WorldRead<'a>, id: i64) -> Option<UnitView<'a>> {
     unit_by_id(t, id).filter(|u| u.complex_unit_handle() == u.handle())
 }
 
@@ -217,8 +217,8 @@ fn in_some_slot(u: &UnitView) -> bool {
     })
 }
 
-fn id_of(handle: u64) -> i64 {
-    ee_sim::units::unit_geom::with_unit(handle, |u| i64::from(u.id())).unwrap_or(-1)
+fn id_of(t: &WorldRead, handle: u64) -> i64 {
+    UnitView::of(t, handle).map_or(-1, |u| i64::from(u.id()))
 }
 
 fn point(x: f32, y: f32) -> String {
@@ -271,12 +271,12 @@ fn build_queue(u: &UnitView) -> Vec<u64> {
     Call::new(Op::BuildQueue).h(u.handle()).run().sink.ids.iter().map(|&h| h as u64).collect()
 }
 
-fn queue_text(u: &UnitView) -> String {
+fn queue_text(t: &WorldRead, u: &UnitView) -> String {
     let queue = build_queue(u);
     if queue.is_empty() {
         return "queue:-".into();
     }
-    let ids: Vec<String> = queue.iter().take(4).map(|&h| id_of(h).to_string()).collect();
+    let ids: Vec<String> = queue.iter().take(4).map(|&h| id_of(t, h).to_string()).collect();
     format!("queue:{}", ids.join(","))
 }
 
@@ -345,7 +345,7 @@ fn judge_repair(t: &WorldRead, s: &mut OrderState) {
             judge_unchanged(row, &u);
             continue;
         };
-        let found = queue_text(&u);
+        let found = queue_text(t, &u);
         if !is_living(&u) || !is_citizen(&u) || !u.commandable() {
             skip(row, "not-a-commandable-living-citizen", found);
             continue;
@@ -476,7 +476,7 @@ pub fn message(t: &WorldRead, msg: u64, kind_type: u64, local: bool, phase: i32)
         }
         let group = boxsel::active_group();
         for &h in group.iter().flatten() {
-            let Some((id, g)) = ee_sim::units::unit_geom::with_unit(h, |u| (i64::from(u.id()), u.goal_handle())) else {
+            let Some((id, g)) = UnitView::of(t, h).map(|u| (i64::from(u.id()), u.goal_handle())) else {
                 continue;
             };
             let gathering = target.is_some_and(|tu| goal(g).is_some_and(|g| g.class == 0 && g.target == tu.handle()));
@@ -611,11 +611,11 @@ fn find_button(button: i64) -> Option<Point> {
 fn selected(ids: &[i64]) -> bool {
     let group = host::with_read_lock(|scope| {
         let mut group = Vec::new();
-        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group()) {
+        if let Some(g) = scope.view().and_then(|w| w.current_player()).and_then(|p| p.selected_group(scope.token())) {
             for i in 0..g.len() {
                 let h = g.unit_handle(i);
                 if h != 0 {
-                    group.push(id_of(h));
+                    group.push(id_of(scope.token(), h));
                 }
             }
         }
@@ -699,17 +699,39 @@ fn home_building(t: &WorldRead, player: &PlayerView, plan: &mut OrderPlan) {
     }
 }
 
-fn can_gather(worker: &UnitView, unit: &UnitView, x: i64, y: i64, a: bool, b: bool) -> bool {
-    Call::new(Op::CanGather).h(worker.handle()).h2(unit.handle()).i(&[x, y, i64::from(a), i64::from(b)]).go() != 0
+fn can_gather(
+    scope: &crate::sim_world::WorldScope,
+    worker: &UnitView,
+    unit: &UnitView,
+    x: i64,
+    y: i64,
+    visible: bool,
+) -> bool {
+    scope.owner.is_some_and(|owner| {
+        ee_sim::units::eu_body::game::run_can_gather_in(
+            owner,
+            (worker.handle(), unit.handle()),
+            (x, y),
+            (visible, false),
+        )
+    })
 }
 
-fn seen_by(unit: &UnitView, player: &PlayerView) -> bool {
-    Call::new(Op::SeenBy).h(unit.handle()).h2(player.handle()).go() != 0
+fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView) -> bool {
+    scope
+        .owner
+        .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, unit.handle(), player.handle(), true))
 }
 
 /// Gather: the world player's resource nearest `worker` that it could gather were its tile in view and that it can
 /// reach, into `plan.scout`.
-fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut OrderPlan) {
+fn scout_target(
+    scope: &crate::sim_world::WorldScope,
+    t: &WorldRead,
+    world: &WorldView,
+    worker: &UnitView,
+    plan: &mut OrderPlan,
+) {
     let mut best = -1i64;
     let Some(nature) = world.player(0) else { return };
     let (wx, wy) = worker.tile_xy();
@@ -722,7 +744,7 @@ fn scout_target(t: &WorldRead, world: &WorldView, worker: &UnitView, plan: &mut 
             || x == EE_FIXTURE_OFF_MAP
             || u.resource_amount() <= 0
             || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
-            || !can_gather(worker, &u, x, y, true, false)
+            || !can_gather(scope, worker, &u, x, y, true)
             || Call::new(Op::CanGetTo).h(worker.handle()).i(&[x, y]).go() == 0
         {
             continue;
@@ -795,10 +817,10 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
                 || owner.map_or(0, |p| p.id()) != 0
                 || u.resource_amount() <= 0
                 || u.class().map_or(0, |c| c.family()) == EE_FIXTURE_FAMILY_ANIMAL
-                || !seen_by(&u, &player)
+                || !seen_by(scope, &u, &player)
                 || !{
                     let (x, y) = u.tile_xy();
-                    can_gather(&worker, &u, x, y, false, false)
+                    can_gather(scope, &worker, &u, x, y, false)
                 }
             {
                 continue;
@@ -812,7 +834,7 @@ fn choose(scope: &crate::sim_world::WorldScope, kind: i32, plan: &mut OrderPlan)
         }
         if plan.target < 0 {
             plan.refusal = Some("no-target");
-            scout_target(t, &world, &worker, plan);
+            scout_target(scope, t, &world, &worker, plan);
         }
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {
@@ -953,7 +975,7 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             let player = scope.view().and_then(|w| w.current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
-                    u.resource_amount() > 0 && seen_by(&u, &p) && can_gather(&w, &u, x, y, false, false)
+                    u.resource_amount() > 0 && seen_by(scope, &u, &p) && can_gather(scope, &w, &u, x, y, false)
                 }
                 _ => false,
             }
@@ -972,9 +994,10 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
                 break;
             }
             host::sleep_ms(100);
-            idle = host::with_read_lock(|_| {
+            idle = host::with_read_lock(|scope| {
+                let Some(owner) = scope.owner else { return true };
                 units.iter().all(|&id| {
-                    crate::gamecpp::records::read_unit(order_key(id), |world, u| {
+                    crate::gamecpp::records::read_unit_in(owner, order_key(id), |world, u| {
                         Some(!is_own_complex(world, u) || u.complex.mGoalState.is_none())
                     })
                     .unwrap_or(true)
@@ -982,8 +1005,9 @@ fn scout(kind: i32, plan: &mut OrderPlan) {
             })
             .unwrap_or(true);
         }
-        let (wx, wy) = host::with_read_lock(|_| {
-            crate::gamecpp::records::read_unit(order_key(worker_id), |world, u| {
+        let (wx, wy) = host::with_read_lock(|scope| {
+            let Some(owner) = scope.owner else { return (-1, -1) };
+            crate::gamecpp::records::read_unit_in(owner, order_key(worker_id), |world, u| {
                 is_own_complex(world, u).then_some((u.rts.mTileX as i64, u.rts.mTileY as i64))
             })
             .unwrap_or((-1, -1))
@@ -1123,8 +1147,11 @@ fn verify_click(kind: i32, plan: &mut OrderPlan) -> bool {
 }
 
 fn target_tile(id: i64) -> Option<(i64, i64)> {
-    host::with_read_lock(|_| {
-        crate::gamecpp::records::read_unit(order_key(id), |_, u| Some((u.rts.mTileX as i64, u.rts.mTileY as i64)))
+    host::with_read_lock(|scope| {
+        let owner = scope.owner?;
+        crate::gamecpp::records::read_unit_in(owner, order_key(id), |_, u| {
+            Some((u.rts.mTileX as i64, u.rts.mTileY as i64))
+        })
     })
     .flatten()
 }
@@ -1172,17 +1199,22 @@ fn send_order(kind: i32, plan: &mut OrderPlan, button: Point) -> i32 {
 
 /// TEST ONLY: the building damaged to half its maximum (no game message does it).
 fn damage(id: i64) {
-    host::with_write_lock(|_| {
+    host::with_write_lock(|scope| {
+        let Some(owner) = scope.owner else { return };
         let handle = crate::gamecpp::map::world_unit(id);
-        let half = crate::gamecpp::records::read_unit(crate::gamecpp::records::UnitKey::Handle(handle), |world, u| {
-            if !is_own_complex(world, u) {
-                return None;
-            }
-            let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats));
-            Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
-        });
+        let half = crate::gamecpp::records::read_unit_in(
+            owner,
+            crate::gamecpp::records::UnitKey::Handle(handle),
+            |world, u| {
+                if !is_own_complex(world, u) {
+                    return None;
+                }
+                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats));
+                Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
+            },
+        );
         if let Some(half) = half {
-            crate::gamecpp::records::with_unit_mut(handle, |u| {
+            crate::gamecpp::records::with_unit_mut_in(owner, handle, |u| {
                 if i64::from(u.unit.mHitPoints) > half {
                     u.unit.mHitPoints = half as i32;
                 }
@@ -1356,10 +1388,11 @@ pub fn pick_select(wanted: u64) -> &'static str {
         return "rejected";
     }
     std::thread::spawn(move || {
-        let found = host::with_read_lock(|_| {
+        let found = host::with_read_lock(|scope| {
+            let owner = scope.owner?;
             let (points, _) = scan(0);
             points.into_iter().find_map(|(id, at)| {
-                let matches = crate::gamecpp::records::read_unit(order_key(id), |world, u| {
+                let matches = crate::gamecpp::records::read_unit_in(owner, order_key(id), |world, u| {
                     let kind = u
                         .unit
                         .mUnitClass

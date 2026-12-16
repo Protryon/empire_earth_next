@@ -4,12 +4,12 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::random_seed;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     orbitals: Vec<EeGfxOrbital>,
@@ -18,6 +18,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -150,10 +153,12 @@ fn the_hurricane_grows_spawns_and_plays_its_animation() {
     h.calls.clear();
     // the spawn timer is due at once: one tag point (one draw), the linked effect's result, a new timer (one draw)
     let g = EeGfxGraphicFacts { has_linked1: true, ..facts() };
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, 10);
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    expected.generate(); // tag
+    let timer = (0.5 - expected.generate()) * 100.0 + 400.0;
+    assert_eq!(r.orbit.spawn_time, timer);
+    assert_eq!(h.rng.random_seed(), expected.seed);
     assert_eq!(r.aged.age, 0.25);
     assert_eq!(r.orbit.scale, 0.1f32 + 250.0 / 2000.0);
     assert!(r.orbit.spawn_time >= 350.0 && r.orbit.spawn_time <= 450.0, "{}", r.orbit.spawn_time);
@@ -177,12 +182,12 @@ fn the_hurricane_grows_spawns_and_plays_its_animation() {
     let mut none = Host { spawns: 0, ..host() };
     let mut q = made(&mut none);
     none.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     run(EeGfxEffect3DOp::Step, &mut q, &g, &mut none);
     assert_eq!(none.calls[2], "spawn 0 0 0");
     // the timer's one draw
-    assert_ne!(seed, random_seed());
+    let mut timer_only = ee_base::random::URandom::new(1);
+    assert_eq!(none.rng.random_seed(), timer_only.next_in_series());
+    assert_eq!(h.rng.random_seed(), expected.seed);
 }
 
 #[test]

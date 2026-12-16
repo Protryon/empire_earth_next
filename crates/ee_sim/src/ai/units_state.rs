@@ -359,7 +359,7 @@ pub(super) struct BindingEntry<'a> {
 }
 
 impl BindingEntry<'_> {
-    fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
+    pub(super) fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
         let key = self.player.ensure_units(w);
         let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
         state.used |= self.used;
@@ -368,14 +368,6 @@ impl BindingEntry<'_> {
             out[..n].copy_from_slice(&state.events);
         }
         (key, n)
-    }
-}
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for BindingEntry<'_> {
-    type Output = (UnitsStateId, usize);
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
-        self.begin_in(w)
     }
 }
 

@@ -34,8 +34,8 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
-        assert_eq!(graphic, 30);
+    fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
+        assert_eq!(graphic.handle, 30);
         assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }
@@ -282,4 +282,24 @@ fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
     assert_eq!(world.units().holders(id), Some(2));
     assert_eq!(world.units_mut().resource_users(resource), 1);
+}
+
+#[test]
+fn linked_parts_retain_both_generations_before_the_first_deactivation() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (previous_id, previous) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut piece = crate::world::Unit::new(true);
+    piece.unit.mUnitClass = Some(class);
+    piece.rts.mUnitID = 77;
+    let (id, unit) = world.units_mut().insert(Box::new(piece), false);
+    let mut step = crate::units::step::UnitStep::new(&mut world, unit, false);
+    attach_part(&mut step, previous);
+    crate::app::active_ffi::queue_unit_in(step.world, unit, false);
+    assert_eq!(world.units().get(id).unwrap().complex.mPreviousPart, Some(previous_id));
+    assert_eq!(world.units().get(previous_id).unwrap().complex.mNextPart, Some(id));
+    assert_eq!(world.units().holders(previous_id), Some(2));
+    assert_eq!(world.units().holders(id), Some(3));
+    assert_eq!(crate::app::active_ffi::active_list_in(&world, crate::app::active::StepList::Deactivate), [77]);
 }

@@ -6,13 +6,18 @@
 use crate::screens::editor_players::EE_SCREENS_SEPL_OP_EPOCH_RANGE;
 use crate::screens::editor_seax::{EE_SCREENS_SEAX_PLAYER_OBSERVER, EE_SCREENS_SEAX_PLAYER_START_EPOCH};
 use crate::screens::editor_sepl::{
-    EE_SCREENS_SEPX_AI_GET, EE_SCREENS_SEPX_AI_SET, EE_SCREENS_SEPX_CITIZENS, EE_SCREENS_SEPX_CURRENT_EPOCH,
-    EE_SCREENS_SEPX_END_EPOCH, EE_SCREENS_SEPX_LOS, EE_SCREENS_SEPX_START_EPOCH,
+    EE_SCREENS_SEPX_AI_GET, EE_SCREENS_SEPX_AI_SET, EE_SCREENS_SEPX_CAP, EE_SCREENS_SEPX_CITIZENS,
+    EE_SCREENS_SEPX_CURRENT_EPOCH, EE_SCREENS_SEPX_END_EPOCH, EE_SCREENS_SEPX_LOS, EE_SCREENS_SEPX_SET_CAP,
+    EE_SCREENS_SEPX_START_EPOCH,
 };
+use crate::sim_world::WorldCell;
 use crate::tech_tree::objects as to;
 use ee_sim::cp::fields::EeCpFields;
-use ee_sim::tech::nodes::{EeTechTreeFields, EeTechTreeOp};
-use ee_sim::world::player_fields::{with_computer_fields_mut, with_player_fields};
+use ee_sim::tech::nodes::EeTechTreeFields;
+use ee_sim::units::player::{with_player_in, with_player_mut_in};
+use ee_sim::units::player_units::Roster;
+use ee_sim::world::Player;
+use std::panic::Location;
 
 /// Runs `f` on `player->GetTechTree()`'s record.
 fn with_player_tree<R>(player: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
@@ -34,31 +39,65 @@ fn ai_flag(c: &mut EeCpFields, k: u32) -> Option<&mut bool> {
     })
 }
 
-/// The players' statement `op` of `ee_screenscpp_sepx` (player `i0`).
-pub(crate) fn sepx(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+fn ai_flags(c: &EeCpFields) -> [bool; 8] {
+    [c.mActive, c.mIsCheating, c.mCanAttack, c.mCanDefend, c.mCanBuild, c.mCanExplore, c.mIgnoreOthers, c.mCanGather]
+}
+
+/// A computer can still be allocated while the editor has detached its AI.
+fn linked(player: &Player) -> bool {
+    player.objects.mComputerPlayer.raw() as u64 == player.as_handle()
+}
+
+/// Resolve the published slot, including a staged player during load. SetActive
+/// has its own handler because it notifies the unit manager.
+pub(crate) fn sepx(owner: Option<&WorldCell>, op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let player = || to::world_player(i64::from(i[0])) as usize;
+    let slot = Roster::Slot(i[0] as usize);
+    const AI_LAST: u32 = EE_SCREENS_SEPX_AI_GET + 7;
+    const SET_FIRST: u32 = EE_SCREENS_SEPX_AI_SET + 1;
+    const SET_LAST: u32 = EE_SCREENS_SEPX_AI_SET + 7;
     Some(match op {
         EE_SCREENS_SEPX_CURRENT_EPOCH => with_player_tree(player(), |t| t.mCurrentEpoch as i32),
         EE_SCREENS_SEPX_END_EPOCH => with_player_tree(player(), |t| t.mEndEpoch as i32),
         EE_SCREENS_SEPX_START_EPOCH => with_player_tree(player(), |t| t.mStartEpoch as i32),
-        EE_SCREENS_SEPX_LOS => with_player_fields(player() as u64, |_, saved| i32::from(saved.mSharedLOS))?,
-        EE_SCREENS_SEPX_CITIZENS => {
-            f[0] = with_computer_fields_mut(player() as u64, |c| c.mCitizenPercentage)?;
-            0
+        EE_SCREENS_SEPX_CAP | EE_SCREENS_SEPX_LOS | EE_SCREENS_SEPX_CITIZENS | EE_SCREENS_SEPX_AI_GET..=AI_LAST => {
+            if op == EE_SCREENS_SEPX_CITIZENS {
+                f[0] = 0.;
+            }
+            owner?.inspect(Location::caller(), |world| {
+                with_player_in(world, slot, |player| match op {
+                    EE_SCREENS_SEPX_CAP => player.saved.mResourceCaps.get(i[2] as usize).copied().unwrap_or_default(),
+                    EE_SCREENS_SEPX_LOS => i32::from(player.saved.mSharedLOS),
+                    _ => {
+                        let Some(ai) = player.computer().filter(|_| linked(player)) else { return 0 };
+                        if op == EE_SCREENS_SEPX_CITIZENS {
+                            f[0] = ai.fields.mCitizenPercentage;
+                            0
+                        } else {
+                            i32::from(ai_flags(&ai.fields)[(op - EE_SCREENS_SEPX_AI_GET) as usize])
+                        }
+                    }
+                })
+                .unwrap_or_default()
+            })
         }
-        _ if (EE_SCREENS_SEPX_AI_GET..EE_SCREENS_SEPX_AI_GET + 8).contains(&op) => {
-            with_computer_fields_mut(player() as u64, |c| {
-                ai_flag(c, op - EE_SCREENS_SEPX_AI_GET).map(|flag| i32::from(*flag))
-            })??
-        }
-        // SetActive (k = 0) also notifies the unit manager and stays with its own handler.
-        _ if (EE_SCREENS_SEPX_AI_SET + 1..EE_SCREENS_SEPX_AI_SET + 8).contains(&op) => {
-            with_computer_fields_mut(player() as u64, |c| {
-                let flag = ai_flag(c, op - EE_SCREENS_SEPX_AI_SET)?;
+        EE_SCREENS_SEPX_SET_CAP | SET_FIRST..=SET_LAST => owner?.update(Location::caller(), |world| {
+            with_player_mut_in(world, slot, |player| {
+                if op == EE_SCREENS_SEPX_SET_CAP {
+                    let Some(cap) = player.saved.mResourceCaps.get_mut(i[2] as usize) else { return 0 };
+                    *cap = i[3];
+                    return *cap;
+                }
+                if !linked(player) {
+                    return 0;
+                }
+                let Some(ai) = player.computer_mut() else { return 0 };
+                let Some(flag) = ai_flag(&mut ai.fields, op - EE_SCREENS_SEPX_AI_SET) else { return 0 };
                 *flag = i[3] != 0;
-                Some(i32::from(*flag))
-            })??
-        }
+                i32::from(*flag)
+            })
+            .unwrap_or_default()
+        }),
         _ => return None,
     })
 }
@@ -67,7 +106,7 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
 pub(crate) fn sepl(op: u32, i: &[i32; 4]) -> Option<i32> {
     (op == EE_SCREENS_SEPL_OP_EPOCH_RANGE).then(|| {
         let player = to::world_player(i64::from(i[0]));
-        to::tree_walk(to::player_tree(player), EeTechTreeOp::ResetEpochRange, i[1], i[2]);
+        crate::tech_tree::host::tree(to::player_tree(player)).reset_epoch_range(i[1], i[2]);
         0
     })
 }
@@ -80,10 +119,12 @@ pub(crate) fn owner_id(handle: usize) -> i32 {
 }
 
 /// The actions' statement `op` of `ee_screenscpp_seax` (`p` the player).
-pub(crate) fn seax(op: u32, p: usize) -> Option<isize> {
+pub(crate) fn seax(owner: Option<&WorldCell>, op: u32, p: usize) -> Option<isize> {
     Some(match op {
         EE_SCREENS_SEAX_PLAYER_START_EPOCH => with_player_tree(p, |t| t.mStartEpoch as i32 as isize),
-        EE_SCREENS_SEAX_PLAYER_OBSERVER => with_player_fields(p as u64, |rts, _| isize::from(rts.mObserverMode))?,
+        EE_SCREENS_SEAX_PLAYER_OBSERVER => owner?.inspect(Location::caller(), |world| {
+            world.player_by_handle(p as u64).map(|player| isize::from(player.rts.mObserverMode))
+        })?,
         _ => return None,
     })
 }
@@ -97,16 +138,7 @@ mod tests {
         let mut ai = EeCpFields::default();
         for k in 0..8 {
             *ai_flag(&mut ai, k).unwrap() = true;
-            let values = [
-                ai.mActive,
-                ai.mIsCheating,
-                ai.mCanAttack,
-                ai.mCanDefend,
-                ai.mCanBuild,
-                ai.mCanExplore,
-                ai.mIgnoreOthers,
-                ai.mCanGather,
-            ];
+            let values = ai_flags(&ai);
             assert_eq!(values, std::array::from_fn(|i| i == k as usize));
             *ai_flag(&mut ai, k).unwrap() = false;
         }
@@ -115,7 +147,22 @@ mod tests {
 
     #[test]
     fn missing_player_has_no_observer_or_ai_record() {
-        assert_eq!(seax(EE_SCREENS_SEAX_PLAYER_OBSERVER, 0), None);
-        assert_eq!(with_computer_fields_mut(0, |_| true), None);
+        let owner = WorldCell::isolated();
+        assert_eq!(seax(Some(&owner), EE_SCREENS_SEAX_PLAYER_OBSERVER, 0), None);
+        let mut f = [1.; 4];
+        assert_eq!(sepx(Some(&owner), EE_SCREENS_SEPX_CITIZENS, &[0; 4], &mut f), Some(0));
+        assert_eq!(f[0], 0.);
+    }
+
+    #[test]
+    fn observer_lookup_accepts_only_a_player_from_the_editors_world() {
+        let owner = WorldCell::isolated();
+        let other = WorldCell::isolated();
+        let mut player = Box::new(Player::new_computer());
+        player.rts.mObserverMode = true;
+        assert!(!linked(&player));
+        let handle = owner.update(Location::caller(), |w| w.register_unplaced_player(player)) as usize;
+        assert_eq!(seax(Some(&owner), EE_SCREENS_SEAX_PLAYER_OBSERVER, handle), Some(1));
+        assert_eq!(seax(Some(&other), EE_SCREENS_SEAX_PLAYER_OBSERVER, handle), None);
     }
 }

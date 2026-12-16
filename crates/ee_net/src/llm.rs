@@ -4,7 +4,7 @@
 //! live in `ee_sim/src/ai/llm.rs`. All network I/O runs on the game's single Tokio networking runtime
 //! ([`crate::runtime::NetHandle`]) using `reqwest` with `rustls` (`ring` backend) and real wall-clock timeouts.
 //!
-//! `ee_sim` never imports this module directly; `ee_game` registers a thin bridge into `ee_sim::ai::llm` at startup.
+//! `ee_sim` never imports this module directly; `ee_game` dispatches requests and supplies replies at AI tick boundaries.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -56,6 +56,12 @@ impl LlmClient {
             on_complete(answer);
         });
     }
+}
+
+/// Sample the same cached initialization result that controls dispatch. This
+/// opens no connection and does not start the fallback network runtime.
+pub fn available() -> bool {
+    shared_http_client().is_ok()
 }
 
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
