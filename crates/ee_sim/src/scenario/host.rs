@@ -128,9 +128,6 @@ pub trait Host {
         [0; 2]
     }
     fn camera_point(&mut self, _start: bool, _point: ee_base::math::types::Ge3DPoint) {}
-    fn can_favor(&mut self, _slot: crate::scenario::effect_types::Favorite, _class: i32) -> bool {
-        false
-    }
     fn load_graphic(&mut self, _index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
         None
     }
@@ -273,9 +270,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
-    }
-    fn can_favor(&mut self, slot: crate::scenario::effect_types::Favorite, class: i32) -> bool {
-        self.scene.records(|records| records.catalog().can_favor(slot, class))
     }
     fn load_graphic(&mut self, index: u32) -> Option<(usize, crate::scenario::effect::GraphicKind)> {
         let (graphic, table) = G::load_graphic(index)?;

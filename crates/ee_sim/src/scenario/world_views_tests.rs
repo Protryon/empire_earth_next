@@ -42,6 +42,15 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     fields.mIsProjectile = false;
     fields.mMaxVelocity = f32::NAN;
     assert!(!favorite_eligible(Sea, &fields));
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mMaxVelocity = 1.;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let edit = ScenarioEdit::new(&mut world, None);
+    assert_eq!(edit.favorite(Air, 1), None);
+    assert_eq!(edit.favorite(Land, 1), Some(1));
+    assert_eq!(edit.favorite(Sea, -1), None);
 }
 
 fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
@@ -491,7 +500,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     assert_eq!(read(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
     assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     fixture_scene(Some(view)).records(|records| {
-        use crate::scenario::{effect_types::Favorite, placement::PlacementSource};
+        use crate::scenario::placement::PlacementSource;
         assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
         let selection =
             records.object_selection(id, Some(crate::scenario::objeval::MemberCheck { index: 0, include_dead: true }));
@@ -500,7 +509,6 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
         assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
         assert_eq!(records.attribute(u32::MAX, 0, false), 0);
-        assert!(!records.catalog().can_favor(Favorite::Air, -1));
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));

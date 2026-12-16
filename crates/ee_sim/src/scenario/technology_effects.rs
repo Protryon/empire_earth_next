@@ -17,7 +17,7 @@ pub trait TechnologyEffects {
     fn queue_technology_effect(&mut self);
     fn player_is_human(&mut self, player: i32) -> bool;
     fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool);
-    fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32);
+    fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]);
     fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite);
     fn queue_ai_effect(&mut self, player_choice: u32);
 }
@@ -75,7 +75,7 @@ fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
 
 enum ComputerEdit {
     Toggle(AiToggle, bool),
-    Favorite(Favorite, u32),
+    Favorites([(Favorite, Option<u32>); 3]),
     Variable(EeScenarioAiWrite),
 }
 
@@ -83,13 +83,24 @@ impl ComputerEdit {
     fn apply(self, fields: &mut EeCpFields) {
         match self {
             Self::Toggle(toggle, on) => update_toggle(fields, toggle, on),
-            Self::Favorite(slot, class) => update_favorite(fields, slot, class),
+            Self::Favorites(choices) => {
+                for (slot, class) in choices {
+                    if let Some(class) = class {
+                        update_favorite(fields, slot, class);
+                    }
+                }
+            }
             Self::Variable(write) => super::ai_store::store(fields, &write, &mut || {}),
         }
     }
     #[cfg(not(test))]
-    fn store(self, scene: super::world_views::ScenarioContext<'_>, player: i32) {
+    fn store(mut self, scene: super::world_views::ScenarioContext<'_>, player: i32) {
         scene.edit(|mut edit| {
+            if let Self::Favorites(choices) = &mut self {
+                for (slot, class) in choices {
+                    *class = class.and_then(|id| edit.favorite(*slot, id as i32));
+                }
+            }
             if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
                 self.apply(&mut cp.fields);
             }
@@ -289,8 +300,9 @@ mod live {
                 ComputerEdit::Toggle(toggle, on).store(self.scene, player);
             }
         }
-        fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
-            ComputerEdit::Favorite(slot, class).store(self.scene, player);
+        fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]) {
+            ComputerEdit::Favorites(choices.map(|(slot, class)| (slot, class.try_into().ok())))
+                .store(self.scene, player);
         }
         fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
             if let Some(edit) = variable_edit(write) {
@@ -335,8 +347,12 @@ impl<T: super::host::Host> TechnologyEffects for T {
     fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
         self.record(Trace::AiToggle, &[i64::from(player), toggle as i64, i64::from(on)]);
     }
-    fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
-        self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, i64::from(class)]);
+    fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]) {
+        for (slot, class) in choices {
+            if class >= 0 {
+                self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, i64::from(class)]);
+            }
+        }
     }
     fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
         self.record(
@@ -542,9 +558,9 @@ mod tests {
             assert_eq!(actual, std::array::from_fn(|j| i == j));
             ComputerEdit::Toggle(toggle, false).apply(&mut f);
         }
-        for (slot, class) in [(Favorite::Air, 8), (Favorite::Land, 12), (Favorite::Sea, 24)] {
-            ComputerEdit::Favorite(slot, class).apply(&mut f);
-        }
+        f.mFavoriteAirType = 8;
+        ComputerEdit::Favorites([(Favorite::Air, None), (Favorite::Land, Some(12)), (Favorite::Sea, Some(24))])
+            .apply(&mut f);
         assert_eq!((f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType), (8, 12, 24));
     }
 

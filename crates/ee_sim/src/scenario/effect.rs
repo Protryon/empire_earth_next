@@ -800,13 +800,10 @@ fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     for p in computer_players(h, e.mPlayer) {
-        for (slot, class) in
-            [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)]
-        {
-            if h.can_favor(slot, class) {
-                h.set_ai_favorite(p, slot, class as u32);
-            }
-        }
+        h.set_ai_favorites(
+            p,
+            [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)],
+        );
     }
 }
 
