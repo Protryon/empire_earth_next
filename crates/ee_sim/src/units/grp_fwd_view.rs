@@ -133,15 +133,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         }
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
-        let unit = self.inspect_order(id, |order| order.handle);
-        if unit != 0 {
-            crate::units::goals::unit_set_goal_in(
-                self.0,
-                unit,
-                crate::units::goals::QueueEntry { index: 0, goal },
-                false,
-            );
-        }
+        crate::units::goals::set_order_goal(self.0, id, goal);
     }
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(self.0, goal)

@@ -2233,6 +2233,30 @@ pub(super) fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mu
     }
 }
 
+/// Boarding uses the live unit directly. A group order for a building
+/// part admits the complex unit linked from the saved selection record.
+#[cfg(not(test))]
+pub(super) enum CommandMember {
+    Live(u32),
+    Linked(u32),
+}
+
+#[cfg(not(test))]
+impl CommandMember {
+    pub(super) fn join(self, owner: &dyn crate::world::game_hooks::GameWorld, group: G) {
+        let mut groups = super::group_host::GameGroups::for_owner(owner);
+        let group = raw_of(group);
+        let (unit, pending) = groups.update_world(|world| {
+            let unit = match self {
+                Self::Live(id) => super::uh_body::Order::new(world, id).handle,
+                Self::Linked(id) => world.command_member(id).map_or(0, |u| u.complex_unit_handle_in(world)),
+            };
+            (unit, Admission::Check { remove_old: true }.apply(world, group, unit))
+        });
+        finish_admission(&mut groups, group, unit, pending);
+    }
+}
+
 /// A split always creates an active group, even for an ineligible first
 /// member. Only a prior group release needs to leave the arena.
 pub(super) fn join_split(
