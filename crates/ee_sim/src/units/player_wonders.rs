@@ -122,13 +122,51 @@ impl Change {
     }
 }
 
+enum Walk {
+    Start(Change),
+    Health(HitPoints),
+    Sight(Enemies),
+}
+
+enum Callback {
+    Health { slot: usize, up: u64, ty: i64, amount: f32 },
+    Sight(u64),
+}
+
+impl Walk {
+    /// Keep the zero count visible throughout callbacks. In particular,
+    /// decide that there are no more enemies only after sharing returns.
+    fn next(&mut self, world: &mut crate::World, player: u64, cleanup: &mut Option<i32>) -> Option<Callback> {
+        if let Self::Start(change) = self {
+            let (power, kind) = change.apply(world, player)?;
+            *cleanup = (!power.add).then_some(kind);
+            *self = if power.kind == 2 {
+                Self::Health(HitPoints { set: power.set, next: 0 })
+            } else {
+                Self::Sight(Enemies::default())
+            };
+        }
+        let callback = match self {
+            Self::Start(_) => unreachable!(),
+            Self::Health(scan) => scan.read(world, player),
+            Self::Sight(scan) => scan.read(world, player).map(Callback::Sight),
+        };
+        if callback.is_none() {
+            if let Some(kind) = cleanup.take() {
+                world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState.counts.remove(&kind);
+            }
+        }
+        callback
+    }
+}
+
 struct HitPoints {
     set: i32,
     next: usize,
 }
 
 impl PlayerQuery for &mut HitPoints {
-    type Output = Option<(u64, i64, f32)>;
+    type Output = Option<Callback>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         while let Some(kind) = UpgradeAt(self.next).read(world, player) {
             let slot = self.next;
@@ -136,7 +174,12 @@ impl PlayerQuery for &mut HitPoints {
             if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
                 let (factor, bonus) = WonderFactors(ty).read(world, player);
                 let (up, kind) = UpgradeLink(slot).read(world, player);
-                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
+                return Some(Callback::Health {
+                    slot,
+                    up,
+                    ty: kind.map_or(0, |id| i64::from(id.raw())),
+                    amount: (factor + 1.) * bonus,
+                });
             }
         }
         None
@@ -189,32 +232,25 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 }
                 #[cfg(test)]
                 assert!(loading, "live reference changes require a game host");
-                let Some((power, kind)) = owner.update(|world| change.apply(world, *player)) else { return };
-                if power.kind == 2 {
-                    let mut scan = HitPoints { set: power.set, next: 0 };
-                    while let Some((up, ty, amount)) = self.h.live().read(&mut scan) {
-                        #[cfg(not(test))]
-                        crate::units::uu_body::upgrade_hit_points(
-                            owner,
-                            up,
-                            ty,
-                            if add { amount } else { -amount },
-                            *player,
-                        );
-                        #[cfg(test)]
-                        {
-                            let _ = (up, ty);
-                            self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
+                let mut walk = Walk::Start(change);
+                let mut cleanup = None;
+                while let Some(call) = owner.update(|world| walk.next(world, *player, &mut cleanup)) {
+                    match call {
+                        Callback::Health { slot, up, ty, amount } => {
+                            let amount = if add { amount } else { -amount };
+                            #[cfg(not(test))]
+                            {
+                                let _ = slot;
+                                crate::units::uu_body::upgrade_hit_points(owner, up, ty, amount, *player);
+                            }
+                            #[cfg(test)]
+                            {
+                                let _ = (up, ty);
+                                self.h.upgrade_hit_points(slot, amount);
+                            }
                         }
+                        Callback::Sight(other) => self.h.request_sharing(owner, other, add),
                     }
-                } else {
-                    let mut scan = Enemies::default();
-                    while let Some(other) = self.h.live().read(&mut scan) {
-                        self.h.request_sharing(owner, other, add);
-                    }
-                }
-                if !add {
-                    self.wonders(|w| w.counts.remove(&kind));
                 }
             }
             #[cfg(test)]
@@ -316,6 +352,22 @@ mod tests {
             assert_eq!(p.saved.mHealTimer, 3.0);
             assert!(p.fields.mWonderState.powers.is_empty());
         });
+    }
+
+    #[test]
+    fn sight_walk_removes_only_the_finished_wonders_count() {
+        let mut world = crate::World::new();
+        let mut p = Box::new(Player::new());
+        p.fields.mWonderState.counts.insert(77, 0);
+        p.fields.mWonderState.counts.insert(78, 2);
+        let player = world.register_unplaced_player(p);
+        let mut walk = Walk::Sight(Enemies::default());
+        let mut cleanup = Some(77);
+        assert!(walk.next(&mut world, player, &mut cleanup).is_none());
+        assert_eq!(cleanup, None);
+        let counts = &world.player_by_handle(player).unwrap().fields.mWonderState.counts;
+        assert!(!counts.contains_key(&77));
+        assert_eq!(counts[&78], 2);
     }
 
     #[test]

@@ -540,6 +540,8 @@ fn player_handle_follows_installation_only_in_its_own_world() {
     });
     session.0.lock().unwrap().install_player_from_handle(slot, handle);
     with_ref(&refs, |p| {
+        assert_eq!(p.num_heroes(true, true), 3);
+        assert_eq!(p.num_heroes(false, true), 0);
         assert_eq!(p.fields_ref(|f| f.mNumHeroes), 3);
         assert_eq!(p.saved_ref(|s| s.mResourceCaps[2]), 19);
     });

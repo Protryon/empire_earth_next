@@ -146,7 +146,7 @@ pub(super) enum Advance {
 /// Queue edits and their costs belong to one player. A paid purchase still
 /// dispatches the player's virtual payment before it publishes the new entry.
 pub(super) struct EconomyEdit<'w> {
-    world: &'w mut crate::World,
+    pub(super) world: &'w mut crate::World,
     player: u64,
 }
 impl EconomyEdit<'_> {
@@ -172,7 +172,7 @@ impl EconomyEdit<'_> {
             self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
         }
     }
-    fn queue(&mut self) -> &mut EeUnitsQueued {
+    pub(super) fn queue(&mut self) -> &mut EeUnitsQueued {
         &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
     }
 
