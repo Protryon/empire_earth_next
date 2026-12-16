@@ -124,7 +124,7 @@ pub trait Production: UcRust {
     /// The recorded line goes from the created unit to the goal, including both ends.
     fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)>;
     fn set_goal_location(&mut self, goal: u64, [x, y, z]: [f32; 3]) {
-        crate::units::goal_calls::ee_units_location_goal_set_point(goal, x, y, z);
+        crate::units::goal_calls::location_goal_set_point_for(self.action_owner(), goal, [x, y, z]);
     }
 }
 /// `ProduceUnit(unit, made, arg)` of class `class`: whether `made` was produced (see the module).

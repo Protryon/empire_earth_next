@@ -259,16 +259,9 @@ pub mod game {
         };
         collect(owner, objects, corners as i32 as i64, append, tiles)
     }
-    pub fn action_changed(class: u64, unit: u64) {
-        action_in_scope(CaptureScope::default(), class, unit);
-    }
     pub fn action_changed_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         action_in_scope_in(owner, CaptureScope::default(), class, unit);
     }
-    pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
-        action_in_scope_in(&crate::astar::world_view::RegisteredWorld, scope, class, unit);
-    }
-
     pub(crate) fn action_in_scope_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
         scope: CaptureScope,

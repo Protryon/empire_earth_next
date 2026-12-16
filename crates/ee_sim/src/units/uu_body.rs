@@ -1970,7 +1970,7 @@ pub mod game {
         target != 0
             && rec::with_unit_and_class_in(owner, unit, |_, _, class| class.is_some_and(|c| c.fields.is_priest()))
                 .unwrap_or(false)
-            && ucp_people::game::conversion(Some(owner), unit, target).0
+            && ucp_people::game::conversion(owner, unit, target).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

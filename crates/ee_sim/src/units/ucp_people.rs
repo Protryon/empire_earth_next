@@ -611,6 +611,7 @@ pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
+    use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
     use crate::units::{audio, cu_body, host_fwd, rec};
 
@@ -685,7 +686,6 @@ pub mod game {
             crate::units::uu_ffi::compute_sound_in(self.records.owner, 1., at)
         }
         fn advance_work(&mut self, unit: u64) -> Option<i32> {
-            use crate::units::eu_more::UnitRecords;
             self.records.records(|world| {
                 let id = world.units().id_of_handle(unit)?;
                 let timer = world.units().get(id)?.complex.mWorkTimer;
@@ -734,7 +734,7 @@ pub mod game {
         }
     }
 
-    impl<R: crate::units::eu_more::UnitRecords> ConversionHost for crate::units::uc_body::game::ClassGame<R> {
+    impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
         fn power(&self, unit: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
                 .inspect_target_for_owner(self.session_owner(), |t| t.unit().map(|u| u.complex.mPower))
@@ -951,7 +951,7 @@ pub mod game {
     }
 
     pub(in crate::units) fn hide_effects(
-        host: &mut crate::units::uc_body::game::ClassGame<impl crate::units::eu_more::UnitRecords>,
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
         class: u64,
         unit: u64,
     ) {
@@ -996,20 +996,17 @@ pub mod game {
 
     /// The shield status belongs to this query. Cyber units skip the shield check.
     pub(crate) fn conversion(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         priest: u64,
         target: u64,
     ) -> (bool, Option<bool>) {
-        match owner {
-            Some(owner) => can_convert(&mut Game::for_owner(owner), priest, target),
-            None => can_convert(&mut Game::default(), priest, target),
-        }
+        can_convert(&mut Game::for_owner(owner), priest, target)
     }
 
     /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
     /// decision writes it.
     pub fn ee_units_ucp_can_convert(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         priest: *mut c_void,
         target: *mut c_void,
         flag: &mut bool,

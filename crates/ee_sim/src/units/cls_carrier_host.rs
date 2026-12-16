@@ -61,7 +61,7 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn set_scale(&mut self, unit: u64, s: f32) {
         use crate::units::uc_body::{UcHost, UnitEdit};
-        crate::units::uc_body::game::Game::default().edit_unit(unit, UnitEdit::ModelScale(s));
+        crate::units::uc_body::game::Game::for_owner(self.owner).edit_unit(unit, UnitEdit::ModelScale(s));
     }
     fn route_dock_waypoint(&mut self, class: u64, unit: u64) {
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, unit);

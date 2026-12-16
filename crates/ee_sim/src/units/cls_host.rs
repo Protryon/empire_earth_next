@@ -767,7 +767,7 @@ impl CondHost for ClsGame<'_> {
         crate::combat::cg_query::enemy_within_range_for(self.owner, unit)
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0
+        crate::units::ucp_people::game::conversion(self.owner, unit, target).0
     }
     fn frame_count(&mut self, unit: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(self.owner, unit);

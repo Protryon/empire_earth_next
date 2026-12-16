@@ -683,6 +683,7 @@ pub(crate) fn refresh_upgrade<H: UcHost + UcRestRust + ?Sized>(
 pub mod game {
     use super::*;
 
+    use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
@@ -795,7 +796,7 @@ pub mod game {
         }
     }
 
-    impl<R: crate::units::eu_more::UnitRecords> UcRestRust for crate::units::uc_body::game::ClassGame<R> {
+    impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
         fn elevation_site(
             &mut self,
             class: crate::units::rec::ClassRef,
@@ -898,10 +899,7 @@ pub mod game {
         }
 
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-            match self.session_owner() {
-                Some(owner) => crate::units::uu_ffi::units_near_in(owner, center, radius),
-                None => crate::units::uu_ffi::units_near(center, radius),
-            }
+            crate::units::uu_ffi::units_near_in(self.records.owner, center, radius)
         }
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
             crate::units::uu_ffi::block_ring(None, corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);
