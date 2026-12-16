@@ -262,12 +262,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_player(&mut self, unit: u64) -> u64 {
         self.record(Trace::UnitPlayer, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
-    fn location_x(&mut self, unit: u64) -> f32 {
-        f32::from_bits(self.record(Trace::LocationX, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
-    }
-    fn location_y(&mut self, unit: u64) -> f32 {
-        f32::from_bits(self.record(Trace::LocationY, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
-    }
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8 {
         self.record(Trace::GoalKindOf, unit, goal, 0, 0, &mut [0.0; 4]) as u8
     }
@@ -652,9 +646,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64 {
         self.record(Trace::NewLocationGoal, 0, 0, 0, 0, &mut [point[0], point[1], 0.0, 0.0]) as u64
     }
-    fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
-        f32::from_bits(self.record(Trace::GroundTarget, 0, target, i64::from(vertical), 0, &mut [0.0; 4]) as u32)
-    }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
         self.record(Trace::GoalReplace, unit, goal, old as i64, new as i64, &mut [0.0; 4]);
@@ -800,15 +791,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         self.record(Trace::QueuePopFrontGoal, unit, 0, index as i64, 0, &mut [0.0; 4]);
-    }
-    fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64 {
-        self.record(Trace::AttackGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
-        self.record(Trace::AttackTargetIsThis, unit, attack, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64 {
-        self.record(Trace::GroundGoalOf, unit, other, 0, 0, &mut [0.0; 4]) as u64
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         self.record(Trace::GatherGoal, unit, 0, 0, 0, &mut [0.0; 4]) as u64

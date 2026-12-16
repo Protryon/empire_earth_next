@@ -392,13 +392,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_player(&mut self, unit: u64) -> u64 {
         LocalOwnership.live_in(self.world_owner(), unit).owner
     }
-    fn location_x(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[0][3]).unwrap_or(0.0)
-    }
-    fn location_y(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[1][3]).unwrap_or(0.0)
-    }
-
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }

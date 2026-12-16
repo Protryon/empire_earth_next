@@ -643,17 +643,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             },
         )
     }
-    fn ground_target(&mut self, target: u64, vertical: bool) -> f32 {
-        let t = crate::combat::goal_objects::ground_target_point_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            target,
-        );
-        if vertical {
-            t.y
-        } else {
-            t.x
-        }
-    }
     fn goal_replace(&mut self, unit: u64, goal: u64, replacement: (u64, u64)) {
         let (old, new) = replacement;
         goal_calls::goal_call3_in(
@@ -825,16 +814,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
-    fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
-    }
-    fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool {
-        crate::combat::goal_attack::attack_of_for(crate::units::cu_body::CuHost::world_owner(self), attack).target
-            == unit
-    }
-    fn ground_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
-        current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackGround)
     }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
