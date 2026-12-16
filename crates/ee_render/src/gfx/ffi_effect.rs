@@ -376,8 +376,8 @@ pub fn ee_gfx_storm_new(r: &mut EeGfxEffectRecord, tiles: &[[i32; 2]]) {
 }
 
 /// `EEE3DRain`'s constructor: the first thunder's delay.
-pub fn ee_gfx_rain_new(r: &mut EeGfxEffectRecord) {
-    effect_storm::rain_new(r);
+pub fn ee_gfx_rain_new(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord) {
+    effect_storm::rain_new(rng, r);
 }
 
 /// `EEE3DStorm::Move` towards (`to_x`, `to_y`): whether it has tiles; `bounds` (left, top, right, bottom) and `out`
@@ -434,8 +434,8 @@ pub fn ee_gfx_storm_draws(r: &EeGfxEffectRecord, out: &mut [EeGfxStormDraw]) {
 }
 
 /// The rain's thunder timer: 0, or the rumble sound (1 or 2) to play.
-pub fn ee_gfx_rain_rumble(r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
-    effect_storm::rain_rumble(r, tick_time)
+pub fn ee_gfx_rain_rumble(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
+    effect_storm::rain_rumble(rng, r, tick_time)
 }
 
 #[cfg(test)]
