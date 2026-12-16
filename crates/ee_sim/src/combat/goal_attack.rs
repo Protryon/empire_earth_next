@@ -363,16 +363,6 @@ pub enum Sidestep {
 }
 
 impl Sidestep {
-    #[cfg(not(test))]
-    pub(crate) fn apply_for(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, attack: u64) {
-        super::world_views::update_or_global(owner, |world| self.apply_in(world, attack));
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn apply(self, attack: u64) {
-        self.apply_for(None, attack);
-    }
-
     pub(crate) fn apply_in(self, world: &mut crate::World, attack: u64) {
         // Resolve the attack after charging the path. The handles can alias.
         if let Self::Completed { path } = self {
