@@ -317,8 +317,8 @@ pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// A continent lookup records a region query, so only the coordinates
-/// can leave the terrain scan. The recording can itself access the World.
+/// Fixed results do not emit a region capture. Only a land candidate
+/// selected by the terrain scan reaches the continent manager.
 #[derive(Debug, PartialEq)]
 enum LandQuery {
     Fixed(u16),
@@ -357,128 +357,46 @@ fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(i64, bool)> {
     (kind >= 0).then(|| (i64::from(kind), crate::terrain::ground::is_edge_tile(&map.rts, x, y)))
 }
 
-#[derive(Clone, Copy)]
-enum PlanetScope {
-    Single,
-    Sweep,
+/// The published map determines space mode. During map replacement
+/// the actual tile probe still uses the active terrain.
+fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
+    let unit = world.units().get(complex)?;
+    let origin = [unit.rts.mTileX, unit.rts.mTileY];
+    let space = crate::units::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map());
+    let map = world.map();
+    let planet = match LandQuery::search(space, origin, |x, y| dock_tile(map?, x, y)) {
+        LandQuery::Fixed(id) => id,
+        LandQuery::Region(x, y) => crate::astar::world_view::RegisteredManager::in_world(world)
+            .record()
+            .expect("the continent manager's record is registered")
+            .region_id_in(
+                world,
+                crate::astar::continent_grid::TilePoint { x, y },
+                crate::astar::cm_unit::PATH_NON_SPACE,
+            ),
+    };
+    world.units_mut().get_mut(complex)?.complex.mPlanetID = planet;
+    Some(planet)
 }
 
-/// Both the list member and its complex unit may be replaced while the
-/// terrain query runs. Resume on the live link of the original member only.
-#[derive(Clone, Copy)]
-struct PlanetTarget {
-    member: crate::ids::UnitId,
-    complex: crate::ids::UnitId,
-    member_handle: u64,
-}
-
-impl PlanetTarget {
-    fn commit(self, world: &mut crate::World, planet: u16) -> Option<u16> {
-        world.units_mut().get_mut(self.complex)?.complex.mPlanetID = planet;
-        Some(planet)
-    }
-
-    fn resolve(world: &crate::World, member: crate::ids::UnitId, u: &crate::world::Unit) -> Option<Self> {
-        let complex = u.unit.mComplexUnit?;
-        let cx = world.units().get(complex)?;
-        let class = &world.class(cx.unit.mUnitClass?)?.fields;
-        let updates = i64::from(class.mDomains) & MOVEMENT_AIR != 0
+/// Assign in tile-list order, keeping the recorded continent query between
+/// the terrain scan and the write to the member's complex unit.
+pub fn update_land_continents(world: &mut crate::World) {
+    let mut member = world.units().chain_first;
+    while let Some(u) = member.and_then(|id| world.units().get(id)) {
+        let units = world.units();
+        member = super::us_fill::tile_link(units, u).and_then(|link| units.id_of_handle(link.next as u64));
+        let Some(complex) = u.unit.mComplexUnit else { continue };
+        let Some(class) = units.get(complex).and_then(|cx| cx.unit.mUnitClass).and_then(|id| world.class(id)) else {
+            continue;
+        };
+        if i64::from(class.fields.mDomains) & MOVEMENT_AIR != 0
             || matches!(
-                i64::from(class.mUnitType),
+                i64::from(class.fields.mUnitType),
                 UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION
-            );
-        updates.then_some(Self { member, complex, member_handle: u.as_handle() })
-    }
-}
-
-/// A sweep resumes on the member whose region was last queried. No references
-/// into the unit store or map survive a recorded region lookup.
-#[derive(Default)]
-pub struct LandSweep(Option<(PlanetTarget, u16)>);
-
-pub struct PendingPlanet {
-    target: PlanetTarget,
-    query: LandQuery,
-    manager: crate::astar::world_view::RegisteredManager,
-}
-
-impl LandSweep {
-    pub fn next_in(self, world: &mut crate::World) -> Option<PendingPlanet> {
-        let handle = self.0.map_or(0, |(target, _)| target.member_handle);
-        let capture = world.shared.recording.active();
-        super::step::UnitStep::new(world, handle, capture).planet_step(PlanetScope::Sweep, self.0).continue_value()
-    }
-}
-
-impl PendingPlanet {
-    pub fn resolve_in(self, world: &crate::World) -> LandSweep {
-        let planet = match self.query {
-            LandQuery::Fixed(id) => id,
-            LandQuery::Region(x, y) => {
-                self.manager.record().expect("the continent manager's record is registered").region_id_in(
-                    world,
-                    crate::astar::continent_grid::TilePoint { x, y },
-                    crate::astar::cm_unit::PATH_NON_SPACE,
-                )
-            }
-        };
-        LandSweep(Some((self.target, planet)))
-    }
-}
-
-impl super::step::UnitStep<'_> {
-    /// The publication decides whether this is space, but the original
-    /// dock-tile probe searches the active terrain during map replacement.
-    fn planet_step(
-        mut self,
-        scope: PlanetScope,
-        previous: Option<(PlanetTarget, u16)>,
-    ) -> std::ops::ControlFlow<Option<u16>, PendingPlanet> {
-        use std::ops::ControlFlow::{Break, Continue};
-        let target = match scope {
-            PlanetScope::Sweep => {
-                let Some(target) = self.next_planet_target(previous) else { return Break(None) };
-                target
-            }
-            PlanetScope::Single => {
-                if let Some((target, planet)) = previous {
-                    return Break(target.commit(self.world, planet));
-                }
-                let Some(id) = self.key else { return Break(None) };
-                PlanetTarget { member: id, complex: id, member_handle: self.handle }
-            }
-        };
-        let unit = self.world.units().get(target.complex).expect("live planet target");
-        let origin = [unit.rts.mTileX, unit.rts.mTileY];
-        let space =
-            crate::units::rec::MapSource::Published.select(self.world).is_some_and(|m| m.terrain.is_space_map());
-        let map = self.world.map();
-        let query = LandQuery::search(space, origin, |x, y| dock_tile(map?, x, y));
-        if let (PlanetScope::Single, LandQuery::Fixed(id)) = (scope, &query) {
-            return Break(target.commit(self.world, *id));
-        }
-        let manager = crate::astar::world_view::RegisteredManager::in_world(self.world);
-        Continue(PendingPlanet { target, query, manager })
-    }
-
-    /// Apply the prior result and walk over ineligible units in the same
-    /// borrow. Recorded region queries run outside it and can change the chain.
-    fn next_planet_target(&mut self, result: Option<(PlanetTarget, u16)>) -> Option<PlanetTarget> {
-        if let Some((target, planet)) = result {
-            target.commit(self.world, planet);
-            if self.key != Some(target.member) {
-                return None;
-            }
-        }
-        let units = self.world.units();
-        let next = |u: &crate::world::Unit| units.id_of_handle(super::us_fill::tile_link(units, u)?.next as u64);
-        let mut member = if result.is_some() { next(units.get(self.key?)?)? } else { units.chain_first? };
-        loop {
-            let u = units.get(member)?;
-            if let Some(target) = PlanetTarget::resolve(self.world, member, u) {
-                return Some(target);
-            }
-            member = next(u)?;
+            )
+        {
+            assign_planet(world, complex);
         }
     }
 }
@@ -546,21 +464,11 @@ pub mod game {
         }
     }
 
-    /// Commit to the original generation after the recorded region query.
     pub(crate) fn set_land_planet(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u16> {
-        use std::ops::ControlFlow::{Break, Continue};
         if unit == 0 {
             return None;
         }
-        let mut previous = None;
-        loop {
-            match crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-                step.planet_step(PlanetScope::Single, previous)
-            }) {
-                Break(result) => return result,
-                Continue(next) => previous = owner.inspect(|w| next.resolve_in(w).0),
-            }
-        }
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| assign_planet(step.world, step.key?))
     }
 }
 
@@ -570,9 +478,8 @@ mod tests {
     use crate::world::effects::EffectHandle;
     use std::collections::BTreeMap;
     #[test]
-    fn planet_scan_skips_other_units_resumes_at_live_successor_and_ignores_retired_targets() {
+    fn planet_scan_skips_ineligible_members_and_follows_the_tile_list() {
         use crate::ids::{ClassId, TileNodeHandle};
-        use crate::units::step::UnitStep;
         use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
         let mut world = crate::World::new();
         let class = ClassId::new(1);
@@ -591,38 +498,29 @@ mod tests {
         let (walk, _) = make(false);
         let (first, a) = make(true);
         let (second, b) = make(true);
-        assert!(UnitStep::new(&mut world, 0, false).next_planet_target(None).is_none());
+        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
+        world.units_mut().get_mut(walk).unwrap().complex.mPlanetID = 8;
+        update_land_continents(&mut world);
+        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
         world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
-        let job = LandSweep::default().next_in(&mut world).expect("eligible first unit");
-        assert_eq!((job.target.member_handle, job.target.complex), (a, first));
-        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
-        let job = job.resolve_in(&world).next_in(&mut world).unwrap();
+        update_land_continents(&mut world);
+        assert_eq!(world.units().get(walk).unwrap().complex.mPlanetID, 8);
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
-        assert_eq!(job.target.member_handle, b);
-        world.units_mut().remove(second);
-        let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 7;
-        assert!(job.resolve_in(&world).next_in(&mut world).is_none());
-        assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
+        assert_eq!(world.units().get(second).unwrap().complex.mPlanetID, 1);
     }
 
     #[test]
-    fn a_single_assignment_finishes_locally_and_rejects_a_reused_slot() {
-        use crate::units::step::UnitStep;
-        use std::ops::ControlFlow::Break;
+    fn a_single_assignment_rejects_a_reused_slot() {
         let mut world = crate::World::new();
-        let (old, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let result = UnitStep::new(&mut world, handle, false).planet_step(PlanetScope::Single, None);
-        assert!(matches!(result, Break(Some(1))));
+        let (old, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        assert_eq!(assign_planet(&mut world, old), Some(1));
         assert_eq!(world.units().get(old).unwrap().complex.mPlanetID, 1);
-        let job = PlanetTarget { member: old, complex: old, member_handle: handle };
         world.units_mut().remove(old);
-        let (new, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (new, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 9;
-        let result = UnitStep::new(&mut world, replacement, false).planet_step(PlanetScope::Single, Some((job, 4)));
-        assert!(matches!(result, Break(None)));
+        assert_eq!(assign_planet(&mut world, old), None);
         assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 9);
     }
 

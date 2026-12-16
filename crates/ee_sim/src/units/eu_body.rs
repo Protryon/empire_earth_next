@@ -487,23 +487,16 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 pub mod game {
     use super::*;
     use crate::units::cu_fwd_view::OwnedLiveUnit;
-    use crate::units::eu_more::UnitRecords;
+    use crate::units::eu_more::{Game, UnitRecords};
     use crate::world::game_hooks::GameWorld;
 
-    struct OwnedRecords<'a>(&'a dyn GameWorld);
-    impl UnitRecords for OwnedRecords<'_> {
-        fn records<R>(&mut self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.0.update(edit)
-        }
-    }
-
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
-        if let Some(origin) = OwnedRecords(owner).records(|world| begin_move(world, unit, to, update)) {
+        if let Some(origin) = Game::for_owner(owner).records(|world| begin_move(world, unit, to, update)) {
             finish_move(owner, unit, origin, to);
         }
     }
     pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
-        update_move(&mut OwnedRecords(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
+        update_move(&mut Game::for_owner(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         OwnedLiveUnit { owner, unit }.set_points(points)
