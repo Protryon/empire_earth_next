@@ -61,7 +61,7 @@ pub struct Trigger {
 pub struct AircraftDeparture {
     pub distance: f32,
     pub flight_time_ms: i64,
-    pub transfer_to_neutral: fn(u64) -> u64,
+    pub transfer_to_neutral: fn(&dyn crate::world::game_hooks::GameWorld, u64) -> u64,
 }
 
 /// A script action and its triggers. No external layout is required.
@@ -478,7 +478,7 @@ mod tests {
 
     impl ScriptSource for Files {
         fn departure(&self) -> AircraftDeparture {
-            AircraftDeparture { distance: 120., flight_time_ms: 800, transfer_to_neutral: |unit| unit + 17 }
+            AircraftDeparture { distance: 120., flight_time_ms: 800, transfer_to_neutral: |_, unit| unit + 17 }
         }
 
         fn read(&mut self, name: &[u8]) -> Option<Vec<u8>> {
@@ -594,7 +594,13 @@ mod tests {
         });
         assert_eq!(instruction.distance, 120.);
         assert_eq!(instruction.flight_time_ms, 800);
-        assert_eq!((instruction.transfer_to_neutral)(8), 25);
+        assert_eq!(
+            (instruction.transfer_to_neutral)(
+                &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+                8
+            ),
+            25
+        );
     }
 
     #[test]

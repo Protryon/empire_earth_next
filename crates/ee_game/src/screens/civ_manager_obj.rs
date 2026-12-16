@@ -51,8 +51,13 @@ pub(crate) fn read_database<C: Cpp + ?Sized>(
 }
 
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
-pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32) -> bool {
-    let plan = ee_sim::tech::civ::UpgradePlan::prepare(upgrade);
+pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(
+    c: &mut C,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    upgrade: u32,
+    player: i32,
+) -> bool {
+    let plan = ee_sim::tech::civ::UpgradePlan::prepare_in(owner, upgrade);
     let capture = super::civ_capture::apply_begin(c, upgrade, player, &plan);
     let result = plan.apply(&mut Host::new(c), player);
     if let (Some(a), Some(owner)) = (capture, &plan.capture) {

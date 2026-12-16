@@ -531,7 +531,7 @@ pub(crate) fn ga(
             {
                 let pl_idx = r.data.players[i[1] as usize] as usize;
                 let pl = rec::g_player(pl_idx);
-                sys::apply_player_civilization(pl);
+                sys::apply_player_civilization(owner.expect("editor civilization requires world owner"), pl);
             }
             0
         }

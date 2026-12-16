@@ -798,11 +798,6 @@ impl UpgradePlan {
         super::store::with_in(owner, |_, world| Self::in_world(world, upgrade))
     }
 
-    #[cfg(not(test))]
-    pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
-        Self::prepare_in(&crate::astar::world_view::RegisteredWorld, upgrade)
-    }
-
     #[cfg(test)]
     pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
         // Rules and database tables are immutable during play. Release both

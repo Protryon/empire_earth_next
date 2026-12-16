@@ -306,12 +306,9 @@ pub(crate) fn run_worker(
                 0
             } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::player_rest::TechTreeReload::run(
-                    owner,
-                    p[1] as u64,
-                    a[0] != 0,
-                    crate::civilization::refresh_purchased,
-                );
+                ee_sim::units::player_rest::TechTreeReload::run(owner, p[1] as u64, a[0] != 0, |player| {
+                    crate::civilization::refresh_purchased(owner, player)
+                });
                 0
             } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();

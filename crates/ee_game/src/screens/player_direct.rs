@@ -6,7 +6,7 @@
 use super::civ_file_calls::CivFileContext;
 use ee_sim::units::player_civ::EeGameCivFields;
 
-impl CivFileContext {
+impl CivFileContext<'_> {
     /// Each file operation resolves its player again. A context can outlive
     /// a player removed by an earlier upgrade callback.
     fn edit_civ<R: Default>(&self, edit: impl FnOnce(&mut EeGameCivFields) -> R) -> R {
@@ -50,7 +50,7 @@ pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
 }
 
 pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
-    crate::civilization::buy_for_player(ctx.player as u64, upgrade);
+    crate::civilization::buy_for_player(ctx.owner, ctx.player as u64, upgrade);
 }
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the

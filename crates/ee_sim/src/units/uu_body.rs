@@ -69,8 +69,8 @@ const FOUNDATION_2: i64 = 0x132;
 const FOUNDATION_3: i64 = 0x133;
 
 /// Operations requiring game-owned lobby rules or local input.
-pub enum UnitAction {
-    Grant { player: u64, upgrade: u32 },
+pub enum UnitAction<'a> {
+    Grant { owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64, upgrade: u32 },
     Replant { unit_id: u32 },
 }
 
@@ -1245,8 +1245,14 @@ pub mod game {
 
     /// A scenario conversion and all of its passenger conversions submit to
     /// the same command sink. The grant has to finish before the class copy.
-    pub fn convert(unit: u64, player_index: i64, conversion: bool, mut commands: impl FnMut(UnitAction)) -> u64 {
-        convert_unit(&mut Game::new(&mut commands), unit, player_index, conversion)
+    pub fn convert(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        player_index: i64,
+        conversion: bool,
+        mut commands: impl FnMut(UnitAction),
+    ) -> u64 {
+        convert_unit(&mut Game::for_owner(owner, &mut commands), unit, player_index, conversion)
     }
 
     fn resource(id: i32) -> Option<Vec<u8>> {
@@ -1396,7 +1402,11 @@ pub mod game {
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {
-            (self.commands)(UnitAction::Grant { player, upgrade });
+            (self.commands)(UnitAction::Grant {
+                owner: self.owner.expect("adaptation requires a conversion owner"),
+                player,
+                upgrade,
+            });
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
@@ -1936,7 +1946,7 @@ pub mod game {
         replace(&mut Game::new(&mut commands), request, true)
     }
 
-    pub(crate) fn replace_for_owner(
+    pub fn replace_for_owner(
         owner: &dyn crate::world::game_hooks::GameWorld,
         request: Replacement,
         mut commands: impl FnMut(UnitAction),

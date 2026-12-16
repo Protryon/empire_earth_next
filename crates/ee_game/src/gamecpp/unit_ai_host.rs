@@ -59,7 +59,9 @@ impl ScriptSource for UnitScript {
         ee_sim::units::script::AircraftDeparture {
             distance: 1000.0,
             flight_time_ms: 1_000_000,
-            transfer_to_neutral: |unit| ee_sim::units::uu_body::game::convert(unit, 0, false, apply_unit_action),
+            transfer_to_neutral: |owner, unit| {
+                ee_sim::units::uu_body::game::convert(owner, unit, 0, false, apply_unit_action)
+            },
         }
     }
 
@@ -178,13 +180,13 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
     use ee_sim::units::player_objects::with_player_civ_mut;
     use ee_sim::units::uu_body::UnitAction;
     match action {
-        UnitAction::Grant { player, upgrade } => {
+        UnitAction::Grant { owner, player, upgrade } => {
             let (_, cost) = crate::civilization::price(player, upgrade);
             with_player_civ_mut(player, |_, civ| {
                 civ.mMaxPoints = civ.mMaxPoints.wrapping_add(cost);
                 civ.mAvailablePoints = civ.mMaxPoints;
             });
-            crate::civilization::buy_for_player(player, upgrade);
+            crate::civilization::buy_for_player(owner, player, upgrade);
         }
         UnitAction::Replant { unit_id } => replant(unit_id),
     }

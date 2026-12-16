@@ -15,6 +15,11 @@ use crate::screens::editor_seplx::CivHost;
 impl CivHost for Host {
     fn step(&mut self, op: u32, player: i32) -> i32 {
         use crate::screens::{editor_more_direct, editor_sefmx_direct, editor_seunx_direct};
+        if op == crate::screens::editor_seplx::EE_SCREENS_SEPX_PLAYER_APPLY_CIV {
+            let pl = crate::gamecpp::records::g_player(player as usize);
+            crate::screens::civ_whole_ffi::apply_player_civilization(self.0, pl);
+            return 0;
+        }
         let mut i = [player, 0, 0, 0];
         editor_sefmx_direct::sepx(op, [0; 3])
             .or_else(|| editor_seunx_direct::sepx(op, &mut i))
@@ -128,6 +133,17 @@ impl SeplHost for Host {
             EE_SCREENS_SEPL_OP_PLAYER_GET, EE_SCREENS_SEPL_OP_PLAYER_SET, EE_SCREENS_SEPL_PV_AI,
             EE_SCREENS_SEPL_PV_CITIZENS,
         };
+        if op == super::editor_players::EE_SCREENS_SEPL_OP_WORLD_SET
+            && i[0] == super::editor_players::EE_SCREENS_SEPL_WORLD_POPULATION
+        {
+            crate::gamecpp::world::ee_gamecpp_world_set_count(
+                self.0,
+                crate::gamecpp::records::g_world() as *mut core::ffi::c_void,
+                true,
+                i[1] as u32,
+            );
+            return 0;
+        }
         // Only the Players tab writes these values. Finish the owner's read before
         // activating a computer player, then read back via the usual editor path.
         let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET

@@ -1259,7 +1259,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
             move || start.elapsed().as_micros() as i64
         }) {
             if let Some((player, path)) = turn.civilization_file() {
-                crate::screens::civ_whole_ffi::apply_civilization_file(path, player as usize);
+                crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
             }
             turn.finish();
         }

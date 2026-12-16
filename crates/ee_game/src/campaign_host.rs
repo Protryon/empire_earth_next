@@ -105,10 +105,10 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             let bytes = value.to_bytes();
             crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true) as i64
         }
-        O::ApplyCivilization(value) => {
+        O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::screens::civ_whole_ffi::apply_civilization_file(text, pl) as i64
+            crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
         }
         O::DataPathFindFile(name, out) => {
             *out = 0;

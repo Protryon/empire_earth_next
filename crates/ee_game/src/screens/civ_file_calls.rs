@@ -8,7 +8,8 @@ use crate::screens::game_cpp::Cpp;
 
 /// One application of a civilization file. The load owns the name and upgrades,
 /// and lends them to each synchronous host call.
-pub(crate) struct CivFileContext {
+pub(crate) struct CivFileContext<'session> {
+    pub owner: &'session dyn ee_sim::world::game_hooks::GameWorld,
     pub files: ee_sim::tech::capture_rec::CivilizationFiles,
     pub player: usize,
     pub name: WStr,
@@ -16,26 +17,33 @@ pub(crate) struct CivFileContext {
     pub file: Vec<u8>,
 }
 
-impl CivFileContext {
-    pub(crate) fn new(player: usize, file: &[u8], files: ee_sim::tech::capture_rec::CivilizationFiles) -> Self {
-        Self { files, player, name: WStr::new(), upgrades: Vec::new(), file: file.to_vec() }
+impl<'session> CivFileContext<'session> {
+    pub(crate) fn new(owner: &'session dyn ee_sim::world::game_hooks::GameWorld, player: usize, file: &[u8]) -> Self {
+        Self {
+            owner,
+            files: owner.inspect(ee_sim::tech::capture_rec::CivilizationFiles::from_world),
+            player,
+            name: WStr::new(),
+            upgrades: Vec::new(),
+            file: file.to_vec(),
+        }
     }
 }
 
-impl core::fmt::Debug for CivFileContext {
+impl core::fmt::Debug for CivFileContext<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "CivFile(player={})", self.player)
     }
 }
 
-impl crate::screens::game_cpp::ShimArg for &mut CivFileContext {}
+impl crate::screens::game_cpp::ShimArg for &mut CivFileContext<'_> {}
 
-pub(crate) struct Application<'a, C: Cpp + ?Sized> {
+pub(crate) struct Application<'a, 'session, C: Cpp + ?Sized> {
     pub c: &'a mut C,
-    pub ctx: &'a mut CivFileContext,
+    pub ctx: &'a mut CivFileContext<'session>,
 }
 
-impl<C: Cpp + ?Sized> CivFileHost for Application<'_, C> {
+impl<C: Cpp + ?Sized> CivFileHost for Application<'_, '_, C> {
     fn load(&mut self, user: bool) -> i32 {
         self.c.civf_load(self.ctx, user) as i32
     }
@@ -73,11 +81,8 @@ mod tests {
 
     #[test]
     fn state_owns_the_loaded_name_and_upgrades_after_the_context_drops() {
-        let mut ctx = CivFileContext::new(
-            7,
-            b"Rome.civ",
-            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
-        );
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut ctx = CivFileContext::new(&owner, 7, b"Rome.civ");
         assert_eq!(ctx.file, b"Rome.civ");
         crate::gamecpp::wstr::assign(ctx.name.0, b"Rome");
         ctx.upgrades = vec![0x20003, 0x30001];
@@ -90,11 +95,8 @@ mod tests {
     #[test]
     fn a_free_buy_raises_the_maximum_by_the_cost() {
         let mut fake = Fake::default();
-        let mut ctx = CivFileContext::new(
-            7,
-            b"Rome.civ",
-            ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new()),
-        );
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut ctx = CivFileContext::new(&owner, 7, b"Rome.civ");
         fake.answer("civf_civ_cost", &[30]).answer("civf_civ_max_points", &[100]);
         Application { c: &mut fake, ctx: &mut ctx }.buy_free(0x20003);
         assert_eq!(
@@ -107,14 +109,13 @@ mod tests {
     #[test]
     fn the_load_and_the_reset_are_the_contexts() {
         let mut fake = Fake::default();
-        let world = ee_sim::World::new();
-        let mut ctx =
-            CivFileContext::new(7, b"Rome.civ", ee_sim::tech::capture_rec::CivilizationFiles::from_world(&world));
+        let owner = crate::sim_world::WorldCell::isolated();
+        let mut ctx = CivFileContext::new(&owner, 7, b"Rome.civ");
         fake.answer("civf_load", &[3]);
         let mut app = Application { c: &mut fake, ctx: &mut ctx };
         assert_eq!(app.load(true), 3);
         app.reset();
-        assert!(std::ptr::eq(ctx.files.recording(), world.shared.recording.as_ref()));
+        assert!(std::ptr::eq(ctx.files.recording(), owner.shared().recording.as_ref()));
         assert_eq!(
             fake.calls(),
             "civf_load(CivFile(player=7), true)\ncivf_civ_clear(CivFile(player=7))\ncivf_civ_points_to_max(CivFile(player=7))\ncivf_civ_set_points_and_max(CivFile(player=7), 0)\n\
