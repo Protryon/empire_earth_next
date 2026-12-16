@@ -153,7 +153,7 @@ fn player_index(w: &WorldView, player: u64) -> i32 {
     result
 }
 
-fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
+pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
     let complex = u.complex_unit_in(world);
     let class = u.class_in(world);
@@ -205,6 +205,11 @@ pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeSt
     Some(ChangeState {
         complex: c.is_some(),
         complex_handle: c.map_or(0, |unit| unit.handle()),
+        animation: c.map_or_else(Animation::default, |unit| Animation {
+            complex: unit.handle(),
+            animation: i64::from(unit.complex_fields().mAnimation),
+            frame: unit.model_frame_in(world) as i64,
+        }),
         owner: crate::units::rec::player_handle_in(world, u.player_id()),
         population: c.map_or(0, |unit| unit.complex_fields().mGarrisonPopulation as i64),
         hp: u.hit_points() as i32,
@@ -683,12 +688,11 @@ impl<'w> ScenarioContext<'w> {
         })
     }
 
-    #[cfg(not(test))]
-    pub(super) fn edit_complex(self, source: impl Into<ScenarioUnit>, edit: super::unit_effects::ComplexEdit) {
+    pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
         self.owner().update(|world| {
             let part = source.into().handle(world);
-            edit.apply(world, part);
-        });
+            edit.apply(world, part)
+        })
     }
 
     #[cfg(not(test))]

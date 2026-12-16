@@ -1,6 +1,7 @@
 //! Scenario effects that act on a unit by its runtime ID.
 
 use super::effect_types::AttributeChange;
+use super::unit_change::UnitMutation;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
 pub enum Stance {
@@ -15,8 +16,9 @@ pub(super) enum ComplexEdit {
     Stance(Stance),
 }
 
-impl ComplexEdit {
-    pub(super) fn apply(self, world: &mut crate::World, part: u64) {
+impl UnitMutation for ComplexEdit {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, part: u64) {
         let Some(unit) = world.units().get_by_handle(part) else { return };
         if matches!(self, Self::Stance(_)) && unit.unit.mHitPoints <= 0 {
             return;
@@ -54,7 +56,7 @@ pub trait UnitEffects {
     fn set_disabled(&mut self, id: u32, value: bool);
     fn set_commandable(&mut self, id: u32, value: bool);
     fn apply_unit_goal(&mut self, id: u32);
-    fn kill_unit(&mut self, id: u32, kill: bool);
+    fn kill_living_unit(&mut self, id: u32, kill: bool);
     fn convert_unit(&mut self, id: u32, player: i32);
     fn needs_turn(&mut self, id: u32, yaw: f32) -> bool;
     fn turn_now(&mut self, id: u32, yaw: f32);
@@ -93,8 +95,10 @@ impl<T: super::host::Host> UnitEffects for T {
     fn apply_unit_goal(&mut self, id: u32) {
         self.record(Trace::UnitSetGoal, &[i64::from(id)]);
     }
-    fn kill_unit(&mut self, id: u32, kill: bool) {
-        self.record(Trace::Kill, &[i64::from(id), i64::from(kill)]);
+    fn kill_living_unit(&mut self, id: u32, kill: bool) {
+        if self.effect_unit(id).is_some_and(|u| u.hit_points > 0) {
+            self.record(Trace::Kill, &[i64::from(id), i64::from(kill)]);
+        }
     }
     fn convert_unit(&mut self, id: u32, player: i32) {
         self.record(Trace::Convert, &[i64::from(id), i64::from(player)]);
@@ -263,13 +267,13 @@ mod live {
                 .deliver(self.scene.owner());
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
-            self.scene.edit_complex(PlayerBucket(id), ComplexEdit::Deletable(value));
+            self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Deletable(value));
         }
         fn set_disabled(&mut self, id: u32, value: bool) {
             cu_misc::set_disabled(&mut Game::for_owner(self.scene.owner()), self.scene.complex_unit(id), value, 0);
         }
         fn set_commandable(&mut self, id: u32, value: bool) {
-            self.scene.edit_complex(PlayerBucket(id), ComplexEdit::Commandable(value));
+            self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Commandable(value));
         }
         fn apply_unit_goal(&mut self, id: u32) {
             crate::units::goals::unit_set_goal_in(
@@ -282,8 +286,14 @@ mod live {
                 false,
             );
         }
-        fn kill_unit(&mut self, id: u32, kill: bool) {
-            super::kill_and_remove(self.scene.owner(), self.scene.saved_unit(id as i32, |_, unit| unit), |unit| {
+        fn kill_living_unit(&mut self, id: u32, kill: bool) {
+            let Some(handle) = self.scene.saved_unit(id as i32, |world, handle| {
+                let unit = world.units().get_by_handle(handle)?;
+                (unit.unit.mHitPoints > 0).then_some(handle)
+            }) else {
+                return;
+            };
+            super::kill_and_remove(self.scene, handle, |unit| {
                 crate::units::unit_calls::game::kill_for(self.scene.owner(), unit, kill, false, false)
             });
         }
@@ -372,7 +382,7 @@ mod live {
             if self.scene.view.is_none() || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none()) {
                 return;
             }
-            self.scene.edit_complex(PlayerBucket(id), ComplexEdit::Stance(stance));
+            self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Stance(stance));
         }
         fn patrol_town(&mut self, id: u32) {
             let town = crate::units::cu_world::find_nearest_town(
@@ -423,17 +433,23 @@ mod live {
     }
 }
 
-/// The kill callback can unlink the unit. Inspect the same handle afterwards,
-/// even when resolving its runtime ID again would now return a different unit.
-fn kill_and_remove(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, kill: impl FnOnce(u64)) {
-    use crate::units::player_units::{queue_kill_in, Roster};
-    kill(unit);
-    owner.update(|world| {
+struct RemoveOffMap;
+impl UnitMutation for RemoveOffMap {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, unit: u64) {
+        use crate::units::player_units::{queue_kill_in, Roster};
         let Some(held) = world.units().get_by_handle(unit) else { return };
         if held.rts.mTileNode.is_none() {
             queue_kill_in(world, Roster::OwnerOf(unit), unit, false);
         }
-    });
+    }
+}
+
+/// The kill callback can unlink the unit. Inspect the same handle afterwards,
+/// even when resolving its runtime ID again would now return a different unit.
+fn kill_and_remove(scene: super::world_views::ScenarioContext<'_>, unit: u64, kill: impl FnOnce(u64)) {
+    kill(unit);
+    scene.edit_unit(unit, RemoveOffMap);
 }
 
 fn needs_turn(transform: Option<ee_base::math::types::GeTransformation>, yaw: f32) -> bool {
@@ -456,22 +472,12 @@ fn facing_compares_the_heading_within_one_degree() {
 
 #[test]
 fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
-    use super::world_views::{write_world, ScenarioContext};
-    use std::panic::Location;
-    struct Fixture;
-    impl crate::world::game_hooks::GameWorld for Fixture {
-        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
-            unreachable!()
-        }
-        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            write_world(f);
-        }
-    }
-    let scene = ScenarioContext { owner: Some(&Fixture), ..Default::default() };
+    let arena = super::world_views::TestOwner::new();
+    let scene = arena.scene();
 
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     let slot = crate::ids::PlayerId::new(2).unwrap();
-    let (id, held) = write_world(|world| {
+    let (id, held) = arena.update(|world| {
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
         world.set_player(slot, owner);
@@ -480,21 +486,21 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
         world.units_mut().insert(unit, false)
     });
-    kill_and_remove(scene.owner(), held, |_| {});
-    kill_and_remove(scene.owner(), held, |current| {
+    kill_and_remove(scene, held, |_| {});
+    kill_and_remove(scene, held, |current| {
         assert_eq!(current, held);
-        write_world(|world| {
+        arena.update(|world| {
             let unit = world.units_mut().get_mut(id).unwrap();
             assert!(!unit.rts.mIsQueuedForDelete);
             unit.rts.mTileNode = None;
         });
     });
-    kill_and_remove(scene.owner(), held, |_| {
-        write_world(|world| {
+    kill_and_remove(scene, held, |_| {
+        arena.update(|world| {
             world.units_mut().remove(id).unwrap();
         });
     });
-    write_world(|world| {
+    arena.update(|world| {
         assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
         world.take_player(slot);
     });

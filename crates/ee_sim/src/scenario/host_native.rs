@@ -105,7 +105,7 @@ impl<'w> LiveChange<'w> {
 }
 impl ChangeHost for LiveChange<'_> {
     fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp> {
-        self.scene.owner().update(|world| phase.advance(world, self.unit))
+        self.scene.edit_unit(self.unit, phase)
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
@@ -159,18 +159,12 @@ impl ChangeHost for LiveChange<'_> {
     fn action_changed(&mut self, notification: crate::units::uck_kinds::ActionChange) {
         notification.deliver(self.scene.owner());
     }
-    fn pause(&mut self, paused: bool) {
-        let (c, anim, frame) = self.scene.records(|records| {
-            records
-                .complex(self.unit)
-                .map(|(handle, unit)| (handle, unit.complex.mAnimation as i64, unit.physical_model.frame as i64))
-                .unwrap_or_default()
-        });
+    fn pause(&mut self, animation: Animation, paused: bool) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            c,
-            anim,
-            frame,
+            animation.complex,
+            animation.animation,
+            animation.frame,
             paused,
         );
     }

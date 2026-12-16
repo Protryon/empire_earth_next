@@ -9,8 +9,8 @@ use ee_base::math::um::um_arctan2;
 pub trait PlacementEffects {
     fn create_effect_units(&mut self);
     fn set_area_location(&mut self, point: (f32, f32));
-    fn take_off_map(&mut self, unit: u32);
-    fn place_in_area(&mut self, unit: u32);
+    /// Return true when the unit should join its player's movement group.
+    fn assign_area(&mut self, unit: u32, unset: bool) -> bool;
 }
 
 #[cfg(test)]
@@ -23,11 +23,15 @@ impl<T: crate::scenario::host::Host> PlacementEffects for T {
     fn set_area_location(&mut self, (x, y): (f32, f32)) {
         self.record(Trace::AreaLocation, &[i64::from(x.to_bits()), i64::from(y.to_bits())]);
     }
-    fn take_off_map(&mut self, unit: u32) {
-        self.record(Trace::AreaTakeOffMap, &[i64::from(unit)]);
-    }
-    fn place_in_area(&mut self, unit: u32) {
-        self.record(Trace::AreaPlace, &[i64::from(unit)]);
+    fn assign_area(&mut self, unit: u32, unset: bool) -> bool {
+        if unset {
+            self.record(Trace::AreaTakeOffMap, &[i64::from(unit)]);
+        } else if super::task::on_map_or_carried(&self.effect_unit(unit).unwrap_or_default()) {
+            return true;
+        } else {
+            self.record(Trace::AreaPlace, &[i64::from(unit)]);
+        }
+        false
     }
 }
 
@@ -415,6 +419,8 @@ impl Departure {
 }
 
 enum PlacementPhase {
+    Depart(Departure),
+    Assign(Option<crate::ids::ScenarioElementId>),
     Begin(crate::ids::ScenarioElementId),
     Found(AreaPlacement),
     Moved(AreaPlacement),
@@ -423,7 +429,9 @@ enum PlacementPhase {
 }
 
 enum PlacementAction {
-    Find(AreaPlacement, u32),
+    JoinGroup,
+    Depart(DepartureAction),
+    Find(AreaPlacement, u32, Box<super::placement::Search>),
     Move(AreaPlacement, Destination),
     Start(AreaPlacement, u64, i64),
     Notify(AreaPlacement, crate::units::uck_kinds::ActionChange),
@@ -522,10 +530,24 @@ impl PlacementPhase {
         state: &mut EeScenarioRunState,
     ) -> Option<PlacementAction> {
         let area = match self {
+            Self::Depart(stage) => return stage.advance(world, handle, state).map(PlacementAction::Depart),
+            Self::Assign(effect) => {
+                // Preparation may unlink the unit. Keep the same default
+                // position as an ordinary failed effect-unit lookup.
+                let current = crate::world::WorldView::from_world(world)
+                    .and_then(|view| super::world_views::effect_unit_in(world, &view, handle))
+                    .unwrap_or_default();
+                if super::task::on_map_or_carried(&current) {
+                    return Some(PlacementAction::JoinGroup);
+                }
+                return Self::Begin(effect?).advance(world, manager, handle, state);
+            }
             Self::Begin(effect) => {
                 let area = prepare_area(world, manager, effect, handle)?;
                 if let Some(kind) = area.search_kind {
-                    return Some(PlacementAction::Find(area, kind));
+                    let lists = super::store::ScenarioLists::new(world.scenario(), manager);
+                    let search = super::placement::Search::read(&lists, area.object);
+                    return Some(PlacementAction::Find(area, kind, Box::new(search)));
                 }
                 area
             }
@@ -600,46 +622,43 @@ mod live {
         fn set_area_location(&mut self, (x, y): (f32, f32)) {
             self.ctx.run_state_mut().expect("effect run").mPlace = Ge2DPoint { x, y };
         }
-        fn take_off_map(&mut self, id: u32) {
-            let state = self.ctx.run_state_mut().expect("effect run");
-            let owner = self.scene.owner();
-            let mut stage = Departure::Begin;
-            while let Some(action) = owner.update(|world| {
-                let handle = units::uu_cases::world_unit_in(world, id);
-                stage.advance(world, handle, state)
-            }) {
-                let Some(next) = action.resume(
-                    |airport| units::atc::ee_units_atc_remove_airport(owner, airport.control, airport.unit),
-                    |unit| units::cu_misc::take_off_map(&mut units::cu_body::game::Game::for_owner(owner), unit),
-                ) else {
-                    break;
-                };
-                stage = next;
-            }
-        }
-        fn place_in_area(&mut self, id: u32) {
+        fn assign_area(&mut self, id: u32, unset: bool) -> bool {
             let run = self.ctx.run_mut().expect("effect run");
             let scene = self.scene;
-            let Some(effect) = entry::opt_elem_id(run.ctx.effect) else { return };
+            let owner = scene.owner();
             let state = &mut run.state;
-            let mut phase = PlacementPhase::Begin(effect);
-            while let Some(action) = scene.owner().update(|world| {
+            let mut phase = if unset {
+                PlacementPhase::Depart(Departure::Begin)
+            } else {
+                PlacementPhase::Assign(entry::opt_elem_id(run.ctx.effect))
+            };
+            while let Some(action) = owner.update(|world| {
                 let handle = if matches!(phase, PlacementPhase::Restore(_)) {
                     0
                 } else {
                     units::uu_cases::world_unit_in(world, id)
                 };
                 let manager = match phase {
-                    PlacementPhase::Begin(_) | PlacementPhase::Found(_) => scene.manager(),
+                    PlacementPhase::Assign(_) | PlacementPhase::Found(_) => scene.manager(),
                     _ => None,
                 };
                 phase.advance(world, manager, handle, state)
             }) {
                 phase = match action {
-                    PlacementAction::Find(area, kind) => {
-                        let search = scene
-                            .records(|records| crate::scenario::placement::Search::read(&records.lists(), area.object));
-                        if entry::find_placement::<G>(scene, search, kind, &mut state.mPlace) {
+                    PlacementAction::JoinGroup => return true,
+                    PlacementAction::Depart(action) => {
+                        let Some(next) = action.resume(
+                            |airport| units::atc::ee_units_atc_remove_airport(owner, airport.control, airport.unit),
+                            |unit| {
+                                units::cu_misc::take_off_map(&mut units::cu_body::game::Game::for_owner(owner), unit)
+                            },
+                        ) else {
+                            break;
+                        };
+                        PlacementPhase::Depart(next)
+                    }
+                    PlacementAction::Find(area, kind, search) => {
+                        if entry::find_placement::<G>(scene, *search, kind, &mut state.mPlace) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -678,6 +697,7 @@ mod live {
                     }
                 }
             }
+            false
         }
     }
 
@@ -886,10 +906,13 @@ mod tests {
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
             owner.update(|world| phase.advance(world, Some(manager), handle, state))
         };
-        let Some(PlacementAction::Find(area, kind)) = step(PlacementPhase::Begin(effect), &mut state) else {
+        assert!(matches!(step(PlacementPhase::Assign(None), &mut state), Some(PlacementAction::JoinGroup)));
+        let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
         assert_eq!(kind, 17);
+        assert_eq!(search.object, object);
+        assert_eq!(search.fields.mArea, 0);
         state.mPlace = Ge2DPoint { x: 3., y: 3. };
         owner.update(|world| {
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
