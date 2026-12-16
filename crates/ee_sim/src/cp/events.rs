@@ -104,8 +104,8 @@ pub trait PlayerHost: PlaceHost {
     /// The ignore flag, rival wonders and seats are read together. An empty roster still participates.
     fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy;
     fn player_population(&mut self, player: u64) -> i32;
-    /// the id of `GetPathAreaAt(tile)` (0: none); `GetContinentAt(unit)`
-    fn path_area_id(&mut self, t: Tile) -> u16;
+    /// The most frequent nonzero path area among all tiles.
+    fn path_region(&mut self, tiles: &[Tile]) -> u16;
     fn unit_continent_at(&mut self, unit: u64) -> u64;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
@@ -175,9 +175,12 @@ pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
 pub fn object_region<H: PlayerHost + ?Sized>(h: &mut H, unit: u64) -> u16 {
     let t = h.unit(unit).tile;
     let tiles = h.square_ring_tiles(t, 1);
+    h.path_region(&tiles)
+}
+
+pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    for t in tiles {
-        let id = h.path_area_id(t);
+    for id in ids {
         if id != 0 {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -219,7 +222,7 @@ fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool)
                 out.push(u);
                 continue;
             }
-            let id = h.path_area_id(town);
+            let id = h.path_region(&[town]);
             let near = id == object_region(h, u) || {
                 let from = h.continent_at(town);
                 let to = h.unit_continent_at(u);

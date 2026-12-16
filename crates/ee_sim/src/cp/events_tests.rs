@@ -31,12 +31,8 @@ impl PlayerHost for Fake {
     fn player_population(&mut self, player: u64) -> i32 {
         self.players[(player - 0x500) as usize].1
     }
-    fn path_area_id(&mut self, t: Tile) -> u16 {
-        if t[0] < 10 {
-            1
-        } else {
-            2
-        }
+    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
+        dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
         self.unit_continent(unit) as u64
@@ -78,6 +74,13 @@ impl PlayerHost for Fake {
     fn kill(&mut self, unit: u64) {
         self.units[unit as usize - 1].hit_points = 0;
     }
+}
+
+#[test]
+fn path_region_ignores_holes_and_prefers_the_lowest_id_on_ties() {
+    assert_eq!(dominant_region([0, 0, 0]), 0);
+    assert_eq!(dominant_region([9, 0, 9, 7, 8, 0, 7, 0]), 7);
+    assert_eq!(dominant_region([9, 9, 7]), 9);
 }
 
 #[test]

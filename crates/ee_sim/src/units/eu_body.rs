@@ -320,7 +320,7 @@ fn find_area_tile(
 
 /// The complex-unit overload uses the carrier's tile and footprint for
 /// the initial check, but searches around the passenger's original tile.
-pub(super) fn area_tile_in(
+pub(crate) fn area_tile_in(
     world: &crate::World,
     cm: &crate::astar::cm::EeAStarCmRecord,
     unit: u64,

@@ -105,7 +105,7 @@ impl EeCpPlaceCtx {
     }
 }
 
-use super::{place_world as pw, Owner};
+use super::{place_world as pw, player_world as players, Owner};
 use crate::astar::{cm_queries::CmArea, continent_grid::EePoint, world_view::RegisteredManager};
 
 struct Game<'a> {
@@ -188,10 +188,10 @@ impl PlaceHost for Game<'_> {
         ) as i32
     }
     fn range(&mut self, class: i32) -> f32 {
-        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mRange)
+        self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| u.fields.mRange).unwrap_or_default()
     }
-    fn tech_kind(&mut self, id: i32) -> Option<i32> {
-        super::player_world::tech_kind(self.owner, self.ctx.player, id)
+    fn wonders(&mut self) -> Vec<u64> {
+        self.select(Owner::Player(self.ctx.player), players::wonders).unwrap_or_default()
     }
     fn has_pathfinding(&mut self) -> bool {
         crate::units::player_civ::has_power(
@@ -210,19 +210,18 @@ impl PlaceHost for Game<'_> {
         self.select(Owner::Player(self.ctx.player), pw::owned_placements_in).unwrap_or_default()
     }
     fn own_units(&mut self) -> Vec<u64> {
-        Owner::Player(self.ctx.player).units(self.owner).unwrap_or_default()
+        self.select(Owner::Player(self.ctx.player), players::units).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
         crate::units::uu_ffi::player_units_of_type_in(self.owner, unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
-        Owner::Slot(0).units(self.owner)
+        self.select(Owner::Slot(0), players::units)
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
         self.select((pw::SiteClass(class), Owner::Slot(0)), |world, (dock, gaia)| {
-            let nature =
-                crate::world::PlayerView::from_player(gaia).units_in(world).map(|unit| unit.handle()).collect();
+            let nature = players::units(world, gaia);
             let docks = Owner::Player(self.ctx.player)
                 .select_in(world)
                 .map(|owner| existing_docks(class, pw::owned_placements_in(world, owner)))
@@ -357,10 +356,11 @@ impl PlaceHost for Game<'_> {
         }
         self.select(pw::Grid, |world, _| crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64).unwrap_or(0)
     }
-    fn world_unit(&mut self, id: u32) -> u64 {
-        self.owner
-            .inspect(|world| crate::units::player_units::UnitQuery::WorldId(id).resolve(world))
-            .unwrap_or_default()
+    fn restored_member(&mut self, id: u32) -> u64 {
+        self.select(Owner::Slot(0), |world, _| crate::units::uu_cases::world_unit_in(world, id)).unwrap_or(0)
+    }
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        self.select(pw::Grid, |_, grid| grid.adjacent_footprints(ids)).unwrap_or_default()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -394,8 +394,13 @@ impl PlaceHost for Game<'_> {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
-    fn class_technology(&mut self, class: i32) -> i32 {
-        self.select(pw::SiteClass(class), |_, c| c.fields.mTechnology).unwrap_or_default()
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
+        self.select(pw::SiteClass(class), |world, class| {
+            let kind = world
+                .player_by_handle(self.ctx.player)
+                .and_then(|p| players::tech_kind(world, p, class.fields.mTechnology));
+            (class.fields.mTileSize, kind)
+        })
     }
     fn map_flags(&mut self) -> Option<u32> {
         self.select(pw::Grid, |_, grid| grid.map.map(|m| m.fields.mMapCharacteristics)).flatten()
@@ -507,12 +512,15 @@ impl PlaceHost for Game<'_> {
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(self.owner, unit, records)?;
-        Some(records.radius_for(self.owner, effect.raw()))
+        self.read_unit(unit, |world, unit| {
+            let effect = pw::morale_effect(unit, records)?;
+            Some(records.radius_in(world, effect))
+        })
+        .flatten()
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
         let records = &self.ctx.session.shared.areas;
-        let effect = pw::morale_effect(self.owner, unit, records)?;
+        let effect = self.read_unit(unit, |_, u| pw::morale_effect(u, records)).flatten()?;
         records.mark_dirty(effect.raw());
         records.recount_in(self.owner, effect);
         Some((
@@ -522,7 +530,10 @@ impl PlaceHost for Game<'_> {
         ))
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
-        Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
+        self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| {
+            u.fields.mAreaEffectTemplates.map(|id| id as u32)
+        })
+        .unwrap_or_default()
     }
     fn template_radius(&mut self, template: u32) -> f32 {
         self.ctx.session.shared.areas.template_radius(template)
@@ -614,14 +625,8 @@ impl PlayerHost for Game<'_> {
     fn player_population(&mut self, player: u64) -> i32 {
         super::player_world::total_population(self.owner, player, true, true) as i32
     }
-    fn path_area_id(&mut self, t: Tile) -> u16 {
-        self.owner
-            .inspect(|w| {
-                let r = RegisteredManager::in_world(w).record()?;
-                let area = r.area_at_in(w, CmArea::PathArea, EePoint { x: t[0], y: t[1] });
-                crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)
-            })
-            .unwrap_or(0)
+    fn path_region(&mut self, tiles: &[Tile]) -> u16 {
+        self.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
         self.manager(|w, r| {
