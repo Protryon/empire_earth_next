@@ -28,7 +28,7 @@ pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld)
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
-    owner.update(|w| w.enable_sight(enabled));
+    super::eu_more::Game::for_owner(owner).enable_sight(enabled);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -468,7 +468,7 @@ mod game {
             );
         }
         fn ensure_paid(&mut self, unit: u64) {
-            self.0.update(|w| UnitStep::for_tick(w, unit).ensure_paid());
+            UnitStep::for_owner(self.0, unit, |step| step.ensure_paid());
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
             let model = host_fwd::unit_model_state(self.0, unit);

@@ -35,11 +35,13 @@ pub(crate) const TAG_CBTL: u32 = u32::from_le_bytes(*b"CBTL");
 
 pub trait LfHost {
     type Model;
-    fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
-    fn model(&mut self, unit: u64) -> Self::Model;
+    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
+    /// Capture the model reference from the same world as the pose.
+    /// Graphics and model queries run after the world borrow ends.
+    fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model;
     fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart;
     fn box_top(&mut self, model: &Self::Model, animation: usize, frame: u32) -> [f32; 3];
-    fn sound_frame(&mut self, unit: u64) -> u32;
+    fn sound_frame(&mut self, model: &Self::Model) -> u32;
     fn tag_chain(&mut self, model: &Self::Model, tag: Tag, frame: u32) -> crate::units::uc_create::TagChain;
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
         CombatCapture::new(&w.shared.recording)
@@ -91,25 +93,27 @@ pub fn tile_line_recorded(
 /// (the tag point, the model chain's transforms, the turret's yaw, the box); the arithmetic is ee_combat's
 /// `weapon_height`; CBWP records it.
 fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: u64, bare: bool) -> f32 {
-    let (complex, matrix) = h.records(|w| {
-        let complex = unit_in(w, unit).and_then(|u| w.units().get(u.unit.mComplexUnit?));
-        (complex.map_or(0, crate::world::Unit::as_handle), location(complex))
+    let (matrix, weapon) = h.read_line(|w| {
+        let source = unit_in(w, unit);
+        let complex = source.and_then(|u| w.units().get(u.unit.mComplexUnit?));
+        let weapon = (!bare).then(|| {
+            let model = h.model(w, source);
+            let (handle, slot, frame, index, scale) = complex.map_or((0, 0, 0, 0, 1.), |u| {
+                (
+                    u.as_handle(),
+                    u.complex.mAnimation as usize,
+                    u.physical_model.frame,
+                    u.complex.mWeaponTagPoint as usize,
+                    u.physical_model.scale,
+                )
+            });
+            (model, handle, slot, frame, index, scale)
+        });
+        (location(complex), weapon)
     });
     let mut i = EeCombatWeaponIn { location: matrix, ..Default::default() };
     let mut chain = Vec::new();
-    if bare {
-        i.kind = EE_COMBAT_WEAPON_KIND_BARE;
-    } else {
-        let model = h.model(unit);
-        let (slot, frame, index, scale) = h.records(|w| {
-            let Some(u) = unit_in(w, complex) else { return (0, 0, 0, 1.) };
-            (
-                u.complex.mAnimation as usize,
-                u.physical_model.frame,
-                u.complex.mWeaponTagPoint as usize,
-                u.physical_model.scale,
-            )
-        });
+    if let Some((model, complex, slot, frame, index, scale)) = weapon {
         let part = h.part(&model, slot);
         i.list_present = i32::from(part.tag_count.is_some());
         i.scale = scale;
@@ -118,7 +122,7 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: 
             i.kind = EE_COMBAT_WEAPON_KIND_TURRET;
             if let Some(turret) = part.turret_for(index) {
                 i.turret = 1;
-                i.yaw = h.records(|w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]));
+                i.yaw = h.read_line(|w| unit_in(w, complex).map_or(0., |u| u.complex.mTurretAngles[turret as usize]));
             }
         } else if part.tag_count.is_some() && tag.is_some() {
             i.kind = EE_COMBAT_WEAPON_KIND_POINT;
@@ -132,6 +136,8 @@ fn start_height<H: LfHost + ?Sized>(h: &mut H, recording: &CombatCapture, unit: 
             chain = data.transforms;
             i.chain = chain.len() as i32;
         }
+    } else {
+        i.kind = EE_COMBAT_WEAPON_KIND_BARE;
     }
     let height = weapon_height(&i, &chain);
     if let Some(mut r) = recording.record(TAG_CBWP) {
@@ -160,28 +166,26 @@ fn weapon_in_bytes(r: &mut Record, i: &EeCombatWeaponIn) {
 
 /// The target's top (nothing for a target without a complex unit).
 fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64) -> EeCombatTargetTop {
-    let Some((complex, frame)) = h.records(|w| {
-        let u = w.units().get(unit_in(w, target)?.unit.mComplexUnit?)?;
-        Some((u.as_handle(), u.physical_model.frame))
+    let Some((model, slot, frame, mut top)) = h.read_line(|w| {
+        let source = unit_in(w, target)?;
+        let u = w.units().get(source.unit.mComplexUnit?)?;
+        Some((
+            h.model(w, Some(source)),
+            u.complex.mAnimation as usize,
+            u.physical_model.frame,
+            EeCombatTargetTop {
+                present: 1,
+                scale: stats(w, Some(source)).map_or(0., |s| s.fields.mScale),
+                built: i32::from(u.complex.mIsBuilt),
+                hit_points: u.unit.mHitPoints,
+                max_hit_points: stats(w, Some(u)).map_or(0, |s| s.fields.mMaxHitPoints),
+                z: u.physical_model.location.m[2][3],
+                box_top: 0.,
+            },
+        ))
     }) else {
         return Default::default();
     };
-    let model = h.model(target);
-    let (slot, mut top) = h.records(|w| {
-        let u = unit_in(w, complex);
-        (
-            u.map_or(0, |u| u.complex.mAnimation as usize),
-            EeCombatTargetTop {
-                present: 1,
-                scale: stats(w, unit_in(w, target)).map_or(0., |s| s.fields.mScale),
-                built: i32::from(u.is_some_and(|u| u.complex.mIsBuilt)),
-                hit_points: u.map_or(0, |u| u.unit.mHitPoints),
-                max_hit_points: stats(w, u).map_or(0, |s| s.fields.mMaxHitPoints),
-                z: u.map_or(0., |u| u.physical_model.location.m[2][3]),
-                box_top: 0.,
-            },
-        )
-    });
     top.box_top = h.box_top(&model, slot, frame)[2];
     top
 }
@@ -221,7 +225,7 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
     target: u64,
     tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64),
 ) -> (bool, Option<u64>, i32, i32) {
-    let (i, recording) = h.records(|w| {
+    let (i, recording) = h.read_line(|w| {
         let from = unit_in(w, unit);
         let to = unit_in(w, target);
         let class = from.and_then(|u| w.class(u.unit.mUnitClass?));
@@ -241,7 +245,7 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
     let blocker = line.blocker;
     let blocked = out.blocked != 0;
     if let Some(mut r) = recording.record(TAG_CBLB) {
-        let (ids, b) = h.records(|w| {
+        let (ids, b) = h.read_line(|w| {
             let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
             ([id(unit), id(target)], blocker.map_or(-1, id))
         });
@@ -270,23 +274,14 @@ pub(crate) mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
 
-    pub(crate) struct Game<'a> {
-        owner: &'a dyn GameWorld,
-    }
-
-    impl<'a> Game<'a> {
-        pub(crate) fn for_owner(owner: &'a dyn GameWorld) -> Self {
-            Self { owner }
-        }
-    }
-
-    impl LfHost for Game<'_> {
+    pub(crate) use crate::units::eu_more::Game;
+    impl LfHost for crate::units::eu_more::OwnedGame<'_> {
         type Model = crate::units::host_fwd::UnitModel;
-        fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            self.owner.inspect(read)
+        fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+            crate::units::uu_cases::read_records_in(self.owner, |view| read(view.0))
         }
-        fn model(&mut self, unit: u64) -> Self::Model {
-            self.records(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)))
+        fn model(&self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Self::Model {
+            crate::units::host_fwd::UnitModel::linked(world, unit)
         }
         fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart {
             model.assets.graphics.part(model.handle, animation, crate::geom::graphic::Tags::WeaponWithTurrets)
@@ -297,8 +292,7 @@ pub(crate) mod game {
             let p = assets.models.frame(source, frame).bounds.top_right_back;
             [p.x, p.y, p.z]
         }
-        fn sound_frame(&mut self, unit: u64) -> u32 {
-            let model = self.model(unit);
+        fn sound_frame(&mut self, model: &Self::Model) -> u32 {
             if model.handle == 0 {
                 return 0;
             }
