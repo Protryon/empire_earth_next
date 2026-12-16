@@ -7,11 +7,20 @@ use crate::units::ag::GroupMarker;
 pub enum Output {
     Replant { unit_id: u32 },
     Flush,
+    MayNotUnpack,
+    UpdateJit,
     GroupMarker(GroupMarker),
     ImprovementRejected(Vec<u8>),
 }
 
 impl crate::World {
+    #[cfg(not(test))]
+    pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
+        if crate::units::player_units::Roster::Current.resolve(self) == player {
+            self.outputs.push(event);
+        }
+    }
+
     pub fn request_replant(&mut self, unit_id: u32) {
         self.outputs.push(Output::Replant { unit_id });
     }

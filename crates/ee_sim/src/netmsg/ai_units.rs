@@ -86,8 +86,8 @@ impl UnitOrders for Orders<'_, '_> {
         )
     }
 
-    fn replace(&mut self, unit: u64, class: u64, player_id: i64, unpack_for: Option<u64>) {
-        let request = uu_body::Replacement { unit, class, player: player_id };
+    fn replace(&mut self, request: uu_body::Replacement, unpack_for: Option<u64>) {
+        let unit = request.unit;
         let new = uu_body::game::replace_for_owner(self.owner, request);
         if let Some(player) = unpack_for {
             // The old unit holds the tile, the replacement holds the resulting class.
@@ -132,6 +132,14 @@ impl UnitOrders for Orders<'_, '_> {
 
     fn replant(&mut self, unit: u64, player: u64) {
         uc_create::game::replant(self.owner, unit, player);
+    }
+
+    fn no_room(&mut self, player: u64) {
+        self.owner.update(|w| w.local_feedback(player, crate::world::outputs::Output::MayNotUnpack));
+    }
+
+    fn update_jit(&mut self, player: u64) {
+        self.owner.update(|w| w.local_feedback(player, crate::world::outputs::Output::UpdateJit));
     }
 
     fn flush(&mut self) {

@@ -370,7 +370,7 @@ impl ResourceSearch {
         let mut tiles = Vec::new();
         self.append(owner, &mut tiles);
         let mut units = Vec::new();
-        let mut host = WorkerHost::for_owner(owner, ());
+        let mut host = WorkerHost::for_owner(owner);
         let stream = units_on_in(owner, &tiles, &mut units);
         // Draw once even when the list is empty.
         waiting_gatherer(&mut host, resource, units, stream.generate())

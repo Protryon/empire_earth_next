@@ -9,6 +9,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
+use crate::units::uu_body::Replacement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMessage {
@@ -1082,7 +1083,7 @@ pub(super) trait UnitOrders: Sized {
     fn delete_refund(&mut self, unit: u64);
     fn kill(&mut self, unit: u64);
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
-    fn replace(&mut self, unit: u64, class: u64, player_id: i64, unpack_for: Option<u64>);
+    fn replace(&mut self, request: Replacement, unpack_for: Option<u64>);
     fn lock_gate(&mut self, unit: u64, locked: bool);
     fn toggle_jit(&mut self, unit: u64);
     fn remove_research(&mut self, unit: u64, technology: i64);
@@ -1090,8 +1091,8 @@ pub(super) trait UnitOrders: Sized {
     fn replant(&mut self, unit: u64, player: u64);
     fn flush(&mut self);
     // Only the local interface consumes these notifications.
-    fn no_room(&mut self, _player: u64) {}
-    fn update_jit(&mut self, _player: u64) {}
+    fn no_room(&mut self, player: u64);
+    fn update_jit(&mut self, player: u64);
 
     fn count(&mut self, group: u64) -> u32 {
         self.inspect(|v| v.group_count(group))
@@ -1158,7 +1159,8 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
         self.h.can_place(player, kind, at, tile)
     }
-    fn replace(&mut self, unit: u64, class: u64, player_id: i64, unpack_for: Option<u64>) {
+    fn replace(&mut self, request: Replacement, unpack_for: Option<u64>) {
+        let Replacement { unit, class, player: player_id } = request;
         let command = match unpack_for {
             Some(owner) => UnitCommand::Unpack { class, player_id, owner },
             None => UnitCommand::Pack { class, player_id },
@@ -1247,12 +1249,12 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
                         };
                         if let Some((x, y)) = at {
                             if can_unpack(b, class, p, x, y) {
-                                b.replace(u, class, id, Some(p));
+                                b.replace(Replacement { unit: u, class, player: id }, Some(p));
                             } else {
                                 no_room = true;
                             }
                         } else {
-                            b.replace(u, class, id, None);
+                            b.replace(Replacement { unit: u, class, player: id }, None);
                         }
                     },
                 );
