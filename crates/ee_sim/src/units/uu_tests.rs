@@ -1048,3 +1048,24 @@ fn a_plain_piece_only_inherits_foundation_through_its_link() {
     assert!(!linked.own_foundation);
     assert!(unit_record(&world, building).own_foundation);
 }
+
+#[test]
+fn resource_ring_keeps_the_prefix_and_checks_foundations_after_passability() {
+    let mut m = Mock::with_tiles(12, 12);
+    let resource = m.add(4, 4, 80, 1, |c| c.mTileSize = 2);
+    m.add(2, 2, 81, 1, |c| c.mCategory = UU_CATEGORY_LAND_CITIZEN as _);
+    m.add(2, 7, 82, 1, |_| {});
+    m.units[2].passable = true;
+    m.units[2].foundation = true;
+    let record = UuView(m.unit(resource));
+    let mut spots = vec![[100, 100]];
+    let before = m.reads;
+    resource_spots(&mut m, record, MAP, &mut spots);
+    assert_eq!(&spots[..2], &[[100, 100], [2, 2]]);
+    assert!(!spots.contains(&[2, 7]));
+    m.units[2].foundation = false;
+    spots.clear();
+    resource_spots(&mut m, record, MAP, &mut spots);
+    assert!(spots.contains(&[2, 7]));
+    assert_eq!(m.reads, before);
+}

@@ -385,8 +385,7 @@ pub trait PlacementReader {
     fn linked_part(&mut self, complex: u64, next: bool) -> u64;
     fn excluded_part(&mut self, piece: u64) -> bool;
     fn path_area(&mut self, tile: Tile) -> u16;
-    #[cfg(not(test))]
-    fn passable(&self, obj: u64, by: u64) -> bool;
+    fn passable(&mut self, obj: u64, by: u64) -> bool;
     fn capture(&self) -> crate::units::uu_line::CombatCapture;
     fn class_record_for(&mut self, handle: u64) -> EeUnitsUuClass;
     fn map_handle(&mut self) -> u64;
@@ -453,9 +452,9 @@ impl PlacementReader for super::uu_cases::View<'_> {
         }
         self.0.areas().path_area(area).map_or(0, |pa| pa.rec.id)
     }
-    #[cfg(not(test))]
-    fn passable(&self, obj: u64, by: u64) -> bool {
-        super::unit_calls::game::is_passable_by_in(self.0, obj, by)
+    fn passable(&mut self, obj: u64, by: u64) -> bool {
+        super::rec::unit_and_class_in(self.0, obj)
+            .is_some_and(|(unit, class)| super::unit_calls::unit_is_passable_by(self.0, unit, class, by))
     }
     fn capture(&self) -> crate::units::uu_line::CombatCapture {
         crate::units::uu_line::CombatCapture::new(&self.0.shared.recording)
@@ -512,6 +511,9 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn passable(&mut self, obj: u64, by: u64) -> bool {
+        self.passable_by(obj, by)
+    }
     fn wall_corners(&mut self, map: u64, [x, y]: Tile) -> i32 {
         self.raised_corners(map, x, y)
     }
@@ -773,36 +775,38 @@ pub(super) fn corner_blocked_in(reader: &mut dyn PlacementReader, first: Tile, s
 
 /// The four corners of the `EEGetBlockRing` / `EEGetRingCorners` families: each unless closed by two wall pieces
 /// (`(char)corners` keeps them all).
-fn ring_corner_tiles<H: UuHost + ?Sized>(
-    h: &mut H,
+fn ring_corner_tiles(
+    reader: &mut dyn PlacementReader,
     corners: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
     out: &mut Vec<Tile>,
 ) {
     let all = corners as u8 != 0;
     let bottom = y.wrapping_add(height);
     let right = x.wrapping_add(width);
-    if all || !is_corner_blocked(h, x - 1, y, x, y - 1) {
+    if all || !corner_blocked_in(reader, [x - 1, y], [x, y - 1]) {
         out.push([x - 1, y - 1]);
     }
-    if all || !is_corner_blocked(h, x - 1, bottom - 1, x, height + 1) {
+    if all || !corner_blocked_in(reader, [x - 1, bottom - 1], [x, height + 1]) {
         out.push([x - 1, bottom]);
     }
-    if all || !is_corner_blocked(h, right, y, right - 1, y - 1) {
+    if all || !corner_blocked_in(reader, [right, y], [right - 1, y - 1]) {
         out.push([right, y - 1]);
     }
-    if all || !is_corner_blocked(h, right - 1, bottom, right, bottom - 1) {
+    if all || !corner_blocked_in(reader, [right - 1, bottom], [right, bottom - 1]) {
         out.push([right, bottom]);
     }
 }
 
 /// `EEGetRingCorners` (0x247021) / `EEGetCornerTiles` (the square's).
 pub fn ring_corners<H: UuHost + ?Sized>(h: &mut H, corners: i32, x: i32, y: i32, width: i32, height: i32) -> Vec<Tile> {
+    h.read_placement(|r| ring_corners_in(r, corners, [x, y], [width, height]))
+}
+
+pub(crate) fn ring_corners_in(reader: &mut dyn PlacementReader, corners: i32, at: Tile, size: Tile) -> Vec<Tile> {
     let mut out = Vec::new();
-    ring_corner_tiles(h, corners, x, y, width, height, &mut out);
+    ring_corner_tiles(reader, corners, at, size, &mut out);
     out
 }
 
@@ -816,6 +820,17 @@ pub fn block_ring<H: UuHost + ?Sized>(
     y: i32,
     width: i32,
     height: i32,
+    out: &mut Vec<Tile>,
+    append: bool,
+) {
+    h.read_placement(|r| block_ring_in(r, corners, [x, y], [width, height], out, append));
+}
+
+pub(crate) fn block_ring_in(
+    reader: &mut dyn PlacementReader,
+    corners: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
     out: &mut Vec<Tile>,
     append: bool,
 ) {
@@ -836,7 +851,7 @@ pub fn block_ring<H: UuHost + ?Sized>(
         out.push([tx, bottom]);
         tx += 1;
     }
-    ring_corner_tiles(h, corners, x, y, width, height, out);
+    ring_corner_tiles(reader, corners, [x, y], [width, height], out);
 }
 
 /// `EERemoveEdgeTiles` (0x24ba75): drops the tiles off the map or on its edge.
@@ -1126,37 +1141,23 @@ pub(super) fn footprint_from<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &
 
 /// `EEGetResourceSpots` (0x24c6fc): appends the tiles around the unit (the ring's corners first, then its sides) that
 /// are empty or hold only citizens and units the unit's complex unit may pass that are not foundations.
-pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, out: &mut Vec<Tile>) {
+pub fn resource_spots(h: &mut dyn PlacementReader, unit: UuView, map: u64, out: &mut Vec<Tile>) {
     if map == 0 {
         return;
     }
     let size = unit.class().tile_size() + 2;
     let (x, y) = (unit.tile_x() - 1, unit.tile_y() - 1);
-    let mut tiles = ring_corners(h, 0, x, y, size, size);
+    let mut tiles = ring_corners_in(h, 0, [x, y], [size, size]);
     tiles.extend(square_ring(x, y, size, size));
     for t in tiles {
-        let tile = h.map_tile(map, t[0], t[1]);
-        if tile == 0 {
+        if h.tile_handle(map, t) == 0 {
             continue;
         }
-        let units = units_of(h, tile);
-        let mut free = true;
-        for &u in &units {
-            if !free {
-                break;
-            }
-            if u == 0 {
-                continue;
-            }
-            let other = UuView(h.unit(u));
-            let category = other.class().category();
-            if category != UU_CATEGORY_LAND_CITIZEN
-                && category != UU_CATEGORY_NAVAL_CITIZEN
-                && !(h.passable_by(u, unit.0.complex) && !other.0.own_foundation)
-            {
-                free = false;
-            }
-        }
+        let free = h.occupants(map, t).into_iter().filter(|&u| u != 0).all(|u| {
+            let other = h.record(u);
+            matches!(other.class().category(), UU_CATEGORY_LAND_CITIZEN | UU_CATEGORY_NAVAL_CITIZEN)
+                || (h.passable(u, unit.0.complex) && !other.0.own_foundation)
+        });
         if free {
             out.push(t);
         }
