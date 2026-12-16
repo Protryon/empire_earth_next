@@ -30,7 +30,6 @@ pub(super) struct CommandSlot<'t> {
     /// Only checked orders have to resolve their sender in the published roster.
     pub roster: Option<crate::world::WorldView<'t>>,
     pub player: u64,
-    pub mode: Execution,
 }
 
 pub(super) struct RestoreSlot {
@@ -38,14 +37,39 @@ pub(super) struct RestoreSlot {
     selection: Option<u64>,
 }
 
+pub(super) enum CommandStep {
+    /// The slot has already been restored. Clear a selection only after this edit ends.
+    Complete(Option<crate::units::player_objects::SelectedGroupHandle>),
+    /// The command can reenter the game and must run with the slot still borrowed.
+    Dispatch(RestoreSlot),
+}
+
 impl CommandSlot<'_> {
-    pub(super) fn borrow_in(self, world: &mut crate::World) -> (RestoreSlot, bool) {
+    pub(super) fn begin(self, world: &mut crate::World, message: &Message) -> CommandStep {
+        let player = self.player;
+        let checked = message.mode != Execution::Borrowed;
+        let (restore, accepted) = self.borrow_in(world, message.mode);
+        if !accepted {
+            return CommandStep::Complete(restore.restore_in(world));
+        }
+        // The slot check established the first published owner. Market orders
+        // are entirely local, including the per-lot capture and income records.
+        if checked && matches!(message.kind, EEMessageID::kMessageExchangeResources) {
+            let mut fields = message.fields();
+            let record = crate::netmsg::bodies::Record::new(message.kind as u8, &mut fields);
+            super::command_trade::exchange_in(world, player, &record);
+            return CommandStep::Complete(restore.restore_in(world));
+        }
+        CommandStep::Dispatch(restore)
+    }
+
+    fn borrow_in(self, world: &mut crate::World, mode: Execution) -> (RestoreSlot, bool) {
         let saved = world.player_id_of_addr(self.player as usize).and_then(|id| {
             let p = world.player_mut(id)?;
             Some((id, std::mem::replace(&mut p.rts.mSlot, BORROWED_SLOT)))
         });
-        let selection = (self.mode == Execution::Selection).then_some(self.player);
-        let accepted = self.mode == Execution::Borrowed
+        let selection = (mode == Execution::Selection).then_some(self.player);
+        let accepted = mode == Execution::Borrowed
             || self.roster.is_some_and(|header| {
                 owns_slot(
                     self.player,
@@ -125,15 +149,56 @@ mod tests {
         let player = p.as_handle();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
-        let (restore, allowed) = CommandSlot { roster: None, player, mode: Execution::Borrowed }.borrow_in(&mut world);
-        assert!(allowed);
+        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
+        let CommandStep::Dispatch(restore) = (CommandSlot { roster: None, player }).begin(&mut world, &order) else {
+            panic!("unchecked command must dispatch");
+        };
         assert_eq!(world.player(id).unwrap().rts.mSlot, BORROWED_SLOT);
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
-        let restore = RestoreSlot { saved: Some((id, 5)), selection: Some(player) };
         world.player_mut(id).unwrap().objects.mActiveGroup =
             crate::units::player_objects::SelectedGroupHandle::from_raw(14);
-        assert_eq!(restore.restore_in(&mut world).unwrap().raw(), 14);
+        let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
+        let CommandStep::Complete(Some(group)) = (CommandSlot { roster: None, player }).begin(&mut world, &order)
+        else {
+            panic!("rejected selection order should restore before cleanup");
+        };
+        assert_eq!(group.raw(), 14);
+        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
+    }
+
+    #[test]
+    fn checked_market_orders_reject_a_slot_collision_and_restore_after_all_lots() {
+        let mut world = crate::World::new();
+        let mut buyer = Box::new(crate::world::Player::new());
+        buyer.rts.mSlot = 7;
+        buyer.saved.mResourceCaps[2] = 0;
+        buyer.saved.mResourceCaps[5] = 10_000;
+        buyer.saved.mResourceTrade[0] = 0;
+        let player = buyer.as_handle();
+        let id = crate::ids::PlayerId::new(2).unwrap();
+        world.set_player(id, buyer);
+        let mut competitor = Box::new(crate::world::Player::new());
+        competitor.rts.mSlot = BORROWED_SLOT;
+        let mut published = crate::world::view_tests::FakeWorld::default();
+        published.rts.mNumPlayers = 3;
+        published.rts.mPlayers[1] = competitor.as_handle() as *mut _;
+        published.rts.mPlayers[2] = player as *mut _;
+        let order = message(
+            EEMessageID::kMessageExchangeResources,
+            Execution::BorrowedChecked,
+            &[Value::I(0), Value::I(2), Value::I(1)],
+        );
+        for (slot, food) in [(BORROWED_SLOT, 0), (6, 500)] {
+            competitor.rts.mSlot = slot;
+            let roster = Some(crate::world::WorldView::fixture(&published));
+            let command = CommandSlot { roster, player };
+            assert!(matches!(command.begin(&mut world, &order), CommandStep::Complete(None)));
+            let buyer = world.player(id).unwrap();
+            assert_eq!(buyer.rts.mSlot, 7);
+            assert_eq!(buyer.saved.mResourceCaps[2], food);
+            assert_eq!(buyer.saved.mResourceTrade[0], food);
+        }
     }
 
     #[test]

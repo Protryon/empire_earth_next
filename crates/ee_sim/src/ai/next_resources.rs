@@ -25,7 +25,21 @@ impl CpHandle {
         })
     }
 
-    pub(super) fn zones_mut(self, world: &mut World) -> &mut Vec<EeCpDangerZone> {
+    /// Each hit extends danger independently. Only a previously unmarked
+    /// area should dispatch defenders.
+    pub(super) fn report_danger(self, world: &mut World, [x, y]: [i32; 2], time: u32, range: i32) -> bool {
+        let lists = world
+            .player_by_handle_mut(self.0)
+            .and_then(|p| p.computer_mut())
+            .expect("registered computer player")
+            .fields
+            .lists_mut();
+        let new = !lists.in_danger_range([x, y], range);
+        lists.zones.push(EeCpDangerZone { x, y, time });
+        new
+    }
+
+    fn zones_mut(self, world: &mut World) -> &mut Vec<EeCpDangerZone> {
         &mut world
             .player_by_handle_mut(self.0)
             .and_then(|p| p.computer_mut())
@@ -83,6 +97,29 @@ mod tests {
         first.unit_ids.unregister(9, 101);
         assert_eq!(a.centers(&first).next().unwrap().units, [0, 0, 100]);
         assert_eq!(b.centers(&second).next().unwrap().units, [201, 0, 200]);
+    }
+
+    #[test]
+    fn computer_records_resolve_staged_players_only_in_their_own_world() {
+        use crate::cp::Selection;
+        let (first, a) = setup(100);
+        let (second, b) = setup(200);
+        let (player, objects) = a.select_in(&first).unwrap();
+        assert!(std::ptr::eq(objects, &player.computer().unwrap().objects));
+        assert!(a.select_in(&second).is_none());
+        assert!(b.select_in(&first).is_none());
+        assert!(CpHandle::default().select_in(&first).is_none());
+    }
+
+    #[test]
+    fn repeated_hits_extend_the_zone_without_dispatching_twice() {
+        let (mut world, me) = setup(100);
+        assert!(me.report_danger(&mut world, [10, 20], 1, 5));
+        assert!(!me.report_danger(&mut world, [13, 24], 8, 5));
+        assert_eq!(me.expire_zones(&mut world, 32, 30), 1);
+        assert!(me.in_danger_range(&world, [13, 24], 0));
+        assert_eq!(me.expire_zones(&mut world, 39, 30), 0);
+        assert!(me.report_danger(&mut world, [10, 20], 39, 5));
     }
 
     #[test]
