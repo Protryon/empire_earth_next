@@ -416,6 +416,44 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 }
 
 #[test]
+fn repair_replacement_and_teardown_use_the_effects_original_units() {
+    struct OriginalUnits;
+    impl EffectUnits for OriginalUnits {
+        fn retain(&self, unit: u64) -> Option<UnitId> {
+            Some(UnitId::from_parts(unit as u32, 9))
+        }
+        fn release(&self, unit: u64) {
+            log(format!("released {unit}"));
+        }
+        fn by_id(&self, id: u32) -> u64 {
+            u64::from(id) + 100
+        }
+    }
+
+    let (_lock, _graphic, _object) = setup();
+    let arena = crate::gfx::effect_reads::tests::TestArena::new();
+    let token = EffectScope {
+        world: &ee_sim::world::WorldRead::unpublished_for(&arena),
+        session: &ee_sim::world::game_hooks::test_shared(),
+    };
+    // The registered mock resolves the same saved IDs to different units.
+    let effect = new_effect(&OriginalUnits);
+    ee_gfx_effect_begin(effect, kind::TRACER_BEAM);
+    head(effect).unit = 3;
+    head(effect).unit_is_saved_id = true;
+    head(effect).target = 5;
+    assert_eq!(ee_gfx_effect_repair(token, effect), 0);
+    assert_eq!(head(effect).unit_id, Some(UnitId::from_parts(103, 9)));
+    assert_eq!(head(effect).target_id, Some(UnitId::from_parts(105, 9)));
+    ee_gfx_effect_replace_unit(effect, 105, 108);
+    assert_eq!(head(effect).target_id, Some(UnitId::from_parts(108, 9)));
+    // SAFETY: the effect owns its initial and only reference.
+    unsafe { ee_gfx_effect_release(effect) };
+    assert_eq!(take(), ["released 105", "released 108", "released 103"]);
+    token.session.graphic_effects.replace(Vec::new());
+}
+
+#[test]
 fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
