@@ -181,7 +181,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn combat_timers(&mut self) {
         self.note(26, 0, 0);
         self.note(27, 0, 0);
-        crate::units::ucp_people::game::combat_timers(self.queries.unit);
+        self.owner.update(|world| people::combat_timers(world, self.queries.unit));
     }
     fn clear_conversion_start(&mut self) {
         UnitStore::ConversionStart(0).commit_update(self.owner, self.queries.unit, 44, 0);
@@ -229,7 +229,11 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn hide_conversion_effects(&mut self) {
         self.note(46, 0, 0);
-        people::hide_effects(self.queries.class, self.queries.unit);
+        people::hide_effects(
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+            self.queries.class,
+            self.queries.unit,
+        );
     }
 
     fn release_conversion_effect(&mut self) {
@@ -274,7 +278,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn rotting(&mut self) -> i32 {
         self.note(34, 0, 0);
-        people::rotting_time(self.queries.unit)
+        self.owner.update(|world| people::rotting_time(world, self.queries.unit))
     }
 
     fn regenerate_power(&mut self) {
@@ -324,11 +328,11 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn heal_search_timer(&mut self) {
         self.note(35, 0, 0);
-        people::heal_search(self.queries.unit);
+        self.owner.update(|world| people::heal_search(world, self.queries.unit));
     }
     fn resources_rotting(&mut self) {
         self.note(47, 0, 0);
-        people::resources_rotting(self.queries.unit);
+        self.owner.update(|world| people::resources_rotting(world, self.queries.unit));
     }
     fn update_citizen(&mut self) {
         self.note(42, 0, 0);

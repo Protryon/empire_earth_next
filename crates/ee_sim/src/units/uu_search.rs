@@ -614,7 +614,7 @@ pub mod game {
             uc_is::is_priest(class)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
-            uu_body::game::can_priest_convert(unit, t)
+            uu_body::game::can_priest_convert(self.owner, unit, t)
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
             host_fwd::can_attack_class(unit, class)

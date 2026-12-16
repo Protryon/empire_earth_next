@@ -187,6 +187,7 @@ impl AgHost for AgGame {
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
         crate::units::ucp_people::game::ee_units_ucp_can_convert(
+            None,
             u as usize as *mut c_void,
             target as usize as *mut c_void,
             flag,
@@ -230,7 +231,7 @@ impl AgHost for AgGame {
         crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true)
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
-        crate::units::uu_body::game::can_priest_convert(u, target)
+        crate::units::uu_body::game::can_priest_convert(None, u, target)
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
         super::rec::with_unit_and_class(u, |world, unit, class| {

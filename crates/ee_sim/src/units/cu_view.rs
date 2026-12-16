@@ -167,7 +167,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
     }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(priest, target)
+        crate::units::ucp_people::game::conversion(Some(self.owner), priest, target)
     }
 
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {

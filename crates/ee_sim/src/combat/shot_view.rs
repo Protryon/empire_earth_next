@@ -335,7 +335,7 @@ impl Shot<'_> {
         uc_body::refresh_sound(&mut uc_body::game::Game::default(), self.class, self.unit);
     }
     pub(super) fn update_rotting(&self) {
-        crate::units::ucp_people::game::rotting_time(self.unit);
+        self.owner.update(|world| crate::units::ucp_people::game::rotting_time(world, self.unit));
     }
     pub(super) fn opacity(&self, opacity: f32) {
         crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(self.unit);

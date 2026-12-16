@@ -1888,14 +1888,17 @@ pub mod game {
         over || !uu_line::line_blocked_in_game(unit, target)
     }
 
-    pub(crate) fn can_priest_convert(unit: u64, target: u64) -> bool {
+    pub(crate) fn can_priest_convert(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        target: u64,
+    ) -> bool {
         use crate::units::{rec, ucp_people};
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         target != 0
-            && rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, _, class| {
-                class.is_some_and(|c| c.fields.is_priest())
-            })
-            .unwrap_or(false)
-            && ucp_people::game::conversion(unit, target).0
+            && rec::with_unit_and_class_in(owner, unit, |_, _, class| class.is_some_and(|c| c.fields.is_priest()))
+                .unwrap_or(false)
+            && ucp_people::game::conversion(Some(owner), unit, target).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

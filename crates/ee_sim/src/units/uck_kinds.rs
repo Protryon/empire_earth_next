@@ -324,7 +324,7 @@ pub mod game {
             Update::None => return,
         };
         if convert {
-            crate::units::ucp_people::game::convert_due(class, unit, commands);
+            crate::units::ucp_people::game::convert_due(owner, class, unit, commands);
         }
     }
 

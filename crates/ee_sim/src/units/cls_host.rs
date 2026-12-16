@@ -729,7 +729,7 @@ impl CondHost for ClsGame<'_> {
         crate::combat::cg_context::moves_freely(unit).unwrap_or(false)
     }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
-        crate::units::uc_host_fwd::conversion_cost(unit)
+        crate::units::uc_host_fwd::conversion_cost_and_trace(Some(self.owner), unit).0
     }
     fn can_damage(&mut self, class: u64, family: u32, ammo: i32) -> bool {
         UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |target| {
@@ -745,7 +745,7 @@ impl CondHost for ClsGame<'_> {
         crate::combat::cg_query::cgq_is_enemy_within_range(unit)
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::ucp_people::game::conversion(unit, target).0
+        crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0
     }
     fn frame_count(&mut self, unit: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(unit);
