@@ -23,8 +23,6 @@ const K_MODIFIER_SHIFT: i64 = 1;
 mod sys {
 
     pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
-    pub(crate) use ee_sim::units::group_host::ee_units_group_len;
-    pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
@@ -149,14 +147,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_len(owner, ptr::<_>(c.h as usize)) as i64
+                i64::from(gc::message::group_len(c.h as usize))
             }
         }
         Op::FxGroupUnit => {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_unit(owner, ptr::<_>(c.h as usize), i[0] as i32) as usize as i64
+                gc::message::group_unit(c.h as usize, i[0] as i32) as i64
             }
         }
         Op::FxNearestTown => {

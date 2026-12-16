@@ -39,6 +39,8 @@ struct World {
     keeps: BTreeMap<u32, bool>,
     selections: [u64; 2],
     viewed: u64,
+    sees_all: bool,
+    hidden: Option<u64>,
     acks: (i32, i32),
     upgrade_values: crate::units::selection::UpgradeValues,
     // the player's bodies (player_body.rs)
@@ -173,15 +175,10 @@ impl GroupHost for World {
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         f(&mut self.arena.borrow_mut())
     }
-    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> AddedMember {
+    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember {
         let member = self.snapshot(unit);
         self.reference_unit(unit);
-        let result = self
-            .update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, sort));
-        if update_speeds {
-            self.update_world(|world| update_group_speeds(world, group));
-        }
-        result
+        self.update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, mode))
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
@@ -198,12 +195,7 @@ impl GroupHost for World {
             u.active_group = change.link();
             u.id
         });
-        change.update_group(self.arena.borrow_mut().groups_mut(), id);
-        let Membership::Remove(group) = change else { return None };
-        self.update_world(|w| {
-            update_group_speeds(w, group);
-            remove_path_member(w, group as G, id)
-        })
+        self.update_world(|world| change.apply(world, id))
     }
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
         self.log.push(format!("request {player_id} {from:?} {to:?}"));
@@ -801,38 +793,80 @@ fn the_players_groups_finish_release_and_validate() {
     assert!(w.inspect(|world, _| world.formations.is_empty()), "every group released its formation");
 }
 
-impl crate::units::selection::SelectionHost for World {
+impl crate::units::selection::SelectionRecords for World {
     fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
         Some(self.snapshot(unit))
     }
-    fn has_doppelganger(&mut self, _player: u64, _unit: u64) -> bool {
-        false
+    fn has_doppelganger(&self, _player: u64, unit: u64) -> bool {
+        self.hidden == Some(unit)
     }
+    fn viewed_unit(&self, _player: u64) -> u64 {
+        self.viewed
+    }
+    fn sees_all(&self, _player: u64) -> bool {
+        self.sees_all
+    }
+}
+
+impl crate::units::selection::SelectionHost for World {
     fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
         self.log.push(format!("sound {cue:?} {unit:#x}"));
-    }
-    fn viewed_unit(&mut self, _player: u64) -> u64 {
-        self.viewed
     }
     fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
         self.viewed = unit;
     }
-    fn sees_all(&mut self, _player: u64) -> bool {
-        false
-    }
-    fn try_acknowledge(&mut self, player: u64) -> bool {
+    fn try_acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) -> Option<u64> {
         let (change, now) = self.inspect(|world, records| {
             (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
         });
         if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
-            return false;
+            return None;
         }
         self.acks = (change, now as i32);
-        true
+        Some(self.inspect(|world, _| speaker.resolve(world)))
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
         ids.iter().copied().filter(|i| i % 2 == 1).collect()
     }
+}
+
+#[test]
+fn foreign_units_require_visibility_and_ignore_a_missing_deselection_id() {
+    use crate::units::selection as sel;
+    let mut w = World::default();
+    let foreign = w.unit(0x40, 4, 7, 0);
+    w.u(foreign).player = OTHER_PLAYER;
+    w.hidden = Some(foreign);
+    w.selections =
+        [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!(w.viewed, 0);
+    w.sees_all = true;
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!(w.viewed, foreign);
+    assert_eq!(w.refs(foreign), 1);
+    sel::remove_unit_from_selected(&mut w, PLAYER, 99);
+    assert_eq!(w.viewed, foreign);
+    sel::remove_unit_from_selected(&mut w, PLAYER, 4);
+    assert_eq!(w.refs(foreign), 0);
+    assert_eq!(w.viewed, 0);
+}
+
+#[test]
+fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
+    use crate::units::selection as sel;
+    let mut w = World::default();
+    let unit = w.unit(0x10, 1, 7, 0);
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    w.selections[0] = group as u64;
+    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    assert!(w.log.is_empty());
+    add(&mut w, group, unit);
+    w.log.clear();
+    w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
+    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    sel::acknowledge_group(&mut w, PLAYER, group as u64);
+    assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
 }
 
 #[test]
@@ -1673,7 +1707,11 @@ fn member_addition_retains_the_unit_in_the_groups_world() {
     let count = world.units().holders(id).unwrap();
     let group = world.groups_mut().alloc(Group { kind: GroupKind::Selected, ..Default::default() });
     let member = GroupUnit { unit_type: 17, kind_flags: 4, ..Default::default() };
-    super::step::UnitStep::new(&mut world, handle, false).append_member(group.to_raw(), &member, true);
+    super::step::UnitStep::new(&mut world, handle, false).append_member(
+        group.to_raw(),
+        &member,
+        Append::Selection { sort: true },
+    );
     let selection = world.groups().get(group).unwrap();
     assert_eq!(selection.units, [handle]);
     assert_eq!(selection.kind_flags, 4);

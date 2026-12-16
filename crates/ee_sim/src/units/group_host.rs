@@ -269,15 +269,10 @@ mod live {
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
         }
-        fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
-            self.world_owner().update(|world| {
-                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
+        fn append_member(&mut self, group: u64, unit: u64, mode: go::Append) -> go::AddedMember {
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
                 let member = go::GroupRecords::snapshot(step.world, unit);
-                let added = step.append_member(group, &member, sort);
-                if update_speeds {
-                    go::update_group_speeds(step.world, group);
-                }
-                added
+                step.append_member(group, &member, mode)
             })
         }
         fn reference_unit(&mut self, unit: u64) {
@@ -295,13 +290,7 @@ mod live {
             });
         }
         fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-            self.world_owner().update(|world| {
-                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                let id = step.change_membership(change);
-                let go::Membership::Remove(group) = change else { return None };
-                go::update_group_speeds(step.world, group);
-                go::remove_path_member(step.world, group as G, id)
-            })
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.change_membership(change))
         }
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
@@ -421,33 +410,34 @@ mod live {
     }
 
     #[cfg(not(test))]
-    impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
+    impl crate::units::selection::SelectionRecords for crate::World {
         fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
-            self.inspect(|world, records| {
-                if let Some(class) =
-                    crate::units::rec::unit_in(world, unit).and_then(|u| world.class(u.unit.mUnitClass?))
-                {
-                    let f = &class.fields;
-                    if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
-                        return None;
-                    }
+            if let Some(class) = crate::units::rec::unit_in(self, unit).and_then(|u| self.class(u.unit.mUnitClass?)) {
+                let f = &class.fields;
+                if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
+                    return None;
                 }
-                Some(go::GroupRecords::snapshot(records, unit))
-            })
+            }
+            Some(go::GroupRecords::snapshot(self, unit))
         }
-        fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
-            self.inspect(|world, _| {
-                let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-                let tile = crate::units::rec::tile_handle_in(world, position);
-                let id = world.player_by_handle(player).map_or(0, |p| p.raw_id());
-                tile != 0 && crate::units::dm_body::get_doppelganger(world, tile, unit, i64::from(id)).is_some()
-            })
+        fn has_doppelganger(&self, player: u64, unit: u64) -> bool {
+            let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
+            let tile = crate::units::rec::tile_handle_in(self, position);
+            let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
+            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit, i64::from(id)).is_some()
         }
+        fn viewed_unit(&self, player: u64) -> u64 {
+            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
+        }
+        fn sees_all(&self, player: u64) -> bool {
+            self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)
+        }
+    }
+
+    #[cfg(not(test))]
+    impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
         fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
             crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(), player);
-        }
-        fn viewed_unit(&mut self, player: u64) -> u64 {
-            self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
         }
         fn set_viewed_unit(&mut self, player: u64, unit: u64) {
             self.world_owner().update(|world| {
@@ -456,10 +446,7 @@ mod live {
                 });
             });
         }
-        fn sees_all(&mut self, player: u64) -> bool {
-            self.inspect(|world, _| world.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll))
-        }
-        fn try_acknowledge(&mut self, player: u64) -> bool {
+        fn try_acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) -> Option<u64> {
             use ee_data::world_constants::EEWorldConstant;
             self.world_owner().update(|world| {
                 let (active, last) = crate::units::player::with_player_in(world, player, |p| {
@@ -477,13 +464,13 @@ mod live {
                     0
                 };
                 if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                    return false;
+                    return None;
                 }
                 crate::units::player::with_player_mut_in(world, player, |p| {
                     p.fields.mLastAcknowledgedGroup = change;
                     p.fields.mLastAcknowledgementTime = now as i32;
                 });
-                true
+                Some(speaker.resolve(world))
             })
         }
         fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
@@ -615,38 +602,6 @@ mod live {
         }
 
         // ---- the entry points (the C++ names' members; `g` the group)
-
-        /// `GetNumUnits()`.
-        ///
-        /// # Safety
-        /// `g` is a live group (as for every entry point below).
-        pub fn ee_units_group_len(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> u32 {
-            owner.inspect(|world| go::len(world, g)) as u32
-        }
-
-        /// `GetUnit(i)`.
-        ///
-        /// # Safety
-        /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_unit(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            i: i32,
-        ) -> *mut c_void {
-            owner.inspect(|world| go::unit_at(world, g, i as usize)) as usize as *mut c_void
-        }
-
-        /// `Contains(unit)`.
-        ///
-        /// # Safety
-        /// As [`ee_units_group_reference`].
-        pub fn ee_units_group_contains(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            unit: *mut c_void,
-        ) -> bool {
-            owner.inspect(|world| go::contains(world, g, unit as u64))
-        }
 
         /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
         pub fn ee_units_group_bounds(

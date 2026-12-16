@@ -130,6 +130,32 @@ impl ag::AgRecords for crate::World {
     }
 }
 
+/// Commands from the player carry a saved target ID. A planner already holds
+/// the target handle and uses the group's current player.
+pub(super) enum MarkerSource {
+    Planner { target: u64 },
+    Player { player: u64, target: u32, queue: i32 },
+}
+
+impl MarkerSource {
+    pub(super) fn send(self, groups: &GameGroups<'_>, group: u64, command: i32) {
+        groups.update_world(|world| {
+            let (target, player_id, queue) = match self {
+                Self::Planner { target } => {
+                    let player = go::player_of_in(world, group);
+                    (target, world.player_by_handle(player).map_or(0, crate::world::Player::raw_id), 0)
+                }
+                Self::Player { player, target, queue } => {
+                    let unit = crate::units::ffi::UnitLookup::Live.resolve_in(world, target) as u64;
+                    let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
+                    (unit, id, queue)
+                }
+            };
+            world.show_group_marker(ag::GroupMarker { group, target, player_id, command, queue });
+        })
+    }
+}
+
 impl AgHost for AgGame<'_> {
     type Records = crate::World;
     fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
@@ -152,17 +178,7 @@ impl AgHost for AgGame<'_> {
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         if self.markers {
-            self.owner.update(|world| {
-                let player_id =
-                    world.player_by_handle(go::player_of_in(world, g)).map_or(0, crate::world::Player::raw_id);
-                world.show_group_marker(ag::GroupMarker {
-                    group: g,
-                    target,
-                    player_id,
-                    command: command as i32,
-                    queue: 0,
-                });
-            });
+            MarkerSource::Planner { target }.send(&GameGroups::for_owner(self.owner), g, command as i32);
         }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
@@ -183,21 +199,21 @@ impl AgHost for AgGame<'_> {
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
-        let player = self.read_plan(|w| go::player_of_in(w, g));
-        go::order_goal(&mut GameGroups::for_owner(self.owner), ng as go::G, goal, queued, Some(action));
-        GameGroups::for_owner(self.owner).player_groups_push(player, go::GroupList::Pending, ng);
+        let groups = GameGroups::for_owner(self.owner);
+        // Publish the complete order before planning can reenter the pending list.
+        let player = groups.update_world(|world| {
+            let player = go::player_of_in(world, g);
+            go::install_goal::<GameGroups<'_>>(world, ng as go::G, goal, queued, Some(action));
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                p.group_lists.as_mut().map(|lists| lists.get_mut(go::GroupList::Pending).push(ng))
+            })
+            .flatten()
+            .expect("live player for group lists");
+            player
+        });
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
-        let (count, random) = self.read_plan(|world| {
-            let count = world.groups().get_raw(ng).map_or(0, |group| group.units.len());
-            (count, world.shared.random.clone())
-        });
-        if count > 0 {
-            // A draw can invoke the trace observer. Read the member again afterwards.
-            let i = random.generate_int(0, (count - 1) as i32);
-            let unit = self.read_plan(|w| go::unit_at(w, ng as go::G, i as usize));
-            crate::units::selection::play_acknowledgement(&mut GameGroups::for_owner(self.owner), player, unit);
-        }
+        crate::units::selection::acknowledge_group(&mut GameGroups::for_owner(self.owner), player, ng);
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
         cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q));

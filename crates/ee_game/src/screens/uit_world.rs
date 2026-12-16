@@ -5,8 +5,6 @@
 
 use core::ffi::c_void;
 
-use ee_sim::units::group_obj::EeUnitsGroup;
-
 use crate::gamecpp::records;
 use crate::screens::es_direct;
 
@@ -14,24 +12,22 @@ use crate::screens::es_direct;
 pub(crate) fn mg_current_player() -> usize {
     es_direct::current_player()
 }
-/// `gWorld.GetCurrentPlayer()->mSelectedGroup`'s group record.
-fn selected_group() -> usize {
-    crate::gamecpp::message::selected_group(
+fn selected<R>(read: impl FnOnce(&[u64]) -> R) -> R {
+    crate::gamecpp::message::with_selected_members(
         crate::gamecpp::records::user_interface().owner,
         es_direct::current_player(),
+        read,
     )
 }
 pub(crate) fn selected_count() -> u32 {
-    // SAFETY: the local player's live selected group
-    crate::gamecpp::message::group_len(selected_group())
+    selected(|members| members.len() as u32)
 }
 pub(crate) fn mf_selected_count() -> i64 {
     selected_count() as i64
 }
 /// The selected group's unit `i` (its `EEComplexUnit*`).
 pub(crate) fn sbt_unit(i: i64) -> usize {
-    // SAFETY: as selected_count
-    crate::gamecpp::message::group_unit(selected_group(), i as i32)
+    selected(|members| members.get(i as i32 as usize).copied().unwrap_or(0) as usize)
 }
 pub(crate) fn selected_first_unit() -> usize {
     sbt_unit(0)
@@ -64,13 +60,9 @@ pub(crate) fn ug_can_buy_civ() -> bool {
         records::world_options_ptr(records::g_world()) as *mut c_void
     )
 }
-/// `ee_units_group_len((EEGroup*)group)` (an `EEGroup`'s only base is its record).
 pub(crate) fn group_count(group: usize) -> u32 {
-    // SAFETY: a live group
-    ee_sim::units::group_host::ee_units_group_len(crate::sim_world::cell(), group as *mut EeUnitsGroup) as u32
+    crate::gamecpp::message::group_len(group)
 }
-/// The group's first unit (its `EEComplexUnit*`).
 pub(crate) fn group_first_unit(group: usize) -> usize {
-    // SAFETY: a live group
-    ee_sim::units::group_host::ee_units_group_unit(crate::sim_world::cell(), group as *mut EeUnitsGroup, 0) as usize
+    crate::gamecpp::message::group_unit(group, 0)
 }
