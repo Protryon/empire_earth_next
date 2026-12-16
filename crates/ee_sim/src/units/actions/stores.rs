@@ -5,15 +5,12 @@ use crate::units::update_views::{PendingStore, UnitStore};
 impl ActionReads<'_> {
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64) {
         #[cfg(not(test))]
-        {
-            let note = crate::units::notes::noting().then_some((tag as i32, value, 0));
-            if edit.commit(self.host.unit, self.host.class, note) {
-                return;
-            }
-        }
+        edit.commit(self.owner, self.host.unit, self.host.class, (tag as i32, value, 0));
         #[cfg(test)]
-        let _ = edit;
-        self.note(tag, value, 0);
+        {
+            let _ = edit;
+            self.note(tag, value, 0);
+        }
     }
     pub(super) fn set_physics_order(&mut self, value: u32) {
         self.store(PendingStore::Ready(UnitStore::PhysicsOrder(value)), ActionNote::SetPhysicsOrder, i64::from(value));
@@ -98,43 +95,50 @@ impl ActionReads<'_> {
     pub(super) fn herd_attack_back(&mut self) {
         self.note(ActionNote::HerdAttackBack, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act(self.host.unit, true);
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, true);
     }
     pub(super) fn herd_unit_hit(&mut self) {
         self.note(ActionNote::HerdUnitHit, 0, 0);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act(self.host.unit, false);
+        crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, false);
     }
     pub(super) fn cancel_paths(&mut self) {
         self.note(ActionNote::CancelPaths, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::cancel_paths(self.host.unit);
+        crate::units::waypoints::cancel_paths(self.owner, self.host.unit);
     }
     pub(super) fn fly_check_path(&mut self) {
         self.note(ActionNote::FlyCheckPath, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::fly_check_path(self.host.unit);
+        crate::units::waypoints::fly_check_path(self.owner, self.host.unit);
     }
     pub(super) fn unit_next_waypoint(&mut self) {
         self.note(ActionNote::UnitNextWaypoint, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::advance_waypoint(self.host.unit);
+        self.host.step(|step| {
+            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                u.complex.mCollisionResolutionCount = 0.;
+                if let Some(list) = u.waypoints.as_deref_mut() {
+                    list.pop_front();
+                }
+            }
+        });
     }
     pub(super) fn death_effect(&mut self) {
         self.note(ActionNote::DeathEffect, 0, 0);
         #[cfg(not(test))]
         {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            use crate::world::effects::{EffectPlace, EffectRequest};
             let unit = self.host.unit;
-            let graphic_effect = self.host.inspect_link(|w, _| {
+            let death = self.host.inspect_link(|w, _| {
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 if !u.is_complex() {
                     return None;
                 }
                 Some(crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1))
             });
-            if let Some(graphic_effect) = graphic_effect {
-                effects().create(&EffectRequest {
+            if let Some(graphic_effect) = death {
+                self.owner.emit_effect(EffectRequest {
                     graphic_effect,
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 });

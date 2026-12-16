@@ -145,7 +145,7 @@ fn particle<H: Effect3DHost>(
         EeGfxEffect3DOp::SetUp => {
             let s = EeGfxParticleSetUp { int_param1: g.int_param1, param2: g.param2, param3: g.param3 };
             {
-                particle_set_up(r, &s);
+                particle_set_up(&h.effect_random(), r, &s);
                 r.bounding_radius = g.size;
             }
             h.load_media()
@@ -380,7 +380,7 @@ fn on_burst<H: Effect3DHost>(
     res: i32,
     h: &mut H,
 ) -> i32 {
-    emitter_burst(r, delta, location, transformation, b, res, &mut Lines(h))
+    emitter_burst(&h.effect_random(), r, delta, (location, transformation), b, res, &mut Lines(h))
 }
 
 /// The marching line's virtuals.

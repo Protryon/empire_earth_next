@@ -335,14 +335,14 @@ impl Default for EESMDialogMessage {
 }
 
 /// Clones `m` into [`crate::scenario::store`] (the UI's posted copy, freed by [`ee_scenario_message_free`]).
-pub fn ee_scenario_message_clone(m: &EESMDialogMessage) -> u64 {
-    crate::scenario::store::clone_message(m).to_raw()
+pub fn ee_scenario_message_clone(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> u64 {
+    crate::scenario::store::clone_message(owner, m).to_raw()
 }
 
 /// Frees a message [`ee_scenario_message_clone`] stored in [`crate::scenario::store`] (0: nothing).
-pub fn ee_scenario_message_free(m: usize) {
+pub fn ee_scenario_message_free(owner: &dyn crate::world::game_hooks::GameWorld, m: usize) {
     if let Some(id) = crate::ids::ScenarioMessageId::from_raw(m as u64) {
-        crate::scenario::store::remove_message(id);
+        crate::scenario::store::remove_message(owner, id);
     }
 }
 
@@ -544,12 +544,13 @@ mod tests {
     use crate::scenario::store::{self, ScenarioElement};
 
     fn with_new(list: ScenarioElementKind, set_id: Option<u32>, f: impl FnOnce(&mut ScenarioElement)) {
-        let id = store::new_element(list);
+        let owner = &crate::scenario::world_views::TestOwner::new();
+        let id = store::new_element(owner, list);
         if let Some(v) = set_id {
-            store::set_element_id(id, v);
+            store::set_element_id(owner, id, v);
         }
-        store::with_element_mut(id, f).expect("live element");
-        store::remove_element(id);
+        store::with_element_mut(owner, id, f).expect("live element");
+        store::remove_element(owner, id);
     }
 
     #[test]
@@ -588,8 +589,9 @@ mod tests {
 
     #[test]
     fn an_effect_resets_copies_and_frees() {
-        let e_id = store::new_element(ScenarioElementKind::Effects);
-        store::with_effect_mut(e_id, |e| {
+        let owner = &crate::scenario::world_views::TestOwner::new();
+        let e_id = store::new_element(owner, ScenarioElementKind::Effects);
+        store::with_effect_mut(owner, e_id, |e| {
             assert_eq!(e.mFields, effect_defaults());
             assert!(e.mName.bytes_vec().is_empty() && e.mObjects.is_empty());
             let mut boom = WideText::from_bytes(b"boom.wav");
@@ -599,54 +601,58 @@ mod tests {
             e.mObjects.push(4);
         })
         .unwrap();
-        let c_id = store::new_element(ScenarioElementKind::Pending);
-        store::set_element_id(c_id, 6);
-        store::with_two_elements(c_id, e_id, |dst, src| {
+        let c_id = store::new_element(owner, ScenarioElementKind::Pending);
+        store::set_element_id(owner, c_id, 6);
+        store::with_two_elements(owner, c_id, e_id, |dst, src| {
             dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
         });
-        store::with_effect_mut(c_id, |c| {
+        store::with_effect_mut(owner, c_id, |c| {
             assert_eq!((c.mFileName.bytes_vec().as_slice(), c.mFields.mObject), (&b"boom.wav"[..], 3));
             assert_eq!(c.mObjects.as_slice(), [4_u32]);
             c.mFields.mID = 6;
             assert_eq!(c.mFields.mID, 6);
         })
         .unwrap();
-        store::remove_element(c_id);
-        store::remove_element(e_id);
+        store::remove_element(owner, c_id);
+        store::remove_element(owner, e_id);
     }
 
     #[test]
     fn a_trigger_starts_with_one_entry_of_each_and_copies() {
         use crate::scenario::trigger_members::TriggerList;
-        let p = store::new_element(ScenarioElementKind::Triggers);
-        let q = store::new_element(ScenarioElementKind::Triggers);
-        store::with_trigger(p, |t| {
+        let mut world = crate::World::new();
+        let p = world.scenario_mut().new_element(ScenarioElementKind::Triggers);
+        let q = world.scenario_mut().new_element(ScenarioElementKind::Triggers);
+        {
+            let t = world.scenario().element(p).unwrap().as_trigger().unwrap();
             assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
             assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
-        })
-        .unwrap();
+        }
         // an operator on the last effect entry appends one
-        store::with_mut(|s| s.set_trigger_operator(p, TriggerList::Effects, 0, 1));
-        store::with_trigger_mut(p, |t| {
+        world.scenario_mut().trigger_entries(p).set_operator(TriggerList::Effects, 0, 1);
+        {
+            let t = world.scenario_mut().element_mut(p).unwrap().as_trigger_mut().unwrap();
             assert_eq!(t.mEffects.len(), 2);
             let mut start = WideText::from_bytes(b"Start");
             assign_wide(&mut t.mName, &start);
             free_wide(&mut start);
-        })
-        .unwrap();
-        store::set_element_id(p, 5);
-        store::with_mut(|s| s.copy_trigger(q, p));
-        let first_effect = store::with_trigger(q, |c| {
+        }
+        *world.scenario_mut().element_mut(p).unwrap().id_mut() = 5;
+        world.scenario_mut().copy_trigger(q, p);
+        {
+            let store = world.scenario();
+            let c = store.element(q).unwrap().as_trigger().unwrap();
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-            c.mEffects.as_slice()[0]
-        })
-        .unwrap();
-        assert_eq!(store::eff_entry(first_effect).unwrap().mOperator, 1);
-        let first_condition = store::with_trigger(p, |t| t.mConditions.as_slice()[0]).unwrap();
-        assert_eq!(store::cond_entry(first_condition).unwrap(), EeScenarioTConditionWrapper::default());
+            assert_eq!(store.eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
+            let source = store.element(p).unwrap().as_trigger().unwrap();
+            assert_eq!(
+                store.cond_entry(source.mConditions.as_slice()[0]).copied().unwrap(),
+                EeScenarioTConditionWrapper::default()
+            );
+        }
         let _ = EeScenarioTEffectWrapper::default();
-        store::remove_element(p);
-        store::remove_element(q);
+        world.scenario_mut().remove_element(p);
+        world.scenario_mut().remove_element(q);
     }
 
     #[test]

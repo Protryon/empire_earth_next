@@ -120,3 +120,17 @@ fn apply_damages_by_kind_only_after_a_discrete_update() {
         assert_eq!(f.apply_damage(100, 1.0), EeContagionFunctorHit::default());
     }
 }
+
+#[test]
+fn functor_periods_carry_the_remainder_into_the_next_update() {
+    let class = class();
+    let mut fire =
+        ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, EE_CALAMITY_FUNCTOR_FIRE));
+    let mut calamity =
+        crate::tech::calamity_record::EeCalamityFields { mTimeElapsedSinceLastUpdate: 500., ..Default::default() };
+    fire.update(2700., &mut calamity);
+    assert_eq!(calamity.mDiscreteUpdateTime, 1500.);
+    assert_eq!((fire.fields.mUpdates, calamity.mTimeElapsedSinceLastUpdate), (2, 200.));
+    fire.update(1300., &mut calamity);
+    assert_eq!((fire.fields.mUpdates, calamity.mTimeElapsedSinceLastUpdate), (1, 0.));
+}

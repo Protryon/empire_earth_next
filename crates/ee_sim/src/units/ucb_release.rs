@@ -75,15 +75,22 @@ pub enum Rally {
     Other,
 }
 
+pub trait BuildingActions: UcbRust + TickHost {
+    fn try_mine(&mut self, mine: u64, other: u64) -> bool;
+    fn return_to_base(&mut self, unit: u64, cargo: u64);
+    fn regenerate_power(&mut self, class: u64, unit: u64);
+    fn work(&mut self, unit: u64, goal: u64);
+}
+
 pub trait UcbRust {
-    fn passenger_at(&self, unit: u64, index: usize) -> u64;
+    fn passenger_at(&self, unit: u64, index: usize) -> (u64, Passenger);
     fn passenger(&self, cargo: u64) -> Passenger;
     fn computer_player(&self, unit: u64) -> bool;
     fn shift_mode(&self, unit: u64, queue: usize) -> bool;
     fn clear_orders(&mut self, cargo: u64, refresh: bool);
     fn queue_length(&self, unit: u64, queue: usize) -> usize;
     fn queued(&self, unit: u64, queue: usize, index: usize) -> u64;
-    fn rally(&self, goal: u64) -> Rally;
+    fn rally(&mut self, goal: u64) -> Rally;
     fn alive(&self, target: u64) -> bool;
     fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
     fn exit(&self, unit: u64) -> Exit;
@@ -91,7 +98,6 @@ pub trait UcbRust {
     fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]>;
     fn scale_passenger(&mut self, cargo: u64, height: f32);
     fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64;
-    fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn set_home(&mut self, cargo: u64, base: u64);
     fn clear_built(&mut self, unit: u64);
     fn airport_quarter(&mut self, unit: u64) -> i32;
@@ -100,15 +106,12 @@ pub trait UcbRust {
     fn quarter(&mut self, at: [i32; 2]) -> i32;
     fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
     fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
-    fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
     fn is_medic(&mut self, class: u64) -> bool;
     fn heal_search(&mut self, unit: u64);
-    fn work(&mut self, unit: u64, goal: u64);
     fn regenerates(&mut self, unit: u64) -> bool;
-    fn regenerate_power(&mut self, class: u64, unit: u64);
     fn converting(&mut self, unit: u64) -> bool;
     fn end_conversion(&mut self, class: u64, unit: u64);
 
@@ -137,8 +140,7 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let count = h.passenger_count(unit);
     for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
+        let (cargo, p) = h.passenger_at(unit, i as usize);
         if !p.healed {
             continue;
         }
@@ -170,7 +172,7 @@ pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, u
     false
 }
 
-fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
+fn rally_goal(h: &mut (impl UcbRust + ?Sized), unit: u64) -> bool {
     let goal = h.queued(unit, 1, 0);
     goal != 0 && h.rally(goal) != Rally::Other
 }
@@ -179,8 +181,7 @@ fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
 pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
     let count = h.passenger_count(unit);
     for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
+        let (cargo, p) = h.passenger_at(unit, i as usize);
         if !p.healed {
             continue;
         }
@@ -195,7 +196,12 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: 
 
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
-fn copy_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
+fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
+    h: &mut H,
+    goal: u64,
+    cargo: u64,
+    position: &mut [f32; 3],
+) -> u64 {
     if goal != 0 && h.rally(goal) == Rally::Attack {
         let attack = goal;
         if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {
@@ -227,7 +233,7 @@ fn drop_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, cargo: u64, target: [f32; 
 
 /// `ReleaseUnit(unit)`: the exiting unit placed at the exit (runway, water or tag point), given the building's
 /// rally goals or its own (else loaded back) and sent off from this home base.
-pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut position = [0.0f32; 3];
     let mut t = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut t.m);
@@ -252,7 +258,7 @@ pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, u
         }
     } else {
         yaw = t.orientation().yaw;
-        let points = h.weapon_points(unit);
+        let (points, _) = h.weapon_points(unit);
         let cargo = h.find_passenger(unit, cargo_id);
         if cargo != 0 {
             if points.is_some() {
@@ -375,7 +381,7 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
-pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let (frame, physics) = if let Some((t, physics)) = h.armed_tick(class, unit) {
         if t.skip_armed() {
             return;
@@ -411,7 +417,7 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// `PriestVirtualB8(unit)`: the temple's tick (its physics, effects, timers, animation, healing, regeneration,
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
-pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let (frame, physics) = UnitTick::remember(h, class, unit);
     if physics {
         h.step_physics(class, unit);
@@ -453,7 +459,7 @@ pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: 
 
 /// `BuildingCreateUnitAt(t, ...)`: docks and navy yards on the water plane, others (not the camera object) lifted
 /// just above it.
-pub fn create_unit_at<H: UcHost + ?Sized>(
+pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     m: [[f32; 4]; 4],
@@ -473,7 +479,7 @@ pub fn create_unit_at<H: UcHost + ?Sized>(
 
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
-pub fn create_unit<H: UcHost + ?Sized>(
+pub fn create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -492,8 +498,8 @@ pub fn create_unit<H: UcHost + ?Sized>(
         t.m[2][3] = 0.0;
     } else if h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
-        let map = h.world_map();
-        ground = h.project_ground(map, ground);
+        // A zero terrain handle selects the current published map at projection.
+        ground = h.project_ground(0, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
@@ -507,7 +513,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
 
 /// `MiningBuildingCreateUnitAt(t, ...)`: a mine (a building) tied to the first resource under its footprint it can
 /// gather.
-pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
+pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: u64,
     m: [[f32; 4]; 4],
@@ -542,7 +548,7 @@ pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
-pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
+pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -561,7 +567,7 @@ pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
 
 /// `SpaceBuildingCreateUnitAt(t, ...)` / `SpaceBuildingCreateUnit(x, y, ...)`: a space building at the cruise
 /// altitude.
-pub fn space_create_unit<H: UcHost + ?Sized>(
+pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     t: &mut GeTransformation,
@@ -641,60 +647,115 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, unit_geom::with_unit, uu_cloak};
+    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     use crate::units::{goals, player_kind::EeUnitsPlayerKindTag};
-    fn tile(unit: u64) -> [i32; 2] {
-        with_unit(unit, |u| {
-            let (x, y) = u.tile_xy();
-            [x as i32, y as i32]
-        })
-        .unwrap_or_default()
+    fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
+        rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    impl UcbRust for Game {
-        fn passenger_at(&self, unit: u64, index: usize) -> u64 {
-            with_unit(unit, |u| u.cargo_handle(index)).unwrap_or_default()
+    fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
+        let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+        let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
+        let player = u.rts.mPlayer.and_then(|id| w.player(id));
+        Passenger {
+            id: u.rts.mUnitID as i32,
+            healed: u.unit.mHitPoints as i64 == hp,
+            human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
+            detached: u.complex.mIsDetachedFromAI,
+            goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+            family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
+            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+            paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
+            unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
         }
-        fn passenger(&self, cargo: u64) -> Passenger {
-            rec::with_unit_and_class(cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
-                let player = u.rts.mPlayer.and_then(|id| w.player(id));
-                Passenger {
-                    id: u.rts.mUnitID as i32,
-                    healed: u.unit.mHitPoints as i64 == hp,
-                    human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
-                    detached: u.complex.mIsDetachedFromAI,
-                    goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
-                    family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
-                    category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-                    paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
-                    unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-                }
+    }
+
+    impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
+        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
+            let owner = self.records.owner;
+            let Some(at) = owner.inspect(|w| crate::world::UnitView::from_world_handle(w, other).map(|u| u.tile_xy()))
+            else {
+                return false;
+            };
+            if !crate::units::eu_body::game::run_can_gather_in(owner, (mine, other), at, (false, false)) {
+                return false;
+            }
+            let complex = owner.inspect(|w| rec::complex_handle_in(w, mine));
+            cu_world::set_mine(&mut cu_body::game::Game::for_owner(owner), complex, other);
+            true
+        }
+
+        fn return_to_base(&mut self, unit: u64, cargo: u64) {
+            crate::units::cu_cargo::load_cargo(
+                &mut cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                cargo,
+                false,
+                false,
+            );
+            if let Some(atc) = self.records.owner.inspect(|world| {
+                crate::units::uc_view::air_traffic(&crate::world::UnitView::from_world_handle(world, cargo)?)
+            }) {
+                crate::units::atc::host_remove_from_takeoff_queues(
+                    self.records.owner,
+                    atc,
+                    std::ptr::with_exposed_provenance_mut(cargo as usize),
+                );
+            }
+        }
+        fn regenerate_power(&mut self, class: u64, unit: u64) {
+            crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
+        }
+        fn work(&mut self, unit: u64, goal: u64) {
+            crate::units::goal_obj::invoke_in(
+                self.records.owner,
+                goal,
+                crate::units::rust_goal::GoalAction::Work,
+                (unit, 0),
+            );
+        }
+    }
+
+    impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
+        fn passenger_at(&self, carrier: u64, index: usize) -> (u64, Passenger) {
+            rec::with_unit_and_class_in(self.records.owner, rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
+                (u.as_handle(), passenger_state(w, u, class))
             })
             .unwrap_or_default()
         }
+        fn passenger(&self, cargo: u64) -> Passenger {
+            rec::with_unit_and_class_in(self.records.owner, cargo, passenger_state).unwrap_or_default()
+        }
         fn computer_player(&self, unit: u64) -> bool {
-            with_unit(unit, |u| u.player().is_some_and(|p| p.computer_player_handle() != 0)).unwrap_or_default()
+            self.records.owner.inspect(|w| {
+                crate::world::UnitView::from_world_handle(w, unit)
+                    .and_then(|u| u.player_in(w))
+                    .is_some_and(|p| p.computer_player_handle() != 0)
+            })
         }
         fn shift_mode(&self, unit: u64, queue: usize) -> bool {
-            let owner = goals::with_queue(unit, queue, |q| q.unit).unwrap_or(0);
-            with_unit(owner, |u| u.player().is_some_and(|p| p.player().fields.mShiftMode)).unwrap_or_default()
+            self.records.owner.inspect(|w| {
+                goals::with_queue_in(w, unit, queue, |q| q.unit)
+                    .and_then(|h| crate::world::UnitView::from_world_handle(w, h))
+                    .and_then(|u| u.player_in(w))
+                    .is_some_and(|p| p.player().fields.mShiftMode)
+            })
         }
         fn clear_orders(&mut self, cargo: u64, refresh: bool) {
-            goals::clear_queue(cargo, 0);
+            goals::clear_queue_in(self.records.owner, cargo, 0);
             if refresh {
-                goals::refresh_both(cargo);
+                goals::refresh_both_for(self.records.owner, cargo);
             }
         }
         fn queue_length(&self, unit: u64, queue: usize) -> usize {
-            goals::queue_len(unit, queue).unwrap_or_default()
+            goals::queue_len(self.records.owner, unit, queue).unwrap_or_default()
         }
         fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
-            goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or_default()).unwrap_or_default()
+            goals::with_queue(self.records.owner, unit, queue, |q| q.goal(index).unwrap_or_default())
+                .unwrap_or_default()
         }
-        fn rally(&self, goal: u64) -> Rally {
+        fn rally(&mut self, goal: u64) -> Rally {
             use crate::unit_ids::EEUnitGoalKind as K;
-            let k = crate::units::goal_obj::goal_kind_at(goal as usize);
+            let k = self.records.owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
             if k == K::kGoalAttackUnit as u8 {
                 Rally::Attack
             } else if k == K::kGoalExplore as u8 {
@@ -706,13 +767,13 @@ pub(crate) mod game {
             }
         }
         fn alive(&self, target: u64) -> bool {
-            rec::with_unit(target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
+            rec::with_unit_in(self.records.owner, target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
         }
         fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(cargo, at)
+            crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }
         fn exit(&self, unit: u64) -> Exit {
-            rec::with_unit_and_class(unit, |_, u, class| Exit {
+            rec::with_unit_and_class_in(self.records.owner, unit, |_, u, class| Exit {
                 id: u.complex.mExitingUnitID as u32,
                 traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
                 facing: u.complex.mFacing as u32,
@@ -722,19 +783,28 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-            cu_world::find_passenger(&mut cu_body::game::Game::default(), unit, i64::from(id))
+            cu_world::find_passenger(&mut cu_body::game::Game::for_owner(self.records.owner), unit, i64::from(id))
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
             let tag = *self.tags.first()?;
-            if let Some(scale) = rec::with_unit_stats(unit, |s| s.mScale) {
+            let (scale, frame, assets) =
+                crate::units::player_units::UnitQuery::Unit(cargo).read_for(self.records.owner, |world, handle| {
+                    let scale = world
+                        .units()
+                        .get_by_handle(unit)
+                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                        .map(|upgrade| upgrade.fields.mScale);
+                    let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
+                    (scale, frame, world.shared.clone())
+                })?;
+            if let Some(scale) = scale {
                 crate::geom::graphic::scale(matrix, scale);
             }
-            let frame = crate::units::host_fwd::unit_frame(cargo);
-            let point = matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset());
+            let point = matrix.apply_point(assets.models.tag_chain(tag, frame).offset());
             Some([point.x, point.y, point.z])
         }
         fn scale_passenger(&mut self, cargo: u64, height: f32) {
-            if let Some((scale, cruise)) = rec::with_unit_and_class(cargo, |w, u, class| {
+            if let Some((scale, cruise)) = rec::with_unit_and_class_in(self.records.owner, cargo, |w, u, class| {
                 let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
                 Some((w.upgrade(stats)?.fields.mScale, class?.fields.mCruiseAltitude))
             })
@@ -744,107 +814,117 @@ pub(crate) mod game {
             }
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
-            cu_body::game::unload_cargo_by_id_matrix(unit, i64::from(id), &location.m)
+            cu_body::game::unload_cargo_by_id_matrix(self.records.owner, unit, i64::from(id), &location.m)
         }
-        fn return_to_base(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::load_cargo(&mut cu_body::game::Game::default(), unit, cargo, false, false);
-            if let Some(atc) = with_unit(cargo, crate::units::uc_view::air_traffic).flatten() {
-                crate::units::atc::host_remove_from_takeoff_queues(
-                    atc,
-                    std::ptr::with_exposed_provenance_mut(cargo as usize),
-                );
-            }
-        }
+
         fn set_home(&mut self, cargo: u64, base: u64) {
-            cu_world::set_home_base(&mut cu_body::game::Game::default(), cargo, base)
+            cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base)
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(unit);
+            cu_body::game::clear_built(self.records.owner, unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
-            let at = tile(unit);
+            let at = tile(self.records.owner, unit);
             self.quarter(at)
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let [x, y] = tile(unit);
-            ucn_noted::navy_yard_facing(x, y)
+            let owner = self.records.owner;
+            let [x, y] = tile(owner, unit);
+            ucn_noted::navy_yard_facing(owner, x, y)
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let [x, y] = tile(unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x.wrapping_add(1), y.wrapping_add(1))
+            let owner = self.records.owner;
+            let [x, y] = tile(owner, unit);
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(at[0], at[1])
+            ucn_noted::facing_quarter(self.records.owner, at[0], at[1])
         }
         fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
-            let mut first = rec::complex_handle(unit);
-            while let Some(previous) = with_unit(first, |u| u.previous_part_handle()).filter(|&p| p != 0) {
-                first = previous
-            }
-            with_unit(first, |u| {
+            self.records.owner.inspect(|world| {
+                let mut first = rec::complex_handle_in(world, unit);
+                while let Some(previous) = world
+                    .units()
+                    .get_by_handle(first)
+                    .and_then(|u| u.complex.mPreviousPart)
+                    .and_then(|id| world.units().get(id))
+                {
+                    first = previous.as_handle();
+                }
+                let Some(u) = crate::world::UnitView::from_world_handle(world, first) else {
+                    return Default::default();
+                };
                 let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.class().map_or(0, |k| k.tile_size() as i32))
+                ([x as i32, y as i32], u.class_in(world).map_or(0, |k| k.tile_size() as i32))
             })
-            .unwrap_or_default()
         }
         fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
-            uc_rest::game::collect_surrounding(objects, corners, append, tiles);
-        }
-        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
-            let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
-            if !crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)) {
-                return false;
-            }
-            cu_world::set_mine(&mut cu_body::game::Game::default(), rec::complex_handle(mine), other);
-            true
+            uc_rest::base_surrounding(self, objects.0, objects.1, tiles, corners as i32, append);
         }
         fn disabled(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mIsDisabled).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
         }
         fn moving(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
-            let model = crate::units::host_fwd::unit_model(unit);
-            if crate::world::game_hooks::shared().graphics.turret_count(model) != 0 {
-                crate::units::uc_anim::turn_turrets(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    rec::unit_class_handle(unit),
-                    unit,
-                )
+            let model = self
+                .records
+                .owner
+                .inspect(|world| crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit)));
+            if model.assets.graphics.turret_count(model.handle) != 0 {
+                let class = self.records.owner.inspect(|w| rec::unit_class_handle_in(w, unit));
+                crate::units::uc_anim::turn_turrets(self, class, unit)
             }
         }
         fn is_medic(&mut self, class: u64) -> bool {
-            rec::with_class(class, |k| k.unit_class().fields.mIsMedic).unwrap_or(false)
+            self.records.owner.inspect(|w| {
+                crate::world::ClassView::from_world_handle(w, class).is_some_and(|k| k.unit_class().fields.mIsMedic)
+            })
         }
         fn heal_search(&mut self, unit: u64) {
-            ucp_people::game::heal_search(unit);
+            self.records.owner.update(|world| ucp_people::game::heal_search(world, unit));
         }
-        fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
-        }
+
         fn regenerates(&mut self, unit: u64) -> bool {
-            rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_target_for(self.records.owner, |target| {
+                    target.stats().is_some_and(|stats| stats.mRegeneration > 0)
+                })
         }
-        fn regenerate_power(&mut self, class: u64, unit: u64) {
-            crate::units::cls_status_host::ee_units_st_power(class, unit);
-        }
+
         fn converting(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
         }
         fn end_conversion(&mut self, class: u64, unit: u64) {
-            cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
-            ucp_people::game::hide_effects(class, unit);
+            cu_world::release_conversion_effect(&mut cu_body::game::Game::for_owner(self.records.owner), unit);
+            ucp_people::game::hide_effects(self, class, unit);
         }
 
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(corners, ring[0], ring[1], ring[2], ring[3], tiles, append, false);
+            crate::units::uu_ffi::block_ring(
+                self.records.owner,
+                corners,
+                ring[0],
+                ring[1],
+                ring[2],
+                ring[3],
+                tiles,
+                append,
+                false,
+            );
         }
     }
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        surrounding_tiles(&mut Game::default(), objects.0, objects.1, tiles, corners, append);
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        surrounding_tiles(&mut Game::for_owner(owner), objects.0, objects.1, tiles, corners, append);
     }
 
     /// `EEGetWallPiecePart(index, flag)`.

@@ -88,6 +88,8 @@ pub struct SectorTiles {
 /// The tables (opaque to C++).
 #[derive(Debug, Default)]
 pub struct EeAStarCmTables {
+    /// Bound at registration, outside the manager's fixed scalar layout.
+    pub(super) recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
     // Stored separately from the live influence table, without changing manager field offsets.
     archive_region_size: Option<i32>,
     pub areas: Vec<EeAStarCmArea>,

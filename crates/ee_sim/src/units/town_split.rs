@@ -163,8 +163,11 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    #[derive(Default)]
-    pub struct GameTowns {
+    use crate::units::player_lists::PlayerList;
+    use crate::world::game_hooks::GameWorld;
+
+    pub struct GameTowns<'a> {
+        source: &'a dyn GameWorld,
         file: usize,
         player: u64,
         owners: [u64; crate::world::view::EE_WORLD_PLAYER_SLOTS],
@@ -172,7 +175,13 @@ pub mod game {
         counter: i32,
     }
 
-    impl TownSplitHost for GameTowns {
+    impl<'a> GameTowns<'a> {
+        fn new(source: &'a dyn GameWorld, file: usize, player: u64) -> Self {
+            Self { source, file, player, owners: [0; crate::world::view::EE_WORLD_PLAYER_SLOTS], count: 0, counter: 0 }
+        }
+    }
+
+    impl TownSplitHost for GameTowns<'_> {
         fn player(&self, index: u32) -> u64 {
             if self.player != 0 {
                 return self.player;
@@ -186,67 +195,73 @@ pub mod game {
             self.count
         }
         fn area(&self, town: u64) -> Vec<u8> {
-            crate::astar::cm_io::area_bytes(town)
+            self.source.inspect(|world| crate::astar::cm_io::area_bytes(world, town))
         }
         fn debug(&mut self, text: &str) {
             ee_base::error::debug_out(text.as_bytes());
         }
         fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
             use crate::units::player::PlayerQuery;
-            SavedSlot(index).query(owner)
+            self.source.inspect(|world| SavedSlot(index).query_in(world, owner))
         }
         fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
-            crate::astar::objects::with_town_fields_mut(town, edit).expect("live town");
+            self.source.update(|world| {
+                crate::astar::objects::with_town_fields_mut_in(world, town, edit).expect("live town");
+            });
         }
 
         fn create(&mut self, player: u64, id: i32) -> u64 {
-            crate::cp::town_game::new_town(player, id)
+            crate::cp::town_game::new_town_in(self.source, player, id)
         }
         fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool {
-            crate::astar::cm_io::read_area_bytes(town, bytes)
+            self.source.update(|world| crate::astar::cm_io::read_area_bytes_in(world, town, bytes))
         }
         fn delete(&mut self, town: u64) {
-            crate::cp::town_game::delete_town(town);
+            crate::cp::town_game::delete_town_in(self.source, town);
         }
         fn register_area(&mut self, town: u64) {
-            crate::astar::cm_passes::register_player_area(town);
+            crate::astar::cm_passes::register_player_area_in(self.source, town);
         }
         fn file(&mut self) -> impl FilePrims + SaveIo {
             crate::units::player_save::SaveCtx(self.file)
         }
         fn read_towns<R>(&self, player: u64, read: impl FnOnce(&[u64]) -> R) -> R {
-            use crate::units::player_lists::{with_player_lists, PlayerList};
-            with_player_lists(player, |l| read(&l[PlayerList::Towns])).expect("live town owner")
+            self.source.inspect(|world| {
+                crate::units::player::with_player_in(world, player, |p| {
+                    p.lists.as_deref().map(|l| read(&l[PlayerList::Towns]))
+                })
+                .flatten()
+                .expect("live town owner")
+            })
         }
         fn edit_towns(&mut self, player: u64, edit: impl FnOnce(&mut Vec<u64>)) {
-            use crate::units::player_lists::{with_lists_mut, PlayerList};
-            with_lists_mut(player, |l| edit(&mut l[PlayerList::Towns]))
+            self.source.update(|world| {
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.lists.as_deref_mut().map(|l| edit(&mut l[PlayerList::Towns]))
+                })
+                .flatten()
+                .expect("live town owner");
+            });
         }
     }
 
-    struct SaveRoster(usize);
-    impl crate::units::player::PlayerQuery for SaveRoster {
-        type Output = GameTowns;
-        fn read(self, world: &crate::World, _: u64) -> GameTowns {
-            let mut game = GameTowns { file: self.0, counter: world.area_ids.town, ..Default::default() };
+    /// Snapshot the save header and player slots together before any file or town callbacks.
+    pub fn writer(source: &dyn GameWorld, file: usize) -> TownSplit<GameTowns<'_>> {
+        TownSplit::new(source.inspect(|world| {
+            let mut game = GameTowns::new(source, file, 0);
+            game.counter = world.area_ids.town;
             if let Some(view) = crate::world::WorldView::from_world(world) {
                 let roster = view.rts();
                 game.count = roster.get().mNumPlayers;
                 game.owners = roster.get().mPlayers.map(|player| player as u64);
             }
             game
-        }
+        }))
     }
 
-    /// Snapshot the save header and player slots together before any file or town callbacks.
-    pub fn writer(file: usize) -> TownSplit<GameTowns> {
-        use crate::units::player::PlayerQuery;
-        TownSplit::new(SaveRoster(file).query(0))
-    }
-
-    /// The towns' host of a load (`file`), or of player `player`'s repair.
-    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns> {
-        TownSplit::new(GameTowns { file, player, ..Default::default() })
+    /// The towns' host of a load (`file`), or of player `player`'s repair, bound to `source`.
+    pub fn host_in(source: &dyn GameWorld, file: usize, player: u64) -> TownSplit<GameTowns<'_>> {
+        TownSplit::new(GameTowns::new(source, file, player))
     }
 }
 

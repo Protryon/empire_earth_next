@@ -4,8 +4,8 @@
 //! made or folded into a recent one of its type near it, the newest first, the local player's sound, mini-map ping
 //! and chat text, the ping's and the events' timers, the attack event's sight shared at its location while it is
 //! active (on, then off five seconds after it started and when it ends), the trim of expired events past 15, the
-//! next event to jump to and the saved game's Load and Save. The list owns the
-//! player's presentation output separately from its saved events.
+//! next event to jump to and the saved game's Load and Save. The game consumes ordered presentation outputs
+//! separately from the saved events.
 //!
 //! The current event (`mCurrent`, a pointer in the original) is an event's serial number here; the original could
 //! compare it with a deleted event's address, which a serial does the same way.
@@ -22,6 +22,7 @@
 use std::collections::VecDeque;
 
 use crate::units::save_prim::SaveIo;
+use crate::world::outputs::{AlertChannel, PlayerAlert};
 
 /// One event (`EEPPlayerEvent`'s members).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,23 +67,11 @@ pub enum AlertSound {
     Flare,
 }
 
-/// Presentation state owned for the lifetime of one player's event list.
-pub trait PlayerAlerts: std::fmt::Debug + Send + Sync {
-    fn tile(&mut self, x: i32, y: i32, on: bool);
-    fn playing(&self) -> bool;
-    fn play(&mut self, sound: AlertSound);
-    fn ping(&mut self, x: i32, y: i32);
-    fn stop_ping(&mut self);
-    fn text(&mut self, id: i32);
-    fn shutdown(&mut self);
-}
-
 pub trait EventHost {
     fn has_player(&self) -> bool;
     fn sight(&mut self, event: &EeUnitsPlayerEvent, show: bool);
     fn is_local(&mut self) -> bool;
-    fn playing(&mut self) -> bool;
-    fn play(&mut self, sound: AlertSound);
+    fn play_if_idle(&mut self, sound: AlertSound);
     fn ping(&mut self, x: i32, y: i32);
     fn stop_ping(&mut self);
     fn text(&mut self, id: i32);
@@ -201,16 +190,13 @@ impl EeUnitsPlayerEvents {
         if !h.is_local() {
             return;
         }
-        let playing = h.playing();
         let sound = match e.kind {
             1 => AlertSound::UnderAttack,
             2 => AlertSound::Garrison,
             3 => AlertSound::Flare,
             _ => return,
         };
-        if !playing {
-            h.play(sound);
-        }
+        h.play_if_idle(sound);
         if sound == AlertSound::Garrison {
             h.text(e.text);
         } else {
@@ -457,11 +443,11 @@ pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
     r
 }
 
-/// The alerts and the queue move out of the World together during callbacks.
+/// The list retains its playback identity while outside the world during delivery.
 #[derive(Debug, Default)]
 pub struct EeUnitsPlayerEventList {
     pub events: Option<Box<EeUnitsPlayerEvents>>,
-    alerts: Option<Box<dyn PlayerAlerts>>,
+    channel: Option<AlertChannel>,
     /// Set on the World's placeholder while the list itself is out of the World ([`with_list_out`]): the adds made
     /// meanwhile, made on the list once it is back (in order).
     pub deferred: Option<Vec<DeferredAdd>>,
@@ -477,6 +463,8 @@ pub struct DeferredAdd {
     text: i32,
     force: bool,
 }
+
+use crate::world::game_hooks::GameWorld;
 
 /// Alerts whose destination is the current owner and tile of a unit.
 pub(super) enum UnitAlert {
@@ -522,11 +510,23 @@ impl UnitAlert {
     }
 
     #[cfg(not(test))]
-    pub(super) fn post(self, unit: u64) {
+    pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
+        self.post_with_credit(session, unit, None);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn post_with_credit(
+        self,
+        session: &dyn GameWorld,
+        unit: u64,
+        credit: Option<(crate::ids::PlayerId, i32)>,
+    ) {
         use super::player_native::PlayerMutation;
         if unit != 0 {
-            if let Some((access, add)) = (PostAlert { alert: self, unit }).apply() {
-                access.deliver(add);
+            let alert = PostAlert { alert: self, unit, credit };
+            let pending = session.update(|world| alert.apply_in(world));
+            if let Some((access, add)) = pending {
+                access.deliver(session, add);
             }
         }
     }
@@ -534,6 +534,7 @@ impl UnitAlert {
 
 #[cfg(not(test))]
 struct PostAlert {
+    credit: Option<(crate::ids::PlayerId, i32)>,
     alert: UnitAlert,
     unit: u64,
 }
@@ -542,13 +543,29 @@ struct PostAlert {
 impl super::player_native::PlayerMutation for PostAlert {
     type Output = Option<(ListAccess, DeferredAdd)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        // Credit the attacker before preparing the alert, even if the victim is
+        // off-map. Both operations see the same units and installed players.
+        if let Some((attacker, damage)) = self.credit {
+            crate::ai::units_bind::on_dealt_in(world, attacker, damage, self.unit);
+        }
         self.alert.begin(world, self.unit)
     }
 }
 
 struct LiveEvents<'a> {
+    session: &'a dyn GameWorld,
     player: u64,
-    alerts: &'a mut dyn PlayerAlerts,
+    channel: Option<AlertChannel>,
+}
+
+impl LiveEvents<'_> {
+    fn emit(&self, alert: PlayerAlert) {
+        self.session.update(|world| world.player_alert(alert));
+    }
+
+    fn audience(&self, query: Audience) -> <Audience as PlayerQuery>::Output {
+        self.session.inspect(|world| query.query_in(world, self.player))
+    }
 }
 
 impl EventHost for LiveEvents<'_> {
@@ -558,34 +575,43 @@ impl EventHost for LiveEvents<'_> {
     fn sight(&mut self, e: &EeUnitsPlayerEvent, show: bool) {
         // Determine visibility before applying sight. No World borrow may
         // survive the callbacks below.
-        let (shared, _tile) = Audience::Shared([e.x, e.y]).query(self.player);
+        let (shared, _sight, _display) = self.audience(Audience::Shared([e.x, e.y]));
         #[cfg(not(test))]
-        if let Some(tile) = _tile {
-            crate::units::tile_sight_host::player_sight(self.player, tile, [e.x, e.y], true, show);
+        if let Some((tile, publication)) = _sight {
+            use crate::units::tile_sight_host::{player_change, OwnedGame};
+            let token = publication.read_for(self.session);
+            player_change(
+                &mut OwnedGame { owner: self.session, token: &token },
+                self.player,
+                tile,
+                [e.x, e.y],
+                true,
+                show,
+            );
+            if let Some(display) = _display {
+                crate::app::minimap::live::count_cell(&display, token.view(), e.x, e.y, show);
+            }
         }
         if shared {
-            #[cfg(not(test))]
-            crate::app::minimap::live::count_cell(e.x, e.y, show);
-            self.alerts.tile(e.x, e.y, show);
+            self.emit(PlayerAlert::Tile { x: e.x, y: e.y, show });
         }
     }
     fn is_local(&mut self) -> bool {
-        Audience::Owner.query(self.player).0
+        self.audience(Audience::Owner).0
     }
-    fn playing(&mut self) -> bool {
-        self.alerts.playing()
-    }
-    fn play(&mut self, sound: AlertSound) {
-        self.alerts.play(sound);
+    fn play_if_idle(&mut self, sound: AlertSound) {
+        if let Some(channel) = self.channel {
+            self.emit(PlayerAlert::PlayIfIdle { channel, sound });
+        }
     }
     fn ping(&mut self, x: i32, y: i32) {
-        self.alerts.ping(x, y);
+        self.emit(PlayerAlert::Ping { x, y });
     }
     fn stop_ping(&mut self) {
-        self.alerts.stop_ping();
+        self.emit(PlayerAlert::StopPing);
     }
     fn text(&mut self, id: i32) {
-        self.alerts.text(id);
+        self.emit(PlayerAlert::Text(id));
     }
 }
 
@@ -599,18 +625,23 @@ enum Audience {
 /// Sight and sound callbacks can re-enter the game. Sample the current viewer,
 /// diplomacy and the published tile together, releasing the guard before sight.
 impl PlayerQuery for Audience {
-    type Output = (bool, Option<u64>);
+    type Output =
+        (bool, Option<(u64, crate::world::view::WorldPublication)>, Option<crate::app::minimap::SightDisplay>);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let view = crate::world::WorldView::from_world(world);
         let local = view.and_then(|w| w.current_player()).map(|p| p.handle());
         match self {
-            Audience::Owner => (local.unwrap_or(0) == player, None),
+            Audience::Owner => (local.unwrap_or(0) == player, None, None),
             Audience::Shared([x, y]) => {
                 let shared = local.is_some_and(|owner| owner == player || allied_sight(world, owner, player));
                 // No world means no sight call. A published world without a tile
                 // still emits the capture for a null tile.
                 let tile = view.map(|w| w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle()));
-                (shared, tile)
+                (
+                    shared,
+                    tile.map(|t| (t, crate::world::view::WorldPublication::from_world(world))),
+                    shared.then(|| crate::app::minimap::SightDisplay::new(world)),
+                )
             }
         }
     }
@@ -627,18 +658,23 @@ fn allied_sight(world: &crate::World, local: u64, player: u64) -> bool {
 }
 
 impl EeUnitsPlayerEventList {
-    pub fn new(alerts: impl PlayerAlerts + 'static) -> Self {
-        Self { events: Some(Box::default()), alerts: Some(Box::new(alerts)), deferred: None }
+    pub fn new(world: &mut crate::World) -> Self {
+        Self { events: Some(Box::default()), channel: Some(world.open_alerts()), deferred: None }
     }
-    pub fn shutdown(&mut self) {
+    pub fn shutdown(&mut self, world: &mut crate::World) {
         self.events = None;
-        if let Some(mut alerts) = self.alerts.take() {
-            alerts.shutdown();
+        if let Some(channel) = self.channel.take() {
+            world.player_alert(PlayerAlert::Close(channel));
         }
     }
-    fn process(&mut self, player: u64, body: impl FnOnce(&mut EeUnitsPlayerEvents, &mut LiveEvents<'_>)) {
-        if let (Some(events), Some(alerts)) = (&mut self.events, self.alerts.as_deref_mut()) {
-            body(events, &mut LiveEvents { player, alerts });
+    fn process(
+        &mut self,
+        session: &dyn GameWorld,
+        player: u64,
+        body: impl FnOnce(&mut EeUnitsPlayerEvents, &mut LiveEvents<'_>),
+    ) {
+        if let Some(events) = &mut self.events {
+            body(events, &mut LiveEvents { session, player, channel: self.channel });
         }
     }
 }
@@ -656,21 +692,28 @@ impl ListAccess {
             queue.push(add?);
             return Some(Self::Queued);
         }
-        pl.events.alerts.as_ref()?;
+        pl.events.events.as_ref()?;
         let list = std::mem::take(&mut pl.events);
+        // A teardown during delivery must still close this channel.
+        pl.events.channel = list.channel;
         pl.events.deferred = Some(Vec::new());
         Some(Self::Owned { owner: pl.as_handle(), list })
     }
 
-    fn deliver(self, add: DeferredAdd) {
+    fn deliver(self, session: &dyn GameWorld, add: DeferredAdd) {
         let DeferredAdd { tile, from, kind, player, text, force } = add;
-        self.run(|list| list.process(player, |events, h| events.add(h, tile, from, kind, text, force)))
+        self.run(session, |list| {
+            list.process(session, player, |events, h| events.add(h, tile, from, kind, text, force))
+        })
     }
 
-    fn run(self, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
+    fn run(self, session: &dyn GameWorld, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
         let Self::Owned { owner, mut list } = self else { return };
         body(&mut list);
-        let deferred = crate::units::player::with_player_mut(owner, |pl| {
+        let deferred = edit_list(session, owner, |pl| {
+            if pl.events.channel != list.channel {
+                return None;
+            }
             let deferred = pl.events.deferred.take();
             pl.events = list;
             deferred
@@ -678,53 +721,71 @@ impl ListAccess {
         .flatten()
         .unwrap_or_default();
         for add in deferred {
-            add_event(owner, add);
+            add_event(session, owner, add);
         }
     }
 }
 
+// Keep the list, its callbacks and its deferred queue on the same owner.
+fn edit_list<R>(session: &dyn GameWorld, player: u64, edit: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
+    session.update(|w| super::player::with_player_mut_in(w, player, edit))
+}
+
 /// Read or edit the list outside the World so alerts can call back into it.
-fn with_list_out(p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
-    let access = crate::units::player::with_player_mut(p, |pl| ListAccess::take(pl, None))??;
-    access.run(body);
+fn with_list_out(session: &dyn GameWorld, p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
+    let access = edit_list(session, p, |pl| ListAccess::take(pl, None))??;
+    access.run(session, body);
     Some(())
 }
 
-fn add_event(p: u64, add: DeferredAdd) -> Option<()> {
-    let access = crate::units::player::with_player_mut(p, |pl| ListAccess::take(pl, Some(add)))??;
-    access.deliver(add);
+fn add_event(session: &dyn GameWorld, p: u64, add: DeferredAdd) -> Option<()> {
+    let access = edit_list(session, p, |pl| ListAccess::take(pl, Some(add)))??;
+    access.deliver(session, add);
     Some(())
 }
 
-pub(crate) fn clear(p: u64, owned: bool) -> Option<()> {
-    with_list_out(p, |list| list.process(if owned { p } else { 0 }, |events, h| events.clear(h)))
+pub(crate) fn clear(owner: &dyn GameWorld, p: u64, owned: bool) -> Option<()> {
+    with_list_out(owner, p, |list| list.process(owner, if owned { p } else { 0 }, |events, h| events.clear(h)))
 }
 
 #[cfg(not(test))]
-pub(crate) fn show(p: u64, show: bool) {
-    with_list_out(p, |list| list.process(p, |events, h| events.show(h, show)));
+pub(crate) fn show(owner: &dyn GameWorld, p: u64, show: bool) {
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.show(h, show)));
 }
 
 #[cfg(not(test))]
-pub(crate) fn repair(p: u64) {
-    with_list_out(p, |list| list.process(p, |events, h| events.repair(h)));
+pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.repair(h)));
 }
 
 #[cfg(not(test))]
-pub(crate) fn tick(p: u64, elapsed: f32) {
-    with_list_out(p, |list| list.process(p, |events, h| events.tick(h, elapsed)));
+pub(crate) fn tick(owner: &dyn GameWorld, p: u64, elapsed: f32) {
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.tick(h, elapsed)));
 }
 
-/// `p->mEvents.AddEvent(tile, kind, player, text, force)` (`AddPlayerEvent` from no location) on player `p`'s list;
-/// None before a list was made (game core round 26: was Empire Earth.cpp's PlAddEvent).
-pub fn player_add(p: u64, tile: (i32, i32), kind: i32, player: u64, text: i32, force: bool) -> Option<()> {
-    add_event(p, DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })
+/// Add an event to the player's list, with no source location.
+pub fn player_add(
+    owner: &dyn GameWorld,
+    p: u64,
+    tile: (i32, i32),
+    kind: i32,
+    player: u64,
+    text: i32,
+    force: bool,
+) -> Option<()> {
+    add_event(owner, p, DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })
 }
 
-/// `ee_gamecpp_player_add_event(&p->mEvents, p, tile, from, kind, text, false)` on player `p`'s own list (the unit
-/// hosts' events: sim round 1); None before a list was made.
-pub fn player_add_from(p: u64, tile: (i32, i32), from: (i32, i32), kind: i32, text: i32) -> Option<()> {
-    add_event(p, DeferredAdd { tile, from, kind, player: p, text, force: false })
+/// Add a unit event on its own player's list.
+pub fn player_add_from(
+    session: &dyn GameWorld,
+    p: u64,
+    tile: (i32, i32),
+    from: (i32, i32),
+    kind: i32,
+    text: i32,
+) -> Option<()> {
+    add_event(session, p, DeferredAdd { tile, from, kind, player: p, text, force: false })
 }
 
 /// `GetNextEvent`'s source tile, or `None` without an event.

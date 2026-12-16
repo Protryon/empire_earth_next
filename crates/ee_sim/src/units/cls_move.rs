@@ -83,6 +83,14 @@ impl Motion<'_> {
         true
     }
 
+    pub(super) fn stop_for_collision(self) {
+        self.cx.mCollisionResolutionCount = 0.;
+        crate::units::cu_inline::ee_units_cu_set_velocity(self.record, self.cx, 0.);
+        if self.cx.mCurrentPhysicsAction != 6 {
+            self.cx.mCurrentPhysicsAction = 6;
+        }
+    }
+
     fn repeated_collision(self) -> bool {
         if self.cx.mCollisionState == 2 {
             return true;
@@ -95,6 +103,7 @@ impl Motion<'_> {
 /// The world the movement bodies ask (the game's: cls_move_host.rs). Units, classes and goals are their objects'
 /// addresses; 0 is NULL.
 pub trait MoveHost {
+    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
     /// a class object's record
@@ -124,21 +133,34 @@ pub trait MoveHost {
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool;
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool;
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile>;
-    fn tile_line(&mut self, from: Tile, to: Tile, ends: bool, thin: bool) -> Vec<Tile>;
-    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2];
-    fn turn_away(&mut self, direction: i32, spread: bool) -> i32;
+    fn tile_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        ends: bool,
+        thin: bool,
+    ) -> Vec<Tile>;
+    fn move_in_direction(
+        &mut self,
+        recording: &crate::app::capture::Recording,
+        x: f32,
+        y: f32,
+        direction: i32,
+        distance: i32,
+    ) -> [f32; 2];
+    fn turn_away(&mut self, shared: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32;
     /// `EEGetPursuerOf(unit)`, `EEGetDirectionTo(from, to)`, the unit's `GetLineOfSight()`, `GetMaxVelocity()`,
     /// `GetMaxAngularVelocity()`, `gPhysics->GetRandom(1, 2)`
     fn pursuer_of(&mut self, unit: u64) -> u64;
-    fn direction_to(&mut self, from: u64, to: u64) -> i32;
-    fn line_of_sight(&mut self, unit: u64) -> f32;
+    fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32;
     fn path_stride(&mut self, unit: u64) -> PathStride;
-    fn random_1_2(&mut self) -> i32;
+    fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32;
     /// the unit's `mGoalState`, `mActiveGoal`, `mBlockingUnit`, `mLastAttacker` (released and cleared by
     /// `clear_last_attacker`)
     fn goal(&mut self, unit: u64) -> u64;
     fn active_goal(&mut self, unit: u64) -> u64;
-    fn blocking_unit(&mut self, unit: u64) -> u64;
+    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture);
     fn last_attacker(&mut self, unit: u64) -> u64;
     fn clear_last_attacker(&mut self, unit: u64);
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
@@ -151,7 +173,7 @@ pub trait MoveHost {
     fn sidestep_count(&mut self, goal: u64) -> u32;
     fn sidestep(&mut self, attack: u64, change: Sidestep);
     fn attack_target(&mut self, goal: u64) -> u64;
-    fn gathers_wood(&mut self, goal: u64) -> bool;
+    fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool;
     /// `IgnoreTarget(target)`, the melee retarget (`EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(unit,
     /// target)`, from the unit's tile, with the attack goal), `SetBlockingUnit`, `DropPath`, `AddWaypoint`, the
     /// waypoints' count and location `i`, `GetSecondWaypoint` (Some when 0), `NextWaypoint()`,
@@ -286,7 +308,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
         found
     };
-    let carrier = h.blocking_unit(unit);
+    let (carrier, capture) = h.blocking_unit(unit);
     if carrier != 0 {
         if h.unit_class_fields(carrier).mInnerCollisionSphere >= 2.0 {
             for t in h.unit_tiles(carrier, 0.0) {
@@ -301,7 +323,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.set_blocking_unit(unit, 0);
     let from = [floor_unsigned(position.x) as i32, floor_unsigned(position.y) as i32];
     let to = [floor_unsigned(goal_point.x) as i32, floor_unsigned(goal_point.y) as i32];
-    let mut line = h.tile_line(from, to, false, true);
+    let mut line = h.tile_line(&capture, from, to, false, true);
     if (from[0] - to[0]).abs() == 1 && (from[1] - to[1]).abs() == 1 {
         line.push([from[0], to[1]]);
         line.push([to[0], from[1]]);
@@ -358,14 +380,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     if h.motion(unit, |motion| motion.repeated_collision()).unwrap_or(false) {
         h.set_blocking_unit(unit, 0);
-        h.motion(unit, |Motion { record, cx, .. }| {
-            cx.mCollisionResolutionCount = 0.0;
-            crate::units::cu_inline::ee_units_cu_set_velocity(record, cx, 0.0);
-            if cx.mCurrentPhysicsAction != 6 {
-                cx.mCurrentPhysicsAction = 6;
-            }
-        });
-        let action = if h.gathers_wood(goal) { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE };
+        let action = if h.stop_and_check_wood(unit, goal) { MV_ACTION_FIND_NEW_RESOURCE } else { MV_ACTION_IDLE };
         h.start_action(unit, action);
         let unit_class = h.unit(unit).class_obj;
         h.action_changed(unit_class, unit);
@@ -661,20 +676,21 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64, old_goal: u64) -> bool {
     let distance;
     let mut direction;
-    if h.unit(unit).player_id != 0 {
-        distance = lrintf(h.line_of_sight(unit) * MV_FLEE_DISTANCE_SCALE);
-        direction = h.direction_to(unit, enemy);
-        direction = h.turn_away(direction, true);
+    let (sight, shared) = h.flee_sight(unit);
+    if let Some(sight) = sight {
+        distance = lrintf(sight * MV_FLEE_DISTANCE_SCALE);
+        direction = h.direction_to(&shared.recording, unit, enemy);
+        direction = h.turn_away(&shared, direction, true);
     } else {
-        distance = h.random_1_2();
-        direction = h.direction_to(unit, enemy);
-        direction = h.turn_away(direction, false);
+        distance = h.random_1_2(&shared.random);
+        direction = h.direction_to(&shared.recording, unit, enemy);
+        direction = h.turn_away(&shared, direction, false);
     }
     let mut count = 0;
     let mut destination;
     loop {
         let here = h.unit(unit).location;
-        destination = h.move_in_direction(here[0], here[1], direction, distance);
+        destination = h.move_in_direction(&shared.recording, here[0], here[1], direction, distance);
         direction = direction.wrapping_add(1) % 8;
         count += 1;
         if count > 7 {

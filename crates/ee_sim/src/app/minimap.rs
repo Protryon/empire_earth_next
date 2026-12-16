@@ -586,12 +586,6 @@ pub fn pack_a4r4g4b4(c: ee_base::records::GeColor) -> u16 {
     ee_data::pixel::pack_float(2, c.red, c.green, c.blue, 1.0) as u16
 }
 
-fn pack_table_color(idx: i32, table_col: u32) -> u16 {
-    let mut c = [0.0f32; 3];
-    ee_data::tables::ee_data_player_color(idx as u32 as usize, table_col, &mut c);
-    ee_data::pixel::pack_float(2, c[0], c[1], c[2], 1.0) as u16
-}
-
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
 fn hides_units([category, unit_type]: [u32; 2], resource: i32) -> bool {
     category == MM_CATEGORY_RESOURCE
@@ -609,15 +603,8 @@ pub enum Dot {
     Unit,
 }
 
-/// Snapshot the class, owner, and complex part together. Resolve palette colours
-/// after returning the borrow, before handing the completed item to the layers.
-pub struct Snapshot {
-    item: EeAppMiniMapItem,
-    index: i32,
-    color: Option<ee_base::records::GeColor>,
-}
-
-impl Snapshot {
+impl EeAppMiniMapItem {
+    /// Snapshot all dot inputs, including the neutral palette, from the same world.
     pub fn read(world: &crate::World, unit: &crate::world::Unit, dot: Dot) -> Option<Self> {
         Self::from_class(world, unit, world.class(unit.unit.mUnitClass?)?, dot)
     }
@@ -656,34 +643,51 @@ impl Snapshot {
                 unit.unit.mResourceType as i32
             }
         };
-        let color = if item.shown {
+        if item.shown {
             let id = unit.rts.mPlayer?;
             // A loading map can refer to a staged owner before its slot is installed.
             let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
             item.player = player.rts.mPlayerID as u16;
             item.flag = i32::from(hides_units([class.mCategory, class.mUnitType], resource));
-            Some(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
-        } else {
-            None
-        };
-        Some(Self { item, index: class.mMiniMapColor, color })
-    }
-    pub fn finish(self) -> EeAppMiniMapItem {
-        let Self { mut item, index, color } = self;
-        if let Some(color) = color {
             item.color = if item.player == 0 {
-                pack_table_color(index, if item.unit { 1 } else { 2 })
+                let [r, g, b] = world.data.minimap_color(class.mMiniMapColor as u32 as usize, item.unit);
+                ee_data::pixel::pack_float(2, r, g, b, 1.0) as u16
             } else {
-                pack_a4r4g4b4(color)
+                pack_a4r4g4b4(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
             };
         }
-        item
+        Some(item)
     }
 }
 
 #[cfg(test)]
 mod resource_tests {
     use super::*;
+    #[test]
+    fn neutral_dots_use_the_world_palette_and_distinct_unit_and_building_shades() {
+        let mut world = crate::World::new();
+        let neutral = crate::ids::PlayerId::new(0).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 0;
+        world.set_player(neutral, player);
+
+        let mut data = ee_data::tables::SimulationData::default();
+        data.colors.push(Some(ee_data::tables::EeDataPlayerColors {
+            colors: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0; 3]],
+        }));
+        world.install_data(std::sync::Arc::new(data));
+        let mut unit = crate::world::Unit::new(false);
+        unit.rts.mPlayer = Some(neutral);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mMiniMapColor = 0;
+        let dot = |kind| EeAppMiniMapItem::from_class(&world, &unit, &class, kind).unwrap().color;
+        assert_eq!(dot(Dot::Unit), 0xff00);
+        assert_eq!(dot(Dot::Building(Some(false))), 0xf0f0);
+        class.fields.mMiniMapColor = -1;
+        let missing = EeAppMiniMapItem::from_class(&world, &unit, &class, Dot::Unit).unwrap();
+        assert_eq!(missing.color, 0xffff);
+    }
+
     #[test]
     fn the_resources_that_hide_the_units() {
         assert!(hides_units([1, 0x37], 0));
@@ -694,11 +698,51 @@ mod resource_tests {
     }
 }
 
+/// Only the camera and minimap participate in sight notifications. Neither
+/// holds a reference back to the map or to its simulation arena.
+#[derive(Clone, Debug)]
+pub(crate) struct SightDisplay {
+    pub(crate) recording: std::sync::Arc<super::capture::Recording>,
+    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
+    minimap: std::sync::Arc<crate::app::minimap_state::MiniMap>,
+}
+
+impl SightDisplay {
+    pub(crate) fn new(world: &crate::World) -> Self {
+        Self {
+            recording: world.shared.recording.clone(),
+            camera: world.shared.camera.clone(),
+            minimap: world.shared.minimap.clone(),
+        }
+    }
+}
+
+#[test]
+fn installing_a_map_rebinds_its_minimap_and_camera() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let key = first.install_map(Box::new(crate::world::Map::new(1.)));
+    let old = first.map_by_handle(key).unwrap().sight_display.as_ref().unwrap().clone();
+    let moved = first.remove_map(key).unwrap();
+    let key = second.install_map(moved);
+    let new = second.map_by_handle(key).unwrap().sight_display.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&old.recording, &first.shared.recording));
+    assert!(std::sync::Arc::ptr_eq(&new.recording, &second.shared.recording));
+    let owner = second.map_by_handle(key).unwrap().recording().unwrap();
+    assert!(std::ptr::eq(owner, second.shared.recording.as_ref()));
+    old.camera.set_free(true);
+    new.camera.set_free(false);
+    assert!(first.shared.camera.free());
+    assert!(!second.shared.camera.free());
+    assert!(std::sync::Arc::ptr_eq(&old.minimap, &first.shared.minimap));
+    assert!(std::sync::Arc::ptr_eq(&new.minimap, &second.shared.minimap));
+    assert!(!std::sync::Arc::ptr_eq(&old.minimap, &new.minimap));
+}
+
 #[cfg(not(test))]
 pub mod live {
     use super::*;
-    use crate::units::tile_sight_host;
-    use crate::world::game_hooks::shared;
+    use crate::world::{view::WorldPublication, WorldView};
 
     /// A dot is visible if its tile is absent, visible to the local player,
     /// or the camera is unconstrained. Read these without entering game code.
@@ -722,13 +766,15 @@ pub mod live {
         }
     }
 
-    fn edit(f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
-        let state = shared();
-        state.minimap.visit(|map| {
-            tile_sight_host::with_game(|g| {
-                f(&mut map.layers, &mut Viewer { world: g.world, free: state.camera.free() })
-            });
-        });
+    fn edit(state: &SightDisplay, world: Option<WorldView<'_>>, f: impl FnOnce(&mut EeAppMiniMap, &mut Viewer<'_>)) {
+        state.minimap.visit(|map| f(&mut map.layers, &mut Viewer { world, free: state.camera.free() }));
+    }
+
+    struct Item {
+        dot: EeAppMiniMapItem,
+        at: [i32; 2],
+        display: SightDisplay,
+        publication: WorldPublication,
     }
 
     pub(crate) enum Building {
@@ -738,8 +784,12 @@ pub mod live {
 
     /// A building may be drawn at a different unit's tile. Resolve its
     /// image, source class and placement together before entering the renderer.
-    fn item(handle: u64, building: Option<(Building, bool)>) -> Option<(EeAppMiniMapItem, [i32; 2])> {
-        use crate::units::rec::{with_unit_and_class, UnitKey};
+    fn item(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        handle: u64,
+        building: Option<(Building, bool)>,
+    ) -> Option<Item> {
+        use crate::units::rec::{with_unit_and_class_in, UnitKey};
         let (key, dot, site) = match building {
             Some((change, wall)) => {
                 let image = crate::units::obj_fields::doppelganger_id(handle)?;
@@ -747,7 +797,7 @@ pub mod live {
             }
             None => (UnitKey::Handle(handle), Dot::Unit, None),
         };
-        let (snapshot, at) = with_unit_and_class(key, |world, unit, class| {
+        with_unit_and_class_in(owner, key, |world, unit, class| {
             let at = match site {
                 Some(Building::AddAt(source)) => {
                     world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
@@ -755,13 +805,17 @@ pub mod live {
                 Some(Building::RemoveAt(at)) => at,
                 None => [0, 0],
             };
-            Some((Snapshot::from_class(world, unit, class?, dot)?, at))
-        })??;
-        Some((snapshot.finish(), at))
+            Some(Item {
+                dot: EeAppMiniMapItem::from_class(world, unit, class?, dot)?,
+                at,
+                display: SightDisplay::new(world),
+                publication: WorldPublication::from_world(world),
+            })
+        })?
     }
 
-    pub fn count_cell(x: i32, y: i32, on: bool) {
-        edit(|map, viewer| map.count_cell(viewer, x, y, on));
+    pub(crate) fn count_cell(display: &SightDisplay, world: Option<WorldView<'_>>, x: i32, y: i32, on: bool) {
+        edit(display, world, |map, viewer| map.count_cell(viewer, x, y, on));
     }
 
     pub enum Movement {
@@ -770,8 +824,8 @@ pub mod live {
         MoveTo([i32; 2]),
         Place([i32; 2]),
     }
-    pub fn move_unit(unit: u64, movement: Movement) {
-        let Some((item, _)) = item(unit, None) else { return };
+    pub fn move_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, movement: Movement) {
+        let Some(Item { dot: item, display, publication, .. }) = item(owner, unit, None) else { return };
         let current = [item.x, item.y];
         let (from, to) = match movement {
             Movement::Show => ([OFF_MAP; 2], current),
@@ -779,12 +833,15 @@ pub mod live {
             Movement::MoveTo(to) => (current, to),
             Movement::Place(to) => ([OFF_MAP; 2], to),
         };
-        edit(|map, viewer| map.move_unit(viewer, &item, from, to));
+        edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
     }
 
-    pub(crate) fn building(handle: u64, change: Building, wall: bool) {
+    pub(crate) fn building(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, change: Building, wall: bool) {
         let add = matches!(change, Building::AddAt(_));
-        let Some((item, [x, y])) = item(handle, Some((change, wall))) else { return };
-        edit(|map, viewer| map.building(viewer, &item, x, y, add));
+        let Some(Item { dot: item, at: [x, y], display, publication }) = item(owner, handle, Some((change, wall)))
+        else {
+            return;
+        };
+        edit(&display, publication.read().view(), |map, viewer| map.building(viewer, &item, x, y, add));
     }
 }

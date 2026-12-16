@@ -255,8 +255,36 @@ pub(super) enum RecordEdit {
 pub(super) trait RecordUpdate: Sized {
     type Output;
     fn apply(self, world: &mut World, target: u64) -> Self::Output;
-    fn commit(self, target: u64) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply(world, target))
+    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
+        owner.update(|world| self.apply(world, target))
+    }
+}
+
+/// Read the pending ID, find its owning player's route and transfer the
+/// unit reference without exposing an unretained group between operations.
+pub(super) struct RestorePatrol(pub i32);
+
+impl RecordUpdate for RestorePatrol {
+    type Output = i32;
+
+    fn apply(self, world: &mut World, target: u64) -> i32 {
+        use super::player::PlayerQuery;
+        use super::player_body::PatrolById;
+        let Some(unit) = rec::unit_in(world, target) else { return 3 };
+        let saved = unit.pending_load_refs().map_or(0, |p| p.patrol_group);
+        let id = if saved == u32::MAX {
+            None
+        } else {
+            let player = rec::player_handle_in(world, unit.rts.mPlayer);
+            PatrolGroupId::from_raw(PatrolById(saved).read(world, player))
+        };
+        UnitEdit::Patrol(id).apply(rec::unit_mut_in(world, target).expect("live patrol unit"));
+        if let Some(group) = id {
+            world.patrol_groups_mut().get_raw_mut(group.to_raw()).expect("live patrol group handle").retain();
+        } else if saved != u32::MAX {
+            return 3;
+        }
+        self.0
     }
 }
 
@@ -294,6 +322,22 @@ impl RecordUpdate for NewImage {
             obj.complex.reset();
         }
         CreatedImage { id: world.register_doppelganger(obj).to_raw(), tile, complex }
+    }
+}
+
+/// Register an image after its nested load and before attaching its tile.
+/// The queue only appends an ID here. Actual repair runs later, outside
+/// both the queue lock and the arena borrow.
+pub(super) struct QueueImage {
+    pub tile: u64,
+}
+
+impl RecordUpdate for QueueImage {
+    type Output = ();
+    fn apply(self, world: &mut World, target: u64) {
+        let Some(id) = doppelganger_id(target) else { return };
+        world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
+        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, target);
     }
 }
 
@@ -412,6 +456,27 @@ mod tests {
     use super::*;
 
     use crate::world::unit_fields::EeUnitsIgnoredTarget;
+
+    #[test]
+    fn repair_queue_and_tile_are_owned_by_the_loading_world() {
+        use crate::world::restore::Restorable;
+        let mut w = World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.reserve_tiles(2);
+        map.take_next_tile(0.).unwrap();
+        let (index, tile) = map.take_next_tile(0.).unwrap();
+        w.install_map(map);
+        let image = NewImage::Saved(true).apply(&mut w, 0);
+        let id = doppelganger_id(image.id).unwrap();
+        w.shared.restorables.push(Restorable::Effects(3));
+        QueueImage { tile }.apply(&mut w, 0);
+        QueueImage { tile }.apply(&mut w, image.id);
+        assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
+        assert_eq!(w.shared.restorables.at(0), Some(Restorable::Effects(3)));
+        assert_eq!(w.shared.restorables.at(1), Some(Restorable::Doppelganger(id)));
+        assert_eq!(w.shared.restorables.at(2), None);
+        assert_eq!(World::new().shared.restorables.at(0), None);
+    }
 
     #[test]
     fn retirement_waits_for_a_reentrant_model_and_cannot_release_a_reused_slot() {

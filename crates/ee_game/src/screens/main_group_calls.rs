@@ -28,7 +28,6 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
 pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: i64) -> i64 {
     match op {
         EE_SCREENS_MGR_OP_WORLD_UNIT => return c.mg_world_unit(a as u32) as i64,
-        EE_SCREENS_MGR_OP_PLAYER_UNIT => return c.mg_player_unit(a as u32) as i64,
         EE_SCREENS_MGR_OP_CLOAK => {
             if a == 0 {
                 c.mg_remove_cloak(b as usize)
@@ -134,10 +133,14 @@ pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool) {
     }
 }
 
+pub(crate) trait CommandPanel: GroupHost {
+    fn node_kind(&self, node: usize) -> i64;
+}
+
 /// `EEUIFMGMainGroup::ShowCommands`: the command and research buttons of the player's selected unit (civ power
 /// buttons, the class's commands, its available techs with hot keys, the airport's timers); all hidden for others.
 /// Nested command and timer updates use the same panel host as the refresh.
-pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, host: &mut impl GroupHost) {
+pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, host: &mut impl CommandPanel) {
     let complex = if unit != 0 { c.mg_unit_complex(unit) } else { 0 };
     c.mg_remove_hot_keys(group);
     crate::iced_ui::hud_model::clear_commands();
@@ -194,7 +197,7 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, host: &
             let object = c.mg_node_object(node);
             let position = c.mg_object_position(object);
             let command = c.mg_object_id(object);
-            let kind = c.sbt_node_kind(node);
+            let kind = host.node_kind(node);
             let eligible = (0..10000).contains(&position)
                 && c.mg_node_available(node)
                 && (c.mg_node_allowed(node) || c.mg_research_queued(complex, node));

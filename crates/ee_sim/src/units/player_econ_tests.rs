@@ -39,7 +39,7 @@ impl PlayerHost for Host {
     fn take(&mut self, _: i32, _: i32) {
         self.calls.push("take");
     }
-    fn add(&mut self, _: i32, _: i32) {
+    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: i32, _: i32) {
         self.calls.push("add");
     }
 }
@@ -64,7 +64,7 @@ impl EconHost for Econ {
     fn commit(&mut self, record: &[i32]) {
         self.records.push(record.to_vec());
     }
-    fn node_id(&mut self, node: u64) -> i32 {
+    fn node_id(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32 {
         if node == 0 {
             -1
         } else {
@@ -111,7 +111,11 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        assert!((Economy { p, e: &mut e }).can_afford(1005, (4, 1)));
+        assert!((Economy { p, e: &mut e }).can_afford(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            (4, 1)
+        ));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
         // the hero count asks player_units.rs
         assert_eq!(Economy { p, e: &mut e }.heroes(true, false), 42);
@@ -180,6 +184,26 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
 }
 
 #[test]
+fn a_decision_retains_its_recording_when_the_player_changes_worlds() {
+    use std::sync::Arc;
+
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let player = Box::new(crate::world::Player::new());
+    assert!(player.recording().is_none());
+    let handle = first.register_unplaced_player(player);
+    let owner = first.player_by_handle(handle).unwrap().recording().unwrap().clone();
+    assert!(Arc::ptr_eq(&owner, &first.shared.recording));
+    first.install_player_from_handle(slot, handle);
+    assert!(Arc::ptr_eq(&owner, first.player(slot).unwrap().recording().unwrap()));
+    second.set_player(slot, first.take_player(slot).unwrap());
+    let next = second.player(slot).unwrap().recording().unwrap();
+    assert!(Arc::ptr_eq(next, &second.shared.recording));
+    assert!(!Arc::ptr_eq(next, &owner));
+}
+
+#[test]
 fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
     with_player(|p| {
         let mut first = Econ { on: true, ..Default::default() };
@@ -223,7 +247,12 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.refund(1005, -1, 0.75);
+        Economy { p, e: &mut e }.refund(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            -1,
+            0.75,
+        );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
         assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });

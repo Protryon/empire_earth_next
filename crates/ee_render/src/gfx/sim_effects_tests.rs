@@ -2,9 +2,9 @@
 //! `EEEffectManager`'s `Create*` method builds (ee/EEEffectManager.h), every other member at its default.
 
 use super::sim_effects::args_of;
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::ffi_manager::EeGfxEffectArgs;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::effects::{EffectPlace, EffectRequest};
 
 const G: u64 = 0x1234_5678;
@@ -13,7 +13,7 @@ fn args(place: EffectPlace) -> EeGfxEffectArgs {
     args_of(&EffectRequest { graphic_effect: G, place }).unwrap()
 }
 
-fn base(entry: EeGfxEffectEntry) -> EeGfxEffectArgs {
+fn base(entry: EffectEntry) -> EeGfxEffectArgs {
     EeGfxEffectArgs { entry, graphic_effect: G, ..EeGfxEffectArgs::default() }
 }
 
@@ -35,34 +35,31 @@ const Q: Ge3DPoint = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
 #[test]
 fn on_a_unit() {
     let a = args(EffectPlace::Unit { unit: 0x10, keeps_unit: true, tag_point: 4, goal_index: 2 });
-    same(
-        &a,
-        &EeGfxEffectArgs { unit: 0x10, keeps_unit: true, tag_point: 4, goal_index: 2, ..base(EeGfxEffectEntry::Unit) },
-    );
+    same(&a, &EeGfxEffectArgs { unit: 0x10, keeps_unit: true, tag_point: 4, goal_index: 2, ..base(EffectEntry::Unit) });
 }
 
 #[test]
 fn between_units_and_to_a_point() {
     let a = args(EffectPlace::BetweenUnits { from: 0x10, to: 0x20 });
-    same(&a, &EeGfxEffectArgs { unit: 0x10, to_unit: 0x20, ..base(EeGfxEffectEntry::BetweenUnits) });
+    same(&a, &EeGfxEffectArgs { unit: 0x10, to_unit: 0x20, ..base(EffectEntry::BetweenUnits) });
     let a = args(EffectPlace::UnitToPoint { unit: 0x30, at: P, goal_index: 1 });
-    same(&a, &EeGfxEffectArgs { unit: 0x30, at: P, goal_index: 1, ..base(EeGfxEffectEntry::UnitToPoint) });
+    same(&a, &EeGfxEffectArgs { unit: 0x30, at: P, goal_index: 1, ..base(EffectEntry::UnitToPoint) });
 }
 
 #[test]
 fn placed_transformation_line_between() {
-    same(&args(EffectPlace::Placed { at: P }), &EeGfxEffectArgs { at: P, ..base(EeGfxEffectEntry::Placed) });
+    same(&args(EffectPlace::Placed { at: P }), &EeGfxEffectArgs { at: P, ..base(EffectEntry::Placed) });
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     same(
         &args(EffectPlace::Transformation(t)),
-        &EeGfxEffectArgs { transformation: t, ..base(EeGfxEffectEntry::Transformation) },
+        &EeGfxEffectArgs { transformation: t, ..base(EffectEntry::Transformation) },
     );
     let l = Ge3DLine { start: P, direction: GeVector { x: 0.0, y: 1.0, z: 0.0 } };
-    same(&args(EffectPlace::Line(l)), &EeGfxEffectArgs { line: l, ..base(EeGfxEffectEntry::Line) });
+    same(&args(EffectPlace::Line(l)), &EeGfxEffectArgs { line: l, ..base(EffectEntry::Line) });
     same(
         &args(EffectPlace::Between { from: P, to: Q }),
-        &EeGfxEffectArgs { at: P, to: Q, ..base(EeGfxEffectEntry::Between) },
+        &EeGfxEffectArgs { at: P, to: Q, ..base(EffectEntry::Between) },
     );
 }
 
@@ -70,12 +67,12 @@ fn placed_transformation_line_between() {
 fn weather_tiles_as_x_y_pairs() {
     let tiles = [[3, 4], [5, 6], [7, 8]];
     let a = args(EffectPlace::Weather { tiles: &tiles });
-    assert_eq!(a.entry, EeGfxEffectEntry::Weather);
+    assert_eq!(a.entry, EffectEntry::Weather);
     assert_eq!(a.tile_count, 3);
     // SAFETY: the pairs' six ints
     let flat = unsafe { std::slice::from_raw_parts(a.tiles, 6) };
     assert_eq!(flat, &[3, 4, 5, 6, 7, 8]);
-    same(&a, &EeGfxEffectArgs { tiles: a.tiles, tile_count: 3, ..base(EeGfxEffectEntry::Weather) });
+    same(&a, &EeGfxEffectArgs { tiles: a.tiles, tile_count: 3, ..base(EffectEntry::Weather) });
 }
 
 #[test]
@@ -90,4 +87,20 @@ fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
     assert_eq!(track_kind(0x124), EE_GFX_TRACK_GIRAFFE);
     assert_eq!(track_kind(0x175), EE_GFX_TRACK_HORSE);
     assert_eq!(track_kind(0x23), 0);
+}
+
+#[test]
+fn decal_hosts_draw_from_their_own_effect_session() {
+    use super::effect_obj::decal_host;
+    use super::effect_placement::DecalHost;
+    use super::effect_reads::EffectScope;
+    let token = ee_sim::world::WorldRead::unpublished();
+    let first = ee_sim::World::new();
+    let second = ee_sim::World::new();
+    let host = &decal_host(EffectScope { world: &token, session: &first.shared });
+    first.shared.effect_random.set_random_seed(712);
+    let mut expected = ee_base::random::URandom::new(712);
+    assert_eq!(host.rng().random(), expected.generate());
+    assert_eq!(first.shared.effect_random.random_seed(), expected.seed);
+    assert_eq!(second.shared.effect_random.random_seed(), 1);
 }

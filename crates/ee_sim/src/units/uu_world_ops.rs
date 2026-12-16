@@ -15,6 +15,7 @@ const TYPE_WALL_SPACE: i32 = 0x2fe;
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
 pub trait Records {
+    fn utility_stream(&self) -> Option<super::notes::NoteStream<128>>;
     fn unit_id(&mut self, unit: u64) -> i32;
     fn class_type(&mut self, unit: u64) -> i32;
     fn deletable(&mut self, unit: u64) -> bool;
@@ -28,6 +29,7 @@ pub trait Records {
     fn paid(&mut self, unit: u64) -> bool;
     fn category(&mut self, unit: u64) -> i32;
     fn complex_built(&mut self, unit: u64) -> bool;
+    fn unit_under_mouse(&mut self) -> i32;
     fn world_unit(&mut self, id: i32) -> u64;
     fn type_weight(&mut self, kind: i32) -> i32;
     fn type_can_enter(&mut self, unit: u64, kind: i32) -> bool;
@@ -56,7 +58,6 @@ pub trait UuOps {
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
     fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
-    fn unit_under_mouse(&mut self) -> i32;
     fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
     fn raised_corners(&mut self, x: i32, y: i32) -> i32;
     fn set_hit_points(&mut self, unit: u64, amount: i32);
@@ -72,22 +73,24 @@ pub trait UuOps {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
     fn box_top(&mut self, unit: u64) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
-    fn note_event(&mut self, a: i32, b: i32, c: i32);
+    fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
+        super::uu_note::event(stream, words);
+    }
     /// `ee_units_uu_shape_wall(complex, corner, raised)`
     fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32);
 }
 
 /// `AddBuildTarget` with its UUTL note
 pub fn add_build_target<H: UuOps + ?Sized>(h: &mut H, unit: u64, piece: u64) {
-    let (a, b) = h.read(|records| (records.unit_id(unit), records.unit_id(piece)));
-    h.note_event(a, b, EVENT_BUILD_TARGET);
+    let (a, b, stream) = h.read(|records| (records.unit_id(unit), records.unit_id(piece), records.utility_stream()));
+    h.note_event(stream, [a, b, EVENT_BUILD_TARGET]);
     h.add_build_target(unit, piece);
 }
 
 /// the goals cleared and the idle action restarted, with its UUTL note
 pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
-    let a = h.read(|r| r.unit_id(unit));
-    h.note_event(a, 0, EVENT_RESTART);
+    let (a, stream) = h.read(|r| (r.unit_id(unit), r.utility_stream()));
+    h.note_event(stream, [a, 0, EVENT_RESTART]);
     h.clear_goals(unit);
     h.start_idle(unit);
     h.action_changed(unit);
@@ -121,18 +124,18 @@ pub fn clear_ambient<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
 
 /// `StepAside` with its UUTL note
 pub fn step_aside<H: UuOps + ?Sized>(h: &mut H, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
-    let a = h.read(|r| r.unit_id(complex));
-    h.note_event(a, x, y);
+    let (a, stream) = h.read(|r| (r.unit_id(complex), r.utility_stream()));
+    h.note_event(stream, [a, x, y]);
     h.step_aside(complex, player, class, x, y, force);
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
 pub fn editor_transport_takes<H: UuOps + ?Sized>(h: &mut H, player: u64, unit_type: i32) -> bool {
-    let id = h.unit_under_mouse();
-    if id == -1 {
-        return false;
-    }
     h.read(|r| {
+        let id = r.unit_under_mouse();
+        if id == -1 {
+            return false;
+        }
         let carrier = r.world_unit(id);
         let transport = if carrier != 0 { r.complex(carrier) } else { 0 };
         transport != 0

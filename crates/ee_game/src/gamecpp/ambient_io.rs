@@ -10,7 +10,6 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use crate::app::ambient::{
@@ -283,7 +282,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     let k = *crate::gamecpp::records::uc(crate::gamecpp::records::unit_class(u));
     count_class(c, &k);
     let goal = crate::gamecpp::records::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    let goal_kind = (goal != 0).then(|| ee_sim::units::goal_obj::goal_kind_at(goal) as i64);
+    let goal_kind = (goal != 0).then(|| ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }
@@ -299,46 +298,37 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     if owner == local || enemies[id] == 0 {
         return;
     }
-    // SAFETY: the unit's record, copied
-    let r = *crate::gamecpp::records::rts(u);
     if crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(local)) < EPOCH_ATOMIC_WW1 as i64
     {
         return;
     }
-    let towns = player_op(local as u64, PlayerList::Towns, ListOp::Len) as i64;
-    for i in (0..towns).rev() {
-        // the town's area (an EEAIArea is its record)'s HullContains
-        let town = player_op(local as u64, PlayerList::Towns, ListOp::At(i as usize)) as usize;
-        let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
-        let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
-        // SAFETY: a live town of the player
-        if ee_sim::astar::area_ops::ee_astar_area_hull_contains(super::records::at_head_mut(area as usize, 0), point) {
-            c.mNumAirRaiders += 1;
-            break;
-        }
+    if super::records::read_unit_in(crate::sim_world::cell(), super::records::UnitKey::Handle(u), |world, unit| {
+        let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
+        Some(ee_sim::units::player_lists::town_contains_in(world, local as u64, point))
+    })
+    .unwrap_or(false)
+    {
+        c.mNumAirRaiders += 1;
     }
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-fn count_tree(c: &mut EeAppAmbientCounts, u: P) {
-    let resource = crate::gamecpp::records::uc_mut(crate::gamecpp::records::unit_class(u)).mResourceType;
-    if resource == RESOURCE_WOOD {
-        add_tree(c, u);
-    }
-}
-
-/// `AddTree`: a visible tree counted and, while no forest type is known, the AI forest's at the unit.
-fn add_tree(c: &mut EeAppAmbientCounts, u: P) {
-    c.mNumTrees += 1;
-    if c.mForestType != 0 {
-        return;
-    }
-    // gContinentManager.GetForestAt(unit)
-    let forest =
-        ee_sim::astar::world_view::registered().unit_area_at(ee_sim::astar::cm_queries::CmArea::Forest, u as u64);
-    if forest != 0 {
-        c.mForestType = ee_sim::astar::cm_io::forest_resource_kind(forest) as i32;
-    }
+fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u: P) {
+    super::records::read_unit_in(owner, super::records::UnitKey::Handle(u), |world, unit| {
+        let class = world.class(unit.unit.mUnitClass?)?;
+        if class.fields.mResourceType == RESOURCE_WOOD {
+            c.mNumTrees += 1;
+            if c.mForestType == 0 {
+                let point = ee_sim::astar::continent_grid::EePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+                let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
+                if forest != 0 {
+                    c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
+                }
+            }
+        }
+        Some(())
+    })
+    .expect("a visible unit and its class");
 }
 
 // ---- the game's manager (gAmbientSoundManager) by its record (were the hosts' Ambient* cases)
@@ -380,8 +370,8 @@ pub fn game_count_unit(unit: P) {
     count_unit(&mut head(game_ptr()).mAnalyzer, unit);
 }
 
-pub fn game_count_tree(unit: P) {
-    count_tree(&mut head(game_ptr()).mAnalyzer, unit);
+pub fn game_count_tree(owner: &crate::sim_world::WorldCell, unit: P) {
+    count_tree(owner, &mut head(game_ptr()).mAnalyzer, unit);
 }
 
 /// `gAmbientSoundManager.ClearSounds()`.

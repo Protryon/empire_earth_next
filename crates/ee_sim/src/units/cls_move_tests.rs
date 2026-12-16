@@ -59,7 +59,7 @@ pub(crate) struct Mock {
     pub(crate) home: BTreeMap<u64, u64>,
     pub(crate) tags: BTreeMap<(u64, i32), Ge3DPoint>,
     pub(crate) command: i32,
-    pub(crate) draw: f32,
+    pub(crate) circle_random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) space: bool,
     pub(crate) reach: Vec<Tile>,
 }
@@ -118,6 +118,9 @@ impl Mock {
 }
 
 impl MoveHost for Mock {
+    fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
+        ((self.unit(unit).player_id != 0).then_some(3.), Default::default())
+    }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         if obj == 0 {
             return EeUnitsUuUnit::default();
@@ -218,29 +221,40 @@ impl MoveHost for Mock {
         let r = &self.u(unit).rts;
         vec![[r.mTileX as i32, r.mTileY as i32], [r.mTileX as i32 + 1, r.mTileY as i32]]
     }
-    fn tile_line(&mut self, from: Tile, to: Tile, _ends: bool, _thin: bool) -> Vec<Tile> {
+    fn tile_line(
+        &mut self,
+        _: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        _ends: bool,
+        _thin: bool,
+    ) -> Vec<Tile> {
         vec![from, to]
     }
-    fn move_in_direction(&mut self, x: f32, y: f32, direction: i32, distance: i32) -> [f32; 2] {
+    fn move_in_direction(
+        &mut self,
+        _: &crate::app::capture::Recording,
+        x: f32,
+        y: f32,
+        direction: i32,
+        distance: i32,
+    ) -> [f32; 2] {
         [x + (direction * distance) as f32, y]
     }
-    fn turn_away(&mut self, direction: i32, spread: bool) -> i32 {
+    fn turn_away(&mut self, _: &crate::world::game_hooks::SharedWorld, direction: i32, spread: bool) -> i32 {
         self.say(format!("turn_away {direction} {spread}"));
         (direction + 4) % 8
     }
     fn pursuer_of(&mut self, _unit: u64) -> u64 {
         self.pursuer
     }
-    fn direction_to(&mut self, _from: u64, _to: u64) -> i32 {
+    fn direction_to(&mut self, _: &crate::app::capture::Recording, _from: u64, _to: u64) -> i32 {
         6
-    }
-    fn line_of_sight(&mut self, _unit: u64) -> f32 {
-        3.0
     }
     fn path_stride(&mut self, unit: u64) -> PathStride {
         PathStride::new(self.u(unit).max_velocity, 1.0, self.unit_class_fields(unit).mCruiseAltitude)
     }
-    fn random_1_2(&mut self) -> i32 {
+    fn random_1_2(&mut self, _: &ee_base::random::RandomStream) -> i32 {
         self.say("random".into());
         2
     }
@@ -250,8 +264,8 @@ impl MoveHost for Mock {
     fn active_goal(&mut self, unit: u64) -> u64 {
         self.u(unit).active_goal
     }
-    fn blocking_unit(&mut self, unit: u64) -> u64 {
-        self.u(unit).blocking
+    fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture) {
+        (self.u(unit).blocking, Default::default())
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
         self.u(unit).last_attacker
@@ -288,7 +302,8 @@ impl MoveHost for Mock {
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.g(goal).target
     }
-    fn gathers_wood(&mut self, _goal: u64) -> bool {
+    fn stop_and_check_wood(&mut self, unit: u64, _goal: u64) -> bool {
+        self.motion(unit, |m| m.stop_for_collision());
         false
     }
     fn ignore_target(&mut self, _unit: u64, target: u64) {

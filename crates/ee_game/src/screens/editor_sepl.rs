@@ -33,7 +33,6 @@ pub const EE_SCREENS_SEPX_SET_CITIZENS: u32 = 52;
 /// player (random resolved from the seed and the slot; the old state dropped when the AI changes).
 pub const EE_SCREENS_SEPX_OPTIONS_ENGINE: u32 = 53;
 pub const EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: u32 = 54;
-pub const EE_SCREENS_SEPX_APPLY_ENGINE: u32 = 55;
 pub const EE_SCREENS_SEPX_AI_GET: u32 = 60;
 pub const EE_SCREENS_SEPX_AI_SET: u32 = 70;
 /// `new EESEAChangeWorldPlayerCount(i0)`, `gUserInterface->PostAction(p0)`, its `Dereference()`.
@@ -148,10 +147,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             0
         }
         EE_SCREENS_SEPL_OP_APPLY_COLOR => st(x, EE_SCREENS_SEPX_SET_PLAYER_COLOR, p, ii),
-        EE_SCREENS_SEPL_OP_APPLY_ENGINE => {
-            st(x, EE_SCREENS_SEPX_APPLY_ENGINE, p, [ii[0], 0, 0, ii[1]]);
-            0
-        }
         EE_SCREENS_SEPL_OP_MINIMAP_REDRAW => {
             if st(x, EE_SCREENS_SEPX_MINIMAP, p, [0; 4]) != 0 {
                 st(x, EE_SCREENS_SEPX_MINIMAP_REDRAW, p, [0; 4]);

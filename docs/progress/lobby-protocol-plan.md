@@ -37,7 +37,9 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     `Slot.index` is 0..15 like the slot path parameter; emails have `maxLength: 254`; `flags` has `propertyNames`;
     `joinRoom`'s optional body is `JoinRoom` or null.
   - Every schema has a description; the relay's description gives the payload limit and the control messages.
-- Next: the owner's review of the spec, then P1.
+- **P1 in progress (2026-12-16, branch `won-next`).** `crates/ee_lobby_server` (core: config, problem-detail
+  errors, access tokens, the event hub, a test harness) and `crates/ee_lobby_client` (the client and the relay
+  connection, kept free of game crates: `ee_net` wraps it for the UI). Areas: accounts, social, games, relay.
 
 ## Goal
 
@@ -147,7 +149,9 @@ nothing that identifies the player beyond the account.
 
 ### The server (`crates/ee_lobby_server`, one binary)
 
-- Rust, `axum` on tokio, the same `ee_lobby_api` types. Storage: SQLite by default (one file), PostgreSQL optional.
+- Rust, `axum` on tokio, the same `ee_lobby_api` types. Storage: PostgreSQL (sqlx; the owner's decision,
+  2026-12-16: no SQLite). Tests run on a database per test (`tools/lobby_test_db.sh start` runs one in Docker,
+  `EE_LOBBY_TEST_DATABASE_URL`; without it the database tests are skipped, `EE_LOBBY_REQUIRE_DB=1` fails them).
 - In-memory state for rooms, presence, staging and the relay; durable state for accounts, bans, files' metadata.
 - Rate limits per account and per address; size limits on every body; problem codes for every refusal.
 - Ops: a health endpoint, structured logs (`tracing`), metrics (Prometheus text), a container image, a sample
@@ -195,13 +199,22 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 - Don't delete the WON Internet code (owner's decision); stop reaching it from the menus.
 - Don't change the Internet screens' look: they keep the original's (iced parity rule).
 
-## Open questions for the owner
+## The owner's decisions (2026-12-16)
 
-1. Accounts only, or also guest play (a name without an account, no friends or bans)?
-2. Who runs the default server, and is its URL in the shipped `config.yaml` or empty by default?
-3. Email for password reset: wanted, or no email at all (then a lost password is a lost account)?
-4. Skill: keep the original's self-reported skill level column, or add rankings (a ladder) later?
-5. The ping column: the round trip to the relay (what the traffic actually pays), or leave it out?
-6. A direct peer-to-peer path as an option when the host is reachable, or strictly everything through the relay?
-7. Lockstep input order (C2's open question): the relay keeps the host's arrival order; change it here or not?
-8. Data retention: how long the server keeps accounts without logins, chat (not stored by default), files.
+1. **No guest play.** Accounts only.
+2. **No default server yet.** The shipped `config.yaml` leaves `lobby.server` empty (LAN only) until a deployment
+   exists (P7).
+3. **Email is required** on every account. SMTP is optional in the server: with it, the server verifies addresses
+   and sends password resets; without it, addresses are stored unverified and an admin resets passwords with the
+   server's command line.
+4. **Skill stays self-reported** (the original's column). No ladder.
+5. **Everything through the relay**; the ping column is the round trip to the relay. Direct play stays where it is
+   needed: LAN and direct-IP games keep their own path, and a direct mode may come back to the Internet lobby later.
+6. **Lockstep input order: the host's arrival order**, for now (C2's question stays open).
+7. **Data retention:** chat is never stored; accounts are kept until their owner deletes them (a delete endpoint
+   joins the spec); reports are purged after 90 days; files 30 days after their last use.
+8. **TLS at a reverse proxy**, most likely Cloudflare in front. So: the client address comes from
+   `CF-Connecting-IP` only when the server is told it is behind a trusted proxy; the event stream and the relay keep
+   their keep-alives well under Cloudflare's 100-second idle timeout; file uploads stay under its body limit (100 MB
+   on the free plan); the event stream is sent unbuffered (`Cache-Control: no-cache`).
+9. **One server process.** Rooms, staging and the relay stay in memory.

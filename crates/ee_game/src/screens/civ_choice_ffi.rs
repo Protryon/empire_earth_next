@@ -2,9 +2,8 @@
 //! civilization load can arrive while another screen is on top.
 
 use crate::screens::civ_choice::{
-    self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_PAUSE,
-    EE_SCREENS_GAME_PDCS_REQUEST, EE_SCREENS_PDCS_OPEN, EE_SCREENS_TEXT_PDCS_CIV_FILE, EE_SCREENS_TEXT_PDCS_CIV_NAME,
-    EE_SCREENS_TEXT_PDCS_LOAD,
+    self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_GAME_PDCS_PAUSE, EE_SCREENS_GAME_PDCS_REQUEST,
+    EE_SCREENS_PDCS_OPEN, EE_SCREENS_TEXT_PDCS_LOAD,
 };
 use crate::screens::civ_whole_ffi::Host;
 use crate::screens::game_cpp::Ffi;
@@ -56,18 +55,20 @@ pub(crate) fn click_line(line: u32) {
     }
 }
 
-impl ChoiceCalls for Ffi {
+impl ChoiceCalls<Host> for Ffi {
     fn string(&mut self, id: u32) -> Option<Vec<u8>> {
         Some(game_calls::string(id))
     }
-    fn civilizations(&mut self) -> u32 {
-        game_calls::call(self, 0, EE_SCREENS_GAME_PDCS_CIVS, 0, 0, 0, 0).expect("civilization count")
+    fn civilizations(&mut self, catalog: &Host) -> u32 {
+        catalog.tables().civilizations.len() as u32
     }
-    fn civilization_name(&mut self, i: u32) -> Option<Vec<u8>> {
-        texts_calls::text(self, 0, EE_SCREENS_TEXT_PDCS_CIV_NAME, i).flatten()
+    fn civilization_name(&mut self, catalog: &Host, i: u32) -> Option<Vec<u8>> {
+        let entry = catalog.tables().civilizations.get(i as usize)?;
+        Some(game_calls::string(entry.mNameID as u32))
     }
-    fn civilization_file(&mut self, i: u32) -> Option<Vec<u8>> {
-        texts_calls::text(self, 0, EE_SCREENS_TEXT_PDCS_CIV_FILE, i).flatten()
+    fn civilization_file(&mut self, catalog: &Host, i: u32) -> Option<Vec<u8>> {
+        let entry = catalog.tables().civilizations.get(i as usize)?;
+        Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
     fn load(&mut self, file: &[u8]) -> u32 {
         game_texts::put(self, 0, EE_SCREENS_TEXT_PDCS_LOAD, 0, file).expect("civilization load")

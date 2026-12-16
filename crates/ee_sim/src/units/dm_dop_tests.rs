@@ -33,7 +33,8 @@ impl Rec {
     }
 }
 impl SaveView for Rec {
-    fn save_record(&self, d: u64) -> SaveRecord {
+    type Tail = crate::units::obj_fields::EeUnitsComplexDopFields;
+    fn save_record(&self, d: u64) -> SaveRecord<Self::Tail> {
         let image = self.image(d);
         SaveRecord {
             ids: self.valid_id.map(|id| (id, self.viewer(image.player).id as u32)),
@@ -42,6 +43,12 @@ impl SaveView for Rec {
     }
 }
 impl Records for Rec {
+    fn snapshot_units(&self, _: u64) -> Vec<u64> {
+        unreachable!()
+    }
+    fn tile_at(&self, _: i32, _: i32) -> u64 {
+        unreachable!()
+    }
     fn image(&self, d: u64) -> Image {
         if d == D {
             self.image
@@ -95,7 +102,7 @@ impl DmHost for Rec {
         self.log.push(Link(t, d))
     }
     fn dispose(&mut self, d: u64) {
-        clear(self, d);
+        clear(self, d, |_| ());
         self.log.push(Dispose(d))
     }
 }
@@ -147,15 +154,16 @@ const RESET: Links = Links { unit: Some(0), player: Some(0), tile: Some(0) };
 fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
     let mut r = Rec::default();
     r.image.unit = 0x200;
-    clear(&mut r, D);
+    let (retained, _) = clear(&mut r, D, |source| (source.image.unit, source.log.len()));
+    assert_eq!(retained, (0x200, 0));
     assert_eq!(r.log, [Media(0x200, false), Release(0x200), Change(RESET)]);
     r.log.clear();
     r.image.unit = 0x200;
     r.image.complex = true;
-    clear(&mut r, D);
+    clear(&mut r, D, |_| ());
     assert_eq!(r.log, [Release(0x200), Change(RESET)]);
     r.log.clear();
-    clear(&mut r, D);
+    clear(&mut r, D, |_| ());
     assert_eq!(r.log, [Change(RESET)]);
 }
 #[test]
@@ -238,29 +246,38 @@ fn missing_viewer_balances_media_and_reference_before_disposal() {
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
-    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
     r.flag_status = 3;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Err(3));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(3));
     assert_eq!(r.log, [Bind(0x900), Flag(true)]);
     r.flag_status = 0;
     r.fail_id = Some(42);
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Err(4));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(4));
     assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42)]);
     r.valid_id = None;
     r.log.clear();
-    assert_eq!(save(&mut r, D, 0x900), Ok(Some(Default::default())));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
     assert_eq!(r.log, [Bind(0x900)]);
     r.image.complex = false;
-    assert_eq!(save(&mut r, D, 0x900), Ok(None));
+    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(None));
 }
 #[test]
-fn failed_file_binding_propagates_without_touching_the_record() {
+fn image_snapshot_retains_the_captured_ids_and_kind_until_written() {
+    let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
+    let snapshot = r.save_record(D);
+    r.valid_id = Some(43);
+    r.image.complex = false;
+    assert_eq!(save(snapshot, &mut r, 0x900), Ok(Some(Default::default())));
+    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
+}
+#[test]
+fn failed_file_binding_stops_before_transferring_fields() {
     let mut r = Rec::default();
     assert_eq!(load(&mut r, D, 0).0, 9);
-    assert_eq!(save(&mut r, D, 0), Err(9));
+    assert_eq!(save(r.save_record(D), &mut r, 0), Err(9));
     assert_eq!(r.log, [Bind(0), Bind(0)]);
 }
 
@@ -272,7 +289,7 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     assert_eq!(status, 5);
     assert_eq!(after.unit, 17);
     assert!(after.complex.is_some());
-    assert!(clear(&mut r, D).unwrap().is_null());
+    assert!(clear(&mut r, D, |_| ()).1.unwrap().is_null());
     r.image.complex = false;
-    assert!(clear(&mut r, D).is_none());
+    assert!(clear(&mut r, D, |_| ()).1.is_none());
 }

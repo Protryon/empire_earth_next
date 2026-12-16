@@ -11,6 +11,27 @@ use crate::units::uu_tiles;
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
 pub type Tile = [i32; 2];
 
+#[test]
+fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
+    let mut calls = Vec::new();
+    assert!(effect_in_square([2, 4], 2, |x, y| {
+        calls.push([x, y]);
+        x == 3
+    }));
+    assert_eq!(calls, [[2, 4], [2, 5], [3, 4]]);
+}
+
+/// Check an existing unit's tile or every tile under a proposed class.
+#[derive(Clone, Copy)]
+pub enum AreaSite {
+    Unit(u64),
+    Footprint(i32, Tile),
+}
+
+pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(i32, i32) -> bool) -> bool {
+    (x..x + size).any(|i| (y..y + size).any(|j| covered(i, j)))
+}
+
 /// "No tile" (`mTownCenterTile`'s none, a unit off the map).
 /// cbindgen:ignore
 pub(crate) const CP_NO_TILE: i32 = -10000;
@@ -374,7 +395,7 @@ pub trait PlaceHost {
 
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
-    fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool;
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
     /// the unit's first morale-from-buildings effect's `GetRadius()` (None: none)
     fn morale_radius(&mut self, unit: u64) -> Option<f32>;
     /// the same effect after `MarkDirty()`, `Recount(0)`: its `GetLevel()`, `mTemplate->mMaxLevel`, `GetRadius()`
