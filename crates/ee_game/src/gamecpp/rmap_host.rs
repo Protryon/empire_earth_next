@@ -136,19 +136,6 @@ impl MapGame for RmapWorld {
         let id = if other == 0 { 0 } else { super::message::prts(other).mPlayerID };
         player != 0 && super::message::psaved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
     }
-    fn set_built(&self, unit: usize) {
-        #[cfg(test)]
-        panic!("no game to build unit {unit}");
-        #[cfg(not(test))]
-        ee_sim::units::cu_body::game::set_built_with_input(
-            None,
-            unit as u64,
-            true,
-            false,
-            false,
-            super::unit_ai_host::replant,
-        );
-    }
     fn animation(&self, unit: usize) -> i32 {
         rec::cx(unit).mAnimation as i32
     }

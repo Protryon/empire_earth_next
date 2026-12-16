@@ -1189,16 +1189,9 @@ pub mod game {
                 let complex = self.owner.inspect(|w| {
                     crate::units::rec::UnitKey::ComplexOf(unit).resolve(w).map_or(0, |(_, u)| u.as_handle())
                 });
-                crate::units::cu_body::game::set_built_with_input(
-                    Some(self.owner),
-                    complex,
-                    true,
-                    false,
-                    true,
-                    |unit_id| {
-                        self.replant(unit_id);
-                    },
-                );
+                crate::units::cu_body::game::set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
+                    self.replant(unit_id);
+                });
             })
         }
     }

@@ -1564,15 +1564,14 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 pub mod game {
     use super::*;
 
-    /// the game's host (the other cu_* modules' extern functions use it too)
-    #[derive(Default)]
+    /// Complex unit operations always run against the initiating session.
     pub struct Game<'a> {
-        pub(in crate::units) owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
     }
 
     impl<'a> Game<'a> {
         pub fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self { owner: Some(owner) }
+            Self { owner }
         }
     }
 
@@ -1595,7 +1594,7 @@ pub mod game {
 
     impl CuHost for Game<'_> {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-            self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)
+            self.owner
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
@@ -1692,7 +1691,7 @@ pub mod game {
 
     /// Safe typed `UnloadCargoAt(index, location)` entry point.
     pub fn unload_cargo_at_matrix(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         index: i64,
         location: &[[f32; 4]; 4],
@@ -1702,7 +1701,7 @@ pub mod game {
 
     /// Safe typed `UnloadCargoByID(id, location)` entry point.
     pub fn unload_cargo_by_id_matrix(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         id: i64,
         location: &[[f32; 4]; 4],
@@ -1711,17 +1710,24 @@ pub mod game {
     }
 
     /// Removing the built flag does not update sight, load buttons or send local input.
-    pub fn clear_built(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
+    pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         clear_built_parts(&mut Game { owner }, unit);
     }
 
-    pub(in crate::units) fn complete_space(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
-        set_built_with(&mut Game { owner }, unit, false, true, |_, order| order.source.farms.replant(order.id));
+    pub(crate) fn complete_building(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        update_sight: bool,
+        load_buttons: bool,
+    ) {
+        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, order| {
+            order.source.farms.replant(order.id)
+        });
     }
 
     /// Complete the unit using the initiating command's synchronous local input.
     pub fn set_built_with_input(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         built: bool,
         update_sight: bool,

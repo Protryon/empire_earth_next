@@ -631,7 +631,7 @@ mod imp {
     pub(crate) fn cx_set_built(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _) = pad(a, f);
         ee_sim::units::cu_body::game::set_built_with_input(
-            Some(owner),
+            owner,
             p as u64,
             l(a[0]) != 0,
             l(a[1]) != 0,

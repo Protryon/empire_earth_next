@@ -445,7 +445,7 @@ pub mod game {
             uck_kinds::game::action_for_owner(self.0, class, unit);
         }
         fn complete_space(&mut self, unit: u64) {
-            cu_body::game::complete_space(Some(self.0), unit);
+            cu_body::game::complete_building(self.0, unit, false, true);
         }
         fn post(&mut self, piece: u64) -> [f32; 3] {
             unit_geom::position_of_for(self.0, rec::UnitKey::ComplexOf(piece))

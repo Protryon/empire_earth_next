@@ -101,12 +101,6 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
             replace_for_owner(crate::sim_world::cell(), Replacement { unit: a, player, class: b }, apply_unit_action);
             0
         }
-        // The worker's FinishBuilding transaction may submit a local replant
-        // before loading buttons or advancing to the next building part.
-        GoalService::FinishBuilding { building: a } => {
-            ee_sim::units::cu_body::game::set_built_with_input(None, a, true, true, true, replant);
-            0
-        }
         GoalService::RefreshGroup => {
             if crate::screens::ui_objects::main_game_form() as usize != 0 {
                 crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
