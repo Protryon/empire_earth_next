@@ -723,7 +723,7 @@ fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     } else if domains & k::CAL_C_MOVEMENT_SEA != 0 && valid {
         // put the ship back on the water surface
         let mut g = position(&t);
-        crate::gamecpp::gameops_direct::uc_ground_location(class, &[ptr(&mut g)], &[]);
+        crate::gamecpp::gameops_direct::uc_ground_location(owner, class, &[ptr(&mut g)], &[]);
         t.m[2][3] = g.z;
     }
     let mut at = position(&t);

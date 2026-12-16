@@ -1510,7 +1510,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
                 != 0
             {
                 ground = super::map::world_ground_point(&location);
-                crate::gamecpp::gameops_direct::uc_ground_location(unit_class(unit), &[ptr(&mut ground)], &[]);
+                crate::gamecpp::gameops_direct::uc_ground_location(arena, unit_class(unit), &[ptr(&mut ground)], &[]);
                 if ground.z < 0.0 {
                     ground.z = 0.0;
                 }
@@ -1616,7 +1616,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         }
         location = super::goal_location(arena, goal);
         ground = super::map::world_ground_point(&location);
-        crate::gamecpp::gameops_direct::uc_ground_location(unit_class(unit), &[ptr(&mut ground)], &[]);
+        crate::gamecpp::gameops_direct::uc_ground_location(arena, unit_class(unit), &[ptr(&mut ground)], &[]);
         crate::gamecpp::gameops_direct::eff_at(
             unit,
             &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64],

@@ -248,7 +248,7 @@ mod stubs {
         unreachable!("UcIsLandBuilding: no C++ in the tests")
     }
 
-    pub(crate) fn uc_ground_location(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn uc_ground_location(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcGroundLocation: no C++ in the tests")
     }
 
@@ -1219,11 +1219,16 @@ mod imp {
 
     /// `UcGroundLocation`.
     #[allow(unused_variables)]
-    pub(crate) fn uc_ground_location(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn uc_ground_location(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        p: P,
+        a: &[i64],
+        f: &[f32],
+    ) -> i64 {
         let (a, f) = pad(a, f);
         let pt = at::<Ge3DPoint>(a[0]);
         let mut point = [pt.x, pt.y, pt.z];
-        ee_sim::units::uck_dispatch::game::ground_location(p as u64, &mut point);
+        owner.inspect(|w| ee_sim::units::uck_dispatch::game::ground_location(w, p as u64, &mut point));
         [pt.x, pt.y, pt.z] = point;
         0
     }

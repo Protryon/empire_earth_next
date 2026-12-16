@@ -140,13 +140,17 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         panic!()
     };
     assert_eq!(base, class);
-    let Some(ClassMedia::Buttons { tree: selected, research, commands, .. }) =
+    let Some(ClassMedia::Buttons { tree: selected, research, commands, human }) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
     else {
         panic!()
     };
     world.unit_classes_mut().by_handle_mut(class).unwrap().set_research(0, 11);
     assert_eq!(selected, Some(tree));
+    assert_eq!(
+        human,
+        super::super::player_kind::kind_of(&world, handle) == super::super::player_kind::EeUnitsPlayerKindTag::Human
+    );
     assert_eq!(research, [9, 3]);
     assert_eq!(commands[0], 26);
     let Some(ClassMedia::Buttons { tree, research, commands, .. }) = ClassMedia::resolve(&world, &upgrade, 0, true)

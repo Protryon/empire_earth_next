@@ -13,7 +13,7 @@ use super::{records as rec, P};
 /// ee_sim's exports that are absent from its test build
 /// cbindgen:ignore
 #[cfg(test)]
-pub(crate) fn upgrade_hit_points(_: P, _: i64, _: f32, _: P) {
+pub(crate) fn upgrade_hit_points(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: i64, _: f32, _: P) {
     unreachable!("upgrade_hit_points: no game in the tests")
 }
 

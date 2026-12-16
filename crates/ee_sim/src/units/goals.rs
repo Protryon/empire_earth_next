@@ -944,10 +944,6 @@ pub(crate) fn refresh_both_for(owner: Option<&dyn crate::world::game_hooks::Game
     update_links_for(owner, unit, LinkUpdate::Both);
 }
 
-pub(crate) fn refresh_both(unit: u64) {
-    refresh_both_for(None, unit);
-}
-
 /// `GetQueuedGoal(inIndex)` in `owner`.
 pub fn queued_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> u64 {
     with_queue(owner, unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
@@ -1022,7 +1018,7 @@ pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit:
 #[cfg(not(test))]
 pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
     if append_and_set_owner(unit, QueueEntry { index: index as usize, goal }) {
-        refresh_both(unit);
+        refresh_both_for(None, unit);
     }
 }
 
