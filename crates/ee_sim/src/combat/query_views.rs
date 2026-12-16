@@ -155,28 +155,28 @@ query_reads! {
         AttackReachable attack_reachable(object:u64) -> bool;
         Ignored target_ignored(object:u64) -> bool;
         #[cfg(test)] LineOfSight line_of_sight(object:u64) -> f32;
-        SpecialAttack special_attack(object:u64) -> bool;
-        HealRange heal_range(object:u64) -> f32;
-        ProjectileCategory projectile_category(object:u64) -> u32;
-        CollisionRadius collision_radius(object:u64) -> f32;
-        HitDistanceSquared hit_distance_squared(object:u64) -> f32;
+        #[cfg(test)] SpecialAttack special_attack(object:u64) -> bool;
+        #[cfg(test)] HealRange heal_range(object:u64) -> f32;
+        #[cfg(test)] ProjectileCategory projectile_category(object:u64) -> u32;
+        #[cfg(test)] CollisionRadius collision_radius(object:u64) -> f32;
+        #[cfg(test)] HitDistanceSquared hit_distance_squared(object:u64) -> f32;
         TagCount weapon_tag_count(object:u64) -> u32;
         WeaponTag weapon_tag(object:u64) -> u32;
-        InRangeToHit in_range_to_hit(object:u64) -> bool;
+        #[cfg(test)] InRangeToHit in_range_to_hit(object:u64) -> bool;
         BallisticHit ballistic_hit(object:u64) -> bool;
-        ContactRange in_contact_range(object:u64, distance_squared:f32) -> bool;
+        #[cfg(test)] ContactRange in_contact_range(object:u64, distance_squared:f32) -> bool;
         AttackGoal has_attack_goal(object:u64) -> bool;
         ContactX contact_x(object:u64) -> f32;
         ContactY contact_y(object:u64) -> f32;
         ContactZ contact_z(object:u64) -> f32;
-        TileSize tile_size(object:u64) -> i32;
+        #[cfg(test)] TileSize tile_size(object:u64) -> i32;
         IgnoredCount ignored_count(object:u64) -> u32;
         #[cfg(test)] ClassMaxVelocity class_max_velocity(object:u64) -> f32;
         #[cfg(test)] DistanceSquared distance_squared(object:u64) -> f32;
         HighTechTools high_tech_tools(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
-        InnerSphere inner_sphere(object:u64) -> f32;
-        ShootsHigh shoots_high(object:u64) -> bool;
+        #[cfg(test)] InnerSphere inner_sphere(object:u64) -> f32;
+        #[cfg(test)] ShootsHigh shoots_high(object:u64) -> bool;
         Tower is_tower(object:u64) -> bool;
     }
 }
@@ -311,30 +311,6 @@ mod live {
         })
     }
 
-    pub(super) fn special_attack(h: &Host<'_>, object: u64) -> bool {
-        field(h, object, true, |_, u, _| u.complex_fields().mIsSpecialAttack)
-    }
-
-    pub(super) fn heal_range(h: &Host<'_>, object: u64) -> f32 {
-        field(h, object, false, |_, _, c| c.unit_class().fields.mHealRange)
-    }
-
-    pub(super) fn projectile_category(h: &Host<'_>, object: u64) -> u32 {
-        geometry_for(h.owner, object, |w, u| {
-            let class = u.class_in(w)?;
-            Some(class.links().mProjectileClass.and_then(|cid| w.class(cid)).map_or(u32::MAX, |k| k.fields.mCategory))
-        })
-        .unwrap_or(0)
-    }
-
-    pub(super) fn collision_radius(h: &Host<'_>, object: u64) -> f32 {
-        field(h, object, true, |_, u, _| u.complex_fields().mCollisionRadius)
-    }
-
-    pub(super) fn hit_distance_squared(h: &Host<'_>, object: u64) -> f32 {
-        source(h).map_or(0., |unit| hit_distance_squared_for(h.owner, unit, object, (-10000., -10000.)))
-    }
-
     pub(super) fn weapon_tag_count(h: &Host<'_>, object: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(h.owner, object);
         let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
@@ -345,20 +321,8 @@ mod live {
         field(h, object, true, |_, u, _| u.complex_fields().mWeaponTagPoint)
     }
 
-    pub(super) fn in_range_to_hit(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            crate::combat::cg_context::with_stored_query_for(h.owner, unit, 0, |host| {
-                crate::combat::leaves::in_range_to_hit(host, unit, object)
-            })
-        })
-    }
-
     pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
-    }
-
-    pub(super) fn in_contact_range(h: &Host<'_>, object: u64, distance_squared: f32) -> bool {
-        source(h).is_some_and(|unit| in_contact_range_for(h.owner, unit, object, distance_squared))
     }
 
     pub(super) fn has_attack_goal(h: &Host<'_>, object: u64) -> bool {
@@ -377,10 +341,6 @@ mod live {
         geometry_for(h.owner, object, |_, u| Some(u.contact_location()[2])).unwrap_or_default()
     }
 
-    pub(super) fn tile_size(h: &Host<'_>, object: u64) -> i32 {
-        field(h, object, false, |_, _, c| c.tile_size() as i32)
-    }
-
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
         crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
@@ -392,14 +352,6 @@ mod live {
 
     pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
         field(h, object, false, |_, u, _| u.resource_type() as u32)
-    }
-
-    pub(super) fn inner_sphere(h: &Host<'_>, object: u64) -> f32 {
-        field(h, object, false, |_, _, c| c.unit_class().fields.mInnerCollisionSphere)
-    }
-
-    pub(super) fn shoots_high(h: &Host<'_>, object: u64) -> bool {
-        field(h, object, false, |_, _, c| c.unit_class().fields.mShootsHigh)
     }
 
     pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
