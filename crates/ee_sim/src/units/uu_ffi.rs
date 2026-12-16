@@ -360,7 +360,7 @@ pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
 }
 
 pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    owner.inspect(|world| ResourceSearch::read(world, unit)).append(tiles);
+    owner.inspect(|world| ResourceSearch::read(world, unit)).append(owner, tiles);
 }
 
 /// Snapshot the released resource during the worker update. Tile traversal
@@ -384,24 +384,21 @@ impl ResourceSearch {
         Some((resource != 0 && !step.world.shared.shutting_down()).then(|| Self::read(step.world, resource)))
     }
 
-    fn append(self, tiles: &mut Vec<Tile>) {
+    fn append(self, owner: &dyn GameWorld, tiles: &mut Vec<Tile>) {
         let n = Note::for_session(44, Some(self.recording));
         n.i(recorded_id(&self.record)).t(tiles);
-        uu::resource_spots(&mut Game, self.record, self.map, tiles);
+        uu::resource_spots(&mut Scoped(owner), self.record, self.map, tiles);
         n.t(tiles);
     }
 
-    pub(super) fn waiting_worker(self, owner: Option<&dyn GameWorld>) -> u64 {
+    pub(super) fn waiting_worker(self, owner: &dyn GameWorld) -> u64 {
         use super::uu_body::{game::Game as WorkerHost, waiting_gatherer};
         let resource = self.record.obj();
         let mut tiles = Vec::new();
-        self.append(&mut tiles);
+        self.append(owner, &mut tiles);
         let mut units = Vec::new();
-        let mut host = WorkerHost::for_optional_owner(owner);
-        let stream = match owner {
-            Some(owner) => units_on_in(owner, &tiles, &mut units),
-            None => units_on(&tiles, &mut units),
-        };
+        let mut host = WorkerHost::for_owner(owner, ());
+        let stream = units_on_in(owner, &tiles, &mut units);
         // Draw once even when the list is empty.
         waiting_gatherer(&mut host, resource, units, stream.generate())
     }
