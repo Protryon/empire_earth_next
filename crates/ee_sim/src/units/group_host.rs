@@ -522,11 +522,6 @@ mod live {
     const GOAL_LOCATION: u8 = 1;
 
     #[cfg(not(test))]
-    pub(crate) fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
-        owner.inspect(|world| go::GroupRecords::path_area_at(world, i64::from(x), i64::from(y)))
-    }
-
-    #[cfg(not(test))]
     mod entry_points {
         use super::*;
 
@@ -684,8 +679,6 @@ mod live {
     pub use entry_points::*;
 }
 
-#[cfg(not(test))]
-pub(crate) use live::path_area_id_at_in;
 #[cfg(not(test))]
 pub use live::*;
 

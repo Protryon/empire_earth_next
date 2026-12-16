@@ -152,12 +152,6 @@ fn get(goal: u64) -> Build {
 }
 
 /// `GetBuildTargetType()` and `GetBuildTargetClass()` (its handle) of a build/repair goal (zeros for another goal)
-#[cfg(not(test))]
-pub(crate) fn target_type_and_class(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (i32, u64) {
-    let s = state_for(owner, goal);
-    (s.target_type, s.class)
-}
-
 pub fn target_type_and_class_in(world: &crate::World, goal: u64) -> (i32, u64) {
     let s = state_in(world, goal);
     (s.target_type, s.class)
