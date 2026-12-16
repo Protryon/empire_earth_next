@@ -6,7 +6,6 @@
 //! with a high-resolution timer instead (ee_plat_core::time::sim_wait).
 
 use crate::plat_sys::constants::*;
-use crate::plat_sys::cstr::try_box;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
@@ -59,7 +58,7 @@ pub fn current_thread_id() -> u32 {
 pub fn mutex_create() -> *mut PlatMutex {
     // SAFETY: zeroed `CRITICAL_SECTION` initialized before use.
     unsafe {
-        let mutex = try_box(std::mem::zeroed::<PlatMutex>());
+        let mutex = Box::into_raw(Box::new(std::mem::zeroed::<PlatMutex>()));
         if !mutex.is_null() {
             InitializeCriticalSection(&raw mut (*mutex).section);
         }
@@ -179,7 +178,7 @@ pub fn thread_create(
     suspended: bool,
     thread_id: &mut u32,
 ) -> *mut PlatThread {
-    let start = try_box(ThreadStart { main, parameter });
+    let start = Box::into_raw(Box::new(ThreadStart { main, parameter }));
     // SAFETY: `start` is a live boxed `ThreadStart` passed to `CreateThread` (freed on failure or by `thread_proc`).
     unsafe {
         if start.is_null() {
