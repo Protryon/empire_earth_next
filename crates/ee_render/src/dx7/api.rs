@@ -100,11 +100,11 @@ impl GxError {
     pub const NOT_LOCKED: GxError = GxError(GXERR_NOTLOCKED);
 
     /// A GX status: `GX_OK` or the error.
-    pub fn check(code: i32) -> Result<(), GxError> {
-        if code == GX_OK {
+    pub fn check(status: i32) -> Result<(), GxError> {
+        if status == GX_OK {
             Ok(())
         } else {
-            Err(GxError(code))
+            Err(GxError(status))
         }
     }
 
