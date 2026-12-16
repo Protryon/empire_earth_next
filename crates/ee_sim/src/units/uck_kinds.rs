@@ -289,8 +289,8 @@ pub mod game {
         action: Action,
     ) {
         match action {
-            Action::Missile => shots::missile_action_for_owner(Some(owner), scope, class, unit),
-            Action::Projectile => shots::projectile_action_for_owner(Some(owner), scope, class, unit),
+            Action::Missile => shots::missile_action_for_owner(owner, scope, class, unit),
+            Action::Projectile => shots::projectile_action_for_owner(owner, scope, class, unit),
             Action::Sequence(sequence) => upd_entry::UpdateTarget::action_changed(owner, unit, class, sequence),
         }
     }
@@ -315,14 +315,10 @@ pub mod game {
             }
             Update::Priest => ucb_release::priest_update(&mut Game::for_owner(owner), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
-            Update::Torpedo => {
-                return shots::torpedo_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
-            }
-            Update::Missile => {
-                return shots::missile_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
-            }
+            Update::Torpedo => return shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
+            Update::Missile => return shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
             Update::Projectile => {
-                return shots::projectile_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
+                return shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit)
             }
             Update::Citizen => return crate::units::ucp_people::game::citizen(owner, class, unit),
             Update::None => return,
@@ -380,8 +376,13 @@ pub mod game {
 
     /// Read the class, path and goal together. Naval variants can invoke other
     /// host operations and run only after releasing the unit and class borrow.
-    pub(crate) fn has_arrived(unit: u64, value: f32, note: &mut crate::units::ucbd_note::Note) -> bool {
-        let (class, arrival) = crate::units::rec::with_unit_and_class(unit, |world, u, c| {
+    pub(crate) fn has_arrived(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        value: f32,
+        note: &mut crate::units::ucbd_note::Note,
+    ) -> bool {
+        let (class, arrival) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, c| {
             let class = c.map_or(0, |c| c.as_handle());
             let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
             note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
@@ -408,7 +409,7 @@ pub mod game {
             Arrival::OffshoreBuilding => {
                 crate::units::ucb_gate::space_arrived(&mut crate::units::ucb_gate::game::GameG, class, unit, value)
             }
-            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(unit, value),
+            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(owner, unit, value),
             Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::default(), class, unit, value),
             Arrival::Submerged => {
                 crate::units::ucg_sea::submerged_has_arrived(&mut Game::default(), class, unit, value)

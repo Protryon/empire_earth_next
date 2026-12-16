@@ -29,7 +29,7 @@ pub(crate) fn goal_view_in(
         }
         match op {
             GoalOp::LineToUnitBlocked => {
-                return Some(i64::from(crate::units::uu_line::line_blocked_in_game(a, b)));
+                return Some(i64::from(crate::units::uu_line::line_blocked_for(owner, a, b)));
             }
             // units round 16 (fork C): the one-call statements
             GoalOp::Regrow => {
@@ -39,9 +39,13 @@ pub(crate) fn goal_view_in(
             _ => {}
         }
         let i0 = io.i[0];
+        let query = |q: Query| match owner {
+            Some(owner) => q.live_in(owner, a),
+            None => q.live(a),
+        };
         Some(match op {
-            GoalOp::FindAction => Query::FindAction(i0 as i32).live(a).unwrap_or(0),
-            GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live(a).unwrap_or(0),
+            GoalOp::FindAction => query(Query::FindAction(i0 as i32)).unwrap_or(0),
+            GoalOp::InteriorTile => query(Query::InteriorTile(i0 as i32, io.i[1] as i32)).unwrap_or(0),
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
             GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree().is_some()))?,
             GoalOp::SetWorkTimer => {
@@ -52,27 +56,30 @@ pub(crate) fn goal_view_in(
                 EditTarget::Direct(a).edit(&mut super::eu_more::Game, UnitEdit::FireEffect(b as u32))?;
                 0
             }
-            GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).live(a).unwrap_or(0),
-            GoalOp::UnitPlayerId => Query::PlayerId.live(a)?,
-            GoalOp::ClassDomains => Query::Domains.live(a)?,
-            GoalOp::ClassUnitType => Query::UnitType.live(a)?,
-            GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).live(a)?,
-            GoalOp::UnitPlayer => Query::Player.live(a)?,
-            GoalOp::CurrentPlayer => Query::CurrentPlayer.live(a)?,
-            GoalOp::NextPart => Query::NextPart.live(a)?,
-            GoalOp::ComputerPlayer => Query::ComputerPlayer.live(a)?,
-            GoalOp::HasCargo => Query::HasCargo(b).live(a)?,
+            GoalOp::CanMoveOnTerrain => query(Query::CanMoveOnTerrain(i0 as i32)).unwrap_or(0),
+            GoalOp::UnitPlayerId => query(Query::PlayerId)?,
+            GoalOp::ClassDomains => query(Query::Domains)?,
+            GoalOp::ClassUnitType => query(Query::UnitType)?,
+            GoalOp::ClassTable => query(Query::ClassAt(i0 as i32 as usize))?,
+            GoalOp::UnitPlayer => query(Query::Player)?,
+            GoalOp::CurrentPlayer => query(Query::CurrentPlayer)?,
+            GoalOp::NextPart => query(Query::NextPart)?,
+            GoalOp::ComputerPlayer => query(Query::ComputerPlayer)?,
+            GoalOp::HasCargo => query(Query::HasCargo(b))?,
             GoalOp::FireCargo => {
-                let class = Query::Class.live(a)? as u64;
-                crate::units::ucn_noted::ee_units_ucn_fire_shot(class, a);
+                let class = query(Query::Class)? as u64;
+                crate::units::ucn_noted::ee_units_ucn_fire_shot(owner, class, a);
                 0
             }
             GoalOp::ActionChanged => {
-                let class = Query::Class.live(a)? as u64;
-                crate::units::uck_kinds::game::action_changed(class, a);
+                let class = query(Query::Class)? as u64;
+                match owner {
+                    Some(owner) => crate::units::uck_kinds::game::action_changed_in(owner, class, a),
+                    None => crate::units::uck_kinds::game::action_changed(class, a),
+                }
                 0
             }
-            GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.live(a)?),
+            GoalOp::FullHitPoints => set_hit_points(owner, a, query(Query::MaxHitPoints)?),
             // the one-call members
             GoalOp::BeginAction => {
                 let action = i0 as u32 as i32 as i64;
@@ -111,7 +118,7 @@ pub(crate) fn goal_view_in(
                 crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), a, false, false, false);
                 0
             }
-            GoalOp::SetHitPoints => set_hit_points(a, long(i0)),
+            GoalOp::SetHitPoints => set_hit_points(owner, a, long(i0)),
             GoalOp::FaceTarget => {
                 crate::units::cu_more::face_target(&mut crate::units::cu_body::game::Game::default(), a, b);
                 0
@@ -138,7 +145,10 @@ pub(crate) fn goal_view_in(
                 0
             }
             GoalOp::DepleteOne => {
-                crate::units::eu_body::game::deplete_resource(a, 1);
+                match owner {
+                    Some(owner) => crate::units::eu_body::game::deplete_resource_in(owner, a, 1),
+                    None => crate::units::eu_body::game::deplete_resource(a, 1),
+                }
                 0
             }
             _ => return None,
@@ -151,8 +161,11 @@ fn long(v: i64) -> i64 {
 }
 
 /// `SetHitPoints(value)` of the unit `unit`.
-fn set_hit_points(unit: u64, value: i64) -> i64 {
-    crate::units::eu_body::game::set_hit_points(unit, value);
+fn set_hit_points(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64, value: i64) -> i64 {
+    match owner {
+        Some(owner) => crate::units::eu_body::game::set_hit_points_in(owner, unit, value),
+        None => crate::units::eu_body::game::set_hit_points(unit, value),
+    }
     0
 }
 

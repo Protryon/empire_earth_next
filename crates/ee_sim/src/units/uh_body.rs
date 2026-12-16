@@ -643,11 +643,16 @@ pub(crate) mod game {
                 .unwrap_or_default()
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::new_load(kind, arg, container, units)
+            crate::units::goal_calls::new_load_in(self.0, kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
             for &unit in units {
-                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::LoadAddUnit, (unit, 0));
+                crate::units::goal_obj::invoke_in(
+                    self.0,
+                    goal,
+                    crate::units::rust_goal::GoalAction::LoadAddUnit,
+                    (unit, 0),
+                );
             }
         }
         fn filter_loadable(&mut self, transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
@@ -661,7 +666,7 @@ pub(crate) mod game {
                     (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| c.as_handle())
                 })
                 .unwrap_or(0);
-            crate::units::ucn_noted::filter_loadable_list(class, units, transport, rejected);
+            crate::units::ucn_noted::filter_loadable_list(self.0, class, units, transport, rejected);
         }
     }
 }

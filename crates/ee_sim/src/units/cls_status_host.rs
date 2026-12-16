@@ -158,17 +158,11 @@ fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
 }
 
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`.
-pub fn ee_units_st_camouflage(class: u64, unit: u64) {
-    ee_units_st_camouflage_in(&crate::astar::world_view::RegisteredWorld, class, unit)
-}
 pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     st::update_camouflage_timer(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::RegeneratePower(unit)`.
-pub fn ee_units_st_power(class: u64, unit: u64) {
-    ee_units_st_power_in(&crate::astar::world_view::RegisteredWorld, class, unit)
-}
 pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     let interval = i64::from(crate::tech::civ::rules().combat.power_regeneration_interval);
     UnitStep::for_owner(owner, unit, |frame| {
@@ -179,7 +173,7 @@ pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, cla
 
 /// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
 impl st::DamageRoll {
-    pub fn apply(self) {
-        self.apply_to(&mut ClsGame::new(&crate::astar::world_view::RegisteredWorld));
+    pub fn apply_for(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
+        self.apply_to(&mut ClsGame::new(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)));
     }
 }

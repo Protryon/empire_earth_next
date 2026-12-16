@@ -784,7 +784,7 @@ pub trait UcHost {
     }
     fn fire_shot(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.session_owner(), class, unit);
         #[cfg(test)]
         panic!("unexpected shot for class {class} unit {unit}")
     }

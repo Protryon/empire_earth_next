@@ -439,7 +439,7 @@ impl PmHost for Game<'_> {
         .unwrap_or(false)
     }
     fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_arrived(obj, distance)
+        crate::units::ucn_noted::ee_units_ucn_has_arrived(self.owner, obj, distance)
     }
     fn is_swimming(&mut self, obj: u64) -> bool {
         self.owner.inspect(|w| is_swimming_in(w, obj))

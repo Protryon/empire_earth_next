@@ -72,20 +72,32 @@ use crate::units::uck_kinds as k;
 // ---- EEUnitClassKinds.cpp's dispatchers
 
 /// `CanUnloadAt` (note 2).
-pub fn ee_units_ucn_can_unload_at(class: u64, transport: u64, x: i32, y: i32) -> bool {
+pub fn ee_units_ucn_can_unload_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    transport: u64,
+    x: i32,
+    y: i32,
+) -> bool {
     let mut n = note(2);
     n.c(&mut W, class).u(&mut W, transport).i(i64::from(x)).i(i64::from(y));
-    let r = crate::units::cls_host::ee_units_tr_can_unload_at(class, transport, x, y);
+    let r = crate::units::cls_host::ee_units_tr_can_unload_at(owner, class, transport, x, y);
     n.i(i64::from(r));
     done(n);
     r
 }
 
 /// `FilterLoadable` (note 6) over Rust lists (units round 22: the uh host's lists were C++ vectors).
-pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+pub fn filter_loadable_list(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    units: &mut Vec<u64>,
+    transport: u64,
+    rejected: &mut Vec<u64>,
+) {
     let mut n = note(6);
     n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport).ul(&mut W, rejected);
-    crate::units::cls_host::tr_filter_loadable_list(class, units, transport, rejected);
+    crate::units::cls_host::tr_filter_loadable_list(owner, class, units, transport, rejected);
     n.ul(&mut W, units).ul(&mut W, rejected);
     done(n);
 }
@@ -109,6 +121,7 @@ pub fn ee_units_ucn_boarding_location(
 
 /// `FindRendezvousTiles` (note 4).
 pub fn ee_units_ucn_rendezvous_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     units: &[u64],
     transport: u64,
@@ -117,13 +130,14 @@ pub fn ee_units_ucn_rendezvous_tiles(
 ) {
     let mut n = note(4);
     n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport);
-    crate::units::cls_host::ee_units_tr_rendezvous_tiles(class, units, transport, out_transport, out_unit);
+    crate::units::cls_host::ee_units_tr_rendezvous_tiles(owner, class, units, transport, out_transport, out_unit);
     n.t(*out_transport).t(*out_unit);
     done(n);
 }
 
 /// `FindUnloadTiles` (note 5).
 pub fn ee_units_ucn_unload_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     transport: u64,
     destination: [i32; 2],
@@ -133,7 +147,15 @@ pub fn ee_units_ucn_unload_tiles(
 ) {
     let mut n = note(5);
     n.c(&mut W, class).u(&mut W, transport).t(destination);
-    crate::units::cls_host::ee_units_tr_unload_tiles(class, transport, destination, out_unload, out_first, out_tile);
+    crate::units::cls_host::ee_units_tr_unload_tiles(
+        owner,
+        class,
+        transport,
+        destination,
+        out_unload,
+        out_first,
+        out_tile,
+    );
     n.t(*out_unload).t(*out_first).t(*out_tile);
     done(n);
 }
@@ -168,9 +190,9 @@ pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: &mut Vec<[i3
 }
 
 /// `HasArrived` (note 7).
-pub fn ee_units_ucn_has_arrived(unit: u64, value: f32) -> bool {
+pub fn ee_units_ucn_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
     let mut n = note(7);
-    let r = k::game::has_arrived(unit, value, &mut n);
+    let r = k::game::has_arrived(owner, unit, value, &mut n);
     n.i(i64::from(r));
     done(n);
     r
@@ -359,10 +381,15 @@ pub fn ee_units_ucn_has_gather_point(class: u64, unit: u64, resource: u64) -> bo
 // ---- EEUnitClassTransports.cpp
 
 /// `CanLoad` (note 8).
-pub fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_can_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    transport: u64,
+    unit: u64,
+) -> bool {
     let mut n = note(8);
     n.c(&mut W, class).u(&mut W, transport).u(&mut W, unit);
-    let r = crate::units::cls_host::ee_units_tr_can_load(class, transport, unit);
+    let r = crate::units::cls_host::ee_units_tr_can_load(owner, class, transport, unit);
     n.i(i64::from(r));
     done(n);
     r
@@ -370,6 +397,7 @@ pub fn ee_units_ucn_can_load(class: u64, transport: u64, unit: u64) -> bool {
 
 /// `CanUnloadNear` (note 9).
 pub fn ee_units_ucn_can_unload_near(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     transport: u64,
     cargo: u64,
@@ -379,7 +407,8 @@ pub fn ee_units_ucn_can_unload_near(
 ) -> bool {
     let mut n = note(9);
     n.c(&mut W, class).u(&mut W, transport).u(&mut W, cargo).t(unload).t(first).t(destination);
-    let r = crate::units::cls_host::ee_units_tr_can_unload_near(class, transport, cargo, unload, first, destination);
+    let r =
+        crate::units::cls_host::ee_units_tr_can_unload_near(owner, class, transport, cargo, unload, first, destination);
     n.i(i64::from(r));
     n.s(&mut W, cargo);
     done(n);
@@ -451,10 +480,15 @@ pub(crate) fn wall_gate_tiles_into(x: i32, y: i32, direction: i32, tiles: &mut V
 }
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
-pub fn ee_units_ucn_gate_near(class: u64, unit: u64, passers: bool) -> bool {
+pub fn ee_units_ucn_gate_near(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    passers: bool,
+) -> bool {
     let mut n = note(if passers { 28 } else { 27 });
     n.c(&mut W, class).u(&mut W, unit);
-    let r = crate::units::cls_host::ee_units_cls_gate_near(unit, passers);
+    let r = crate::units::cls_host::ee_units_cls_gate_near(owner, unit, passers);
     n.i(i64::from(r));
     done(n);
     r
@@ -567,11 +601,12 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
-pub fn ee_units_ucn_fire_shot(class: u64, unit: u64) {
+pub fn ee_units_ucn_fire_shot(owner: Option<&dyn crate::world::game_hooks::GameWorld>, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    crate::combat::cg_context::with_stored_query(unit, class, |h| crate::combat::world::fire_shot(h, unit));
-    let target = q::cgq_shot_target(unit);
-    crate::combat::capture_units::ee_combat_capture_x_action(q::EE_COMBAT_XA_FIRE_SHOT, unit, target, 0);
+    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
+    let target = q::shot_target_for(owner, unit);
+    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
+    capture_x_action_for(owner, XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
 }
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id

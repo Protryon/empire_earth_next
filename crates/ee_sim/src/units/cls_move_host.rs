@@ -343,7 +343,7 @@ impl MoveHost for ClsGame<'_> {
         let (from, modifier) = match origin {
             mv::PathOrigin::Ready(tile) => (tile, None),
             mv::PathOrigin::CheckAvoidance(player) => {
-                let modifier = crate::cp::player_game::ee_cp_pl_avoids_enemies(player, unit)
+                let modifier = crate::cp::player_game::avoids_enemies_in(owner, player, unit)
                     .then(|| new_enemy_avoidance(player_of(self.owner, unit) as u32));
                 let tile = UnitStep::for_owner(owner, unit, |step| step.finish_path_request(goal));
                 (tile, modifier)

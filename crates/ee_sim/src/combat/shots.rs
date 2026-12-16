@@ -292,7 +292,7 @@ pub fn heal_work(i: &EeCombatHealWorkIn) -> EeCombatHealWorkOut {
 /// independent records, even when an update triggers a change of action.
 #[cfg(not(test))]
 fn captured(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     scope: crate::combat::cg_query::CaptureScope,
     do_update: bool,
     func: u32,
@@ -309,16 +309,11 @@ fn captured(
             )
         })
     };
-    let before = outer
-        .then(|| match owner {
-            Some(owner) => owner.inspect(sample),
-            None => crate::combat::world_views::read_world(sample),
-        })
-        .flatten();
+    let before = outer.then(|| owner.inspect(sample)).flatten();
     run(&mut Shot { owner, unit, class, capture });
     if let Some((recording, before)) = before {
         use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
-        capture_shot_for(owner, &recording, ShotCapture { func, unit, before });
+        capture_shot_for(Some(owner), &recording, ShotCapture { func, unit, before });
     }
 }
 
@@ -327,32 +322,19 @@ pub(crate) mod game {
     use super::*;
     use crate::combat::cg_query::*;
     use crate::world::game_hooks::GameWorld;
-    pub(crate) fn missile_action_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+    pub(crate) fn missile_action_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
         captured(owner, scope, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit, super::missile_action);
     }
-    pub(crate) fn projectile_action_for_owner(
-        owner: Option<&dyn GameWorld>,
-        scope: CaptureScope,
-        class: u64,
-        unit: u64,
-    ) {
+    pub(crate) fn projectile_action_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
         captured(owner, scope, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit, super::projectile_action);
     }
-    pub(crate) fn missile_update_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+    pub(crate) fn missile_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
         captured(owner, scope, true, EE_COMBAT_SO_MISSILE_UPDATE, class, unit, super::missile_update);
     }
-    pub(crate) fn torpedo_update_for_owner(owner: Option<&dyn GameWorld>, scope: CaptureScope, class: u64, unit: u64) {
+    pub(crate) fn torpedo_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
         captured(owner, scope, true, EE_COMBAT_SO_TORPEDO_UPDATE, class, unit, super::torpedo_update);
     }
-    pub(crate) fn projectile_update(scope: CaptureScope, class: u64, unit: u64) {
-        projectile_update_for_owner(None, scope, class, unit);
-    }
-    pub(crate) fn projectile_update_for_owner(
-        owner: Option<&dyn GameWorld>,
-        scope: CaptureScope,
-        class: u64,
-        unit: u64,
-    ) {
+    pub(crate) fn projectile_update_for_owner(owner: &dyn GameWorld, scope: CaptureScope, class: u64, unit: u64) {
         captured(owner, scope, true, EE_COMBAT_SO_PROJECTILE_UPDATE, class, unit, super::projectile_update);
     }
 }
