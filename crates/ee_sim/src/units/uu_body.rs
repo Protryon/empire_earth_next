@@ -223,9 +223,6 @@ impl AdaptationGrant {
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
     fn create(&mut self, request: Creation) -> u64;
-    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
-    fn purchases(&self, player: u64) -> Purchases;
-    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
     fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream);
     fn acquisition(&mut self, kind: Acquisition) -> (u32, Vec<u8>);
     fn grant(&mut self, player: u64, upgrade: u32);
@@ -234,7 +231,6 @@ pub trait ConstructionHost: UbHost {
     fn rebuild(&mut self, complex: u64);
     fn replace_children(&mut self, unit: u64, new: u64);
     fn finish_conversion(&mut self, unit: u64, new: u64, class: u64);
-    fn replant(&mut self, unit: u64);
 }
 
 /// An owned search area lets the target walk re-enter the world after the
@@ -513,6 +509,13 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
+    fn purchases(&self, player: u64) -> Purchases;
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
+    fn utility_input(&self, unit: u64) -> UtilityInput;
+    fn class_summary(&self, handle: u64) -> ClassSummary;
+    fn visibility(&self, unit: u64, player: u64) -> u32;
+
     fn health(&self, unit: u64) -> Health;
     fn placement(&self, unit: u64) -> Placement;
     fn player_id(&self, player: u64) -> u32;
@@ -521,6 +524,41 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+        use crate::units::player::PlayerQuery;
+        let (player, purchases, class) =
+            ConversionSource(unit).query_in(self, crate::units::player_units::Roster::Slot(index as usize));
+        (player, purchases.unwrap_or_default(), class)
+    }
+    fn purchases(&self, player: u64) -> Purchases {
+        crate::units::player::with_player_in(self, player, |p| Purchases::copy_from(self, &p.civilization))
+            .unwrap_or_default()
+    }
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        let owner = self.units().get_by_handle(unit)?.rts.mPlayer?;
+        let player = self.player(owner)?;
+        let tables = &self.tech().civ;
+        Some(AdaptationSource {
+            purchases: Purchases::copy_from(self, &player.civilization),
+            power_count: tables.powers.len() as u32,
+            category: tables.powers_category,
+            random: self.shared.random.clone(),
+        })
+    }
+    fn utility_input(&self, unit: u64) -> UtilityInput {
+        UtilityInput {
+            session: crate::units::uu_note::Session::from_world(self),
+            id: crate::units::uu_note::unit_id_in(self, unit),
+        }
+    }
+    fn class_summary(&self, handle: u64) -> ClassSummary {
+        ClassSummary::in_world(self, handle)
+    }
+    fn visibility(&self, unit: u64, player: u64) -> u32 {
+        use crate::units::player::PlayerQuery;
+        crate::units::uu_cases::Visibility(unit).query_in(self, player)
+    }
+
     fn health(&self, unit: u64) -> Health {
         Health::read(self, unit)
     }
@@ -541,14 +579,44 @@ impl SiteData for crate::World {
     }
 }
 
+/// Edits that do not call out to placement, selection or unit release.
+pub trait SiteEdit: SiteData {
+    fn raise_stat(&mut self, player: u64, series: i32);
+    fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
+    fn replant(&mut self, unit: u64);
+    fn clear_garrison(&mut self, unit: u64);
+}
+
+impl SiteEdit for crate::World {
+    fn raise_stat(&mut self, player: u64, series: i32) {
+        crate::units::player_stats::series(player, series).raise_in(self, 1);
+    }
+    fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
+        let series = crate::units::player_rest::death_series(self, unit);
+        if series == 0 {
+            return None;
+        }
+        crate::units::player_stats::series(self.placement(unit).player, series).lower_in(self, 1);
+        Some(series)
+    }
+    fn replant(&mut self, unit: u64) {
+        let unit_id = crate::units::rec::unit_in(self, unit).expect("live farm").rts.mUnitID;
+        self.request_replant(unit_id);
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        use crate::units::cu_records::{Change, Field};
+        crate::units::step::UnitStep::for_tick(self, unit).change(Change::Field(Field::ClearGarrison));
+    }
+}
+
 pub trait UbHost {
-    type Site: SiteData;
+    type Site: SiteEdit;
+    fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self::Site) -> R) -> R;
     fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R;
 
-    fn utility_input(&self, unit: u64) -> UtilityInput;
     fn utility_result(&self, unit: u64) -> UtilityResult;
     fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn deselect(&mut self, unit: u64);
+    fn deselect(&mut self, source: Placement);
     fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
     /// Resolve the source generation and previous part in the same edit that retains the swap.
@@ -556,8 +624,6 @@ pub trait UbHost {
     fn reset_production(&mut self, unit: u64);
     fn remove(&mut self, unit: u64, reason: Removal);
     fn drop_unsuited_goals(&mut self, unit: u64);
-    fn reset_stats(&mut self, player: u64, series: i32);
-    fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
 
@@ -573,17 +639,14 @@ pub trait UbHost {
     fn target_site(&self, unit: u64) -> TargetSite;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
-    fn visibility(&self, unit: u64, player: u64) -> u32;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn unload_last(&mut self, container: u64) -> Option<u64>;
-    fn clear_garrison(&mut self, unit: u64);
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect>;
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
-    fn class(&self, handle: u64) -> ClassSummary;
 
     /// Read the next list link and its complex unit together. Only handles leave the read.
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
@@ -620,23 +683,27 @@ fn upgrade_text(
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ConvertUnit);
+    let (input, player, mut purchases, mut class, settlement, source) = h.read_site(|r| {
+        let input = r.utility_input(unit);
+        let (player, purchases, class) = r.conversion_source(unit, player_index);
+        let adapt = matches!(class.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER)
+            && purchases.has(CIV_POWER_ADAPTATION)
+            && r.health(unit).built;
+        let source = if adapt { r.adaptation_source(unit) } else { None };
+        (input, player, purchases, class, adapt && class.kind == UNIT_TYPE_TOWN_CENTER, source)
+    });
+    let (note, source_id) = input.begin(UtilityOperation::ConvertUnit);
     note.i(source_id).i(player_index).b(conversion);
-    let (player, mut purchases, mut class) = h.conversion_source(unit, player_index);
     let mut old = 0u64;
-    let class_type = class.kind;
-    if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
-        && purchases.has(CIV_POWER_ADAPTATION)
-        && h.read_site(|r| r.health(unit)).built
-    {
-        if adaptation(h, unit, player, &purchases) {
-            purchases = h.purchases(player);
+    let granted = source.is_some_and(|source| adaptation(h, unit, player, &purchases, source));
+    // Grants may change the recipient's powers and the source's owner.
+    let (fraction, selection) = h.read_site(|r| {
+        if granted {
+            purchases = r.purchases(player);
         }
-        if class_type == UNIT_TYPE_TOWN_CENTER {
-            class = h.read_site(|r| r.class_at(UNIT_TYPE_SETTLEMENT));
+        if settlement {
+            class = r.class_at(UNIT_TYPE_SETTLEMENT);
         }
-    }
-    let fraction = h.read_site(|r| {
         if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
             let plain = match class.kind {
                 UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
@@ -663,27 +730,24 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
             class = r.class_at(UNIT_TYPE_PRIEST);
         }
-        r.health(unit).fraction()
+        (r.health(unit).fraction(), r.placement(unit))
     });
-    h.deselect(unit);
+    h.deselect(selection);
     let source = h.read_site(|r| r.placement(unit));
     for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
         h.update_group(slot, (source.player, source.complex), None);
     }
     // The original Rust media bridge interpreted this unit handle as a class
     // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
-    let media_type = h.class(unit).kind as i32;
+    let media_type = h.read_site(|r| r.class_summary(unit).kind as i32);
     h.class_media(player, media_type, MediaRequest::Load(0x7f));
     let new_unit = make_unit_copy(h, unit, player_index, class.handle);
     h.class_media(player, media_type, MediaRequest::Unload);
-    if let Some(c) = h.read_site(|r| {
-        (r.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT)
-            .then(|| r.placement(new_unit).complex)
-    }) {
-        h.clear_garrison(c);
-    }
-    let (new, building) = h.read_site(|r| {
+    let (new, building) = h.edit_site(|r| {
         let new = r.placement(new_unit).complex;
+        if r.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
+            r.clear_garrison(new);
+        }
         let building = (new != 0).then(|| r.unit_class(new)).filter(|c| c.land_building() && r.health(new).built);
         (new, building)
     });
@@ -715,22 +779,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     }
     h.remove(unit, Removal::Converted);
     if conversion {
-        h.reset_stats(player, 5);
-        if let Some(series) = h.lower_death_stat(unit) {
-            h.reset_stats(player, series);
-        }
-        if let Some((owner, series)) = h.read_site(|r| {
-            let unit_class = r.unit_class(unit);
-            if unit_class.kind == UNIT_TYPE_PATH_POINT {
-                return None;
-            }
-            let building =
-                [CATEGORY_BUILDING, CATEGORY_BUILDING19, CATEGORY_GATE, CATEGORY_MINING_BUILDING, CATEGORY_FORTRESS]
-                    .contains(&unit_class.category);
-            Some((r.placement(unit).player, if building { 1 } else { 4 }))
-        }) {
-            h.reset_stats(owner, series);
-        }
+        h.edit_site(|r| record_conversion(r, unit, player));
     }
     damage_effect(h, unit, new, old, fraction);
     if note.on() {
@@ -738,6 +787,23 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         note.i(result.id).i(result.kind);
     }
     new
+}
+
+/// Removal can change ownership. Resolve its final owner and series only
+/// after removal, and transfer the death count before crediting the loss.
+fn record_conversion(r: &mut impl SiteEdit, unit: u64, player: u64) {
+    r.raise_stat(player, 5);
+    if let Some(series) = r.lower_death_stat(unit) {
+        r.raise_stat(player, series);
+    }
+    let class = r.unit_class(unit);
+    if class.kind != UNIT_TYPE_PATH_POINT {
+        let building = matches!(
+            class.category,
+            CATEGORY_BUILDING | CATEGORY_BUILDING19 | CATEGORY_GATE | CATEGORY_MINING_BUILDING | CATEGORY_FORTRESS
+        );
+        r.raise_stat(r.placement(unit).player, if building { 1 } else { 4 });
+    }
 }
 
 /// The replaced unit's damage effect on the new one (EEConvertUnit's `theFraction < mParam2`; EEReplaceUnit's
@@ -782,11 +848,14 @@ impl DamageTransfer {
 
 /// EEConvertUnit's adaptation power: a civilization power the unit's owner has and the new one lacks, else a random
 /// upgrade it bought that the new one lacks, bought for the new owner at no cost (the chat line for the local player).
-fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, recipient: &Purchases) -> bool {
-    let Some(AdaptationSource { purchases: mut source, power_count, category, random }) = h.adaptation_source(unit)
-    else {
-        return false;
-    };
+fn adaptation<H: ConstructionHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    player: u64,
+    recipient: &Purchases,
+    source: AdaptationSource,
+) -> bool {
+    let AdaptationSource { purchases: mut source, power_count, category, random } = source;
     let first = crate::tech::civ::POWER_FIRST as u32;
     let missing =
         (first..first.wrapping_add(power_count)).find(|&p| source.has(i64::from(p)) && !recipient.has(i64::from(p)));
@@ -809,11 +878,19 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
 /// its state (a built land building set built again); the new `EEUnit*`.
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
-    let request = h.read_site(|r| {
+    let request = h.read_site(|r| Creation::copy(r, &Replacement { unit, player, class }));
+    create_copy(h, unit, request)
+}
+
+impl Creation {
+    fn copy(r: &impl SiteData, &Replacement { unit, player, class }: &Replacement) -> Self {
         let class = if class == 0 { r.unit_class(unit).handle } else { class };
         let source = r.placement(unit);
-        Creation { class, tile: source.tile, player: player as i32, foundation: source.foundation }
-    });
+        Self { class, tile: source.tile, player: player as i32, foundation: source.foundation }
+    }
+}
+
+fn create_copy(h: &mut (impl ConstructionHost + ?Sized), unit: u64, request: Creation) -> u64 {
     let new = h.create(request);
     h.copy_from(new, unit);
     if let Some(complex) = h.read_site(|r| {
@@ -840,11 +917,16 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: 
 
 fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
     let Replacement { unit, player, class } = request;
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::ReplaceUnit);
+    let (input, kind, request) = h.read_site(|r| {
+        let input = r.utility_input(unit);
+        let kind = if class == 0 { -2 } else { r.class_summary(class).kind };
+        (input, kind, Creation::copy(r, &request))
+    });
+    let (note, source_id) = input.begin(UtilityOperation::ReplaceUnit);
     if note.on() {
-        note.i(source_id).i(player).i(if class == 0 { -2 } else { h.class(class).kind });
+        note.i(source_id).i(player).i(kind);
     }
-    let new_unit = make_unit_copy(h, unit, player, class);
+    let new_unit = create_copy(h, unit, request);
     let (new, fraction, max) = h.read_site(|r| {
         let new = r.placement(new_unit).complex;
         (new, r.health(unit).fraction(), r.health(new).maximum)
@@ -911,7 +993,11 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     let class = request.class;
     let unit = h.create(request);
     h.set_hit_points(unit, 1);
-    if h.visibility(unit, player) == 1 {
+    let (visible, kind) = h.read_site(|r| {
+        let visible = r.visibility(unit, player) == 1;
+        (visible, (!visible && unit_type != UNIT_TYPE_AIRPORT).then(|| r.unit_class(unit).kind))
+    });
+    if visible {
         h.add_unseen(unit);
     }
     if unit_type == UNIT_TYPE_AIRPORT {
@@ -925,18 +1011,17 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
             h.set_hit_points(link, 1);
         }
     }
-    let unit_class = h.read_site(|r| r.unit_class(unit));
-    let t = unit_class.kind;
+    let t = kind.unwrap_or_else(|| h.read_site(|r| r.unit_class(unit).kind));
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
         pay(h, player, class);
         h.pay_placed_site(unit);
     }
     place_pending(h, player);
-    let unit_class = h.read_site(|r| r.unit_class(unit));
-    let t = unit_class.kind;
-    if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
-        h.replant(unit);
-    }
+    h.edit_site(|r| {
+        if matches!(r.unit_class(unit).kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
+            r.replant(unit);
+        }
+    });
     unit
 }
 
@@ -1003,7 +1088,7 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let (note, source_id) = h.utility_input(unit).begin(UtilityOperation::PriestDestination);
+    let (note, source_id) = h.read_site(|r| r.utility_input(unit)).begin(UtilityOperation::PriestDestination);
     note.i(source_id);
     if note.on() {
         note.p(*out);
@@ -1408,33 +1493,6 @@ pub mod game {
             ) as u64
         }
 
-        fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
-            use crate::units::player::PlayerQuery;
-            let (player, purchases, class) = self.owner.inspect(|w| {
-                ConversionSource(unit).query_in(w, crate::units::player_units::Roster::Slot(index as usize))
-            });
-            (player, purchases.unwrap_or_default(), class)
-        }
-        fn purchases(&self, player: u64) -> Purchases {
-            self.inspect_world(|world| {
-                crate::units::player::with_player_in(world, player, |p| Purchases::copy_from(world, &p.civilization))
-                    .unwrap_or_default()
-            })
-        }
-        fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-            self.query_unit(crate::units::player_units::UnitQuery::Unit(unit), |world, handle| {
-                let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
-                let player = world.player(owner)?;
-                let tables = &world.tech().civ;
-                Some(AdaptationSource {
-                    purchases: Purchases::copy_from(world, &player.civilization),
-                    power_count: tables.powers.len() as u32,
-                    category: tables.powers_category,
-                    random: world.shared.random.clone(),
-                })
-            })
-            .flatten()
-        }
         fn shuffle(&mut self, upgrades: &mut [u32], random: &ee_base::random::RandomStream) {
             crate::units::uu_direct::ai_random_shuffle(upgrades, |low, high| random.generate_int(low, high))
         }
@@ -1527,13 +1585,6 @@ pub mod game {
                 });
             }
         }
-
-        fn replant(&mut self, unit: u64) {
-            self.edit_world(|world| {
-                let unit_id = crate::units::rec::unit_in(world, unit).expect("live farm").rts.mUnitID;
-                world.request_replant(unit_id);
-            });
-        }
     }
 
     /// Transfer only the garrison above the receiving class's initial count,
@@ -1568,16 +1619,13 @@ pub mod game {
 
     impl UbHost for Game<'_> {
         type Site = crate::World;
+        fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self::Site) -> R) -> R {
+            self.edit_world(edit)
+        }
         fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R {
             self.inspect_world(read)
         }
 
-        fn utility_input(&self, unit: u64) -> UtilityInput {
-            self.inspect_world(|w| UtilityInput {
-                session: crate::units::uu_note::Session::from_world(w),
-                id: crate::units::uu_note::unit_id_in(w, unit),
-            })
-        }
         fn utility_result(&self, unit: u64) -> UtilityResult {
             self.inspect_world(|w| {
                 let record = crate::units::rec::unit_in(w, unit);
@@ -1595,8 +1643,7 @@ pub mod game {
             crate::units::eu_body::game::set_hit_points_in(self.owner, unit, value.into())
         }
 
-        fn deselect(&mut self, unit: u64) {
-            let source = self.read_site(|r| r.placement(unit));
+        fn deselect(&mut self, source: Placement) {
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 source.player,
@@ -1607,11 +1654,14 @@ pub mod game {
         fn update_group(&mut self, slot: usize, (player, unit): (u64, u64), replacement: Option<u64>) {
             use crate::units::{
                 group_host::GameGroups,
-                group_obj::{self, GroupHost},
+                group_obj::{self, GroupHost, GroupRecords},
             };
             let mut groups = GameGroups::for_owner(self.owner);
-            let group = std::ptr::with_exposed_provenance_mut(groups.player_group(player, slot as i64) as usize);
-            if groups.inspect(|w, _| group_obj::contains(w, group, unit)) {
+            let member = groups.inspect(|w, records| {
+                let group = std::ptr::with_exposed_provenance_mut(records.saved_group_at(player, slot as i64) as usize);
+                group_obj::contains(w, group, unit).then_some(group)
+            });
+            if let Some(group) = member {
                 match replacement {
                     Some(new) => group_obj::add(&mut groups, group, new),
                     None => group_obj::remove_unit(&mut groups, group, unit),
@@ -1657,20 +1707,6 @@ pub mod game {
                 reason == Removal::Replaced,
                 reason == Removal::Converted,
             );
-        }
-
-        fn reset_stats(&mut self, player: u64, series: i32) {
-            crate::units::player_stats::series(player, series).raise(self.owner, 1);
-        }
-
-        fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
-            let series = crate::units::player_rest::game::ee_units_dead_unit_statistic(self.owner, unit);
-            if series == 0 {
-                return None;
-            }
-            crate::units::player_stats::series(self.read_site(|r| r.placement(unit)).player, series)
-                .lower(self.owner, 1);
-            Some(series)
         }
 
         fn energy_wall(&mut self, unit: u64, gate: bool) {
@@ -1783,11 +1819,6 @@ pub mod game {
             .unwrap_or(0)
         }
 
-        fn visibility(&self, unit: u64, player: u64) -> u32 {
-            use crate::units::player::PlayerQuery;
-            self.inspect_world(|w| crate::units::uu_cases::Visibility(unit).query_in(w, player))
-        }
-
         fn calamity_cast(&self, unit: u64) -> Option<Cast> {
             use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
             let owner = self.owner;
@@ -1847,10 +1878,6 @@ pub mod game {
             unload_last(self.owner, container, count)
         }
 
-        fn clear_garrison(&mut self, unit: u64) {
-            use crate::units::cu_records::{Change, Field};
-            self.step_unit(unit, |mut step| step.change(Change::Field(Field::ClearGarrison)));
-        }
         fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
             let (source, target, effects) =
                 self.query_unit(crate::units::player_units::UnitQuery::Unit(transfer.unit), |world, _| {
@@ -1871,9 +1898,6 @@ pub mod game {
         }
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
             crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
-        }
-        fn class(&self, handle: u64) -> ClassSummary {
-            self.inspect_world(|w| ClassSummary::in_world(w, handle))
         }
         fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
             self.query_unit(crate::units::player_units::UnitQuery::Next { player, previous }, |w, unit| {

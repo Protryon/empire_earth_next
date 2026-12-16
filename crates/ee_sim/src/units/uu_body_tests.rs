@@ -11,6 +11,7 @@ enum Event {
 #[derive(Default)]
 struct Mock {
     world: Box<crate::World>,
+    site_edits: usize,
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
@@ -124,25 +125,6 @@ impl ConstructionHost for Mock {
         panic!("unexpected wall restore")
     }
 
-    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
-        let player = self.players[&index];
-        (player, self.purchases(player), self.unit_class(unit))
-    }
-    fn purchases(&self, player: u64) -> Purchases {
-        if player == PLAYER {
-            self.recipient.clone()
-        } else {
-            self.source.clone()
-        }
-    }
-    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-        Some(AdaptationSource {
-            purchases: self.purchases(self.placement(unit).player),
-            power_count: 3,
-            category: 5,
-            random: Default::default(),
-        })
-    }
     fn shuffle(&mut self, upgrades: &mut [u32], _: &ee_base::random::RandomStream) {
         self.shuffled.push(upgrades.to_vec());
         upgrades.reverse();
@@ -174,9 +156,6 @@ impl ConstructionHost for Mock {
     }
     fn replace_children(&mut self, unit: u64, new: u64) {
         self.children.push((unit, new));
-    }
-    fn replant(&mut self, unit: u64) {
-        self.replanted.push((unit, self.log.len()));
     }
 }
 
@@ -229,6 +208,38 @@ impl TileHost for Mock {
     }
 }
 impl SiteData for Mock {
+    fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
+        let player = self.players[&index];
+        (player, self.purchases(player), self.unit_class(unit))
+    }
+    fn purchases(&self, player: u64) -> Purchases {
+        if player == PLAYER {
+            self.recipient.clone()
+        } else {
+            self.source.clone()
+        }
+    }
+    fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
+        Some(AdaptationSource {
+            purchases: self.purchases(self.placement(unit).player),
+            power_count: 3,
+            category: 5,
+            random: Default::default(),
+        })
+    }
+    fn utility_input(&self, unit: u64) -> UtilityInput {
+        UtilityInput {
+            session: crate::units::uu_note::Session::from_world(&self.world),
+            id: if unit == 0 { -2 } else { unit as i64 },
+        }
+    }
+    fn class_summary(&self, handle: u64) -> ClassSummary {
+        self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
+    }
+    fn visibility(&self, _unit: u64, _player: u64) -> u32 {
+        self.visibility
+    }
+
     fn placement(&self, unit: u64) -> Placement {
         self.placements.get(&unit).copied().unwrap_or_default()
     }
@@ -236,7 +247,7 @@ impl SiteData for Mock {
         0
     }
     fn unit_class(&self, unit: u64) -> ClassSummary {
-        self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
+        self.class_summary(*self.unit_classes.get(&unit).unwrap_or(&0))
     }
     fn class_at(&self, unit_type: i64) -> ClassSummary {
         self.class_ids
@@ -249,19 +260,32 @@ impl SiteData for Mock {
     }
 }
 
+impl SiteEdit for Mock {
+    fn raise_stat(&mut self, player: u64, series: i32) {
+        self.stats.push((player, series))
+    }
+    fn lower_death_stat(&mut self, _unit: u64) -> Option<i32> {
+        None
+    }
+    fn replant(&mut self, unit: u64) {
+        self.replanted.push((unit, self.log.len()));
+    }
+    fn clear_garrison(&mut self, unit: u64) {
+        self.emptied.push(unit);
+    }
+}
+
 impl UbHost for Mock {
+    fn edit_site<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
+        self.site_edits += 1;
+        edit(self)
+    }
     type Site = Self;
     fn read_site<R>(&self, read: impl FnOnce(&Self) -> R) -> R {
         self.site_reads.set(self.site_reads.get() + 1);
         read(self)
     }
 
-    fn utility_input(&self, unit: u64) -> UtilityInput {
-        UtilityInput {
-            session: crate::units::uu_note::Session::from_world(&self.world),
-            id: if unit == 0 { -2 } else { unit as i64 },
-        }
-    }
     fn utility_result(&self, unit: u64) -> UtilityResult {
         let class = self.unit_class(unit);
         UtilityResult {
@@ -317,9 +341,6 @@ impl UbHost for Mock {
         self.attack_goal
     }
 
-    fn visibility(&self, _unit: u64, _player: u64) -> u32 {
-        self.visibility
-    }
     fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
         self.cast
     }
@@ -327,7 +348,7 @@ impl UbHost for Mock {
         false
     }
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
-        (self.class(class).technology, self.producers.clone())
+        (self.class_summary(class).technology, self.producers.clone())
     }
     fn append_units(&mut self, _player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
         if unit_type == 0 {
@@ -360,9 +381,6 @@ impl UbHost for Mock {
         assert_eq!(container, UNIT);
         self.cargo.pop()
     }
-    fn clear_garrison(&mut self, unit: u64) {
-        self.emptied.push(unit);
-    }
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
         let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
         assert_eq!(source.raw(), 81);
@@ -371,14 +389,11 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))
     }
-    fn class(&self, handle: u64) -> ClassSummary {
-        self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
-    }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.hits.push((unit, value));
         self.vitals.entry(unit).or_default().current = value;
     }
-    fn deselect(&mut self, _unit: u64) {}
+    fn deselect(&mut self, _source: Placement) {}
     fn update_group(&mut self, slot: usize, (_player, unit): (u64, u64), replacement: Option<u64>) {
         self.visited.push(slot);
         if let Some(group) = self.groups.get_mut(&slot) {
@@ -403,12 +418,6 @@ impl UbHost for Mock {
         self.log.push(Event::Remove(unit, reason))
     }
     fn drop_unsuited_goals(&mut self, _unit: u64) {}
-    fn reset_stats(&mut self, player: u64, series: i32) {
-        self.stats.push((player, series))
-    }
-    fn lower_death_stat(&mut self, _unit: u64) -> Option<i32> {
-        None
-    }
     fn energy_wall(&mut self, _unit: u64, _gate: bool) {}
     fn add_unseen(&mut self, unit: u64) {
         self.unseen.push(unit)
@@ -550,7 +559,7 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
         },
     );
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
-    assert_eq!(h.site_reads.get(), 3);
+    assert_eq!((h.site_reads.get(), h.site_edits), (2, 1));
 }
 
 #[test]
@@ -1043,4 +1052,53 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     assert_eq!(source.technology, 73);
     assert_eq!(Producers(source.handle).read(&world, staged), (73, Vec::new()));
     assert_eq!(Producers(0).read(&world, 0), (0, Vec::new()));
+}
+
+#[test]
+fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(1).unwrap();
+    let recipient = PlayerId::new(2).unwrap();
+    let mut original = Box::new(Player::new());
+    original.stats_store.set(14, 3, 0, 0);
+    world.set_player(owner, original);
+    world.set_player(recipient, Box::new(Player::new()));
+    let destination = world.player_handle(recipient);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mUnitType = 42;
+    let class_id = ClassId::new(2);
+    world.unit_classes_mut().insert(class_id, class);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mPlayer = Some(owner);
+    unit.unit.mUnitClass = Some(class_id);
+    let (_, handle) = world.units_mut().insert(unit, true);
+    record_conversion(&mut world, handle, destination);
+    let previous = &world.player(owner).unwrap().stats_store;
+    let next = &world.player(recipient).unwrap().stats_store;
+    assert_eq!((previous.last(14), previous.last(4)), (2, 1));
+    assert_eq!((next.last(14), next.last(5)), (1, 1));
+}
+
+#[test]
+fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = ClassId::new(1);
+    world.unit_classes_mut().insert(id, UnitClass::new());
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(id);
+    unit.rts.mTileX = 12;
+    unit.rts.mTileY = 17;
+    unit.complex.mIsFoundation = true;
+    let (_, unit) = world.units_mut().insert(unit, true);
+    let copy = Creation::copy(&world, &Replacement { unit, player: 3, class: 0 });
+    assert_eq!(
+        copy,
+        Creation { class: world.class(id).unwrap().as_handle(), tile: [12, 17], player: 3, foundation: true }
+    );
 }
