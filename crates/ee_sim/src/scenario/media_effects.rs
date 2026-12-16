@@ -390,7 +390,7 @@ mod live {
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = self.scene.saved_unit(id as i32, |_, unit| unit as usize);
+            let unit = self.scene.records(|records| records.saved(id).handle as usize);
             if self.ctx.run_mut().is_some() {
                 let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
                 G::append_camera_key(key);

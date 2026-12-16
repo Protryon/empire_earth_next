@@ -182,7 +182,7 @@ pub mod game {
         })
     }
 
-    use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, store, world_views as v};
+    use crate::scenario::{cinematic::Cinematic, manager_compose as mc, round, world_views as v};
     impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<'_, G> {
         fn in_cinematic(&mut self) -> bool {
             self.world().in_cinematic()
@@ -476,7 +476,11 @@ pub mod game {
         }
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { scene.saved_unit(id, UnitIdentity::read) } else { UnitIdentity::MISSING };
+            let after = if id >= 0 {
+                scene.records(|records| records.saved(id as u32).identity())
+            } else {
+                UnitIdentity::MISSING
+            };
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
@@ -774,23 +778,6 @@ pub mod game {
         });
     }
 
-    fn area_record(world: &crate::World, id: crate::ids::ScenarioElementId) -> area::EeScenarioAreaRecord {
-        world.scenario().element(id).and_then(|e| e.as_area()).expect("live area").mFields.record()
-    }
-
-    fn area_capture(
-        world: &crate::World,
-        scene: v::ScenarioContext<'_>,
-        id: ScenarioElementId,
-        result: AreaResult,
-    ) -> Option<Record> {
-        if !scene.capturing() {
-            return None;
-        }
-        let lists = store::ScenarioLists::new(world.scenario(), scene.manager());
-        sm_capture::area(scene.capture_scope, &lists, id, result)
-    }
-
     fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
         if let (Some(sink), Some(record)) = (scene.recording, record) {
             sink.commit(record.tag, &record.data);
@@ -820,68 +807,36 @@ pub mod game {
         contains(scene, index, area::AreaPoint::Tile(tile.0, tile.1)).expect("live area")
     }
 
-    fn cached_area<T>(
-        scene: v::ScenarioContext<'_>,
-        index: u32,
-        refresh: impl FnOnce(&mut crate::World, ScenarioElementId) -> (T, AreaResult),
-    ) -> Option<T> {
-        let (value, record) = scene.owner().update(|world| {
-            let id = area::area_id(world, index)?;
-            let (value, result) = refresh(world, id);
-            Some((value, area_capture(world, scene, id, result)))
-        })?;
-        deliver_area(scene, record);
-        Some(value)
-    }
-
     pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
-        cached_area(scene, index, |world, id| {
-            let mut record = area_record(world, id);
-            let tile = area::center_tile(&mut area::Geography::new(world, scene.view), &mut record);
-            let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
-            area.mFields.mCenterTile.mX = record.center_x;
-            area.mFields.mCenterTile.mY = record.center_y;
-            (tile, AreaResult::Center(tile.0, tile.1))
-        })
-        .expect("live area")
-    }
-
-    /// `EESMArea::GetTiles` refreshes an empty cache or one unread for
-    /// 3000 ticks. Every read restarts the timer and returns a snapshot.
-    pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
-        use crate::scenario::area_fields::EeScenarioAreaPoint;
-        cached_area(scene, index, |world, id| {
-            let tick = crate::world::view::WorldView::from_world(world)
-                .and_then(|w| w.physics())
-                .map_or(0, |p| p.mCurrentTick as u32);
-            let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
-            let count = area.mTiles.len();
-            let stale = if area.mFields.tiles_stale(count, tick) {
-                area.mTiles.clear();
-                Some(area.mFields.record())
+        let (point, record) = scene.edit(|edit| {
+            let mut area = edit.area(index).expect("live area");
+            let point = area.center();
+            let record = if scene.capturing() {
+                area.capture(scene.capture_scope, AreaResult::Center(point.0, point.1))
             } else {
                 None
             };
-            // Geometry reads only borrowed terrain and town data. End the
-            // mutable element borrow during the walk, keeping the same world.
-            let rebuilt = stale.map(|record| {
-                area::tiles(&mut area::Geography::new(world, scene.view), &record)
-                    .into_iter()
-                    .map(|(x, y)| EeScenarioAreaPoint { mX: x, mY: y })
-                    .collect::<Vec<_>>()
-            });
-            let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
-            if let Some(tiles) = rebuilt {
-                area.mTiles.with(|v| v.extend_from_slice(&tiles));
-            }
-            area.mFields.mTilesTime = tick;
-            let tiles_xy: Vec<_> = area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)).collect();
-            let hash =
-                if scene.capturing() { crate::scenario::object_reads::tiles_hash(tiles_xy.iter().copied()) } else { 0 };
-            let result = AreaResult::Tiles { time: tick as i32, count: tiles_xy.len(), hash };
-            (tiles_xy, result)
-        })
-        .unwrap_or_default()
+            (point, record)
+        });
+        deliver_area(scene, record);
+        point
+    }
+
+    pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
+        let (tiles, record) = scene.edit(|edit| {
+            let Some(mut area) = edit.area(index) else { return (Vec::new(), None) };
+            let (tiles, tick) = area.refresh_tiles();
+            let record = if scene.capturing() {
+                let hash = crate::scenario::object_reads::tiles_hash(tiles.iter().copied());
+                let result = AreaResult::Tiles { time: tick as i32, count: tiles.len(), hash };
+                area.capture(scene.capture_scope, result)
+            } else {
+                None
+            };
+            (tiles, record)
+        });
+        deliver_area(scene, record);
+        tiles
     }
 }
 

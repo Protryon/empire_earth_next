@@ -86,6 +86,29 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Some((self.world.scenario_mut(), id))
     }
 
+    pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
+        let id = super::area::area_id(self.world, index)?;
+        Some(super::area::AreaCache::new(self.world, self.view, id))
+    }
+
+    pub(super) fn group_member(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        members: &super::group_orders::Members<'_>,
+        index: usize,
+    ) -> Option<u64> {
+        members.next_member(self.world, state, index)
+    }
+
+    pub(super) fn patrol(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        phase: super::group_orders::PatrolPhase,
+        destination: [f32; 2],
+    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+        phase.advance(self.world, state, destination)
+    }
+
     pub(super) fn transition(self, manager: crate::ids::ScenarioManagerId) -> super::cinematic::Transition<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
@@ -504,6 +527,12 @@ impl<'a> ScenarioRecords<'a> {
         self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
     }
 
+    /// Saved ids follow the currently published player's bucket, which can
+    /// differ from the retained view while players are being reloaded.
+    pub(super) fn saved(&self, id: u32) -> super::unit_views::SavedUnit<'a> {
+        super::unit_views::SavedUnit::resolve(self.world, id)
+    }
+
     pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
         super::area::Geography::new(self.world, self.view)
     }
@@ -789,14 +818,6 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn effect_unit(self, id: u32) -> Option<EffectUnit> {
-        self.saved_unit(id as i32, |world, handle| {
-            let view = WorldView::from_world(world)?;
-            effect_unit_in(world, &view, handle)
-        })
-    }
-
-    #[cfg(not(test))]
     pub(super) fn live(
         view: WorldView<'w>,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
@@ -824,14 +845,6 @@ impl<'w> ScenarioContext<'w> {
     #[cfg(not(test))]
     pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
         super::store::current_lists(self.owner(), read)
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn saved_unit<R>(self, id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-        self.owner().inspect(|world| {
-            let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
-            inspect(world, handle)
-        })
     }
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
