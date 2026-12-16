@@ -1542,7 +1542,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         }
         if command == 0xbb {
             ground = super::goal_location(arena, goal);
-            if (ee_sim::units::goal_obj::goal_kind_at(goal) as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
+            if (ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64)
+                == MSG_GOAL_UNLOAD_TRANSPORT
+            {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
                     let transport = unload_transport(unload);

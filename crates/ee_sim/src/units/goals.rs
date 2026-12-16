@@ -1245,7 +1245,7 @@ mod tests {
 
     impl GoalQueueHost for File<'_> {
         fn goal_kind(&mut self, goal: u64) -> u8 {
-            goal_obj::goal_kind_at(goal as usize)
+            goal_obj::goal_base(goal).map_or(0, |base| base.kind)
         }
         fn write_u32(&mut self, value: u32) -> i32 {
             self.words.push(value);

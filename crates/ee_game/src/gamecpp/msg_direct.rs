@@ -285,12 +285,12 @@ pub(crate) fn can_buy_civilization() -> bool {
 // ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at(goal)
+    ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal)
 }
 
 /// `goal->GetCreationTime()`.
 pub(crate) fn goal_creation_time(goal: P) -> u32 {
-    ee_sim::units::goal_obj::goal_creation_time(goal as u64)
+    ee_sim::units::goal_obj::goal_creation_time(crate::sim_world::cell(), goal as u64)
 }
 
 /// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
