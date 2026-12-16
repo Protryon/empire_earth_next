@@ -519,7 +519,7 @@ impl MemFile {
         MemFile(ee_base::fs::path_obj::new_memory_file(state) as P)
     }
 
-    fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
+    pub(super) fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
         super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut()
     }
 

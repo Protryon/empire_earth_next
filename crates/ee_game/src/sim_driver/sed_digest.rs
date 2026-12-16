@@ -101,12 +101,7 @@ pub fn file_digest(owner: &crate::sim_world::WorldCell, name: &str, out: &mut Ve
         out.push(line.into());
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };
-    if result != 0
-        || gc::persist_parts::ee_gamecpp_hdr_load(
-            header.0 as *mut c_void,
-            core::ptr::with_exposed_provenance_mut::<c_void>(memory as usize),
-        ) != 0
-    {
+    if result != 0 || gc::persist_parts::load_save_header(header.0, &mut file) != 0 {
         done(out, "  unreadable");
         return;
     }

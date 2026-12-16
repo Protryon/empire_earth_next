@@ -19,8 +19,9 @@
 use std::borrow::Cow;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::fs::TextDecoding;
 use crate::plat_core::utf8;
 
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
@@ -37,8 +38,6 @@ pub struct EeUString {
 
 /// `UString::sDefaultAllocationLength` (256).
 static DEFAULT_ALLOCATION: AtomicUsize = AtomicUsize::new(256);
-/// The legacy text load flag (`USetLegacyTextLoad`, decision D6).
-static LEGACY_TEXT_LOAD: AtomicBool = AtomicBool::new(false);
 
 /// Length up to the first NUL byte.
 pub(crate) fn c_len(bytes: &[u8]) -> usize {
@@ -308,13 +307,13 @@ impl EeUString {
     }
 
     /// `Load`'s end: with `read`, terminates at `length`, converts from CP1252 when needed, and measures.
-    pub fn load_end(&mut self, read: bool, length: u32) {
+    pub fn load_end(&mut self, read: bool, length: u32, mode: TextDecoding) {
         if !read {
             self.clear();
             return;
         }
         self.buf_mut()[length as usize] = 0;
-        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes()) {
+        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes(), mode) {
             self.replace_buf(fresh, new_cap);
         }
         self.measure();
@@ -440,10 +439,9 @@ impl EeUString {
     }
 }
 
-/// `UConvertLoadedText`: a loaded text (up to its terminator) that is not well-formed UTF-8, or any while a legacy
-/// load runs, is converted from Windows-1252 into a fresh buffer of exactly its size.
-pub(crate) fn convert_loaded(bytes: &[u8]) -> Option<(Box<[u8]>, u32)> {
-    if is_legacy_text_load() || !utf8::is_valid(bytes) {
+/// Decode Windows-1252 for legacy saves and for malformed UTF-8 in any input.
+pub(crate) fn convert_loaded(bytes: &[u8], mode: TextDecoding) -> Option<(Box<[u8]>, u32)> {
+    if mode == TextDecoding::Windows1252 || !utf8::is_valid(bytes) {
         let converted = utf8::from_cp1252(bytes);
         let new_cap = converted.len() as u32 + 1;
         Some((allocate_bytes(&converted), new_cap))
@@ -456,18 +454,6 @@ pub(crate) fn convert_loaded(bytes: &[u8]) -> Option<(Box<[u8]>, u32)> {
 #[cfg(test)]
 pub(crate) fn set_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
-}
-
-// ------------------------------------------------------------------------------------------- Load
-
-/// `USetLegacyTextLoad` (decision D6).
-pub fn ee_ustring_set_legacy_text_load(legacy: bool) {
-    LEGACY_TEXT_LOAD.store(legacy, Ordering::Relaxed);
-}
-
-/// `UIsLegacyTextLoad`.
-pub(crate) fn is_legacy_text_load() -> bool {
-    LEGACY_TEXT_LOAD.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]
@@ -525,12 +511,12 @@ mod tests {
     fn load_converts_old_text() {
         let mut s = EeUString::from_bytes(b"");
         s.load_buffer(3).copy_from_slice(&b"caf\xe9"[..3]);
-        s.load_end(true, 3);
+        s.load_end(true, 3, TextDecoding::Auto);
         assert_eq!(s.as_bytes(), b"caf");
         s.load_buffer(4).copy_from_slice(b"caf\xe9");
-        s.load_end(true, 4);
+        s.load_end(true, 4, TextDecoding::Auto);
         assert_eq!((s.as_bytes(), s.capacity), (&b"caf\xc3\xa9"[..], 6));
-        s.load_end(false, 0);
+        s.load_end(false, 0, TextDecoding::Auto);
         assert_eq!((s.length, s.buf()[0]), (0, 0));
         s.free_buffer();
     }
