@@ -20,9 +20,12 @@ pub enum TargetPoint {
 
 /// Research, model and terrain operations used by complex units.
 pub trait CuMoreHost: CuHost {
+    #[cfg(test)]
     fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32;
     fn location_transform(&mut self, unit: u64) -> GeTransformation;
+    #[cfg(test)]
     fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3];
+    #[cfg(test)]
     fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32;
     fn target_point(&mut self, target: u64) -> TargetPoint;
     fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3];
@@ -60,13 +63,21 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(
 
 /// `ResizeTurretAngles(count)`: a new array of `count` zeros (none for 0).
 pub fn resize_turret_angles<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, count: u32) {
-    h.write_record(unit, Change::Field(Field::ClearTurrets));
-    if count == 0 {
+    #[cfg(not(test))]
+    h.write_record(
+        unit,
+        Change::Field(if count == 0 { Field::ClearTurrets } else { Field::NewTurrets(count as usize) }),
+    );
+    #[cfg(test)]
+    {
         h.write_record(unit, Change::Field(Field::ClearTurrets));
-    } else {
-        h.write_record(unit, Change::Field(Field::NewTurrets(count as usize)));
-        for i in 0..count {
-            h.write_record(unit, Change::Field(Field::ResetTurret(i as usize)));
+        if count == 0 {
+            h.write_record(unit, Change::Field(Field::ClearTurrets));
+        } else {
+            h.write_record(unit, Change::Field(Field::NewTurrets(count as usize)));
+            for i in 0..count {
+                h.write_record(unit, Change::Field(Field::ResetTurret(i as usize)));
+            }
         }
     }
 }
@@ -74,16 +85,34 @@ pub fn resize_turret_angles<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, count:
 /// `AddCenterOffset(x, y)`: a tile position to the centre of the unit's footprint.
 pub fn add_center_offset<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32) -> (f32, f32) {
     let size = h.read_record(unit, Query::Class(ClassField::TileSize)) as i32;
-    if size <= 1 {
-        (x + 0.5, y + 0.5)
-    } else {
-        let x = x + size as f32 * 0.5;
-        let size = h.read_record(unit, Query::Class(ClassField::TileSize)) as i32;
-        (x, y + size as f32 * 0.5)
-    }
+    let offset = size.max(1) as f32 * 0.5;
+    (x + offset, y + offset)
 }
 
 /// `GetEffectHeight(current_frame)`: the model's top for effects, scaled by build progress while unbuilt.
+#[cfg(not(test))]
+pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
+    use super::cu_records::RecordQuery;
+    let (model, location, scale, progress) =
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(h.world_owner(), |world, record| {
+            let model = super::host_fwd::UnitModel::linked(world, record);
+            let location = GeTransformation { m: record.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) };
+            let scale = FloatField::Scale.resolve(world, unit);
+            let progress = (Query::Built.get(world, unit) == 0).then(|| {
+                let hp = Query::HitPoints.get(world, unit) as i32;
+                let max = Query::MaxHitPoints.get(world, unit) as i32;
+                hp as f32 / max as f32
+            });
+            (model, location, scale, progress)
+        });
+    let frame = if current_frame { model.frame } else { 0 };
+    let source = model.assets.graphics.model(model.handle, model.animation);
+    let top = model.assets.models.frame(source, frame).bounds.top_right_back;
+    let height = scale * location.apply_point(top).z;
+    progress.map_or(height, |fraction| height * fraction)
+}
+
+#[cfg(test)]
 pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame: bool) -> f32 {
     let z = h.effect_top(unit, current_frame);
     let scale = h.read_record(unit, FloatField::Scale);
@@ -98,23 +127,68 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame
 
 /// `PlaceOnGround(point)`: on the ground at the point, yawed as it was and pitched and rolled with the terrain when
 /// its class does.
+#[cfg(not(test))]
 pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) {
-    let mut geometry =
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.settle_on_ground(Some(point)));
+}
+
+#[cfg(test)]
+pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) {
+    let geometry =
         Geometry { transform: h.location_transform(unit), point: h.ground_point(unit, point), ..Geometry::default() };
-    geometry.position_at_point();
-    geometry.apply_up();
-    let up = geometry.vector;
-    let yaw = um_arctan2(-up[0], up[1]);
-    let mut pitch = 0.0;
-    let mut roll = 0.0;
-    if h.read_record(unit, Query::Class(ClassField::Pitches)) != 0 {
-        pitch = h.terrain_tilt(&geometry.transform, SlopeAxis::Pitch);
+    let pose = geometry.settle(|t, axis| {
+        let field = match axis {
+            SlopeAxis::Pitch => ClassField::Pitches,
+            SlopeAxis::Roll => ClassField::Rolls,
+        };
+        if h.read_record(unit, Query::Class(field)) != 0 {
+            h.terrain_tilt(t, axis)
+        } else {
+            0.
+        }
+    });
+    h.pm_set_location(unit, &pose.m);
+}
+
+#[cfg(not(test))]
+impl super::step::UnitStep<'_> {
+    /// A map-wide refresh excludes cameras and unplaced units. Explicit
+    /// placements also run for units being placed for the first time.
+    fn settle_on_ground(self, point: Option<[f32; 3]>) {
+        use crate::terrain::ground::{project_in, record_tilt, sample_tilt};
+        const CAMERA_OBJECT: u32 = 0x167;
+        let Some((record, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
+            return;
+        };
+        let transform = GeTransformation { m: record.physical_model.location.m };
+        let at = match point {
+            Some(point) => point,
+            None if record.rts.mTileNode.is_some() && class.is_some_and(|c| c.fields.mUnitType != CAMERA_OBJECT) => {
+                [transform.x(), transform.y(), transform.z()]
+            }
+            None => return,
+        };
+        let mut point = project_in(self.world, 0, at);
+        if let Some(c) = class {
+            let f = &c.fields;
+            super::uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |x, y| {
+                super::rec::MapSource::Published.select(self.world).expect("terrain map").terrain.mesh_z(x, y)
+            });
+        }
+        let geometry = Geometry { transform, point, ..Geometry::default() };
+        let pose = geometry.settle(|t, axis| {
+            let field = match axis {
+                SlopeAxis::Pitch => ClassField::Pitches,
+                SlopeAxis::Roll => ClassField::Rolls,
+            };
+            if Query::Class(field).get(self.world, self.handle) == 0 {
+                return 0.;
+            }
+            let (slope, stream) = sample_tilt(self.world, super::rec::MapSource::Active(0), t, axis);
+            record_tilt(stream, slope, t, axis)
+        });
+        super::uc_body::UnitEdit::Transform(pose.m).apply_in(self.world, self.handle);
     }
-    if h.read_record(unit, Query::Class(ClassField::Rolls)) != 0 {
-        roll = h.terrain_tilt(&geometry.transform, SlopeAxis::Roll);
-    }
-    geometry.transform.set_orientation(RotationOrder::Ypr, yaw, pitch, roll);
-    h.pm_set_location(unit, &geometry.transform.m);
 }
 
 /// `FaceToward(point)`: level, facing the point.
@@ -174,6 +248,16 @@ impl Default for Geometry {
 }
 
 impl Geometry {
+    fn settle(mut self, mut tilt: impl FnMut(&GeTransformation, SlopeAxis) -> f32) -> GeTransformation {
+        self.position_at_point();
+        self.apply_up();
+        let yaw = um_arctan2(-self.vector[0], self.vector[1]);
+        let pitch = tilt(&self.transform, SlopeAxis::Pitch);
+        let roll = tilt(&self.transform, SlopeAxis::Roll);
+        self.transform.set_orientation(RotationOrder::Ypr, yaw, pitch, roll);
+        self.transform
+    }
+
     fn position_at_point(&mut self) {
         for (row, coord) in self.transform.m.iter_mut().zip(self.point) {
             row[3] = coord;
@@ -191,37 +275,10 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
 
-    use crate::units::host_fwd::{unit_model_state, unit_transform};
+    use crate::units::host_fwd::unit_transform;
     impl CuMoreHost for Game<'_> {
-        fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
-            let model = unit_model_state(self.world_owner(), unit);
-            let frame = if current_frame { model.frame } else { 0 };
-            let assets = &model.assets;
-            let source = assets.graphics.model(model.handle, model.animation);
-            let top = assets.models.frame(source, frame).bounds.top_right_back;
-            self.location_transform(unit).apply_point(top).z
-        }
         fn location_transform(&mut self, unit: u64) -> GeTransformation {
             GeTransformation { m: unit_transform(self.world_owner(), unit) }
-        }
-        fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
-            self.world_owner().inspect(|world| {
-                let mut pt = crate::terrain::ground::project_in(world, 0, point);
-                crate::units::uck_dispatch::game::ground_location(
-                    world,
-                    crate::units::rec::unit_class_handle_in(world, unit),
-                    &mut pt,
-                );
-                pt
-            })
-        }
-        fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-            crate::terrain::ground::terrain_tilt(
-                self.world_owner(),
-                crate::units::rec::MapSource::Active(0),
-                transform,
-                axis,
-            )
         }
         fn target_point(&mut self, target: u64) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
@@ -252,20 +309,8 @@ pub mod game {
     }
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
-    /// Snapshot the position before the ground query and movement callbacks.
     pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        const CAMERA_OBJECT: u32 = 0x167;
-        let at = crate::units::rec::with_unit_class_in(owner, unit, |u, class| {
-            if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
-                return None;
-            }
-            let t = &u.physical_model.location;
-            Some([t.x(), t.y(), t.z()])
-        })
-        .flatten();
-        if let Some(point) = at {
-            place_on_ground(&mut Game::for_owner(owner), unit, point);
-        }
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.settle_on_ground(None));
     }
 
     /// Safe internal entry for `AddCenterOffset`.
