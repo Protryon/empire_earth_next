@@ -233,6 +233,7 @@ pub trait UnitServices {
     fn update_free_unit_power(&mut self, unit: u64, player: u64);
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool;
     fn pay(&mut self, unit: u64, node: u64);
+    #[cfg(test)]
     fn can_afford(&mut self, unit: u64, node: u64) -> bool;
     fn hero_count(&mut self, unit: u64) -> i32;
     #[cfg(test)]

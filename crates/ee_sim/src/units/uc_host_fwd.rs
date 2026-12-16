@@ -55,22 +55,6 @@ pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player
     ok.then_some(id)
 }
 
-struct TechnologyClass(i32);
-impl crate::units::player::PlayerQuery for TechnologyClass {
-    type Output = Option<u64>;
-    fn read(self, w: &crate::World, player: u64) -> Self::Output {
-        let tree = w.player(w.player_id_of_addr(player as usize)?)?.objects.mTechnologies?;
-        let node = w.tech().tree_get(tree, self.0)?;
-        let index = w.tech().node_data(node)?.fields.mUnitClass;
-        w.unit_classes().handle_at(index as usize)
-    }
-}
-
-pub(super) fn technology_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: i32) -> u64 {
-    use crate::units::player::PlayerQuery;
-    owner.inspect(|w| TechnologyClass(tech).read(w, player)).unwrap_or(0)
-}
-
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(super) fn conversion_cost_and_trace(
     owner: &dyn crate::world::game_hooks::GameWorld,
