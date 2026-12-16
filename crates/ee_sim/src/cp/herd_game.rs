@@ -20,7 +20,7 @@ fn edit_herd_in<'a, R>(
         owner,
         |world| world.shared.clone(),
         |herd, fields, runtime, assets| {
-            let mut game = Game { owner, herd, runtime, assets };
+            let mut game = Game::for_herd(owner, herd, runtime, assets);
             (herd, body(&mut Herd::new(&mut game, fields)))
         },
     )
@@ -82,7 +82,7 @@ pub(crate) fn update(
     time: u32,
 ) -> Option<Box<crate::astar::objects::HerdWrite>> {
     step.tick(|herd, fields, runtime, assets| {
-        let mut game = Game { owner, herd, runtime, assets };
+        let mut game = Game::for_herd(owner, herd, runtime, assets);
         Herd::new(&mut game, fields).update(time);
     })
 }
@@ -103,7 +103,7 @@ pub(crate) fn transfer(
 ) -> i32 {
     let mut file = SaveFile::new(&mut stream);
     snapshot.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { owner, herd, runtime, assets };
+        let mut game = Game::for_herd(owner, herd, runtime, assets);
         let mut h = Herd::new(&mut game, fields);
         if save {
             h.save(major, minor, &mut file)

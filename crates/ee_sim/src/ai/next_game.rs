@@ -2550,7 +2550,7 @@ pub(super) enum SiteTarget {
 /// Validate the resource before creating any strategy state.
 pub(super) struct SiteCheck<'a, 't>(pub &'a Game<'t>, pub SiteTarget);
 
-impl crate::cp::Change for SiteCheck<'_, '_> {
+impl crate::units::player::PlayerMutation for SiteCheck<'_, '_> {
     type Output = i32;
     fn apply_in(self, world: &mut crate::World) -> i32 {
         let Self(g, target) = self;
@@ -2579,7 +2579,7 @@ impl crate::cp::Change for SiteCheck<'_, '_> {
 
 pub(super) struct NearbyEnemy<'a, 't>(pub &'a Game<'t>, pub crate::world::MapView<'t>, pub [i32; 2]);
 
-impl crate::cp::Change for NearbyEnemy<'_, '_> {
+impl crate::units::player::PlayerMutation for NearbyEnemy<'_, '_> {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
         let Self(g, map, [x, y]) = self;

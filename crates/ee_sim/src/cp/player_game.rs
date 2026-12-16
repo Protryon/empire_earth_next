@@ -40,10 +40,13 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// The game of one call: the player's context and its operations.
-pub(crate) struct Cp<'a> {
-    pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub(super) ctx: EeCpPlaceCtx,
+/// Only the current call's context crosses a reentry point. A placement
+/// uses a capture session, a herd uses its snapshot, and Lua carries only
+/// a seat or a generational state key.
+#[derive(Clone, Copy)]
+pub(crate) struct Cp<'a, Context = EeCpPlaceCtx> {
+    pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub(crate) ctx: Context,
 }
 
 impl<'a> Cp<'a> {
@@ -64,20 +67,6 @@ impl<'a> Cp<'a> {
     }
     pub(super) fn cp_handle(&self) -> crate::ai::CpHandle {
         crate::ai::CpHandle(self.ctx.player)
-    }
-    pub(super) fn select<S: Selection, R>(
-        &self,
-        sel: S,
-        read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
-    ) -> Option<R> {
-        sel.read_for(self.owner, read)
-    }
-    pub(super) fn read_unit<R>(
-        &self,
-        key: impl Into<UnitKey>,
-        read: impl FnOnce(&crate::World, UnitView<'_>) -> R,
-    ) -> Option<R> {
-        self.select(LiveUnit(key.into()), read)
     }
     pub(super) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
         self.select(super::Owner::Player(self.me()), |_, p| read(&p.computer().expect("computer player").fields))
@@ -540,7 +529,21 @@ pub(crate) fn can_produce(
 // ---------------------------------------------------------------------------------------------------------------
 // The units' events
 
-impl Cp<'_> {
+impl<Context> Cp<'_, Context> {
+    pub(crate) fn select<S: Selection, R>(
+        &self,
+        sel: S,
+        read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
+    ) -> Option<R> {
+        sel.read_for(self.owner, read)
+    }
+    pub(super) fn read_unit<R>(
+        &self,
+        key: impl Into<UnitKey>,
+        read: impl FnOnce(&crate::World, UnitView<'_>) -> R,
+    ) -> Option<R> {
+        self.select(LiveUnit(key.into()), read)
+    }
     /// Finish the notification and collect any reaction inputs before live
     /// placement, tracing or reflexes can reenter the player.
     pub(crate) fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {

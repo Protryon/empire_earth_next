@@ -22,7 +22,7 @@ pub fn push(world: &mut crate::World, player: i32, text: &[u8]) {
 
 /// The Lua binding must finish its budget check before consuming a line.
 pub(super) struct Poll;
-impl crate::cp::Change for Poll {
+impl crate::units::player::PlayerMutation for Poll {
     type Output = Option<Line>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         world.ai_inbox.0.pop_front()
@@ -32,7 +32,7 @@ impl crate::cp::Change for Poll {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cp::Change;
+    use crate::units::player::PlayerMutation;
 
     #[test]
     fn bounded_inbox_belongs_to_the_world_and_resets_between_games() {
