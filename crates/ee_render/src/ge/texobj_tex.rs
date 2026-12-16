@@ -18,8 +18,37 @@ use std::ffi::c_void;
 use crate::ge::pixel;
 use crate::ge::texobj::EeGeSurfaceDescription;
 use crate::ge::texture;
-use crate::openformats::{EeOfTextureFrame, EeOfTextureInfo};
+use ee_base::png::PngTexture;
 use ee_base::math::types::GeRectangle;
+
+/// A decoded texture file's size and frame count (`FileInfo`'s answer).
+pub struct EeOfTextureInfo {
+    pub width: u32,
+    pub height: u32,
+    pub frame_count: u32,
+}
+
+/// One frame of a decoded texture file (`FileFrame`'s answer): `width` x `height` pixels, top row first, `channels`
+/// (3 or 4) bytes per pixel, R, G, B(, A); `pixels` borrows from the file.
+pub struct EeOfTextureFrame {
+    pub width: u32,
+    pub height: u32,
+    pub channels: u32,
+    pub pixels: *const u8,
+}
+
+impl EeOfTextureInfo {
+    fn of(texture: &PngTexture) -> Self {
+        EeOfTextureInfo { width: texture.width, height: texture.height, frame_count: texture.frames.len() as u32 }
+    }
+}
+
+impl EeOfTextureFrame {
+    fn of(texture: &PngTexture, index: u32) -> Self {
+        let f = &texture.frames[index as usize];
+        EeOfTextureFrame { width: f.width, height: f.height, channels: f.channels, pixels: f.pixels.as_ptr() }
+    }
+}
 
 /// `kErrorOK`, `kErrorAlreadyExists`, `kErrorOutOfMemory` (lle/LowLevelEngineCore.h).
 const OK: i32 = 0;
@@ -362,12 +391,11 @@ impl EeGeTexture {
                 // the decoded file's reads (ee_openformats) and the rasterizer's texture handles (no handle is
                 // needed: CreateTextureHandle is kErrorOK, DestroyTextureHandle does nothing)
                 EeGeTexOp::FileInfo => {
-                    *(a as *mut EeOfTextureInfo) = crate::openformats::ffi::ee_of_texture_info(&*(obj as *const _));
+                    *(a as *mut EeOfTextureInfo) = EeOfTextureInfo::of(&*(obj as *const _));
                     return 0;
                 }
                 EeGeTexOp::FileFrame => {
-                    *(b as *mut EeOfTextureFrame) =
-                        crate::openformats::ffi::ee_of_texture_frame(&*(obj as *const _), a as u32);
+                    *(b as *mut EeOfTextureFrame) = EeOfTextureFrame::of(&*(obj as *const _), a as u32);
                     return 0;
                 }
                 EeGeTexOp::RasterCreate | EeGeTexOp::RasterDestroy => return 0,

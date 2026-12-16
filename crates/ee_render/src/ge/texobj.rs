@@ -120,9 +120,11 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
         }
         EeGeManOp::TexFindFile => {
             let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
-            let (r, tex) = crate::openformats::find::find_texture_in_path(obj, name);
-            *(c as *mut *mut ee_base::png::PngTexture) =
-                tex.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
+            let (r, tex) = match crate::openformats::find::find_texture_in_path(obj, name) {
+                Ok(t) => (0, Box::into_raw(Box::new(t))),
+                Err(e) => (e.status(), std::ptr::null_mut()),
+            };
+            *(c as *mut *mut ee_base::png::PngTexture) = tex;
             return Some(r as isize);
         }
         EeGeManOp::TexNew => return Some(cppobj::made::texture_make(owner) as isize),
@@ -130,7 +132,11 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
             return Some(cppobj::made::texture_make_on_surface(obj as *mut c_void, owner) as isize);
         }
         EeGeManOp::RefCount => return Some(cppobj::reference_count(obj) as isize),
-        EeGeManOp::TexFreeFile => crate::openformats::ffi::ee_of_texture_free(obj as *mut ee_base::png::PngTexture),
+        EeGeManOp::TexFreeFile => {
+            if obj != 0 {
+                drop(Box::from_raw(obj as *mut ee_base::png::PngTexture));
+            }
+        }
         _ => return None,
     }
     Some(0)

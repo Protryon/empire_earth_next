@@ -357,8 +357,7 @@ impl ModelCache {
         if let Some(&h) = self.table.read().by_name.get(name) {
             return Some(h);
         }
-        let (found, model) = crate::openformats::find::find_model_in_path(path, name, shared);
-        let model = model.filter(|_| found == OK)?;
+        let model = crate::openformats::find::find_model_in_path(path, name, shared).ok()?;
         self.store(collision, name, &model, shared)
     }
 
