@@ -104,15 +104,7 @@ impl UnitOrders for Orders<'_, '_> {
     }
 
     fn lock_gate(&mut self, unit: u64, locked: bool) {
-        let second = uc_rest::game::second_part(self.owner, unit);
-        let fourth = uc_rest::game::fourth_part(self.owner, unit);
-        self.owner.update(|world| {
-            for part in [unit, second, fourth] {
-                if part != 0 {
-                    world.units_mut().get_by_handle_mut(part).expect("live gate part").complex.mIsLocked = locked;
-                }
-            }
-        });
+        self.owner.update(|world| uc_rest::set_gate_lock(world, unit, locked));
     }
 
     fn toggle_jit(&mut self, unit: u64) {

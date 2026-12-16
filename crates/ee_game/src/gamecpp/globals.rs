@@ -184,7 +184,6 @@ ee_globals! {
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     ptr gPhysics = "?gPhysics@@3PEAVEEPhysics@@EA";
-    ptr gDataPath = "?gDataPath@@3PEAVFSPath@@EA";
     ptr gRasterizer = "?gRasterizer@@3PEAVGERasterizer@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
@@ -309,6 +308,7 @@ mod tests {
     fn symbols_are_msvc_names() {
         assert_eq!(NAMES.len(), 42);
         for retired in [
+            "gDataPath",
             "gPhysicsSteppingUnit",
             "gCollisionPeriod",
             "gGhostUnitsChanged",

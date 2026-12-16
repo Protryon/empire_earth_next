@@ -349,7 +349,7 @@ impl ModelCache {
     pub fn load(
         &self,
         collision: &CollisionStore,
-        path: usize,
+        path: Option<&std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
         name: &[u8],
         shared: &[(u32, i32)],
     ) -> Option<ModelHandle> {

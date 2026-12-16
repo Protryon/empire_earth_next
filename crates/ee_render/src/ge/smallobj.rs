@@ -12,11 +12,11 @@ use ee_base::math::types::Ge2DPoint;
 
 /// The platform calls a window makes.
 pub trait WindowPlatform: Sync {
-    /// `PlatWindowGetPosition`: the client area's top-left corner on the screen.
+    /// `GameWindow::position`: the client area's top-left corner on the screen.
     fn position(&self, window: usize) -> (i32, i32);
-    /// `PlatWindowSetSize`.
+    /// `GameWindow::set_size`.
     fn set_size(&self, window: usize, width: i32, height: i32);
-    /// `PlatWindowDestroy`.
+    /// `GameWindow::destroy`.
     fn destroy(&self, window: usize);
 }
 
@@ -27,13 +27,17 @@ pub struct Platform;
 #[cfg(not(test))]
 impl WindowPlatform for Platform {
     fn position(&self, window: usize) -> (i32, i32) {
-        ee_base::plat_winit::exports::PlatWindowGetPosition(window as *mut _)
+        ee_base::plat_winit::GameWindow::from_raw(window).map_or((0, 0), |w| w.position())
     }
     fn set_size(&self, window: usize, width: i32, height: i32) {
-        ee_base::plat_winit::exports::PlatWindowSetSize(window as *mut _, width, height)
+        if let Some(window) = ee_base::plat_winit::GameWindow::from_raw(window) {
+            window.set_size(width, height);
+        }
     }
     fn destroy(&self, window: usize) {
-        ee_base::plat_winit::exports::PlatWindowDestroy(window as *mut _)
+        if let Some(window) = ee_base::plat_winit::GameWindow::from_raw(window) {
+            window.destroy();
+        }
     }
 }
 
@@ -57,7 +61,7 @@ pub struct GameWindow {
     platform: &'static dyn WindowPlatform,
     /// The `GEWindow*` the game holds (the key of its published size).
     owner: usize,
-    /// `mWindow` (a `PlatWindow*`).
+    /// `mWindow` (a raw `ee_base::plat_winit::GameWindow`).
     window: usize,
     /// `mClientOrigin`, written by [`GameWindow::origin`].
     origin: Ge2DPoint,
@@ -110,7 +114,7 @@ impl GameWindow {
         }
     }
 
-    /// `GetOSRepresentation()`: the `PlatWindow*`.
+    /// `GetOSRepresentation()`: the raw `ee_base::plat_winit::GameWindow`.
     pub fn os_window(&self) -> *mut c_void {
         self.window as *mut c_void
     }

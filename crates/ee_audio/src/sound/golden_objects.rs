@@ -15,7 +15,8 @@ use crate::dmusic::loader::Resolve;
 use crate::mixer::mixer::SourceFn;
 use crate::sound::conductorobj::*;
 use crate::sound::managerobj::*;
-use crate::sound::mixerobj::*;
+use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
+use crate::sound::mixers;
 use crate::sound::objects::*;
 
 // ---- the fakes' state (the driver's globals)
@@ -115,24 +116,21 @@ pub(crate) mod fakes {
         dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
-        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new,
-        ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
-        ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn,
-        ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
-        next_module, read_plat_file, PlatGetLastError, PlatSleep,
+        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set,
+        load_spim, module_is_valid, module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free,
+        ts_event_new, ts_event_set, ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free,
+        ts_section_leave, ts_section_new, ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
     };
 }
 
-/// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
-pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) -> i32 {
-    0
-}
-pub(crate) fn ee_ts_section_new() -> usize {
+/// ee_util's shutdown list: `mixerobj::initialize` is not part of the golden.
+pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
+pub(crate) fn ts_section_new() -> usize {
     let id = next_ts();
     t(format!("cs+{id}"));
     w(|w| alloc(&mut w.sections, Section { id, depth: 0 }))
 }
-pub(crate) fn ee_ts_section_free(s: usize) {
+pub(crate) fn ts_section_free(s: usize) {
     if s == 0 {
         return;
     }
@@ -140,7 +138,7 @@ pub(crate) fn ee_ts_section_free(s: usize) {
         t(format!("cs-{}/{}", sec.id, sec.depth));
     }
 }
-pub(crate) fn ee_ts_section_enter(s: usize) {
+pub(crate) fn ts_section_enter(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth += 1;
@@ -148,7 +146,7 @@ pub(crate) fn ee_ts_section_enter(s: usize) {
     });
     t(format!("E{id}"));
 }
-pub(crate) fn ee_ts_section_leave(s: usize) {
+pub(crate) fn ts_section_leave(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth -= 1;
@@ -156,13 +154,13 @@ pub(crate) fn ee_ts_section_leave(s: usize) {
     });
     t(format!("L{id}"));
 }
-pub(crate) fn ee_ts_event_new(out: &mut usize, manual: bool) -> i32 {
+pub(crate) fn ts_event_new(out: &mut usize, manual: bool) -> i32 {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
     *out = w(|w| alloc(&mut w.events, Event { id }));
     0
 }
-pub(crate) fn ee_ts_event_free(e: usize) {
+pub(crate) fn ts_event_free(e: usize) {
     if e == 0 {
         return;
     }
@@ -170,22 +168,22 @@ pub(crate) fn ee_ts_event_free(e: usize) {
         t(format!("ev-{}", ev.id));
     }
 }
-pub(crate) fn ee_ts_event_set(e: usize) -> i32 {
+pub(crate) fn ts_event_set(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("set{id}"));
     0
 }
-pub(crate) fn ee_ts_event_clear(e: usize) -> i32 {
+pub(crate) fn ts_event_clear(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("clr{id}"));
     0
 }
-pub(crate) fn ee_ts_event_wait(e: usize, timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait(e: usize, timeout: u32) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("wait{id}/{timeout}"));
     0
 }
-pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     let count = events.len();
     let (r, id) = w(|w| {
         let r = if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) };
@@ -195,12 +193,7 @@ pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     t(format!("any{id}/{count}/{timeout}>{r}"));
     r
 }
-pub(crate) fn ee_ts_thread_spawn(
-    out: &mut usize,
-    f: Box<dyn Fn() + Send + 'static>,
-    stack: u32,
-    suspended: bool,
-) -> i32 {
+pub(crate) fn ts_thread_spawn(out: &mut usize, f: Box<dyn Fn() + Send + 'static>, stack: u32, suspended: bool) -> i32 {
     let id = next_ts();
     t(format!("th+{id}/{stack}/{}", suspended as i32));
     let f = std::sync::Mutex::new(f);
@@ -208,7 +201,7 @@ pub(crate) fn ee_ts_thread_spawn(
     *out = w(|w| alloc(&mut w.threads, Thread { id }));
     0
 }
-pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
+pub(crate) fn ts_thread_free(th: usize) -> i32 {
     if th == 0 {
         return 0;
     }
@@ -217,14 +210,13 @@ pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
     }
     0
 }
-pub(crate) fn ee_ts_thread_set_name(th: usize, name: &str) {
+pub(crate) fn ts_thread_set_name(th: usize, name: &str) {
     let id = w(|w| w.threads[th - 1].as_ref().unwrap().id);
     t(format!("name{id}={name}"));
 }
 
 // ---- the platform, the engine's leaves
-#[allow(non_snake_case)]
-pub(crate) fn PlatSleep(ms: u32) {
+pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
 }
 #[allow(non_snake_case)]
@@ -291,7 +283,7 @@ pub(crate) fn module_is_valid(_module: usize) -> bool {
 pub(crate) fn module_unload(_module: usize) {
     t("unload".into());
 }
-fn get_module(start: &mut EeSoundMixerStart, first: bool) -> i32 {
+fn get_module(start: &mut MixerStart, first: bool) -> i32 {
     let (next, count) = w(|w| {
         if first {
             w.module_next = 0;
@@ -309,10 +301,10 @@ fn get_module(start: &mut EeSoundMixerStart, first: bool) -> i32 {
     start.module = 1;
     0
 }
-pub(crate) fn first_module(start: &mut EeSoundMixerStart) -> i32 {
+pub(crate) fn first_module(start: &mut MixerStart) -> i32 {
     get_module(start, true)
 }
-pub(crate) fn next_module(start: &mut EeSoundMixerStart) -> i32 {
+pub(crate) fn next_module(start: &mut MixerStart) -> i32 {
     get_module(start, false)
 }
 
@@ -408,8 +400,8 @@ fn is_channel_busy_playing(channel: u32) -> i32 {
         0
     }
 }
-fn load_wave_data(spec: usize, s: usize) -> i32 {
-    let name = w(|w| w.specs[spec - 1].as_ref().unwrap().clone());
+fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
+    let name = w(|w| w.specs[spec.0 - 1].as_ref().unwrap().clone());
     let n = new_label(s);
     t(format!("loadwave:{}>S{n}", String::from_utf8_lossy(&name)));
     if w(|w| w.load_fail) && name[0] == b'b' {
@@ -491,13 +483,13 @@ fn get_output_rate() -> u32 {
     t("rate".into());
     w(|w| w.output_rate)
 }
-fn set_music_source(source: EeSoundSource, context: usize) {
+fn set_music_source(source: MusicSource, context: usize) {
     t(format!("musicsrc{}", source.is_some() as i32));
     w(|w| w.music_source = source.map(|f| (f, context)));
 }
 
-pub(crate) fn load_spim(_module: usize) -> EeSoundSpim {
-    EeSoundSpim {
+pub(crate) fn load_spim(_module: usize) -> Spim {
+    Spim {
         activate_mixer: Some(activate_mixer),
         create_channels: Some(create_channels),
         deactivate_mixer: Some(deactivate_mixer),
@@ -682,13 +674,12 @@ struct Replay {
     seed: u64,
 }
 
-fn mixer_at(i: i32) -> usize {
-    if i < 0 {
-        return 0;
-    }
-    let mut m = 0usize;
-    ee_sound_mixer_get(i as u32, &mut m);
-    m
+fn mixer_at(i: i32) -> Option<MixerId> {
+    u32::try_from(i).ok().and_then(mixerobj::get)
+}
+
+fn conductor_at(i: i32) -> usize {
+    mixer_at(i).and_then(MixerId::conductor).unwrap_or(0)
 }
 
 fn h(s: &str) -> f32 {
@@ -752,7 +743,7 @@ impl Replay {
         let m = self.manager;
         // conductor ops: "m<idx> c..."
         if a[0].starts_with('m') && a[0][1..].parse::<i32>().is_ok() && a.len() > 1 && a[1].starts_with('c') {
-            let c = ee_sound_mixer_conductor(mixer_at(a[0][1..].parse().unwrap()));
+            let c = conductor_at(a[0][1..].parse().unwrap());
             let a = &a[1..];
             let i = |k: usize| -> i64 { a[k].parse().unwrap() };
             return self.conductor(c, a, i, expected);
@@ -771,44 +762,39 @@ impl Replay {
                 if seed.is_multiple_of(5) {
                     t("shutdown-registered".into());
                 }
-                let mut start = EeSoundMixerStart {
+                let mut start = MixerStart {
                     directory: 0,
                     window: if seed.is_multiple_of(5) || seed % 2 == 1 { 8 } else { 0 },
                     module: 0,
                 };
-                let r = ee_sound_mixers_initialize(&mut start);
-                format!("{r} {}", ee_sound_mixer_count())
+                let r = mixers::result_code(mixerobj::initialize_mixers(&mut start));
+                format!("{r} {}", mixerobj::count())
             }
-            "use0" => format!("{}", ee_sound_mixer_use(mixer_at(0))),
+            "use0" => format!("{}", mixers::result_code(mixerobj::use_mixer(mixer_at(0)))),
             "cfolder0" => {
-                format!(
-                    "{}",
-                    ee_sound_conductor_set_music_folder(ee_sound_mixer_conductor(mixer_at(0)), self.music.as_bytes())
-                )
+                format!("{}", ee_sound_conductor_set_music_folder(conductor_at(0), self.music.as_bytes()))
             }
             "use" => {
                 let mx = mixer_at(i(1) as i32);
-                let r = ee_sound_mixer_use(mx);
-                format!("{r} {} {}", b(ee_sound_mixer_active() == mx), b(ee_sound_mixer_active() != 0))
+                let r = mixers::result_code(mixerobj::use_mixer(mx));
+                format!("{r} {} {}", b(mixerobj::active() == mx), b(mixerobj::active().is_some()))
             }
             "getmixer" => {
-                let mut out = usize::MAX;
-                let r = ee_sound_mixer_get(u(1), &mut out);
-                let v = if out == usize::MAX { 2 } else { b(out != 0) };
-                format!("{r} {v} {}", ee_sound_mixer_count())
+                let (r, v) = mixerobj::get(u(1)).map_or((mixers::BEYOND_END, 2), |_| (mixers::OK, 1));
+                format!("{r} {v} {}", mixerobj::count())
             }
             "mixer" => {
-                let mx = mixer_at(i(1) as i32);
-                let cpu = ee_sound_mixer_cpu_usage(mx);
-                let ds = ee_sound_mixer_direct_sound(mx);
+                let mx = mixer_at(i(1) as i32).expect("a mixer");
+                let cpu = mx.cpu_usage().expect("a live mixer");
+                let ds = mx.direct_sound().expect("a live mixer");
                 t("getname".into());
                 let v = is_valid();
-                let p = ee_sound_mixer_process_message(mx, 5, 0, 0);
-                let rate = ee_sound_mixer_output_rate(mx);
+                let p = mx.process_message(WindowMessage { id: 5, wparam: 0, lparam: 0 }).expect("a live mixer");
+                let rate = mx.output_rate().unwrap_or(0);
                 format!("{} {} FakeMixer {} {} {rate}", bits(cpu), b(ds != 0), b(v), b(p))
             }
             "newmgr" => {
-                let mx = ee_sound_mixer_active();
+                let mx = mixerobj::active();
                 self.manager = ee_sound_manager_new(path(i(3) as i32), mx, u(1), u(2));
                 let (p1, p0) = w(|w| (w.path_refs[1], w.path_refs[0]));
                 let av = ee_sound_manager_available_channels(self.manager);
@@ -827,8 +813,8 @@ impl Replay {
                 "-".into()
             }
             "shutdown" => {
-                ee_sound_mixers_delete_all();
-                format!("{} {}", ee_sound_mixer_count(), b(ee_sound_mixer_active() != 0))
+                mixerobj::delete_all();
+                format!("{} {}", mixerobj::count(), b(mixerobj::active().is_some()))
             }
             "cleanup" => {
                 ee_sound_pool_cleanup();

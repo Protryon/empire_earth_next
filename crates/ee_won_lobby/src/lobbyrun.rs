@@ -157,7 +157,7 @@ pub(crate) fn exit() {
 }
 
 /// Observe input before iced handles it, including input consumed by a prompt.
-pub fn observe_input(event: &ee_base::plat_ui::event::PlatInputEvent, modifiers: u32) {
+pub fn observe_input(event: &ee_base::plat_ui::event::InputEvent, modifiers: u32) {
     use crate::lobbyqueue::{observe_input, Interaction};
     use ee_base::plat_ui::event::*;
     match event.event_type {
@@ -281,7 +281,7 @@ mod tests {
         finish_pass();
         assert!(running());
         assert!(rx.try_recv().is_err());
-        let mut close = ee_base::plat_ui::event::PlatInputEvent::zeroed();
+        let mut close = ee_base::plat_ui::event::InputEvent::zeroed();
         close.event_type = ee_base::plat_ui::event::PLAT_EVENT_CLOSE;
         observe_input(&close, 0);
         finish_pass();

@@ -193,8 +193,8 @@ pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]
 
 thread_local! {
     /// The custom civilization files (`sSepxFiles`: `gCivilizationDataPath->ListFiles("*.civ")`'s, in order).
-    static FILES: core::cell::RefCell<ee_base::fs::path_obj::EeFsNameList> =
-        const { core::cell::RefCell::new(ee_base::fs::path_obj::EeFsNameList::new()) };
+    static FILES: core::cell::RefCell<ee_base::fs::path_obj::FsNameList> =
+        const { core::cell::RefCell::new(ee_base::fs::path_obj::FsNameList::new()) };
 }
 
 /// `EESEOut`: the made object into i0 (low 32 bits) and i1 (high).
@@ -244,7 +244,7 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
         // the civilization files
         EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_FILES_LIST => {
-            let path = ee_base::fs::path_obj::EeFsPath::startup_directory_path(br"Users\default\Civilizations\");
+            let path = ee_base::fs::path_obj::FsPath::startup_directory_path(br"Users\default\Civilizations\");
             FILES.with(|l| {
                 let mut names = l.borrow_mut();
                 names.clear();

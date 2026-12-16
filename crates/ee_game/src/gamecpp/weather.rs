@@ -768,14 +768,14 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_data::value_codecs::color_load(&mut c, ee_base::fs::CppFile(f.0 as _)) as _;
+        r = ee_data::value_codecs::color_load(&mut c, unsafe { ee_base::fs::CppFile::from_raw(f.0 as *mut c_void) }) as _;
         ef(m).mC24.red = c[0];
         ef(m).mC24.green = c[1];
         ef(m).mC24.blue = c[2];
         r == 0
     } && {
         let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_data::value_codecs::color_load(&mut c, ee_base::fs::CppFile(f.0 as _)) as _;
+        r = ee_data::value_codecs::color_load(&mut c, unsafe { ee_base::fs::CppFile::from_raw(f.0 as *mut c_void) }) as _;
         ef(m).mC18.red = c[0];
         ef(m).mC18.green = c[1];
         ef(m).mC18.blue = c[2];
@@ -835,11 +835,11 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], ee_base::fs::CppFile(f.0 as _)) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], unsafe { ee_base::fs::CppFile::from_raw(f.0 as *mut c_void) }) as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], ee_base::fs::CppFile(f.0 as _)) as _;
+        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], unsafe { ee_base::fs::CppFile::from_raw(f.0 as *mut c_void) }) as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);

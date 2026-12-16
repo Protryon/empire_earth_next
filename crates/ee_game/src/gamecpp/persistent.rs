@@ -11,7 +11,7 @@ use ee_sim::world::game_hooks::SharedWorld;
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use ee_base::fs::spec::EeFsMemFileObj;
+use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_data::value_codecs::{point_3d_load, point_3d_save};
@@ -38,7 +38,7 @@ pub struct Pf(pub P);
 #[allow(clippy::unnecessary_cast)]
 impl Pf {
     pub(super) fn f(self) -> CppFile {
-        CppFile(self.0 as *mut c_void)
+        unsafe { CppFile::from_raw(self.0 as *mut c_void) }
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: &mut u32) -> i64 {
@@ -144,7 +144,7 @@ struct CameraChunk {
 #[repr(C)]
 struct ChecksumChunk {
     tag: i32,
-    rust: *mut ee_base::error::checksum::EeErrorChecksum,
+    rust: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
 /// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment; player/
@@ -206,12 +206,12 @@ pub fn new_multiplayer() -> P {
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
-    let rust = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(verbose)));
+    let rust = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(verbose)));
     Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
 }
 
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
-pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::EeErrorChecksum {
+pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::ErrorChecksum {
     super::records::at_head_mut::<ChecksumChunk>(p, 0).rust
 }
 
@@ -424,10 +424,14 @@ fn persistent_io(
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
         PS_TAG_CAMERA if save => {
-            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, CppFile(file.cast()))
+            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+                CppFile::from_raw(file.cast())
+            })
         }
         PS_TAG_CAMERA => {
-            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, CppFile(file.cast()))
+            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+                CppFile::from_raw(file.cast())
+            })
         }
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
@@ -439,12 +443,15 @@ fn persistent_io(
             ee_scenario_en_manager_save(
                 chunk.world_owner.expect("scenario save source"),
                 chunk.object,
-                file,
+                // SAFETY: `file` is the open save file this chunk is written to.
+                unsafe { ee_base::fs::CppFile::from_raw(file) },
                 major,
                 minor,
             )
         }
         PS_TAG_SCENARIO => {
+            // SAFETY: `file` is the open save file this chunk is read from.
+            let file = unsafe { ee_base::fs::CppFile::from_raw(file) };
             ee_scenario_en_manager_load(destination.expect("load destination").owner, object(p), file, major, minor)
         }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
@@ -488,7 +495,7 @@ pub(crate) fn delete_handle(p: P) {
         PS_TAG_CHECKSUM => {
             let chunk = super::take_boxed::<ChecksumChunk>(p);
             if !chunk.rust.is_null() {
-                drop(super::take_boxed::<ee_base::error::checksum::EeErrorChecksum>(chunk.rust as P));
+                drop(super::take_boxed::<ee_base::error::checksum::ErrorChecksum>(chunk.rust as P));
             }
         }
         PS_TAG_SEED => drop(super::take_boxed::<SeedChunk>(p)),
@@ -511,7 +518,7 @@ pub(crate) fn delete_handle(p: P) {
 // ------------------------------------------------------------------------- the memory files Rust makes
 
 /// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
-/// as [`EeFsMemFileObj`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
+/// as [`MemoryFile`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
 /// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_raw`] gave it away.
 pub struct MemFile(pub P);
 
@@ -526,7 +533,7 @@ impl MemFile {
     }
 
     pub(super) fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
-        super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut()
+        super::records::at_head_mut::<MemoryFile>(self.0, 0).state_mut()
     }
 
     /// Written bytes, excluding spare capacity. Borrowing the owner prevents
@@ -537,11 +544,11 @@ impl MemFile {
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&mut self, file: P) -> i64 {
-        self.state().load_prefixed(&mut CppFile(file as *mut c_void)) as i64
+        self.state().load_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }) as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&mut self, file: P) -> i64 {
-        self.state().save_prefixed(&mut CppFile(file as *mut c_void)) as i64
+        self.state().save_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }) as i64
     }
 
     /// The file, no longer freed here ([`MemFile::free_handle`] frees it).
@@ -551,7 +558,8 @@ impl MemFile {
 
     /// Release a transferred handle using the same memory file destructor as archive members.
     pub(crate) fn free_handle(p: P) {
-        ee_base::fs::path_obj::delete_found_file_handle(p);
+        // SAFETY: the game's file handle, owned by the caller and not used again
+        unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(p)) };
     }
 }
 
@@ -565,13 +573,13 @@ impl Drop for MemFile {
 /// Loan a chunk's contents to a scoped file. Swap the updated state back
 /// before the file closes, including on error returns and unwinding.
 struct ChunkFile<'a> {
-    file: EeFsMemFileObj,
+    file: MemoryFile,
     payload: &'a mut ee_base::fs::EeFsMemFile,
 }
 
 impl<'a> ChunkFile<'a> {
     fn new(payload: &'a mut ee_base::fs::EeFsMemFile) -> Self {
-        let mut file = EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
+        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
         std::mem::swap(payload, file.state_mut());
         Self { file, payload }
     }

@@ -15,7 +15,7 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
     assert_ne!(ev, 0);
 
     // 100x accelerated harness clock.
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(100, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(100, 1));
 
     // 1. Clocks: scaled pacing clock advances ~100x; real-time transport clock stays at 1x.
     let sim0 = native::time();
@@ -61,7 +61,7 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
     );
 
     // 6. Slow-motion factor (1/2x): `wait_any_real` still takes ~50 real ms (not 100 ms).
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 2), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 2));
     let t = Instant::now();
     assert_eq!(native::wait_any_real(&[ev], 50), WAIT_ANY_TIMEOUT);
     let elapsed = t.elapsed();
@@ -70,6 +70,6 @@ fn transport_timeouts_ignore_time_factor_while_pacing_scales() {
         "real wait_any_real(50) at 0.5x took {elapsed:?}"
     );
 
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 1));
     native::event_free(ev);
 }

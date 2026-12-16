@@ -1,11 +1,12 @@
-//! `FSFile` dispatch by object kind ([`EeFsSpec::kind`]) and [`CppFile`], implementing [`FsFile`] and [`FsWrite`].
+//! `FSFile`'s virtual dispatch ([`FsFileRef`], [`FsFileMut`]) and [`CppFile`], implementing [`FsFile`] and [`FsWrite`].
 //!
-//! Each `FSFile` is either an `FSFileSpec` (disk file, [`crate::fs::spec`]) or an `FSMemoryFile`
-//! ([`crate::fs::memfile`]), distinguished by `EeFsSpec::kind`.
+//! Each `FSFile` is an [`EeFsSpec`]: a file on disk ([`crate::fs::spec`]) or, with its memory state, an
+//! `FSMemoryFile` ([`crate::fs::memfile`]).
 
 use std::ffi::{c_void, CStr};
+use std::ptr::NonNull;
 
-use crate::fs::ffi::{mem_close_disk, mem_copy_disk, mem_fopen_disk};
+use crate::fs::ffi::mem_copy_disk;
 use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef};
 use crate::fs::status;
@@ -121,7 +122,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
     pub fn close(&mut self) -> i32 {
         match self {
-            FsFileMut::Mem(o) => mem_close_disk(&mut o.state, &mut o.spec.0, &o.temporary_file_name),
+            FsFileMut::Mem(o) => o.close_disk(),
             FsFileMut::Spec(s) => s.close(),
         }
     }
@@ -153,7 +154,7 @@ impl FsFileMut<'_> {
     /// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
     pub fn fopen(&mut self, mode: &CStr) -> i32 {
         match self {
-            FsFileMut::Mem(o) => mem_fopen_disk(&mut o.state, mode, &mut o.spec.0, &mut o.temporary_file_name),
+            FsFileMut::Mem(o) => o.fopen_disk(mode),
             FsFileMut::Spec(s) => s.fopen(mode),
         }
     }
@@ -183,27 +184,89 @@ impl FsFileMut<'_> {
 
 // ---- CppFile ----
 
-/// An `FSFile*` (any subclass), read and written by its kind.
-#[derive(Clone, Copy, Debug)]
-pub struct CppFile(pub *mut c_void);
+/// What a [`CppFile`] reads and writes.
+#[derive(Debug)]
+enum Target {
+    File(NonNull<EeFsSpec>),
+    /// A unit test's logging double (`cppfile_tests.rs`).
+    #[cfg(test)]
+    Test(NonNull<tests::MemFile>),
+}
+
+/// A file handle (`FSFile*`, any subclass) taken for reading and writing: the save and load code's file. It is not
+/// `Clone`: one `CppFile` is the one way to the file while it lives.
+#[derive(Debug)]
+pub struct CppFile(Target);
 
 impl CppFile {
+    /// The file behind a handle.
+    ///
+    /// # Safety
+    /// `file` is a live `EeFsSpec` (a file handle: [`crate::fs::path_obj::into_handle`], or a `&mut` to a spec or a
+    /// [`crate::fs::spec::MemoryFile`]), not used in any other way while the returned `CppFile` lives.
+    pub unsafe fn from_raw(file: *mut c_void) -> Self {
+        Self(Target::File(NonNull::new(file.cast()).expect("a file handle")))
+    }
+
+    /// The file a spec is.
+    pub fn of_spec(file: &mut EeFsSpec) -> CppFileRef<'_> {
+        CppFileRef { file: CppFile(Target::File(NonNull::from(file))), _borrow: std::marker::PhantomData }
+    }
+
+    /// A second `CppFile` on the same file, for a callee that takes one by value.
+    ///
+    /// # Safety
+    /// The two are never used at the same time: no call on one runs while a call on the other is in progress, and
+    /// neither is used after the file is gone.
+    pub unsafe fn duplicate(&self) -> CppFile {
+        match &self.0 {
+            Target::File(p) => CppFile(Target::File(*p)),
+            #[cfg(test)]
+            Target::Test(p) => CppFile(Target::Test(*p)),
+        }
+    }
+
+    /// The handle this was made from.
+    pub fn as_ptr(&self) -> *mut c_void {
+        match &self.0 {
+            Target::File(p) => p.as_ptr().cast(),
+            #[cfg(test)]
+            Target::Test(p) => p.as_ptr().cast(),
+        }
+    }
+
+    fn spec(&self) -> &EeFsSpec {
+        match &self.0 {
+            // SAFETY: `from_raw`'s contract: the spec is live and only reached through `self`
+            Target::File(p) => unsafe { p.as_ref() },
+            #[cfg(test)]
+            Target::Test(_) => panic!("a test double has no spec"),
+        }
+    }
+
+    fn spec_mut(&mut self) -> &mut EeFsSpec {
+        match &mut self.0 {
+            // SAFETY: `from_raw`'s contract: the spec is live and only reached through `self`
+            Target::File(p) => unsafe { p.as_mut() },
+            #[cfg(test)]
+            Target::Test(_) => panic!("a test double has no spec"),
+        }
+    }
+
     /// Shared view of the underlying `FSFile` (`FSFileSpec` or `FSMemoryFile`).
     pub fn as_file(&self) -> FsFileRef<'_> {
-        // SAFETY: `self.0` is a live `FSFile` (`EeFsSpec` or `EeFsMemFileObj`).
-        unsafe { FsFileRef::from_raw(self.0 as *const EeFsSpec) }
+        self.spec().as_file()
     }
 
     /// Mutable view of the underlying `FSFile` (`FSFileSpec` or `FSMemoryFile`).
     pub fn as_file_mut(&mut self) -> FsFileMut<'_> {
-        // SAFETY: `self.0` is a live `FSFile` (`EeFsSpec` or `EeFsMemFileObj`).
-        unsafe { FsFileMut::from_raw(self.0 as *mut EeFsSpec) }
+        self.spec_mut().as_file_mut()
     }
 
     /// `Read(char*, length, read)`: the status and the count.
     pub fn read_text(&mut self, out: &mut [u8]) -> (i32, u32) {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_any(out, "read_text")) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_any(out, "read_text")) {
             return res;
         }
         let (status, got) = self.as_file_mut().read_bytes(out);
@@ -213,7 +276,7 @@ impl CppFile {
     /// `Read(int32_t&)`.
     pub fn read_i32(&mut self, value: &mut i32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_i32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_i32(value)) {
             return res;
         }
         let mut bytes = value.to_le_bytes();
@@ -225,7 +288,7 @@ impl CppFile {
     /// `Read(float&)`.
     pub fn read_f32(&mut self, value: &mut f32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_f32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_f32(value)) {
             return res;
         }
         let mut bytes = value.to_le_bytes();
@@ -237,7 +300,7 @@ impl CppFile {
     /// `Write(const int32_t&)`.
     pub fn write_i32(&mut self, value: i32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_i32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_i32(value)) {
             return res;
         }
         self.as_file_mut().write_value(&value.to_le_bytes())
@@ -246,7 +309,7 @@ impl CppFile {
     /// `Write(const float&)`.
     pub fn write_f32(&mut self, value: f32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_f32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_f32(value)) {
             return res;
         }
         self.as_file_mut().write_value(&value.to_le_bytes())
@@ -255,7 +318,7 @@ impl CppFile {
     /// `Read(unsigned char&)`.
     pub fn read_u8(&mut self, value: &mut u8) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_u8(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_u8(value)) {
             return res;
         }
         let mut bytes = [*value];
@@ -267,7 +330,7 @@ impl CppFile {
     /// `Read(unsigned short&)`.
     pub fn read_u16(&mut self, value: &mut u16) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_u16(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_u16(value)) {
             return res;
         }
         let mut bytes = value.to_le_bytes();
@@ -279,7 +342,7 @@ impl CppFile {
     /// `Write(const unsigned char&)`.
     pub fn write_u8(&mut self, value: u8) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_u8(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_u8(value)) {
             return res;
         }
         self.as_file_mut().write_value(&[value])
@@ -288,7 +351,7 @@ impl CppFile {
     /// `Write(const unsigned short&)`.
     pub fn write_u16(&mut self, value: u16) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_u16(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_u16(value)) {
             return res;
         }
         self.as_file_mut().write_value(&value.to_le_bytes())
@@ -297,7 +360,7 @@ impl CppFile {
     /// `GetIsOpen()`.
     pub fn is_open(&self) -> bool {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| {
+        if let Some(res) = tests::with_mem(&self.0, |m| {
             m.log.push("is_open".into());
             true
         }) {
@@ -309,7 +372,7 @@ impl CppFile {
     /// `Read(bool&)`: the status (`value` is the C++ bool after the read, whatever the file's byte).
     pub fn read_bool(&mut self, value: &mut bool) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_bool(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_bool(value)) {
             return res;
         }
         let mut byte = [u8::from(*value)];
@@ -321,7 +384,7 @@ impl CppFile {
     /// `Write(const bool&)`.
     pub fn write_bool(&mut self, value: bool) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_bool(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_bool(value)) {
             return res;
         }
         self.as_file_mut().write_value(&[u8::from(value)])
@@ -330,7 +393,7 @@ impl CppFile {
     /// `Write(const char*, length, written)`: the status and the count.
     pub fn write_text(&mut self, data: &[u8]) -> (i32, u32) {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_any(data, "write_text")) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_any(data, "write_text")) {
             return res;
         }
         self.as_file_mut().write_bytes(data)
@@ -377,10 +440,30 @@ impl CppFile {
     }
 }
 
+/// A [`CppFile`] borrowed from a spec ([`CppFile::of_spec`]).
+#[derive(Debug)]
+pub struct CppFileRef<'a> {
+    file: CppFile,
+    _borrow: std::marker::PhantomData<&'a mut EeFsSpec>,
+}
+
+impl std::ops::Deref for CppFileRef<'_> {
+    type Target = CppFile;
+    fn deref(&self) -> &CppFile {
+        &self.file
+    }
+}
+
+impl std::ops::DerefMut for CppFileRef<'_> {
+    fn deref_mut(&mut self) -> &mut CppFile {
+        &mut self.file
+    }
+}
+
 impl FsFile for CppFile {
     fn text_decoding(&self) -> TextDecoding {
         #[cfg(test)]
-        if tests::with_mem(self.0, |_| ()).is_some() {
+        if tests::with_mem(&self.0, |_| ()).is_some() {
             return TextDecoding::Auto;
         }
         match self.as_file() {
@@ -391,7 +474,7 @@ impl FsFile for CppFile {
 
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_u32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_u32(value)) {
             return res;
         }
         let mut bytes = value.to_le_bytes();
@@ -401,7 +484,7 @@ impl FsFile for CppFile {
     }
     fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.read_any(out, "read_bytes")) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.read_any(out, "read_bytes")) {
             return res;
         }
         let (status, got) = self.as_file_mut().read_bytes(out);
@@ -415,14 +498,14 @@ impl FsFile for CppFile {
 impl FsWrite for CppFile {
     fn write_u32(&mut self, value: u32) -> i32 {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_u32(value)) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_u32(value)) {
             return res;
         }
         self.as_file_mut().write_value(&value.to_le_bytes())
     }
     fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
         #[cfg(test)]
-        if let Some(res) = tests::with_mem(self.0, |m| m.write_any(data, "write_bytes")) {
+        if let Some(res) = tests::with_mem(&self.0, |m| m.write_any(data, "write_bytes")) {
             return res;
         }
         self.as_file_mut().write_bytes(data)

@@ -222,8 +222,7 @@ pub trait UnitServices {
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
     fn unit_checksum(&mut self, flags: i64) -> i32;
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
-    fn has_swim_animation(&mut self, unit: u64) -> bool;
-    fn is_swimming(&mut self, unit: u64) -> bool;
+    fn swim_animation(&mut self, unit: u64) -> Option<(bool, i64)>;
     #[cfg(test)]
     fn fanaticism_period(&mut self) -> i32;
     #[cfg(test)]

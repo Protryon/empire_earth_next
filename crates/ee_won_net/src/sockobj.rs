@@ -15,8 +15,6 @@ use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::ipaddr::Addr;
 use crate::ipobj::EeWonIpAddr;
 use crate::ops::LockedSocket;
@@ -137,7 +135,7 @@ impl EeWonAsyncSocket {
     }
 
     /// The lock (`mDataCrit`'s), for the subclasses and the connections.
-    pub fn mutex(&self) -> *mut plat::PlatMutex {
+    pub fn mutex(&self) -> *mut crate::platlock::ReentrantMutex {
         self.lock.raw()
     }
 
@@ -447,8 +445,8 @@ impl Drop for EeWonAsyncSocket {
 }
 
 /// An accepted peer's sockaddr (family, network-order port and address, zero padding).
-fn peer_sockaddr(a: Addr) -> ee_base::plat_sys::constants::PlatSockAddrIn {
-    ee_base::plat_sys::constants::PlatSockAddrIn {
+fn peer_sockaddr(a: Addr) -> ee_base::plat_sys::constants::SockAddrIn {
+    ee_base::plat_sys::constants::SockAddrIn {
         mFamily: ee_base::plat_sys::constants::PLAT_AF_INET,
         mPort: a.port,
         mAddress: a.address,

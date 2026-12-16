@@ -112,7 +112,7 @@ impl Queue {
 static UI: Queue = Queue(Mutex::new(None));
 
 fn tick() -> u32 {
-    ee_base::plat_core::time::PlatTimeMilliseconds64() as u32
+    ee_base::plat_core::time::milliseconds64() as u32
 }
 
 pub(crate) fn open() {

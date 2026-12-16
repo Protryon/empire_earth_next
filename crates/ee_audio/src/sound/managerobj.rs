@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::sound::manager::{FileSpec, Host, Node, NodeFields, Sample, SoundManager, NONE};
-use crate::sound::mixerobj::{self, spim};
+use crate::sound::mixerobj::{self, spim, MixerId};
 use crate::sound::objects;
 use crate::sound::sys;
 
@@ -27,7 +27,7 @@ pub struct EeSoundManager {
     state: Mutex<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
     path: Mutex<SoundPath>,
-    mixer: usize,
+    mixer: Option<MixerId>,
     thread: AtomicUsize,
     finished: AtomicUsize,
     exit: AtomicUsize,
@@ -92,12 +92,12 @@ pub(super) fn with_menu_music(m: usize, f: impl FnOnce(&mut super::menu_music::S
 
 /// The objects as the decisions see them: the nodes and samples (Rust's), the manager's mixer and sound path.
 struct Objects {
-    mixer: usize,
+    mixer: Option<MixerId>,
     path: SoundPath,
 }
 
 impl Objects {
-    fn spim(&self) -> mixerobj::EeSoundSpim {
+    fn spim(&self) -> mixerobj::Spim {
         spim(self.mixer)
     }
 }
@@ -156,11 +156,7 @@ impl Host for Objects {
     }
     fn sample_load(&mut self, file: &mut FileSpec) -> Sample {
         let s = objects::sample_new();
-        #[cfg(not(test))]
-        let spec = file.as_mut_ptr() as usize;
-        #[cfg(test)]
-        let spec = file.0;
-        objects::ee_sound_sample_load_wave_data(s, spec);
+        objects::ee_sound_sample_load_wave_data(s, file);
         Sample(s)
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
@@ -244,7 +240,7 @@ impl EeSoundManager {
 
 /// The host for the node-only calls (they touch the node and its sample, not the manager's mixer or path).
 fn node_objects() -> Objects {
-    Objects { mixer: 0, path: SoundPath::default() }
+    Objects { mixer: None, path: SoundPath::default() }
 }
 
 fn node_handle(n: Option<Node>) -> usize {
@@ -253,8 +249,8 @@ fn node_handle(n: Option<Node>) -> usize {
 
 /// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the pool lock, the path reference, the
 /// channel count (from the mixer when 0), the manager's lock, its two events and the scavenger thread.
-pub fn ee_sound_manager_new(path: SoundPath, mixer: usize, category_count: u32, channel_count: u32) -> usize {
-    sys::verify(mixer != 0, b"inMixer != NULL\0", 204);
+pub fn ee_sound_manager_new(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_count: u32) -> usize {
+    sys::verify(mixer.is_some(), b"inMixer != NULL\0", 204);
     sys::verify(category_count > 0, b"inCategoryCount > 0\0", 205);
     objects::create_pool_lock();
     #[cfg(test)]
@@ -264,7 +260,7 @@ pub fn ee_sound_manager_new(path: SoundPath, mixer: usize, category_count: u32, 
     let channels =
         if channel_count != 0 { channel_count } else { spim(mixer).get_channel_count.expect("SPIMGetChannelCount")() };
     let state = SoundManager::new(category_count, channels);
-    let lock = sys::ee_ts_section_new();
+    let lock = sys::ts_section_new();
     let mgr = Arc::new(EeSoundManager {
         state: Mutex::new(state),
         menu_music: Mutex::default(),
@@ -275,32 +271,32 @@ pub fn ee_sound_manager_new(path: SoundPath, mixer: usize, category_count: u32, 
         exit: AtomicUsize::new(0),
         lock,
         muted: AtomicBool::new(false),
-        pace: if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+        pace: if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
             Pace::GameClock(Mutex::new(GamePace::default()))
         } else {
             Pace::RealTime
         },
     });
     let mut finished = 0usize;
-    let r = sys::ee_ts_event_new(&mut finished, true);
+    let r = sys::ts_event_new(&mut finished, true);
     sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadFinishedEvent) == keseOK\0", 248);
     mgr.finished.store(finished, Ordering::SeqCst);
 
     let mut exit = 0usize;
-    let r = sys::ee_ts_event_new(&mut exit, true);
+    let r = sys::ts_event_new(&mut exit, true);
     sys::verify(r == 0, b"TSScheduler::CreateEvent(this->mScavengerThreadExitEvent) == keseOK\0", 249);
     mgr.exit.store(exit, Ordering::SeqCst);
 
     let mgr_for_thread = Arc::clone(&mgr);
     let mut thread = 0usize;
-    let r = sys::ee_ts_thread_spawn(&mut thread, Box::new(move || scavenger(&mgr_for_thread)), 0, false);
+    let r = sys::ts_thread_spawn(&mut thread, Box::new(move || scavenger(&mgr_for_thread)), 0, false);
     sys::verify(
         r == 0,
         b"TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK\0",
         255,
     );
     mgr.thread.store(thread, Ordering::SeqCst);
-    sys::ee_ts_thread_set_name(thread, "SoundScavngr");
+    sys::ts_thread_set_name(thread, "SoundScavngr");
 
     let mut tbl = managers();
     if let Some(i) = tbl.iter().position(Option::is_none) {
@@ -323,12 +319,12 @@ pub fn ee_sound_manager_free(m: usize) {
     let exit = me.exit.load(Ordering::SeqCst);
     let finished = me.finished.load(Ordering::SeqCst);
     let thread = me.thread.load(Ordering::SeqCst);
-    sys::ee_ts_event_set(exit);
-    sys::ee_ts_event_wait(finished, sys::WAIT_INFINITE);
-    sys::ee_ts_thread_free(thread);
-    sys::ee_ts_event_free(finished);
-    sys::ee_ts_event_free(exit);
-    sys::ee_ts_section_free(me.lock);
+    sys::ts_event_set(exit);
+    sys::ts_event_wait(finished, sys::WAIT_INFINITE);
+    sys::ts_thread_free(thread);
+    sys::ts_event_free(finished);
+    sys::ts_event_free(exit);
+    sys::ts_section_free(me.lock);
     me.run(|s, h| s.destroy(h));
     #[cfg(test)]
     let path = *me.path.lock().unwrap();
@@ -347,23 +343,23 @@ fn scavenger(m: &Arc<EeSoundManager>) {
     sys::ee_soundcpp_fp_precision53();
     if let Pace::GameClock(_) = m.pace {
         // the passes run on the game's clock (advance_game_clock): the thread only waits for the exit
-        sys::ee_ts_event_wait(exit, sys::WAIT_INFINITE);
-        sys::ee_ts_event_clear(exit);
-        sys::ee_ts_event_set(m.finished.load(Ordering::SeqCst));
+        sys::ts_event_wait(exit, sys::WAIT_INFINITE);
+        sys::ts_event_clear(exit);
+        sys::ts_event_set(m.finished.load(Ordering::SeqCst));
         return;
     }
     loop {
         sys::ee_soundcpp_fp_check();
         m.locked(|s, h| s.update_one_shots(h));
-        match sys::ee_ts_event_wait_any(&events, 1000) {
+        match sys::ts_event_wait_any(&events, 1000) {
             0 => {
-                sys::ee_ts_event_clear(exit);
+                sys::ts_event_clear(exit);
                 break;
             }
             sys::WAIT_TIMEOUT => {
                 let muted = m.muted.load(Ordering::SeqCst);
                 m.locked(|s, h| s.scavenge(h, muted));
-                sys::PlatSleep(1);
+                sys::sleep(1);
             }
             sys::WAIT_FAILED => {
                 sys::PlatGetLastError();
@@ -371,7 +367,7 @@ fn scavenger(m: &Arc<EeSoundManager>) {
             _ => {}
         }
     }
-    sys::ee_ts_event_set(m.finished.load(Ordering::SeqCst));
+    sys::ts_event_set(m.finished.load(Ordering::SeqCst));
 }
 
 /// The game's clock reached `game_ms` (the headless simulation, after each communications tick, on the physics

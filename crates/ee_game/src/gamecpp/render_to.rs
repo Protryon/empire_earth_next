@@ -6,7 +6,7 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
-use ee_base::ts::{PlatHost, ScopedEvent};
+use ee_base::ts::Event;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,7 +93,7 @@ pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
     surface: CaptureSurface,
     pub(crate) post_game: bool,
-    done: Option<Arc<ScopedEvent>>,
+    done: Option<Arc<Event>>,
 }
 
 static CAPTURES: Mutex<BTreeMap<usize, ScreenCapture>> = Mutex::new(BTreeMap::new());
@@ -115,11 +115,7 @@ impl ScreenCapture {
     }
 
     pub(crate) fn prepare(id: usize) -> bool {
-        let Ok(done) = ScopedEvent::create(true) else {
-            // A capture without a waiter cannot safely transfer a new surface.
-            Self::remove(id);
-            return false;
-        };
+        let done = Event::new(true);
         let mut requests = captures();
         let Some(request) = requests.get_mut(&id) else { return false };
         request.done = Some(Arc::new(done));
@@ -128,7 +124,7 @@ impl ScreenCapture {
 
     pub(crate) fn wait(id: usize) {
         if let Some(event) = Self::get(id).and_then(|request| request.done) {
-            event.wait(&PlatHost, u32::MAX);
+            event.wait();
         }
     }
 
@@ -142,7 +138,7 @@ impl ScreenCapture {
         }
         drop(surface);
         if let Some(done) = self.done {
-            done.set(&PlatHost);
+            done.set();
         }
     }
 
@@ -196,22 +192,17 @@ fn height_of(r: &GeRectangle) -> f32 {
 }
 
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
+pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) {
     #[cfg(not(test))]
     {
-        let Some(state) = crate::rts::graphics::signals(g as usize) else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let Some(done) = &state.queue_done else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let result = crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0));
-        if result == 0 {
-            done.wait(&PlatHost, u32::MAX);
+        let Some(state) = crate::rts::graphics::signals(g as usize) else { return };
+        let Some(done) = &state.queue_done else { return };
+        if crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0)).is_ok() {
+            done.wait();
         }
-        result
     }
     #[cfg(test)]
-    {
-        let _ = g;
-        0
-    }
+    let _ = g;
 }
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.
@@ -233,7 +224,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
     let targets = &session.camera;
     let mut camera = super::camera_io::CameraIoHost::new(owner, targets);
     let the_zoom = targets.zoom();
-    let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
+    let screen = super::global_objects::with_settings(|p| p.mScreenID) as i64;
     let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
@@ -251,8 +242,8 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
         if !targets.free() {
-            window_width = (super::records::settings().mGameWindowWidth as i64) as u32;
-            window_height = (super::records::settings().mGameWindowHeight as i64) as u32;
+            window_width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32;
+            window_height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32;
         } else {
             window_width = 1024;
             window_height = 768;
@@ -262,7 +253,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             super::viewport_set_view_rect(targets, &source);
         }
-        super::global_objects::with_pref(|p| p.mB5D6 = true);
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
         super::rast::publish_projection(targets, super::rast::game_viewport_ref());
         rast().set_projection_mode(0);
         camera.set_zoom(1.0);
@@ -422,7 +413,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
 
         super::viewport_set_view_rect(targets, &saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
-        super::global_objects::with_pref(|p| p.mB5D6 = saved_orthographic_view);
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
         super::rast::publish_projection(targets, super::rast::game_viewport_ref());
         rast().set_projection_mode(1);
         camera.set_zoom(the_zoom);

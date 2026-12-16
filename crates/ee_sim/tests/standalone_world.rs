@@ -227,7 +227,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::ids::{ClassId, PlayerId};
     use ee_sim::units::dm_body::{self, DmHost};
     use ee_sim::units::group_host::GameGroups;
-    use ee_sim::units::group_obj::{self, GroupHost};
+    use ee_sim::units::group_obj::{self, GroupHost, GroupRecords};
     use ee_sim::units::rec::ClassRef;
     use ee_sim::world::group::GroupKind;
     use ee_sim::world::{Player, UnitClass};
@@ -308,12 +308,13 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(ee_sim::units::unit_geom::position_of_for(&second, unit_b), [222.0, 0.0, 0.0]);
     assert!(ee_sim::units::rec::with_unit_in(&first, unit_a, |u| u.as_handle() == unit_a).unwrap_or(false));
     assert!(ee_sim::units::rec::with_unit_in(&first, unit_b, |_| ()).is_none());
-    assert_eq!(groups_a.path_area_at(0, 0), 0);
-    assert_eq!(groups_b.path_area_at(0, 0), 0);
-    assert_eq!(groups_a.continent_at(0, 0), 0);
-    assert_eq!(groups_b.continent_at(0, 0), 0);
-    assert_eq!(groups_a.subsector_at(0, 0), (0, 0));
-    assert_eq!(groups_b.subsector_at(0, 0), (0, 0));
+    for groups in [&groups_a, &groups_b] {
+        groups.inspect(|_, records| {
+            assert_eq!(records.path_area_at(0, 0), 0);
+            assert_eq!(records.continent_at(0, 0), 0);
+            assert_eq!(records.subsector_at(0, 0), (0, 0));
+        });
+    }
     assert_eq!(
         first.inspect(|w| {
             ee_sim::world::PlayerView::from_world_handle(w, player_a)
@@ -587,19 +588,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     use ee_sim::world::effects::EffectHandle;
     use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
     use ee_sim::world::outputs::Output;
-    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
     #[derive(Default)]
     struct Session {
         store: WorldStore,
-        teams: AtomicBool,
         seen: Mutex<Vec<(u32, u64)>>,
     }
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
 
@@ -634,19 +633,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
     use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
     use ee_sim::world::outputs::Output;
-    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
     #[derive(Default)]
     struct Connected {
         store: WorldStore,
-        teams: AtomicBool,
         events: Mutex<Vec<Output>>,
     }
 
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
 

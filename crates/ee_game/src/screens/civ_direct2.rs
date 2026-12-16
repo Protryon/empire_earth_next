@@ -28,13 +28,13 @@ fn chunk<R>(f: impl FnOnce(&mut Chunk) -> R) -> R {
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn civm_file_open(file: usize) -> i32 {
-    CppFile(file as *mut c_void).open(1)
+    unsafe { CppFile::from_raw(file as *mut c_void) }.open(1)
 }
 
 /// `file->Read(chunk, 0x1000, read)`.
 pub(crate) fn civm_read_chunk(file: usize) -> i32 {
     chunk(|c| {
-        let (status, read) = CppFile(file as *mut c_void).as_file_mut().read_bytes(&mut c.bytes);
+        let (status, read) = unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().read_bytes(&mut c.bytes);
         if let Some(count) = read {
             c.read = count;
         }
@@ -49,7 +49,7 @@ pub(crate) fn civm_chunk_bytes(o: EeScreensShimOut) {
 
 /// `file->Read(byte)`.
 pub(crate) fn civm_read_byte(file: usize) -> i32 {
-    chunk(|c| CppFile(file as *mut c_void).read_u8(&mut c.byte))
+    chunk(|c| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u8(&mut c.byte))
 }
 
 /// The byte `civm_read_byte` read.
@@ -59,7 +59,7 @@ pub(crate) fn civm_byte() -> u8 {
 
 /// `file->Close()`.
 pub(crate) fn civm_file_close(file: usize) {
-    CppFile(file as *mut c_void).close();
+    unsafe { CppFile::from_raw(file as *mut c_void) }.close();
 }
 
 // The civilization save/load spec lives for the process. Keep the mutable
@@ -67,7 +67,7 @@ pub(crate) fn civm_file_close(file: usize) {
 fn with_global_spec<R>(f: impl FnOnce(&mut EeFsSpec) -> R) -> R {
     static SPEC: OnceLock<Mutex<usize>> = OnceLock::new();
     let handle = SPEC.get_or_init(|| Mutex::new(Ffi.spec_new())).lock().unwrap_or_else(|e| e.into_inner());
-    f(CppFile(*handle as *mut c_void).as_file_mut().as_spec_mut())
+    f(unsafe { CppFile::from_raw(*handle as *mut c_void) }.as_file_mut().as_spec_mut())
 }
 
 /// A shim's text as a C string, stopping at the first NUL.
@@ -80,7 +80,7 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
 }
 
 pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume.assign(startup_path(false)));
+    with_global_spec(|spec| spec.volume.assign(&startup_path(false)));
 }
 
 pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
@@ -141,7 +141,7 @@ pub(crate) fn civl_global_file(t: EeScreensShimText) {
 
 /// `*spec = gU565518`.
 pub(crate) fn civl_spec_assign_global(s: usize) {
-    with_global_spec(|spec| CppFile(s as *mut c_void).as_file_mut().as_spec_mut().assign(spec));
+    with_global_spec(|spec| unsafe { CppFile::from_raw(s as *mut c_void) }.as_file_mut().as_spec_mut().assign(spec));
 }
 
 // ---- EELoadCivilization's file (civ_load.rs): a C++ spec of the data path's or the global's copy
@@ -159,12 +159,12 @@ pub(crate) fn civl_spec_new() -> usize {
 }
 
 pub(crate) fn civl_open(s: usize) -> i32 {
-    CppFile(s as *mut c_void).open(1)
+    unsafe { CppFile::from_raw(s as *mut c_void) }.open(1)
 }
 
 /// `spec->GetLength(*out)`.
 pub(crate) fn civl_length(s: usize, out: EeScreensShimULongOut) -> i32 {
-    CppFile(s as *mut c_void).length(out.0)
+    unsafe { CppFile::from_raw(s as *mut c_void) }.length(out.0)
 }
 
 pub(crate) fn civl_buffer_resize(size: u64) {
@@ -175,7 +175,7 @@ pub(crate) fn civl_buffer_resize(size: u64) {
 pub(crate) fn civl_read(s: usize, size: u64) -> i32 {
     let mut b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
     let length = size as u32 as usize;
-    CppFile(s as *mut c_void).as_file_mut().read_bytes(&mut b[..length]).0
+    unsafe { CppFile::from_raw(s as *mut c_void) }.as_file_mut().read_bytes(&mut b[..length]).0
 }
 
 pub(crate) fn civl_buffer(o: EeScreensShimOut) {
@@ -186,11 +186,11 @@ pub(crate) fn civl_buffer(o: EeScreensShimOut) {
 /// `PlatMessageShow("Empire Earth: civilization", text, PLAT_MESSAGE_ERROR)`.
 pub(crate) fn civl_message(t: EeScreensShimText) {
     let s = c_text(t);
-    ee_base::plat_core::message::show_message(Some(c"Empire Earth: civilization"), Some(&s), 0x10);
+    ee_base::plat_core::message::show_message(c"Empire Earth: civilization", &s, 0x10);
 }
 
 pub(crate) fn civl_close(s: usize) {
-    CppFile(s as *mut c_void).close();
+    unsafe { CppFile::from_raw(s as *mut c_void) }.close();
 }
 
 /// `delete spec` (EEScreens.cpp's spec_delete).
@@ -371,12 +371,11 @@ pub(crate) fn cbh_close_form() -> i32 {
 }
 
 fn print_builder_label(value: super::civ_whole::LabelValue<'_>) {
+    use crate::gamecpp::records::{ref_mut, ref_of};
     use crate::screens::scratch::WideSlot as S;
-    use ee_base::ustring::EeUWideStringObj;
-    let format = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBFormat) };
+    let format = ref_of(super::str_direct::scratch(S::kScratchCBFormat));
     let bytes = super::civ_whole::format_label(format.bytes(), value);
-    let mut output = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBString) };
-    output.assign_bytes(&bytes);
+    ref_mut(super::str_direct::scratch(S::kScratchCBString)).assign_bytes(&bytes);
 }
 
 pub(crate) fn cbh_print_float(value: f32) {

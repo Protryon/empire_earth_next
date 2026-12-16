@@ -49,7 +49,7 @@ impl CampaignManager {
             campaign_name: Vec::new(),
             scenario_name: Vec::new(),
             first_scenario: Vec::new(),
-            difficulty: crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel),
+            difficulty: crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel),
             checksum: 0,
             all_scenarios_open: false,
         }

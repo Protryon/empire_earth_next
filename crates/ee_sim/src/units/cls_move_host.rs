@@ -285,12 +285,15 @@ impl MoveHost for ClsGame<'_> {
     }
     fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint {
         point(
-            waypoints::with_list_in(self.owner, unit, |l| l.get(index as usize).expect("a waypoint index").location)
+            self.owner
+                .inspect(|w| {
+                    waypoints::list_in(w, unit).map(|l| l.get(index as usize).expect("a waypoint index").location)
+                })
                 .unwrap_or_default(),
         )
     }
     fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        waypoints::with_list_in(self.owner, unit, |l| l.second()).flatten().map(point)
+        self.owner.inspect(|w| waypoints::list_in(w, unit)?.second()).map(point)
     }
     fn next_waypoint(&mut self, unit: u64) {
         waypoints::advance_waypoint_in(self.owner, unit);
@@ -327,7 +330,7 @@ impl MoveHost for ClsGame<'_> {
     fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>) {
         // EEPathManager::MergeWaypoints(path, the unit's waypoints) (waypoints.rs)
         let mut p: Vec<[f32; 3]> = path.iter().map(|q| [q.x, q.y, q.z]).collect();
-        if let Some(locs) = crate::units::waypoints::with_list_in(self.owner, unit, |l| l.locations()) {
+        if let Some(locs) = self.owner.inspect(|w| waypoints::list_in(w, unit).map(|l| l.locations())) {
             crate::units::waypoints::merge(&mut p, &locs);
         }
         *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();

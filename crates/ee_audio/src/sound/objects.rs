@@ -45,7 +45,7 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
 
 /// `CreateSoundPoolLock`: a new section (a previous one is left as it was, as the original left it).
 pub(crate) fn create_pool_lock() {
-    POOL_LOCK.store(sys::ee_ts_section_new(), Ordering::SeqCst);
+    POOL_LOCK.store(sys::ts_section_new(), Ordering::SeqCst);
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
@@ -126,7 +126,7 @@ pub fn ee_sound_pool_cleanup() {
             }
         }
     });
-    sys::ee_ts_section_free(lock);
+    sys::ts_section_free(lock);
     POOL_LOCK.store(0, Ordering::SeqCst);
 }
 
@@ -136,7 +136,7 @@ pub struct EeSoundSample {
     /// NUL-terminated.
     filename: Vec<u8>,
     data: usize,
-    pub(crate) mixer: usize,
+    pub(crate) mixer: Option<mixerobj::MixerId>,
     pan: f32,
     pitch: f32,
     volume: f32,
@@ -197,7 +197,7 @@ pub(crate) fn sample_delete(s: usize) {
     if s == 0 {
         return;
     }
-    let mixer = with_sample(s, 0, |obj| obj.mixer);
+    let mixer = with_sample(s, None, |obj| obj.mixer);
     mixerobj::delete_wave_data(mixer, s);
     if let Some(slot) = samples().get_mut(s.wrapping_sub(1)) {
         *slot = None;
@@ -301,8 +301,8 @@ pub fn ee_sound_sample_set_filename(s: usize, name: &[u8]) {
     with_sample_mut(s, (), |o| o.filename = v);
 }
 
-pub(crate) fn sample_mixer(s: usize) -> usize {
-    with_sample(s, 0, |o| o.mixer)
+pub(crate) fn sample_mixer(s: usize) -> Option<mixerobj::MixerId> {
+    with_sample(s, None, |o| o.mixer)
 }
 
 /// Through the sample's mixer: `SetIsLooping` (`SPIMSetSampleLooping`).
@@ -321,7 +321,7 @@ pub fn ee_sound_sample_set_pitch(s: usize, v: f32) -> i32 {
     mixerobj::spim(sample_mixer(s)).set_sample_pitch.expect("SPIMSetSamplePitch")(s, v)
 }
 /// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
-pub fn ee_sound_sample_load_wave_data(s: usize, spec: usize) -> i32 {
+pub fn ee_sound_sample_load_wave_data(s: usize, spec: &crate::sound::manager::FileSpec) -> i32 {
     mixerobj::spim(sample_mixer(s)).load_wave_data.expect("SPIMLoadWaveData")(spec, s)
 }
 
@@ -451,7 +451,7 @@ mod tests {
         let s = sample_alloc(EeSoundSample {
             filename: b"x.wav\0".to_vec(),
             data: 8,
-            mixer: 0,
+            mixer: None,
             pan: 0.5,
             pitch: 2.0,
             volume: 0.25,

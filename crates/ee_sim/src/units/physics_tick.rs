@@ -93,9 +93,200 @@ impl EeUnitsPhysicsSaved {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CivNotice {
+    Warning,
+    Expired,
+}
+
+#[derive(Default, Debug, Eq, PartialEq)]
+pub struct CivTimer {
+    pub blink: bool,
+    pub notice: Option<CivNotice>,
+}
+
+impl SessionClock {
+    fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+        let mut result = CivTimer::default();
+        self.update(|s| {
+            if !s.mCivTimerRuns {
+                return;
+            }
+            result.blink = can_buy && needs_choice && (!server || s.mTickWorkCount == 0);
+            if !server || !can_buy {
+                s.mCivTimerRuns = false;
+                return;
+            }
+            // Preserve strict cutoffs and priority after a load that skipped a warning.
+            let now = s.mGameTime as u32;
+            result.notice = if now > 300_000 {
+                s.mCivTimerRuns = false;
+                Some(CivNotice::Expired)
+            } else if now > 270_000 && !s.mCivTimerSecondWarning {
+                s.mCivTimerSecondWarning = true;
+                Some(CivNotice::Warning)
+            } else if now > 240_000 && !s.mCivTimerFirstWarning {
+                s.mCivTimerFirstWarning = true;
+                Some(CivNotice::Warning)
+            } else {
+                None
+            };
+        });
+        result
+    }
+}
+
+/// World fields to publish before stepping the environment manager.
+/// With no daylight change, the existing sun and moon directions stay valid.
+#[derive(Debug, PartialEq)]
+pub struct Weather {
+    pub daylight: Option<f32>,
+    pub yaw: f32,
+    pub wind: GeVector,
+    pub environment_ms: Option<u32>,
+}
+
+/// Timing for one playable tick. Only the clock and physics draws are
+/// available here. The driver runs reentrant gameplay between clock phases.
+#[must_use]
+pub struct PhysicsTick<'a> {
+    clock: &'a SessionClock,
+    random: &'a RandomStream,
+    pub clock_ms: f32,
+}
+
+impl<'a> PhysicsTick<'a> {
+    pub const AREA_PERIOD_MS: f32 = 2000.0;
+
+    /// Consume an owed tick before the driver processes active units.
+    pub fn begin(session: &'a crate::world::game_hooks::SharedWorld, start_ms: u32) -> Option<Self> {
+        let start = session.clock.begin_tick(&session.random, start_ms)?;
+        if start.game_over {
+            return None;
+        }
+        Some(Self { clock: &session.clock, random: &session.random, clock_ms: start.clock_ms })
+    }
+
+    pub fn civilization(&self, server: bool, can_buy: bool, needs_choice: bool) -> CivTimer {
+        self.clock.civilization(server, can_buy, needs_choice)
+    }
+
+    pub fn resource_timer_due(&self, delay_seconds: i32) -> bool {
+        let mut due = false;
+        self.clock.update(|s| {
+            if s.mResourceTimerPending && delay_seconds.wrapping_mul(1000) as f32 <= s.mGameClock {
+                s.mResourceTimerPending = false;
+                due = true;
+            }
+        });
+        due
+    }
+
+    /// Wind consumes exactly one session draw even with a stopped day clock
+    /// and a disabled environment. A disabled manager has no deadline.
+    pub fn advance_weather(&self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> Weather {
+        let mut clock = self.clock.saved();
+        let daylight = clock.advance_daylight(time_of_day);
+        if clock.mTimeOfDayRuns {
+            self.clock.update(|s| s.mTimeOfDayStep = clock.mTimeOfDayStep);
+        }
+        let (yaw, wind) = clock.advance_wind(yaw, self.random);
+        let time = clock.mGameTime as u32;
+        let environment_ms = environment_due.is_some_and(|deadline| deadline <= time).then_some(time);
+        Weather { daylight, yaw, wind, environment_ms }
+    }
+
+    /// Process at most one interval per step even if a long step left debt.
+    /// Sample after path callbacks, which can change the clock.
+    pub fn area_check_due(&self) -> bool {
+        let mut due = false;
+        self.clock.update(|s| {
+            s.mAreaEffectsClock += s.mTickTime;
+            if s.mAreaEffectsClock >= Self::AREA_PERIOD_MS {
+                s.mAreaEffectsClock -= Self::AREA_PERIOD_MS;
+                due = true;
+            }
+        });
+        due
+    }
+
+    pub fn shift_check_due(&self) -> bool {
+        let mut due = false;
+        self.clock.update(|s| {
+            s.mShiftModeClock += s.mTickTime;
+            if s.mShiftModeClock >= 4000.0 {
+                s.mShiftModeClock -= 4000.0;
+                due = true;
+            }
+        });
+        due
+    }
+
+    /// Freeze the player sweep time only when that phase starts.
+    pub fn player_tick(&self) -> super::player_tick::PlayerTick {
+        let s = self.clock.saved();
+        super::player_tick::PlayerTick { game_time: s.mGameTime as u32, tick_ms: s.mTickTimeMs, elapsed: s.mTickTime }
+    }
+
+    /// Publish completion after pending unit changes have been flushed.
+    pub fn finish(self, end_ms: u32) {
+        self.clock.finish_tick(end_ms);
+    }
+}
+
+#[test]
+fn civilization_thresholds_are_strict_and_expiry_is_final() {
+    let clock = SessionClock::default();
+    clock.update(|s| s.mCivTimerRuns = true);
+    for (time, notice) in [
+        (240000, None),
+        (240001, Some(CivNotice::Warning)),
+        (270000, None),
+        (270001, Some(CivNotice::Warning)),
+        (300000, None),
+        (300001, Some(CivNotice::Expired)),
+        (300002, None),
+    ] {
+        clock.update(|s| s.mGameTime = time);
+        assert_eq!(clock.civilization(true, true, true).notice, notice);
+    }
+    clock.update(|s| {
+        s.mCivTimerRuns = true;
+        s.mTickWorkCount = 8;
+    });
+    assert_eq!(clock.civilization(false, true, true), CivTimer { blink: true, notice: None });
+    assert!(!clock.saved().mCivTimerRuns);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduling_uses_only_the_borrowed_session_and_preserves_interval_debt() {
+        let world = crate::World::new();
+        let other = crate::World::new();
+        let untouched = other.shared.random.seed();
+        let session = &world.shared;
+        session.clock.set_rate(2, 1.0);
+        session.clock.update(|s| {
+            s.mTicksToProcess = 1;
+            s.mAreaEffectsClock = 4100.;
+            s.mShiftModeClock = 3500.;
+        });
+        let tick = PhysicsTick::begin(session, 7).unwrap();
+        assert!(tick.area_check_due());
+        assert!(tick.shift_check_due());
+        let player = tick.player_tick();
+        assert_eq!((player.game_time, player.tick_ms, player.elapsed), (500, 500, 500.));
+        tick.finish(16);
+        let saved = session.clock.saved();
+        assert_eq!(saved.mAreaEffectsClock, 2600.);
+        assert_eq!(saved.mShiftModeClock, 0.);
+        assert_eq!(saved.mNumTicksDone, 1);
+        assert_eq!(other.shared.clock.saved().mNumTicksDone, 0);
+        assert_eq!(other.shared.random.seed(), untouched);
+    }
 
     #[test]
     fn idle_ticks_do_not_draw_and_final_ticks_consume_one_draw() {

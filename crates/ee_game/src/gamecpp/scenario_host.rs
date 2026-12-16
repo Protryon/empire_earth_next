@@ -59,7 +59,7 @@ pub(crate) fn camera_move_to(
 pub(crate) fn graphics_post(msg: u32, value: usize) {
     let gfx = g::get!(gGraphics) as usize;
     if gfx != 0 {
-        crate::rts::graphics::post_direct(gfx, msg, (value, 0));
+        let _ = crate::rts::graphics::post_direct(gfx, msg, (value, 0));
     }
 }
 
@@ -119,7 +119,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         [s.x, s.y]
     }
     fn side_scroll_speed() -> f32 {
-        gobj::with_pref(|p| p.mSideScrollSpeed)
+        gobj::with_settings(|p| p.mSideScrollSpeed)
     }
     fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
         camera_io::scenario_controls()
@@ -175,7 +175,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let win = g::get!(gGameWindow) as usize;
         let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
         let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
-        ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+        ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
     }
     fn post_dialog(
         owner: &dyn ee_sim::world::game_hooks::GameWorld,

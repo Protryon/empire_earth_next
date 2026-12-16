@@ -38,6 +38,7 @@ pub mod military;
 pub mod names;
 pub mod names_db;
 pub mod next_game;
+mod next_resources;
 pub mod next_save;
 mod next_scan;
 pub mod next_state;

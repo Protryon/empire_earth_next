@@ -581,11 +581,9 @@ impl TimerStep {
     #[cfg(not(test))]
     fn apply(world: &mut crate::World, handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
         let frame = crate::units::step::UnitStep::for_tick(world, handle);
-        // Read both fields from the same clock snapshot.
-        let (ms, seconds) = crate::world::WorldView::from_world(frame.world)
-            .and_then(|view| view.physics())
-            .map(|p| (p.mTickTimeMs, p.mTickTime))
-            .unwrap_or_default();
+        // The session clock is published even when no game records are attached.
+        let (ms, seconds) =
+            frame.world.shared.clock.snapshot().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
         step(ms, seconds).advance(frame).unwrap_or(0)
     }
 }

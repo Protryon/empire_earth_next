@@ -163,6 +163,8 @@ pub fn accessible(
 // ------------------------------------------------------------------------------------------------ the game's world
 
 #[cfg(not(test))]
+pub(super) use game::unit_terrain_flags_in;
+#[cfg(not(test))]
 pub use game::{class_terrain_flags, game_accessible, game_find_spot};
 
 #[cfg(not(test))]
@@ -268,6 +270,13 @@ mod game {
             &mut |terrain| crate::units::cls_answers::can_move_on_terrain(f, stats, terrain),
             &mut |ty| crate::app::unit_sets::contains_in(world, crate::units::cls_building::GATE_SET as usize, ty),
         )
+    }
+
+    /// Resolve the class and terrain mask from the same unit as the group projection.
+    pub(crate) fn unit_terrain_flags_in(world: &crate::World, unit: u64) -> [bool; 17] {
+        let (record, class) = crate::units::rec::unit_and_class_in(world, unit).expect("a live unit");
+        let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats));
+        movement_flags(world, unit, class.expect("a unit's class"), stats)
     }
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.

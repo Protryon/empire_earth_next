@@ -202,7 +202,7 @@ impl AmbientHost for AmbientIoHost {
         super::records::g_fields().mTimeOfDay
     }
     fn time(&mut self) -> u32 {
-        ee_base::time::ee_time_get()
+        ee_base::time::current_time()
     }
     fn visible_tiles(&mut self) -> u32 {
         super::rast::world_terrain().num_visible_tiles()
@@ -231,10 +231,10 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCoun
 fn load_sounds(m: P, file: P) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = CppFile(file as *mut c_void);
+    let mut cf = unsafe { CppFile::from_raw(file as *mut c_void) };
     cf.open(1);
     // mRandom.SetSeed(TMGetTime())
-    head(m).mRandom.seed = ee_base::time::ee_time_get();
+    head(m).mRandom.seed = ee_base::time::current_time();
     let mut result = cf.read_u32(&mut count) as i64;
     if result == 0 {
         let mut v = take_sounds(m);
@@ -386,7 +386,7 @@ pub fn game_set_enabled(enabled: bool) {
 
 /// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
 pub fn game_set_enabled_by_preference() {
-    game_set_enabled(super::global_objects::with_pref(|p| p.mAmbientSounds));
+    game_set_enabled(super::global_objects::with_settings(|p| p.mAmbientSounds));
 }
 
 /// `gAmbientSoundManager.StopSounds()`.

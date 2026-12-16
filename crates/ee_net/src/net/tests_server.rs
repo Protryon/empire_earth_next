@@ -197,28 +197,28 @@ impl QHost for Replay {
     fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
         self.fail("the recorder delivers to the server".into())
     }
-    fn file_create(&self, _f: FileH) -> i32 {
+    fn file_create(&self, _f: FileH) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
-    fn file_delete(&self, _f: FileH) -> i32 {
+    fn file_delete(&self, _f: FileH) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
+    fn file_open(&self, _f: FileH, _access: FileAccess) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
     fn file_close(&self, _f: FileH) {
         self.fail("no record file".into())
     }
-    fn file_write(&self, _f: FileH, _data: &[u8]) -> i32 {
+    fn file_write(&self, _f: FileH, _data: &[u8]) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
-    fn file_write_u32(&self, _f: FileH, _value: u32) -> i32 {
+    fn file_write_u32(&self, _f: FileH, _value: u32) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> i32 {
+    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> i32 {
+    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> Result<(), FileError> {
         self.fail("no record file".into())
     }
 }

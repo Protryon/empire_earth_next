@@ -19,9 +19,9 @@ use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
-use ee_base::ustring::{EeUWideStringObj, OwnedUString};
-use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single};
-use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
+use ee_base::ustring::UString;
+use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
+use ee_net::net::ffi_server::{sv_protocol, sv_server, sv_xfer_file_to_client};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
@@ -112,7 +112,7 @@ pub(crate) fn cem_find_campaign() -> i64 {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     str_direct::campaign_extension(EeScreensShimOut::of(&mut joined));
-    let name = OwnedUString::from_bytes(&joined);
+    let name = UString::from_bytes(&joined);
     let mut out = slots::CAMPAIGN_EDITOR_SPEC.get() as *mut ee_base::fs::spec::EeFsSpec;
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let status = slots::with_campaign_path(0, |path| path.find_file(&name, &mut out, &mut directory.0));
@@ -128,9 +128,9 @@ pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> i64 {
     let t_cut = &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())];
     joined.extend_from_slice(t_cut);
     str_direct::scenario_extension(EeScreensShimOut::of(&mut joined));
-    let name = OwnedUString::from_bytes(&joined);
+    let name = UString::from_bytes(&joined);
     let mut out = slots::CAMPAIGN_EDITOR_FILE.get() as *mut c_void;
-    let status = super::file_archive::with(archive, |a| i64::from(archive_find_file(a, &name.0, &mut out)));
+    let status = super::file_archive::with(archive, |a| i64::from(archive_find_file(a, &name, &mut out)));
     slots::CAMPAIGN_EDITOR_FILE.set(out as usize);
     status
 }
@@ -221,7 +221,7 @@ pub(crate) fn delete_communications() {
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
 pub(crate) fn server_reset_xfer() {
     let sv = net::global().server;
-    ee_net_pr_reset(ee_net_sv_protocol(sv), ee_net_sv_server(sv), true, 0);
+    pr_reset(sv_protocol(sv), sv_server(sv), true, 0);
 }
 
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
@@ -232,7 +232,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     let mut out_id = 0u32;
-    if ee_net_sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 {
+    if sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 {
         *id.0 = out_id;
     }
 }
@@ -361,7 +361,7 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
 pub(crate) fn post_load_saved_game(spec: usize) {
-    let source = CppFile(spec as *mut c_void);
+    let source = unsafe { CppFile::from_raw(spec as *mut c_void) };
     let copy = TempSpec::clone_from(source.as_file().as_spec());
     ui_post(0x408, Box::into_raw(Box::new(copy.into_inner())) as usize, 0);
 }
@@ -390,12 +390,12 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     let h = str_direct::shim_c_text(host);
     // SAFETY: payload bytes valid for payload.len
     let data = payload.bytes();
-    ee_net_pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
+    pr_send_single(proto, &h[..h.len().saturating_sub(1)], port as u16, data);
 }
 
 fn load_protocol(slot: &slots::Handle) {
     let mut proto = 0usize;
-    if ee_net_pr_get(0, &mut proto) == 0 {
+    if pr_get(0, &mut proto) == 0 {
         slot.set(proto);
     }
 }
@@ -623,7 +623,7 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
 pub(crate) fn tp_pgs_campaign_load() -> u32 {
-    let file = EeUWideStringObj { rec: str_direct::scratch(S::kScratchPgsFileName) };
+    let file = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchPgsFileName));
     let name = file.as_cstr().to_bytes().to_vec();
     let err = str_direct::scratch_handle(S::kScratchPgsError);
     crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false) as u32
@@ -1220,11 +1220,11 @@ pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
 }
 
 pub(crate) fn mff_read_bool(file: usize, field: &mut bool) -> i64 {
-    CppFile(file as *mut c_void).read_bool(field) as i64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.read_bool(field) as i64
 }
 
 pub(crate) fn mff_write_bool(file: usize, value: bool) -> i64 {
-    CppFile(file as *mut c_void).write_bool(value) as i64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.write_bool(value) as i64
 }
 
 pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
@@ -1288,7 +1288,7 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
 
 pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64) {
     let name = crate::gamecpp::player_name(player as usize);
-    let fmt = EeUWideStringObj { rec: str_direct::scratch(S::kScratchMFFormat) };
+    let fmt = crate::gamecpp::records::ref_of(str_direct::scratch(S::kScratchMFFormat));
     let text = format_str_ulong(fmt.bytes(), &name, time as u32);
     call.text.assign_bytes(&text);
 }
@@ -1608,7 +1608,7 @@ pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: usize) {
 
 /// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
 pub(crate) fn um_music() {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     super::scr_direct::rc_ui_music_volume(if s.mMusicEnabled { s.mMusicVolume } else { 0.0 });
 }
 
@@ -1619,7 +1619,7 @@ pub(crate) fn um_load_database(manager: usize) {
     database::load(
         db_text::find_in_data_path,
         |table, handle| {
-            let mut file = ee_base::fs::CppFile(ptr(handle));
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(ptr(handle)) };
             match table {
                 database::Table::Hud => match database::hud_layout(&mut file, EE_SCREENS_UMC_FORM_MAIN_GAME) {
                     Ok(Some(layout)) => {
@@ -1677,9 +1677,9 @@ fn scenario_extension() -> Vec<u8> {
     extension
 }
 
-fn scen_default_name() -> OwnedUString {
+fn scen_default_name() -> UString {
     // Preserve the original UString's fixed-capacity append semantics.
-    let mut name = OwnedUString::from_bytes(b"ScenDefault");
+    let mut name = UString::from_bytes(b"ScenDefault");
     name.append_bytes(&scenario_extension());
     name
 }
@@ -1691,7 +1691,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
     persist_save::ee_gamecpp_ps_save_game(
         owner,
         name.bytes(),
-        ee_base::time::ee_time_get() as u32,
+        ee_base::time::current_time() as u32,
         true,
         b"data\\Scenarios\\",
     ) as i64
@@ -1705,19 +1705,19 @@ pub(crate) fn ug_save_error() {
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
 pub(crate) fn ug_file_name_length(file: usize) -> u64 {
-    CppFile(file as *mut c_void).as_file().as_spec().file.length() as u64
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file().as_spec().file.length() as u64
 }
 
 /// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
 pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
-    let file = CppFile(file as *mut c_void);
-    let name = file.as_file().as_spec().file.as_record().expect("live file name");
+    let file = unsafe { CppFile::from_raw(file as *mut c_void) };
+    let name = &file.as_file().as_spec().file;
     ee_base::ustring::find(name.text_bytes(), &scenario_extension(), 0) as u64
 }
 
-/// `gPlatSimRun`.
+/// `SIM_RUN`.
 pub(crate) fn ug_sim_run() -> bool {
-    ee_base::plat_core::sim::gPlatSimRun.get() != 0
+    ee_base::plat_core::sim::SIM_RUN.get() != 0
 }
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
@@ -1899,7 +1899,7 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
 }
 
 pub(crate) fn tt_spec_scan_server(spec: usize) {
-    let mut file = CppFile(spec as *mut c_void);
+    let mut file = unsafe { CppFile::from_raw(spec as *mut c_void) };
     let mut file = file.as_file_mut();
     let stream = file.as_spec_mut();
     if stream.stream.is_null() {
@@ -1919,7 +1919,7 @@ pub(crate) fn tt_list_clear() {
 pub(crate) fn tt_adapters_enumerate() {
     let proto = slots::ADAPTERS_PROTOCOL.get();
     let mut names = Vec::new();
-    for adapter in ee_net::net::ffi_protocol::ee_net_pr_enumerate_adapters(proto) {
+    for adapter in ee_net::net::ffi_protocol::pr_enumerate_adapters(proto) {
         crate::campaign::list_push(&mut names, &adapter);
     }
     *TEXT_LIST.lock().unwrap() = names;

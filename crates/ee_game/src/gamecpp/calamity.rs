@@ -563,25 +563,14 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
         if cx == 0 || !ee_sim::units::uu_ffi::is_unit_movable_in(run.owner, cx as u64) {
             continue;
         }
-        let mut moved = false;
-        use ee_sim::units::waypoints::{advance_waypoint_in, with_list_in};
-        if with_list_in(run.owner, cx as u64, |path| !path.is_empty()).unwrap_or(false) {
-            while advance_waypoint_in(run.owner, cx as u64) {
-                let Some(([wx, wy, wz], _)) = with_list_in(run.owner, cx as u64, |path| path.path_start()).flatten()
-                else {
-                    continue;
-                };
-                if wx >= area.left && wx <= area.right && wy >= area.top && wy <= area.bottom {
-                    continue;
-                }
-                let mut t = location(cx);
-                set_position(&mut t, wx, wy, wz);
-                set_transformation(cx, &t);
-                moved = true;
-                break;
-            }
-        }
-        if moved {
+        let escape = run.owner.update(std::panic::Location::caller(), |world| {
+            let unit = ee_sim::units::rec::unit_mut_in(world, cx as u64)?;
+            ee_sim::units::waypoints::advance_outside(unit, [area.left, area.top, area.right, area.bottom])
+        });
+        if let Some([wx, wy, wz]) = escape {
+            let mut t = location(cx);
+            set_position(&mut t, wx, wy, wz);
+            set_transformation(cx, &t);
             continue;
         }
         // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort
@@ -888,9 +877,9 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     } else {
         start_action(owner, cx, k::CAL_C_ACTION_OPEN);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
-        let last = ee_sim::units::uc_rest::game::last_linked(owner, cx as u64);
-        let carrier = super::records::unit_handle_opt_in(owner, super::records::cx(last as P).mPreviousPart);
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier, &[], &[1.0]);
+        let [carrier, _, _, _, last] =
+            owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::uc_rest::gate_parts(world, cx as u64));
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier as P, &[], &[1.0]);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(last as P, &[], &[1.0]);
     }
 }

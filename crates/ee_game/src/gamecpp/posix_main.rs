@@ -3,22 +3,16 @@
 //! entry, and `--smoke-test` (CI: the window system, a window, the renderer's wgpu device and 30 presented frames
 //! read back, then whether the data root holds the game's data), and the POSIX entry point itself ([`run`]).
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
-/// The data root's text (`PlatPathGetDataRoot`) and whether it holds the game's data (a `Data\Db` folder).
+/// The data root's text and whether it holds the game's data (a `Data\Db` folder).
 fn data_present() -> (bool, String) {
-    let mut root = [0u8; 260];
-    // SAFETY: a PLAT_MAX_PATH buffer and NUL-ended path
-    #[allow(unused_unsafe)]
-    unsafe {
-        if sys::PlatPathGetDataRoot(root.as_mut_ptr().cast(), root.len() as u32) == 0 {
-            return (false, String::new());
-        }
-        let root = CStr::from_bytes_until_nul(&root).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-        let db = CString::new(format!("{root}Data\\Db")).unwrap_or_default();
-        let attributes = sys::PlatPathGetAttributes(db.as_ptr());
-        (attributes != 0xFFFF_FFFF && attributes & 0x10 != 0, root)
-    }
+    let Ok(root) = sys::data_root() else {
+        return (false, String::new());
+    };
+    let root = String::from_utf8_lossy(&root).into_owned();
+    let present = sys::is_directory(format!("{root}Data\\Db").as_bytes());
+    (present, root)
 }
 
 /// cbindgen:ignore
@@ -26,33 +20,26 @@ fn data_present() -> (bool, String) {
 mod sys {
 
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
-    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
-    pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
-    pub(crate) use ee_base::plat_core::time::PlatSleep;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowCreate;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowDestroy;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowLastError;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowPollEvent;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_core::path::{data_root, enter_data_root};
+    pub(crate) use ee_base::plat_core::time::sleep;
+    pub(crate) use ee_base::plat_sys::game_file::is_directory;
+    pub(crate) use ee_base::plat_winit::{
+        poll_event, set_app_name, start_window_system, stop_window_system, GameWindow, WindowOptions,
+    };
 }
 
 /// The tests' platform: no data root, no messages.
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod sys {
-    use std::ffi::{c_char, c_int};
-
-    pub fn PlatPathGetAttributes(_: *const c_char) -> u32 {
-        0xFFFF_FFFF
+    pub fn is_directory(_: &[u8]) -> bool {
+        false
     }
-    pub fn PlatPathGetDataRoot(_: *mut c_char, _: u32) -> u32 {
-        0
+    pub fn data_root() -> std::io::Result<Vec<u8>> {
+        Err(std::io::ErrorKind::NotFound.into())
     }
-    pub fn PlatPathEnterDataRoot() -> c_int {
-        0
+    pub fn enter_data_root() -> std::io::Result<()> {
+        Err(std::io::ErrorKind::NotFound.into())
     }
 }
 
@@ -69,7 +56,7 @@ pub fn missing_data_text(root: &str) -> String {
 fn message(text: &str) {
     let title = c"Empire Earth";
     let text = CString::new(text.replace('\0', "")).unwrap_or_default();
-    super::plat_message_show(title.as_ptr(), text.as_ptr(), 0x10);
+    super::message_show(title, &text, 0x10);
 }
 
 /// EE-SIM's arguments: the count to skip before EESimMain's (1 for `--sim`, 0 for an executable named `ee-sim*`),
@@ -122,7 +109,7 @@ pub fn posix_start(args: &[String]) -> Result<String, i32> {
         message(&missing_data_text(&root));
         return Err(3);
     }
-    if sys::PlatPathEnterDataRoot() == 0 {
+    if sys::enter_data_root().is_err() {
         message("The game's data directory could not be entered (EE_DATA_ROOT).");
         return Err(1);
     }
@@ -149,7 +136,7 @@ pub fn run(args: &[String]) -> i32 {
         Err(code) => return code,
     };
     let result = super::entry::run(&line);
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }
     result
@@ -163,23 +150,22 @@ fn smoke_test() -> i32 {
 
     const GXSCAPS_OFFSCREENPLAIN: u32 = 0x40;
     const GXSCL_NORMAL: u32 = 0x08;
-    let last_error = || plat::PlatWindowLastError().to_string_lossy().into_owned();
     let (present, root) = data_present();
-    plat::PlatWindowSetAppName("Empire Earth Expansion", 0);
-    if plat::PlatWindowSystemStart() == 0 {
-        eprintln!("smoke test: no window system: {}", last_error());
-        return 2;
-    }
-    let window = plat::PlatWindowCreate("Empire Earth: The Art of Conquest (smoke test)", 640, 480, 0);
-    if window.is_null() {
-        eprintln!("smoke test: no window: {}", last_error());
-        return 2;
-    }
+    plat::set_app_name("Empire Earth Expansion", 0);
+    plat::start_window_system();
+    let title = "Empire Earth: The Art of Conquest (smoke test)";
+    let window = match plat::GameWindow::create(title, None, (640, 480), plat::WindowOptions::default()) {
+        Ok(window) => window,
+        Err(error) => {
+            eprintln!("smoke test: no window: {error}");
+            return 2;
+        }
+    };
     let Ok(dd) = gx::dd_create() else {
         eprintln!("smoke test: no wgpu device (no GPU adapter)");
         return 2;
     };
-    gx::dd_set_cooperative_level(dd, window.cast(), GXSCL_NORMAL);
+    gx::dd_set_cooperative_level(dd, std::ptr::without_provenance_mut(window.to_raw()), GXSCL_NORMAL);
     let surface = |caps: u32, width: u32, height: u32| {
         let mut desc = GxSurfaceDesc {
             dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
@@ -215,14 +201,13 @@ fn smoke_test() -> i32 {
         }
         let all = Rect::whole(640, 480);
         gx::surface_blt(primary, Some(all), Some(back), None, 0, 0); // presents into the window
-        let mut event = ee_base::plat_ui::event::PlatInputEvent::zeroed();
-        while plat::PlatWindowPollEvent(&mut event) != 0 {}
-        plat::PlatSleep(16);
+        while plat::poll_event().is_some() {}
+        plat::sleep(16);
     }
     gx::surface_release(back);
     gx::surface_release(primary);
     gx::dd_release(dd);
-    plat::PlatWindowDestroy(window);
+    window.destroy();
     println!(
         "smoke test: window, wgpu device, 30 frames presented and read back{}",
         if failed { ": FAIL" } else { "" }
@@ -235,7 +220,7 @@ fn smoke_test() -> i32 {
             if root.is_empty() { "the data root" } else { &root }
         );
     }
-    plat::PlatWindowSystemStop();
+    plat::stop_window_system();
     i32::from(failed)
 }
 
@@ -252,7 +237,7 @@ pub fn ee_gamecpp_menu_width(width: u32, height: u32) -> u32 {
 /// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size (the C++ callers call
 /// [`ee_gamecpp_menu_width`] with the window's size).
 pub fn menu_width() -> u32 {
-    let s = super::records::settings();
+    let s = super::records::settings_snapshot();
     ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight)
 }
 
@@ -262,7 +247,7 @@ pub fn menu_width() -> u32 {
 #[cfg_attr(windows, export_name = "?EEMenuHeight@@YAKXZ")]
 #[cfg_attr(not(windows), export_name = "_Z12EEMenuHeightv")]
 pub fn menu_height() -> u32 {
-    super::records::settings().mGameWindowHeight.min(768)
+    super::records::with_settings(|s| s.mGameWindowHeight).min(768)
 }
 
 #[cfg(test)]

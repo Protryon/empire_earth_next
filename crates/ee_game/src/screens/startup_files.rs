@@ -11,16 +11,7 @@ pub(crate) fn directory(subdirectory: &[u8]) -> Vec<u8> {
 
 /// A game-form path on the native file system.
 pub(crate) fn native(path: &[u8]) -> Option<std::path::PathBuf> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        let bytes = ee_base::plat_core::path::resolve_path(path)?;
-        Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-    }
-    #[cfg(windows)]
-    {
-        Some(std::path::PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-    }
+    ee_base::plat_core::path::native_path(path).ok()
 }
 
 /// The names of the files (not the directories) in the game-form directory `directory`, in the order the file system

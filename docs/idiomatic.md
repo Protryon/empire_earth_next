@@ -95,14 +95,20 @@ pub(crate) fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
 ```
 
 The caller chooses the type and lifetime. A live address alone cannot guarantee alignment,
-the correct type, continued validity or exclusive access. Even the higher-level
-[`settings<'a>()`](../crates/ee_game/src/gamecpp/records.rs#L780) returns a mutable reference
-without borrowing an owner. Two safe calls can request overlapping mutable references.
+the correct type, continued validity or exclusive access.
+
+Settings are done: `records::settings<'a>()` and `global_objects::with_pref` are gone. The
+owner, [global_objects](../crates/ee_game/src/gamecpp/global_objects.rs), gives
+`with_settings(|s| ..)` (shared, nests), `with_settings_mut(|s| ..)` (exclusive) and
+`settings_snapshot()`. A lock separates threads, and a per-thread mark panics on any access
+nested inside a writer, so two mutable borrows cannot overlap. Both `unsafe` dereferences
+sit there with SAFETY notes. `settings_addr()` is only the address of the string and
+option slots.
 
 The scan flagged 113 candidates in `gamecpp` out of 137 workspace-wide, down from 115 of
 139 in the first review. These are review targets. No runtime failure was established.
 
-Start with settings and player records. Borrow the actual owner, return shared references for
+Player records are next. Borrow the actual owner, return shared references for
 reads and tie mutable results to `&mut self` or a guard. Where a raw boundary is unavoidable,
 isolate it and document how the caller proves validity and exclusivity. Verify that safe callers
 cannot hold two mutable borrows of the same record or retain one after the owner is dropped.
@@ -154,13 +160,20 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 
 ### P2 — Replace generic dispatch, status codes and hidden state
 
-- [Audio mixer](../crates/ee_audio/src/sound/mixerobj.rs#L268) exposes
-  `ee_sound_mixer_get(index: u32, out: &mut usize) -> i32`. Return a typed mixer ID through
-  `Option` or `Result` according to the actual failure modes. Test invalid and removed mixers.
-- [Network queue](../crates/ee_net/src/net/ffi.rs#L258) takes an operation and four `usize`
-  slots and returns `isize`. Give each operation typed arguments and results. Verify queue
-  ordering and error propagation. [Texture operations](../crates/ee_render/src/ge/texobj.rs)
-  use a similar convention.
+- Done: the [audio mixer](../crates/ee_audio/src/sound/mixerobj.rs) uses a non-reused
+  `MixerId` handle. `get` returns `Option<MixerId>`, while `use_mixer` and `initialize` return
+  `Result<(), MixerError>` (`NotFound`, `Failed`, `Invalid`, `ModuleWalk`). Per-mixer calls are
+  `MixerId` methods that return `None` for a removed mixer, and `process_message` takes a
+  `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
+  tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
+  `ee_sound_*` handle and status-code calls.
+- Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
+  trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
+  carrying the engine's code, `FileAccess` for the open mode; the queues' own `QHost` file
+  calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
+  are always the engine's own. Tests cover call order and error-code propagation. The message
+  manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
+  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.
@@ -170,6 +183,8 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
 For example, the opening comment in `group_obj.rs` still describes addresses, while the
 group type documents packed generational keys. Keep useful provenance and layout constraints.
+`ee_net`'s Rust-only `ee_net_cl_*`, `ee_net_sv_*`, `ee_net_pr_*` and `ee_net_comms_*`
+functions dropped the `ee_net_` prefix; their modules already name them.
 
 ## Reproducing the review
 

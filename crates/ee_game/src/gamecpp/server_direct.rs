@@ -114,12 +114,9 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
 /// `server->GetClientAddress(slot, out)`.
 pub(crate) fn client_address(server: P, slot: u8, out: P) {
     let engine = super::session_objs::handles(server).server;
-    let protocol = ee_net::net::ffi_server::ee_net_sv_protocol(engine);
-    let (r, addr) = ee_net::net::ffi_protocol::ee_net_pr_client_address(
-        protocol,
-        ee_net::net::ffi_server::ee_net_sv_server(engine),
-        slot as u32,
-    );
+    let protocol = ee_net::net::ffi_server::sv_protocol(engine);
+    let (r, addr) =
+        ee_net::net::ffi_protocol::pr_client_address(protocol, ee_net::net::ffi_server::sv_server(engine), slot as u32);
     if r == 0 {
         wstr::assign(out, &addr);
     }
@@ -127,7 +124,7 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
 
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
 pub(crate) fn local_address(protocol: P) -> P {
-    let adapter = super::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+    let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
     ee_won_lobby::eeglue::local_address(protocol, adapter)
 }
 
@@ -324,50 +321,50 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: P) {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().volume.assign(startup_path(false));
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
 pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     let mut d = b"data\\".to_vec();
     d.extend_from_slice(folder);
-    let mut handle = CppFile(file as *mut c_void);
+    let mut handle = unsafe { CppFile::from_raw(file as *mut c_void) };
     let mut view = handle.as_file_mut();
     let dir = &mut view.as_spec_mut().directory;
-    dir.assign(startup_path(true));
+    dir.assign(&startup_path(true));
     dir.append_bytes(&d);
 }
 
 /// `file->SetFile(name)`.
 pub(crate) fn file_set_file(file: P, name: &[u8]) {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().file.assign_bytes(name);
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().file.assign_bytes(name);
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: P, access: u32) -> bool {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().open(access) == 0
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().open(access) == 0
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().close();
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().close();
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: P) {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().basic_delete();
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().basic_delete();
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: P) -> bool {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().create() == 0 && file_open(file, 2)
+    unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().as_spec_mut().create() == 0 && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
 pub(crate) fn file_clone(file: P) -> P {
     let copy = super::file_spec_new();
-    let source = CppFile(file as *mut c_void);
-    CppFile(copy as *mut c_void).as_file_mut().as_spec_mut().assign(source.as_file().as_spec());
+    let source = unsafe { CppFile::from_raw(file as *mut c_void) };
+    unsafe { CppFile::from_raw(copy as *mut c_void) }.as_file_mut().as_spec_mut().assign(source.as_file().as_spec());
     copy
 }
 

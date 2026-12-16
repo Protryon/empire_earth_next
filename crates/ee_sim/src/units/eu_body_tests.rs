@@ -4,40 +4,50 @@ struct Mock {
     hp: i32,
     amount: i32,
     category: i64,
-    kind: i64,
+    kind: u32,
     complex: bool,
     log: Vec<&'static str>,
 }
 impl UnitLife for Mock {
-    fn points(&self) -> i64 {
-        i64::from(self.hp)
-    }
-    fn write_points(&mut self, v: i32) {
-        self.hp = v;
-        self.log.push("write")
-    }
-    fn refresh(&mut self) {
+    fn set_points(&mut self, points: i64) {
+        if i64::from(self.hp) != points {
+            self.hp = points as i32;
+            self.log.push("write");
+        }
         self.log.push("refresh")
     }
-    fn begin_death(&mut self) {
-        self.log.push("sight off")
+    fn begin_death(&mut self) -> bool {
+        if self.hp == 0 {
+            return false;
+        }
+        self.log.push("sight off");
+        true
     }
-    fn complex(&self) -> bool {
+    fn mark_dead(&mut self, killed: bool) -> bool {
+        self.hp = 0;
+        self.log.push("write");
+        if killed && !self.complex {
+            self.log.push("effects");
+        }
         self.complex
     }
-    fn death_effects(&mut self) {
-        self.log.push("effects")
+    fn death_sound(&mut self) {
+        self.log.push("sound")
     }
-    fn class(&self) -> (i64, i64) {
-        (self.category, self.kind)
+    fn clear_death_resource(&mut self) {
+        if loses_resource(self.category, self.kind) {
+            self.amount = 0;
+            self.log.push("clear");
+        }
     }
-    fn clear_resource(&mut self) {
-        self.amount = 0;
-        self.log.push("clear")
-    }
-    fn take(&mut self, v: i32) -> i32 {
+    fn take(&mut self, v: i32) -> bool {
         self.amount -= v;
-        self.amount
+        if self.amount > 0 {
+            return false;
+        }
+        self.amount = 0;
+        self.log.push("clear");
+        self.category == CATEGORY_RESOURCE
     }
     fn restore_sight(&mut self) {
         self.log.push("sight on")
@@ -226,7 +236,7 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
 fn a_simple_units_death_plays_its_effects_and_reports_it() {
     let mut h = Mock { hp: 5, kind: UNIT_TYPE_FARM, amount: 3, ..Default::default() };
     kill(&mut h, true, false, true);
-    assert_eq!(h.log, ["sight off", "write", "effects", "clear", "sight on", "minimap", "camera", "keep"]);
+    assert_eq!(h.log, ["sight off", "write", "effects", "sound", "clear", "sight on", "minimap", "camera", "keep"]);
     assert_eq!((h.hp, h.amount), (0, 0));
     h.log.clear();
     kill(&mut h, true, false, false);
@@ -261,7 +271,7 @@ fn gathering_uses_the_current_target_and_player_records() {
 
     let class = ClassId::new(2);
     let mut farm = UnitClass::new();
-    farm.fields.mUnitType = UNIT_TYPE_FARM as u32;
+    farm.fields.mUnitType = UNIT_TYPE_FARM;
     world.unit_classes_mut().insert(class, farm);
     let mut resource = Unit::new(true);
     resource.unit.mStats = stats;
@@ -334,7 +344,7 @@ fn the_area_tile_of_a_large_unit_is_found_around_it() {
 #[test]
 fn hit_points_set_and_an_exhausted_resource_leaves() {
     let mut h = Mock { hp: 5, category: CATEGORY_RESOURCE, amount: 12, ..Default::default() };
-    set_hit_points(&mut h, 5);
+    h.set_points(5);
     assert_eq!(h.log, ["refresh"]);
     h.log.clear();
     deplete_resource(&mut h, 10);
@@ -427,4 +437,23 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
     assert_eq!(area_tile_in(&world, &cm, handle, false, 1, true), (1, 1));
     cm.continent_ids.as_mut().unwrap()[9] = 1;
     assert_eq!(area_tile_in(&world, &cm, handle, true, 1, true), (1, 1));
+}
+
+#[test]
+fn depletion_removes_only_an_exhausted_resource_in_the_issuing_world() {
+    let (world, [unit, other]) = moving_pair([3, 4]);
+    let mut w = world.into_inner();
+    let class = crate::ids::ClassId::new(2);
+    let mut source = crate::world::UnitClass::new();
+    source.fields.mCategory = CATEGORY_RESOURCE as u32;
+    w.unit_classes_mut().insert(class, source);
+    let item = w.units_mut().get_by_handle_mut(unit).unwrap();
+    item.unit.mUnitClass = Some(class);
+    item.unit.mResourceAmount = 7;
+    assert!(!take_resource(&mut w, unit, 5));
+    assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 2);
+    assert!(take_resource(&mut w, unit, 3));
+    assert_eq!(w.units().get_by_handle(unit).unwrap().unit.mResourceAmount, 0);
+    assert!(!take_resource(&mut w, other, 3));
+    assert_eq!(w.units().get_by_handle(other).unwrap().unit.mResourceAmount, 0);
 }

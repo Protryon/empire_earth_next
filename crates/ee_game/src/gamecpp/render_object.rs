@@ -73,7 +73,7 @@ fn fill_object_at<'a>(out: P) -> &'a mut EeGfxFillObject {
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
 fn music_follows_battle() -> bool {
-    super::global_objects::with_pref(|p| p.mMusicEnabled)
+    super::global_objects::with_settings(|p| p.mMusicEnabled)
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
@@ -170,7 +170,7 @@ pub(super) struct FrameInfo {
 }
 
 fn now() -> u32 {
-    ee_base::time::ee_time_get() as u32
+    ee_base::time::current_time() as u32
 }
 
 fn world() -> P {
@@ -489,8 +489,8 @@ pub fn ee_gamecpp_ro_fn10c036(
         (clocks.grid_phase, scene::step(&mut e.fade, elapsed, zoom))
     });
     super::globals::set!(gU4E9330, grid_next);
-    let height = (super::records::settings().mGameWindowHeight as i64) as i32 as f32;
-    let width = (super::records::settings().mGameWindowWidth as i64) as i32 as f32;
+    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as i32 as f32;
+    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
     let clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
@@ -570,7 +570,7 @@ pub fn ee_gamecpp_ro_fn10c036(
         let lights = super::rast::light_terrain(&world_render_terrain(owner));
         super::ro_views::te_terrain_lights(lights);
     }
-    let hidden = super::global_objects::with_pref(|p| p.mL5BC);
+    let hidden = super::global_objects::with_settings(|p| p.mL5BC);
     with_env(|e| e.env.show_hidden_units = hidden);
     super::globals::set!(gB529066, true);
 }
@@ -682,9 +682,9 @@ pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
         light_fade: e.fade.light_fade,
         fog_color: color(e.fog),
         orthographic: super::orthographic(),
-        unit_lighting: super::global_objects::with_pref(|p| p.mUnitLighting),
+        unit_lighting: super::global_objects::with_settings(|p| p.mUnitLighting),
         rear_clipping: rear_clipping(game_viewport()),
-        zoom_lock: super::global_objects::with_pref(|p| p.mZoomLock),
+        zoom_lock: super::global_objects::with_settings(|p| p.mZoomLock),
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
         cloud: color(e.env.color54),

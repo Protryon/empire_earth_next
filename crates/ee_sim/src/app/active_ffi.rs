@@ -54,7 +54,9 @@ pub fn active_at_in(world: &crate::World, list: StepList, index: usize) -> u32 {
     list.ids(&world.active_lists, &world.update_order).get(index).copied().unwrap_or(u32::MAX)
 }
 
-/// Transfer an active-list reference while the caller owns the roster.
-pub(crate) fn queue_unit_in(world: &mut crate::World, unit: u64, activate: bool) {
+/// Request activation or deactivation at the next physics tick. Pass a
+/// unit handle from this World. Unknown handles and path points are ignored.
+/// The queue retains each accepted unit until the tick transfers or releases it.
+pub fn queue_unit_in(world: &mut crate::World, unit: u64, activate: bool) {
     Lists::InWorld(&RefCell::new(world)).queue_unit(unit, activate)
 }

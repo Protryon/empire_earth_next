@@ -74,7 +74,7 @@ pub fn pass(
         (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(&session.camera),
         (WATER, 0) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`)
-            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::ee_time_get())
+            crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::current_time())
         }
         (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(owner),
         (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(),
@@ -103,7 +103,7 @@ pub fn post(message: u32, first: usize) {
     #[cfg(not(test))]
     {
         let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
-        super::graphics::post_direct(graphics, message, (first, 0));
+        let _ = super::graphics::post_direct(graphics, message, (first, 0));
     }
     #[cfg(test)]
     let _ = (message, first);

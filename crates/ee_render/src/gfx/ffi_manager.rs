@@ -204,8 +204,8 @@ impl ManagerHost for Objects<'_> {
     fn set_up(&mut self, e: effect_store::EffectKey) -> i32 {
         obj::ee_gfx_effect_set_up(self.token, ep(e))
     }
-    fn step(&mut self, e: effect_store::EffectKey) -> i32 {
-        step(self.token, ep(e))
+    fn step(&mut self, e: effect_store::EffectKey, tick: effect_store::EffectTick) -> i32 {
+        step(self.token, ep(e), tick)
     }
     fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
         obj::ee_gfx_effect_repair(self.token, ep(e))
@@ -281,15 +281,10 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
 
 /// `Step`: the damage controller's (one child per damage tag point, more as the health drops; 7 when it ends), the
 /// others' by their class.
-fn step(token: EffectScope<'_>, e: EffectPtr) -> i32 {
+fn step(token: EffectScope<'_>, e: EffectPtr, tick: effect_store::EffectTick) -> i32 {
     // SAFETY: a live effect's record
     if unsafe { (*(*e).record).kind } != obj::kind::DAMAGED {
-        return crate::gfx::effect_obj::ee_gfx_effect_call_arg(
-            token,
-            e,
-            crate::gfx::effect_rising::EeGfxEffect3DOp::Step,
-            std::ptr::null_mut(),
-        );
+        return obj::step_at(token, e, tick);
     }
     let tick = (mworld().damaged_tick)(obj::effect_units(e), token, e);
     let mut host = DamageChildren { token, effect: e };
@@ -587,11 +582,11 @@ pub unsafe fn ee_gfx_manager_save(
 
 /// `Update`: the goal markers, the queued destructions, every effect's step (removing those that finish), then the
 /// TEST ONLY captures (EFMU, EFST).
-pub fn ee_gfx_manager_update(world: &WorldRead, m: *mut EeGfxEffectManager) {
+pub fn ee_gfx_manager_update(world: &WorldRead, m: *mut EeGfxEffectManager, tick: effect_store::EffectTick) {
     let session = session(m);
     let token = EffectScope { world, session: &session };
 
-    effect_manager::update(&mut Store(m), &mut Objects::of(token, m));
+    effect_manager::update(&mut Store(m), &mut Objects::of(token, m), tick);
     capture_manager(m, &session.recording);
     capture_states(token, m);
 }

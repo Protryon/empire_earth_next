@@ -164,7 +164,7 @@ pub struct EeScreensMainFormObjects {
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
     /// The HUD owns the 200 ms timer between construction and teardown.
-    pub(crate) mPoll: Option<Box<ee_base::time::EeTimePoll>>,
+    pub(crate) mPoll: Option<Box<ee_base::time::TimePoll>>,
     /// Each action slot holds the initial reference until released or replaced.
     pub(crate) mScroll: crate::gamecpp::game_actions_cpp_host::GameAction,
     pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,

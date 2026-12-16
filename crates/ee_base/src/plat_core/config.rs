@@ -406,13 +406,11 @@ fn getenv(name: &str) -> Option<Vec<u8>> {
 
 /// The data root's config.yaml, as a native path.
 fn primary_path() -> Vec<u8> {
-    let Some(mut path) = crate::plat_core::path::data_root_native() else {
+    let Ok(root) = crate::plat_core::path::native_data_root() else {
         return b"config.yaml".to_vec();
     };
-    if !path.is_empty() && path.last() != Some(&b'/') && path.last() != Some(&b'\\') {
-        path.push(SEPARATOR);
-    }
-    path.extend_from_slice(b"config.yaml");
+    let mut path = root.join("config.yaml").into_os_string().into_encoded_bytes();
+    path.shrink_to_fit();
     path
 }
 

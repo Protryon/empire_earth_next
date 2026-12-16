@@ -124,7 +124,7 @@ pub const EE_SCREENS_UG_OP_UPDATE_INTERFACE: u32 = 52;
 pub const EE_SCREENS_UG_OP_FREE_CAMERA: u32 = 53;
 /// `TMGetTime()`.
 pub const EE_SCREENS_UG_OP_TIME: u32 = 54;
-/// `gPlatSimRun`.
+/// `SIM_RUN`.
 pub const EE_SCREENS_UG_OP_SIM_RUN: u32 = 56;
 
 /// Player calls (EE_SCREENS_UG_OP_PLAYER's b): there is player a; its `RegisterHerds()`, `AssignHerds()`; its
@@ -277,16 +277,16 @@ fn fpu_check(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_FPU, 1);
 }
 
-use ee_base::ts::EeTsPosted;
+use ee_base::ts::Posted;
 
 /// Receive a message and both parameters while the loop owns the queue lock.
 pub trait UiQueue: UiHost {
     fn update_interface(&mut self);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32);
-    fn receive(&mut self) -> Option<EeTsPosted>;
+    fn receive(&mut self) -> Option<Posted>;
     /// Queue lock released. Dispatch through the same owner that supplied the message.
-    fn dispatch(&mut self, message: EeTsPosted);
+    fn dispatch(&mut self, message: Posted);
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued

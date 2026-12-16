@@ -414,7 +414,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_strings_clear();
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
         let refusal =
             ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
@@ -468,13 +468,13 @@ fn load_main_screen(
             if !crate::rts::graphics::is_paused() {
                 break;
             }
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
     } else {
         super::globals::graphics_post_pause();
         let mut started = crate::rts::graphics::is_paused();
         while !started {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             started = crate::rts::graphics::is_paused();
         }
         if crate::gamecpp::records::world(world()).mGameScreenActive {
@@ -519,7 +519,7 @@ fn load_or_save_game(m: P) {
             &[super::mrecord::EeGamecppMrValue::integer(get_i32(m, 3) as i64)],
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
-        ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response);
+        ee_net::net::ffi_server::sv_log_response(super::net::global().server, response);
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
         res(&format, IDS_SAVING_GAME_AS);
@@ -719,9 +719,9 @@ fn apply_start_seed(
 /// record (tools/harness/game_session.py SEED_SYMBOL).
 #[inline(never)]
 pub fn msg_start_loading(m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
+    if ee_base::plat_core::sim::SIM_SEED_SET.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
+        let seed = ee_base::plat_core::sim::SIM_SEED.get() as i32;
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
     md::lobby_read_lock();
@@ -869,9 +869,9 @@ pub fn msg_world_act(
             md::graphics_post_flag_5b(slow);
             md::physics_set_slow_playback(slow);
             if super::net::global().is_client() && slow {
-                ee_net::net::ffi_client::ee_net_cl_set_slow_playback(super::net::global().client);
+                ee_net::net::ffi_client::cl_set_slow_playback(super::net::global().client);
             } else if super::net::global().is_client() {
-                ee_net::net::ffi_client::ee_net_cl_set_normal_playback(super::net::global().client);
+                ee_net::net::ffi_client::cl_set_normal_playback(super::net::global().client);
             }
         }
         WorldCommand::OptionsLock { lock } => {
@@ -917,7 +917,7 @@ pub fn msg_world_act(
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time
-            let time = ee_base::time::ee_time_get() as i64;
+            let time = ee_base::time::current_time() as i64;
             // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
@@ -926,7 +926,7 @@ pub fn msg_world_act(
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
-            ee_net::net::ffi_server::ee_net_sv_clear_send_to_slot_array(super::net::global().server);
+            ee_net::net::ffi_server::sv_clear_send_to_slot_array(super::net::global().server);
         }
         WorldCommand::LoadResponses { count } => {
             with_host_tail(|t| t.mNumLoadResponses = count);
@@ -934,7 +934,7 @@ pub fn msg_world_act(
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
             let server = super::net::global().server;
-            ee_net::net::ffi_server::ee_net_sv_set_send_to_slot_for_player(server, player as u8, to as u8);
+            ee_net::net::ffi_server::sv_set_send_to_slot_for_player(server, player as u8, to as u8);
         }
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere
@@ -1155,16 +1155,7 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             );
         }
         UnitCommand::LockGate { locked } => {
-            // a gate built as one piece (scenario Create effect) has no second or fourth part
-            cf(u).mIsLocked = locked;
-            let part = ee_sim::units::uc_rest::game::second_part(owner, u as u64) as P;
-            if part != 0 {
-                cf(part).mIsLocked = locked;
-            }
-            let part = ee_sim::units::uc_rest::game::fourth_part(owner, u as u64) as P;
-            if part != 0 {
-                cf(part).mIsLocked = locked;
-            }
+            owner.update(|world| ee_sim::units::uc_rest::set_gate_lock(world, u as u64, locked));
         }
         UnitCommand::RallyTime { queue } => {
             if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {

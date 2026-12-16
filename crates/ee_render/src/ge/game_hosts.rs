@@ -48,7 +48,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
     use crate::dx7::surfobj::EeDx7ObjOp;
     match op {
         EeDx7ObjOp::ProbeWindow => crate::dx7::scrobj::ee_dx7sc_create_window(
-            ee_base::plat_core::sim::gPlatSimMode.get() != 0,
+            ee_base::plat_core::sim::SIM_MODE.get() != 0,
             0.0,
             0.0,
             16,
@@ -69,7 +69,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
     }
 }
 
-/// `DX7Screen::CreateAWindow` for the game window (uses `gPlatSimMode`, `ESDebugOut` error logging, and Rust
+/// `DX7Screen::CreateAWindow` for the game window (uses `SIM_MODE`, `ESDebugOut` error logging, and Rust
 /// `GEWindow` allocation).
 ///
 /// # Safety
@@ -85,7 +85,7 @@ pub unsafe fn create_game_window(
     out_window: *mut *mut c_void,
 ) -> i32 {
     crate::dx7::scrobj::ee_dx7sc_create_window(
-        ee_base::plat_core::sim::gPlatSimMode.get() != 0,
+        ee_base::plat_core::sim::SIM_MODE.get() != 0,
         x,
         y,
         width,

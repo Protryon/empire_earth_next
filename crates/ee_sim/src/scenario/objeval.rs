@@ -199,18 +199,6 @@ impl<H: Host> Host for ObjectTable<'_, H> {
     fn time_of_day(&mut self) -> f32 {
         self.host.time_of_day()
     }
-    fn continent_center(&mut self, continent: i32) -> (i32, i32) {
-        self.host.continent_center(continent)
-    }
-    fn town_center(&mut self, player: i32, town: i32) -> (i32, i32) {
-        self.host.town_center(player, town)
-    }
-    fn context_tile(&mut self) -> (i32, i32) {
-        self.host.context_tile()
-    }
-    fn previous_tile(&mut self) -> (i32, i32) {
-        self.host.previous_tile()
-    }
     fn rebuild_player_units(&mut self, players: &[i32], filter: &EeScenarioObjectFilter) {
         self.host.rebuild_player_units(players, filter);
     }

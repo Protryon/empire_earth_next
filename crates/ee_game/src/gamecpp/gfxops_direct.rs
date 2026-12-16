@@ -174,7 +174,7 @@ mod imp {
     }
 
     fn screen_index() -> u32 {
-        gobj::with_pref(|p| p.mScreenID as u32)
+        gobj::with_settings(|p| p.mScreenID as u32)
     }
 
     pub(crate) fn show_all_backgrounds(show: bool) {

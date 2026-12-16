@@ -16,8 +16,6 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::asyncop::{self, QueueCompletion, QueueNext, QueueOpKind};
 use crate::platlock::Held;
 use crate::rc::WonObj;
@@ -101,7 +99,7 @@ pub struct EeWonQueueSocket {
     socket: WonObj,
     host: &'static dyn QueueSocketHost,
     /// the socket's lock (`mDataCrit`'s mutex)
-    lock: *mut plat::PlatMutex,
+    lock: *mut crate::platlock::ReentrantMutex,
     state: UnsafeCell<State>,
 }
 
@@ -129,7 +127,11 @@ impl Drop for Ref<'_> {
 
 impl EeWonQueueSocket {
     /// `QueueSocket(type)`: nothing queued, no close queued.
-    pub fn new(socket: *mut c_void, host: &'static dyn QueueSocketHost, lock: *mut plat::PlatMutex) -> Self {
+    pub fn new(
+        socket: *mut c_void,
+        host: &'static dyn QueueSocketHost,
+        lock: *mut crate::platlock::ReentrantMutex,
+    ) -> Self {
         EeWonQueueSocket { socket: WonObj::of(socket), host, lock, state: UnsafeCell::new(State::default()) }
     }
 

@@ -4,7 +4,7 @@
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
-use ee_base::ts::{EeTsSection, PlatHost};
+use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
@@ -29,12 +29,12 @@ struct PickerFields {
 /// The renderer holds this recursive section across the frame. A separate guard
 /// bounds each mutable borrow of the picker within that interval.
 pub(crate) fn lock_default(enter: bool) {
-    static SECTION: OnceLock<EeTsSection> = OnceLock::new();
-    let section = SECTION.get_or_init(|| EeTsSection::new(&PlatHost));
+    static SECTION: ReentrantMutex = ReentrantMutex::new();
+    let section = &SECTION;
     if enter {
-        section.enter(&PlatHost)
+        section.enter()
     } else {
-        section.leave(&PlatHost)
+        section.leave()
     }
 }
 
@@ -88,7 +88,7 @@ pub fn reset() {
     k.models = WeakCollisionStore::default();
     k.viewport = super::rast::frame_viewport();
     k.orthographic = super::orthographic();
-    k.show_hidden = super::global_objects::with_pref(|p| p.mL5BC);
+    k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -306,7 +306,7 @@ fn find_unit(owner: &crate::sim_world::WorldCell, point: Ge2DPoint, prefer_resou
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
         free_camera: owner.shared().camera.free(),
-        window_width: super::global_objects::with_pref(|p| p.mGameWindowWidth),
+        window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
     };
     let (mut host, entries) = k.walk(owner);
     pick_walk::find_unit(&mut host, &models, entries, &view, point, prefer_resources != 0).unwrap_or_default()

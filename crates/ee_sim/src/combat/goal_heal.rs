@@ -40,17 +40,20 @@ pub struct EeCombatHealGoal {
 }
 
 pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
-        Some(GoalKind::Heal(x)) => x.target,
-        _ => 0,
-    })
+    heal_of_for(owner, goal).target
+}
+
+impl EeCombatHealGoal {
+    fn read(world: &crate::World, goal: u64) -> Self {
+        match world.goals().kind_state(goal) {
+            Some(GoalKind::Heal(x)) => *x,
+            _ => Self::default(),
+        }
+    }
 }
 
 pub fn heal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatHealGoal {
-    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
-        Some(GoalKind::Heal(x)) => *x,
-        _ => EeCombatHealGoal::default(),
-    })
+    owner.inspect(|w| EeCombatHealGoal::read(w, goal))
 }
 
 #[cfg(test)]
@@ -98,11 +101,11 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
     if x.target != 0 {
         h.dereference(x.target);
     }
-    crate::combat::goal_objects::set_goal_kind_for(
-        h.session(),
-        goal,
-        GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, ..heal_of_for(h.session(), goal) }),
-    );
+    h.session().update(|w| {
+        // Dereferencing the previous unit can run its destructor and change the goal.
+        let location = EeCombatHealGoal::read(w, goal).location;
+        w.goals_mut().set_kind_state(goal, GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, location }));
+    });
     if target != 0 {
         h.reference(target);
     }
@@ -165,18 +168,19 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
     );
     let (cinematic, tick_ms) = h.heal_environment();
     input.cinematic = i32::from(cinematic);
-    input.elapsed = heal_of_for(h.session(), goal).elapsed;
     input.tick_ms = tick_ms;
-    let out = crate::combat::shots::heal_work(&input);
-    if out.work != 0 {
-        crate::combat::goal_objects::set_goal_kind_for(
-            h.session(),
-            goal,
-            GoalKind::Heal(EeCombatHealGoal { elapsed: out.elapsed, ..heal_of_for(h.session(), goal) }),
-        );
-        if out.heal != 0 {
-            h.set_hit_points(target, out.hit_points);
+    let out = h.session().update(|w| {
+        let mut state = EeCombatHealGoal::read(w, goal);
+        input.elapsed = state.elapsed;
+        let out = crate::combat::shots::heal_work(&input);
+        if out.work != 0 {
+            state.elapsed = out.elapsed;
+            w.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
         }
+        out
+    });
+    if out.heal != 0 {
+        h.set_hit_points(target, out.hit_points);
     }
     let x = heal_of_for(h.session(), goal);
     h.capture(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed });
@@ -241,33 +245,6 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     }
     crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::Heal(x));
     result
-}
-
-// ---- the C ABI (the accessors' reads and writes; the bodies are goal_dispatch.rs's)
-
-/// The record of the goal into `out` (zeroes for none).
-pub fn ee_combat_heal_get(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, out: &mut EeCombatHealGoal) {
-    *out = heal_of_for(owner, goal);
-}
-
-/// The heal goal's location replaced by `location` (float bits; the location goal's `SetLocation`, which the carrier
-/// landing applies to any goal of the location class).
-pub fn ee_combat_heal_set_location(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, x: u32, y: u32, z: u32) {
-    put(owner, goal, EeCombatHealGoal { location: [x, y, z], ..heal_of_for(owner, goal) });
-}
-
-/// The heal goal's healee (`GetHealTarget()`).
-pub fn ee_combat_heal_target(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    heal_of_for(owner, goal).target
-}
-
-/// The heal goal's location as a point (`GetHealLocation()`).
-pub fn ee_combat_heal_location(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
-) -> ee_base::math::types::Ge3DPoint {
-    let l = heal_of_for(owner, goal).location;
-    ee_base::math::types::Ge3DPoint { x: f32::from_bits(l[0]), y: f32::from_bits(l[1]), z: f32::from_bits(l[2]) }
 }
 
 #[cfg(test)]

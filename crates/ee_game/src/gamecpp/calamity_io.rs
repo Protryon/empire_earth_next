@@ -65,7 +65,7 @@ impl CalamityFile for CalamityIoCtx<'_> {
 
     fn rectangle(&mut self) -> i32 {
         let r = &mut crate::gamecpp::records::cal_links(self.calamity).mRectangle;
-        let file = CppFile(self.file.0 as *mut c_void);
+        let file = unsafe { CppFile::from_raw(self.file.0 as *mut c_void) };
         if self.loading {
             rect_load(r, file)
         } else {
@@ -114,9 +114,9 @@ impl CalamityFile for CalamityIoCtx<'_> {
 /// A location's `Load` or `Save` (GE3DPoint: three floats).
 fn point_io(p: &mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> i32 {
     if loading {
-        point_3d_load(p, CppFile(file))
+        point_3d_load(p, unsafe { CppFile::from_raw(file) })
     } else {
-        point_3d_save(p, CppFile(file))
+        point_3d_save(p, unsafe { CppFile::from_raw(file) })
     }
 }
 

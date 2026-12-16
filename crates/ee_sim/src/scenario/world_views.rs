@@ -419,7 +419,6 @@ pub(super) fn read_from(
                 }),
             );
         }
-        ScenarioRead::TownCount(a) => return Some(slot(a).map_or(0, |p| p.towns_len() as i64)),
         ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
         ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),
         ScenarioRead::ObjectSelectedByCheck(a) => return Some(object(a).map_or(0, |o| o.mSelectedByCheck as i64)),

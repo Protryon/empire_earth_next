@@ -67,8 +67,8 @@ impl UiHost for EventHost {
 }
 
 /// `EEUserInterface::HandleMessage`: the thread message `posted` with its two parameters, on the UI object `ui`.
-pub(super) fn ee_screens_ui_message(ui: &EeScreensUserInterfaceFields, posted: ee_base::ts::EeTsPosted) {
-    handle_message(&mut MessageHost(ui), posted.message, posted.parameter1 as i64, posted.parameter2 as i64);
+pub(super) fn ee_screens_ui_message(ui: &EeScreensUserInterfaceFields, posted: ee_base::ts::Posted) {
+    handle_message(&mut MessageHost(ui), posted.message, posted.first as i64, posted.second as i64);
 }
 
 static SCREENS_UI_EVENT_STATE: EventState = EventState::new();

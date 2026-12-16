@@ -168,13 +168,13 @@ impl Objects {
             return m;
         }
         let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
-        let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
+        let d = (*c.counted.rust.get().cast::<EeDx7Surface>()).desc;
         LogicalMetrics {
             logical_width: c.logical_width,
             logical_height: c.logical_height,
             pixel_width: d.mWidth,
             pixel_height: d.mHeight,
-            logical_shift: c.logical_shift,
+            logical_shift: c.logical_shift.get(),
         }
     }
 
@@ -214,7 +214,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0);
         } else {
-            ee_base::ts::ee_ts_dispatch_window_events();
+            ee_base::ts::dispatch_window_events();
         }
     }
 }

@@ -5,11 +5,11 @@
 //!
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
-use ee_base::plat_core::sim::{gPlatSimPortOffset, gPlatSimSeed, gPlatSimSeedSet};
+use ee_base::plat_core::sim::{SIM_PORT_OFFSET, SIM_SEED, SIM_SEED_SET};
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
-use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
+use ee_base::plat_core::time::{milliseconds, time_factor};
 
 /// A fine operation on handle `h`.
 fn on(op: Op, h: u64) -> Call {
@@ -39,17 +39,17 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
     let result = match c.op {
         Op::SetSwitch => {
             if i[0] == 0 {
-                gPlatSimSeed.set(i[1] as u32);
-                gPlatSimSeedSet.set(1);
+                SIM_SEED.set(i[1] as u32);
+                SIM_SEED_SET.set(1);
             } else {
-                gPlatSimPortOffset.set(i[1] as i32);
+                SIM_PORT_OFFSET.set(i[1] as i32);
             }
             0
         }
         Op::Install => {
             if i[0] == 0 {
                 // the game's debug output (PlatDebugOutput: GX's log, EE-AI lines, ...) to stderr
-                ee_base::plat_core::sim::PlatDebugSetHandler(Some(debug_to_stderr));
+                ee_base::plat_core::sim::set_debug_handler(Some(debug_to_stderr));
                 // the fault report (sim_driver fault.rs, EE-SIM's own)
                 crate::sim_driver::fault::install("EE-AOC");
             } else {
@@ -59,10 +59,10 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             0
         }
         Op::Clock => {
-            let (num, den) = PlatSimGetTimeFactor();
+            let (num, den) = time_factor();
             c.i[0] = num as i64;
             c.i[1] = den as i64;
-            c.i[2] = PlatTimeMilliseconds() as i64;
+            c.i[2] = milliseconds() as i64;
             0
         }
         Op::MouseSet | Op::MouseFix => {
@@ -347,7 +347,7 @@ pub fn debug_line(text: &[u8]) -> Vec<u8> {
     line
 }
 
-/// PlatDebugSetHandler's handler: the line on the C library's stderr, flushed.
+/// set_debug_handler's handler: the line on the C library's stderr, flushed.
 fn debug_to_stderr(text: &std::ffi::CStr) {
     crate::sim_driver::stdio::write(2, &debug_line(text.to_bytes()), true);
 }

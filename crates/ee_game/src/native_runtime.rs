@@ -7,7 +7,7 @@ use std::ffi::{CStr, CString};
 /// Seed at the original UI operation. Settings may draw several times before
 /// the next seed, while a lobby start sends its first draw in the loading record.
 pub(crate) fn seed_ui_random_from_clock() {
-    let seed = ee_base::time::ee_time_get();
+    let seed = ee_base::time::current_time();
     // SAFETY: srand accepts every unsigned seed. The UI invokes this and the
     // matching draws in order on its own thread.
     unsafe { libc::srand(seed) }
@@ -85,16 +85,16 @@ mod tests {
             seed_ui_random_from_clock();
             std::array::from_fn::<_, 4, _>(|_| ui_random())
         };
-        ee_base::time::ee_time_pin(1234);
+        ee_base::time::pin_time(1234);
         let sequence = draws();
         assert_eq!(draws(), sequence);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         assert_eq!(sequence, [479142414, 465566339, 961126155, 1057886067]);
         #[cfg(windows)]
         assert_eq!(sequence, [4068, 213, 12761, 8758]);
-        ee_base::time::ee_time_pin(1);
+        ee_base::time::pin_time(1);
         assert_ne!(draws(), sequence);
-        ee_base::time::ee_time_pin(-1);
+        ee_base::time::pin_time(-1);
         println!("native draws checked");
     }
 }

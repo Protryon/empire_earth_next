@@ -531,7 +531,7 @@ impl CameraHost for CameraIoHost<'_> {
     fn flags(&mut self) -> u32 {
         switches(
             self.targets.free(),
-            super::records::settings().mB5C6, // gFarRearClipping
+            super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
             super::records::g_fields().mInCinematic,
             super::orthographic(),
             !super::records::g_rts().mMap.is_null(),

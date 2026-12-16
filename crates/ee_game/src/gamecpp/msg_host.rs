@@ -74,8 +74,8 @@ impl MsgHost for Network<'_> {
         use ee_net::net::{ffi_client as cl, ffi_server as sv};
         let comms = super::net::global();
         let playing = 3;
-        (comms.is_client() && cl::ee_net_cl_record_playback_mode(comms.client) == playing)
-            || (comms.server != 0 && sv::ee_net_sv_record_playback_mode(comms.server) == playing)
+        (comms.is_client() && cl::cl_record_playback_mode(comms.client) == playing)
+            || (comms.server != 0 && sv::sv_record_playback_mode(comms.server) == playing)
     }
     fn collision_mode(&mut self) -> i32 {
         super::globals::get!(gCollisionSphereMode)

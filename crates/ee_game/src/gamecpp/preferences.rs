@@ -193,7 +193,7 @@ fn default_settings(epochs: i32) -> Defaults {
 
 /// `EEReadSettings`: one part's rows (the settings, or the last game options) read from config.yaml.
 fn read_settings(epochs: i32, game_options: bool) {
-    let s = gobj::settings() as P;
+    let s = gobj::settings_addr();
     let d = default_settings(epochs);
     let mut records = gobj::config_records();
     settings::read(&mut PlatConfig, &mut Members { s, d: Some(&d) }, &mut records, &d.records(), game_options);
@@ -202,14 +202,14 @@ fn read_settings(epochs: i32, game_options: bool) {
 
 /// `EEWriteSettings`: one part's rows written -> the first failure, else 0.
 fn write_settings(game_options: bool) -> i32 {
-    let s = gobj::settings() as P;
+    let s = gobj::settings_addr();
     settings::write(&mut PlatConfig, &mut Members { s, d: None }, &gobj::config_records(), game_options)
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
 pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
-    let os = i64::from(ee_base::util::system::ee_util_os_language());
+    let os = i64::from(ee_base::util::system::os_language());
     let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
     let resources = if strings != 0 { strings } else { os & 0xffff };
     !(resources == KOREAN || os == KOREAN)
@@ -234,7 +234,7 @@ pub fn ee_gamecpp_prefs_texture_resolution(resolution: i32) {
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
 pub fn apply_port_g_prefs() {
-    let s = gobj::with_pref(|live| *live);
+    let s = gobj::settings_snapshot();
     crate::gamecpp::globals::set!(gCameraMaxZoom, s.mMaximumZoomOut as f32 / 100.0f32);
     sys::render_percent(s.mRenderResolution as _);
     sys::frame_limit(s.mFrameRateLimit);
@@ -270,17 +270,18 @@ pub fn load_g_prefs(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     effects: &ee_sim::world::graphic_effects::GraphicEffects,
 ) -> i32 {
-    let s = gobj::settings() as P;
+    let s = gobj::settings_addr();
     let defaults = default_settings_object();
     let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
     read_settings(epochs, false);
     let korean = !ee_gamecpp_prefs_is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
-    let changed = gobj::with_pref(|loaded| {
+    let (loaded, rewrite) = gobj::with_settings_mut(|loaded| {
         let rewrite = settings::after_load(loaded, &d, korean);
-        publish_settings(loaded, Some(effects));
-        rewrite.then_some(loaded.mTextureResolution)
+        (*loaded, rewrite)
     });
+    publish_settings(&loaded, Some(effects));
+    let changed = rewrite.then_some(loaded.mTextureResolution);
     if let Some(resolution) = changed {
         ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
     }
@@ -296,11 +297,11 @@ pub fn load_g_prefs(
     // the game's own location is where it runs from (the data root), never a stored path: a play folder can move
     for (directory, to) in [(false, gobj::SET_INSTALLED_VOLUME), (true, gobj::SET_INSTALLED_DIRECTORY)] {
         let m = s + to;
-        narrow::assign(m, &narrow::bytes(ee_base::ustring::ee_ustring_startup_path(directory) as P));
+        narrow::assign(m, ee_base::ustring::startup_path(directory).bytes());
         narrow::upper(m);
     }
     apply_port_g_prefs();
-    ee_gamecpp_prefs_texture_resolution(gobj::with_pref(|live| live.mTextureResolution));
+    ee_gamecpp_prefs_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
     read_settings(epochs, true);
     0
 }
@@ -319,7 +320,7 @@ pub fn save_g_prefs() -> i32 {
 /// Keep a new random-map game's options (load type 0) as the last ones, then save.
 pub fn set_last_lobby_options() {
     if gobj::with_lobby_options(|options| options.fields_mut().mLoadType) == 0 {
-        let last = gobj::settings() as P + gobj::SET_OPTIONS;
+        let last = gobj::settings_addr() + gobj::SET_OPTIONS;
         super::options::ee_gamecpp_options_assign(
             super::records::user_interface().owner,
             last as *mut c_void,

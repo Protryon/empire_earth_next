@@ -6,13 +6,13 @@
 
 use std::fmt::Write;
 
-use crate::sound::mixers::{self, EngineHost, Host, Mixer, Registry};
+use crate::sound::mixers::{self, EngineHost, Host, MixerId, ModuleStep, Registry};
 
 #[derive(Default)]
 struct Fake {
     out: String,
     reg: Registry,
-    active: Option<Mixer>,
+    active: Option<MixerId>,
     modules: usize,
     next: usize,
     current: usize,
@@ -23,70 +23,70 @@ struct Fake {
 }
 
 /// A mixer handle is its module's index plus one (mixers of one module never coexist here).
-fn label(m: Mixer) -> usize {
-    m.0 - 1
+fn label(m: MixerId) -> usize {
+    m.raw() - 1
 }
 
 impl Host for Fake {
-    fn active(&self) -> Option<Mixer> {
+    fn active(&self) -> Option<MixerId> {
         self.active
     }
-    fn set_active(&mut self, m: Option<Mixer>) {
+    fn set_active(&mut self, m: Option<MixerId>) {
         self.active = m;
     }
-    fn stop_music(&mut self, m: Mixer) -> i32 {
+    fn stop_music(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "conductor_state {k} 0 -> {}", self.cs[k]).unwrap();
-        self.cs[k]
+        self.cs[k] == mixers::OK
     }
-    fn activate(&mut self, m: Mixer) -> i32 {
+    fn activate(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "activate {k} -> {}", self.act[k]).unwrap();
-        self.act[k]
+        self.act[k] == mixers::OK
     }
-    fn deactivate(&mut self, m: Mixer) -> i32 {
+    fn deactivate(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "deactivate {k} -> {}", self.deact[k]).unwrap();
-        self.deact[k]
+        self.deact[k] == mixers::OK
     }
 }
 
 impl Fake {
-    fn module(&mut self, first: bool) -> i32 {
+    fn module(&mut self, first: bool) -> ModuleStep {
         if first {
             self.next = 0;
         }
         if self.next >= self.modules {
             self.out.push_str("module -> none\n");
-            return mixers::NO_MORE_FILES;
+            return ModuleStep::End;
         }
         self.current = self.next;
         self.next += 1;
         writeln!(self.out, "module -> {}", self.current).unwrap();
-        mixers::OK
+        ModuleStep::Found
     }
 }
 
 impl EngineHost for Fake {
-    fn first_module(&mut self) -> i32 {
+    fn first_module(&mut self) -> ModuleStep {
         self.module(true)
     }
-    fn next_module(&mut self) -> i32 {
+    fn next_module(&mut self) -> ModuleStep {
         self.module(false)
     }
-    fn create_mixer(&mut self) -> Mixer {
+    fn create_mixer(&mut self) -> MixerId {
         // the constructor: registered, then the plug-in initialised
-        let m = Mixer(self.current + 1);
+        let m = MixerId::from_raw(self.current + 1).unwrap();
         self.reg.register(m);
         writeln!(self.out, "initialize {}", self.current).unwrap();
         m
     }
-    fn is_valid(&mut self, m: Mixer) -> bool {
+    fn is_valid(&mut self, m: MixerId) -> bool {
         let k = label(m);
         writeln!(self.out, "is_valid {k} -> {}", self.valid[k] as i32).unwrap();
         self.valid[k]
     }
-    fn delete_mixer(&mut self, m: Mixer) {
+    fn delete_mixer(&mut self, m: MixerId) {
         // the destructor: the decisions, out of the registry, the module unloaded
         mixers::on_destroy(self, m);
         self.reg.unregister(m);
@@ -95,8 +95,8 @@ impl EngineHost for Fake {
     fn count(&mut self) -> u32 {
         self.reg.count()
     }
-    fn first(&mut self) -> Option<Mixer> {
-        self.reg.get(0).ok()
+    fn first(&mut self) -> Option<MixerId> {
+        self.reg.get(0)
     }
 }
 
@@ -135,7 +135,7 @@ fn mixers_equal_the_cpp() {
                 }
                 f.out.push_str("register_shutdown\n");
                 let r = mixers::initialize_mixers(&mut f);
-                writeln!(f.out, "< init {r}").unwrap();
+                writeln!(f.out, "< init {}", mixers::result_code(r)).unwrap();
                 dump(&mut f);
             }
             "results" => {
@@ -148,16 +148,16 @@ fn mixers_equal_the_cpp() {
                 }
             }
             "use" => {
-                let m = if t[1] == "-" || t[1] == "-1" { None } else { f.reg.get(t[1].parse().unwrap()).ok() };
+                let m = if t[1] == "-" || t[1] == "-1" { None } else { f.reg.get(t[1].parse().unwrap()) };
                 let r = mixers::use_mixer(&mut f, m);
-                writeln!(f.out, "< {r}").unwrap();
+                writeln!(f.out, "< {}", mixers::result_code(r)).unwrap();
                 dump(&mut f);
             }
             "get" => {
                 let r = f.reg.get(t[1].parse().unwrap());
                 match r {
-                    Ok(m) => writeln!(f.out, "< 0 {}", label(m)).unwrap(),
-                    Err(e) => writeln!(f.out, "< {e} -1").unwrap(),
+                    Some(m) => writeln!(f.out, "< {} {}", mixers::OK, label(m)).unwrap(),
+                    None => writeln!(f.out, "< {} -1", mixers::BEYOND_END).unwrap(),
                 }
                 dump(&mut f);
             }

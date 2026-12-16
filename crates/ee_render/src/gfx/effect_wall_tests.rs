@@ -130,9 +130,9 @@ fn a_wall_is_placed_on_its_unit_and_finds_its_segments_when_made() {
     assert_eq!(h.calls[..5], ["position", "posts", "location", "position", "move"]);
     assert_eq!(h.calls[5..], ["piece 9 10", "piece 9 9", "piece 10 9", "piece 11 9"]);
     let w = r.wall;
-    assert_eq!((w.placed, w.gate, w.segments, w.timer), (true, false, 0b10, 0));
-    assert_eq!(w.points[0], Ge3DPoint { x: 10.5, y: 10.5, z: 1.5 });
-    assert_eq!(w.points[1], Ge3DPoint { x: 9.5, y: 10.5, z: 2.5 });
+    assert_eq!((w.state.placed, w.state.gate, w.state.segments, w.state.timer), (true, false, 0b10, 0));
+    assert_eq!(w.state.points[0], Ge3DPoint { x: 10.5, y: 10.5, z: 1.5 });
+    assert_eq!(w.state.points[1], Ge3DPoint { x: 9.5, y: 10.5, z: 2.5 });
     // the location's orientation at the unit's place
     assert_eq!(r.transformation.m[0][0], 2.0);
     assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (10.5, 10.5, 1.0));
@@ -145,9 +145,9 @@ fn a_gates_posts_are_its_end_parts() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     let w = r.wall;
-    assert!(w.gate);
-    assert_eq!((w.points[0].z, w.points[9]), (1.5, Ge3DPoint { x: 20.5, y: 10.5, z: 2.5 }));
-    assert_eq!(w.segments, 0b10_0010);
+    assert!(w.state.gate);
+    assert_eq!((w.state.points[0].z, w.state.points[9]), (1.5, Ge3DPoint { x: 20.5, y: 10.5, z: 2.5 }));
+    assert_eq!(w.state.segments, 0b10_0010);
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("piece")).count(), 8);
 }
 
@@ -202,7 +202,7 @@ fn the_wall_draws_a_strip_to_each_segment_and_across_a_gate() {
     assert!(calls[1].starts_with("strip 10.5 10.5 1.5 to 20.5 10.5 2.5"));
     assert!(calls[1].ends_with("0.2 1 0.125"));
     assert!(calls[2].starts_with("strip 20.5 10.5 2.5 to 19.5 10.5 2.5"));
-    r.wall.gate = false;
+    r.wall.state.gate = false;
     assert_eq!(run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h).1.len(), 1);
     for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
         assert_eq!(run(op, &mut r, &facts(), &mut h), (0, vec![]));
@@ -217,9 +217,9 @@ fn an_unplaced_wall_is_placed_at_its_step_and_searches_every_500_ms() {
     assert_eq!(h.calls, ["media"]);
     h.calls.clear();
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 0);
-    assert!(r.wall.placed);
+    assert!(r.wall.state.placed);
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("piece")).count(), 4);
-    assert_eq!(r.wall.timer, 500);
+    assert_eq!(r.wall.state.timer, 500);
     h.calls.clear();
     for _ in 0..4 {
         run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
@@ -290,7 +290,10 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     // the base's result is ignored
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut Words(m.0.clone(), 0), 0, 268, &mut h), 0);
     assert_eq!(h.calls, ["media"]);
-    assert_eq!((back.wall.points, back.wall.segments, back.wall.placed), (r.wall.points, r.wall.segments, true));
+    assert_eq!(
+        (back.wall.state.points, back.wall.state.segments, back.wall.state.placed),
+        (r.wall.state.points, r.wall.state.segments, true)
+    );
     // before 0.250: the old reads, unplaced
     let mut old = vec![0u32; 7];
     old.extend([1, 1]);
@@ -298,5 +301,8 @@ fn the_wall_saves_after_the_base_and_loads_by_version() {
     old.extend([0b11, 250]);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ENERGY_WALL);
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut back, &mut Words(old, 0), 0, 249, &mut h), 0);
-    assert_eq!((back.wall.gate, back.wall.placed, back.wall.segments, back.wall.timer), (true, false, 0b11, 250));
+    assert_eq!(
+        (back.wall.state.gate, back.wall.state.placed, back.wall.state.segments, back.wall.state.timer),
+        (true, false, 0b11, 250)
+    );
 }

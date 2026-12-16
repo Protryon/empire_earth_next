@@ -3,14 +3,24 @@
 
 use std::ffi::{CStr, CString};
 
+/// Records a path conversion's failure as the last error (`ERROR_PATH_NOT_FOUND`, `ERROR_FILENAME_EXCED_RANGE`).
 #[cfg(not(test))]
-use crate::plat_core::path::{from_native_path, resolve_path};
+fn record(error: &std::io::Error) {
+    use crate::plat_sys::last_error;
+    last_error::set(match error.raw_os_error() {
+        Some(errno) => last_error::from_errno(errno),
+        None if error.kind() == std::io::ErrorKind::InvalidInput => last_error::ERROR_FILENAME_EXCED_RANGE,
+        None => last_error::ERROR_PATH_NOT_FOUND,
+    });
+}
 
 /// Resolves a game-path byte slice to a native `CString`.
 pub fn to_native_bytes(path: &[u8]) -> Option<CString> {
     #[cfg(not(test))]
     {
-        CString::new(resolve_path(path)?).ok()
+        use std::os::unix::ffi::OsStringExt;
+        let native = crate::plat_core::path::native_path(path).map_err(|e| record(&e)).ok()?;
+        CString::new(native.into_os_string().into_vec()).ok()
     }
     #[cfg(test)]
     {
@@ -23,7 +33,9 @@ pub fn to_native_bytes(path: &[u8]) -> Option<CString> {
 pub fn to_game_form(native: &CStr) -> Option<Vec<u8>> {
     #[cfg(not(test))]
     {
-        from_native_path(native.to_bytes())
+        use std::os::unix::ffi::OsStrExt;
+        let native = std::path::Path::new(std::ffi::OsStr::from_bytes(native.to_bytes()));
+        crate::plat_core::path::game_path(native).map_err(|e| record(&e)).ok()
     }
     #[cfg(test)]
     {

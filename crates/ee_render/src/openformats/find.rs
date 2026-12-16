@@ -6,10 +6,11 @@
 
 use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::gltf_to_model;
-use ee_base::fs::path_obj::{path_find_file_handle, FoundFile};
+use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use std::sync::Mutex;
 
 /// Why a model or a texture was not found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,12 +47,17 @@ pub trait OpenFormatHost {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-/// The game's search path (`FSPath`), by its handle.
-pub struct FsPathHost(pub usize);
+/// The game's search path (`FSPath`); no path finds nothing. The path is locked only while a file is looked up.
+pub struct FsPathHost<'a>(pub Option<&'a Mutex<FsPath>>);
 
-impl OpenFormatHost for FsPathHost {
+impl OpenFormatHost for FsPathHost<'_> {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
-        read_whole(&mut path_find_file_handle(self.0, std::str::from_utf8(name).ok()?)?)
+        // a name with a NUL is never found (the C string stopped there before)
+        if name.contains(&0) {
+            return None;
+        }
+        let mut file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()?;
+        read_whole(&mut file)
     }
 }
 
@@ -128,7 +134,11 @@ fn verified<T>(result: Result<T, FindError>) -> Result<T, FindError> {
 
 /// A model on the game's search path (`FSPath` handle), its meshes preloaded straight into the renderer's `MeshTable`
 /// when the wgpu models pass is active (R4.1).
-pub fn find_model_in_path(path: usize, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
+pub fn find_model_in_path(
+    path: Option<&Mutex<FsPath>>,
+    name: &[u8],
+    shared: &[(u32, i32)],
+) -> Result<CemModel, FindError> {
     let model = verified(find_model(&FsPathHost(path), name, shared))?;
     #[cfg(not(test))]
     crate::gx::ffi::with_active_renderer(|r| {
@@ -271,8 +281,8 @@ pub fn cem_to_collision_model(
     Some(CollisionModel { has_parent, center, lod_count, materials, lod_indices, vertex_arrays, frames, sub_models })
 }
 
-/// A texture on the game's search path (`FSPath` handle).
-pub fn find_texture_in_path(path: usize, name: &[u8]) -> Result<PngTexture, FindError> {
+/// A texture on the game's search path (`FSPath`); no path finds nothing.
+pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {
     verified(find_texture(&FsPathHost(path), name))
 }
 

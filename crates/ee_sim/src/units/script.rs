@@ -346,6 +346,19 @@ pub fn prepare_script(name: &[u8], source: &mut (impl ScriptSource + ?Sized)) ->
     script
 }
 
+impl Script {
+    /// Install a prepared script in this session. A repeated name keeps
+    /// the existing commands and their addresses, as during class loading.
+    pub fn install(
+        self: Box<Self>,
+        world: &mut crate::World,
+        name: &[u8],
+    ) -> crate::world::unit_class_fields::AiScriptHandle {
+        let script = world.scripts.get_or_publish(name, Some(self)).expect("provided script");
+        crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize)
+    }
+}
+
 impl Scripts {
     /// A cache miss lets the caller release the world for file access. A
     /// recursive load can register the name first, so keep its action index.

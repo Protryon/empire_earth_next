@@ -117,6 +117,14 @@ def tick_lines(p):
     return out
 
 
+def tick_gap(path, lines):
+    """Each file starts numbering at one, even when loading a saved game."""
+    for expected, (actual, _) in enumerate(lines, 1):
+        if actual != expected:
+            return f"INCOMPLETE checksum trace {path}: expected CT {expected}, found CT {actual}"
+    return None
+
+
 def first_tick_difference(la, lb):
     """Two checksum traces -> None when equal, else (index, the fields that differ, why). A run that stops earlier
     (a shorter trace whose lines all agree) differs at the first tick it lacks."""
@@ -145,6 +153,11 @@ def compare_ticks(base_dir, name_dir, seed_list, out=sys.stdout):
         la, lb = tick_lines(pa), tick_lines(pb)
         if not la:
             print(f"seed {seed}: EMPTY baseline", file=out)
+            bad += 1
+            continue
+        gap = tick_gap(pa, la) or tick_gap(pb, lb)
+        if gap:
+            print(f"seed {seed}: {gap}", file=out)
             bad += 1
             continue
         diff = first_tick_difference(la, lb)
@@ -204,7 +217,8 @@ def load_difference(cont, load):
 
 def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
     """Every save of a saveload run against its continued game -> the failure count. results (a dict) gets each save's
-    outcome by (seed, t): "END" when it continues identically, else the ticks it ran equal ("-" when missing)."""
+    outcome by (seed, t): "END" when it continues identically, else the ticks it ran equal,
+    "-" when missing or "INVALID" for gaps."""
     bad = 0
     results = {} if results is None else results
     for seed in seed_list:
@@ -219,6 +233,12 @@ def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
                 results[(seed, t)] = "-"
                 continue
             load = tick_lines(pl)
+            gap = tick_gap(pc, cont) or tick_gap(pl, load)
+            if gap:
+                print(f"{what}: {gap}", file=out)
+                bad += 1
+                results[(seed, t)] = "INVALID"
+                continue
             status, detail = load_difference(cont, load)
             results[(seed, t)] = ("END" if status == "ok" else str(detail[1]) if status in ("differs", "ends")
                                   else "0")
@@ -292,14 +312,26 @@ def selftest():
         sl = pathlib.Path(tmp, "sl")
         sl.mkdir()
         (sl / "ct-1.txt").write_text("".join(rows))
-        (sl / "ct-1-load-1.txt").write_text("".join(rows[2:]).replace("CT 3 ", "CT 1 ", 1))
-        (sl / "ct-1-load-2.txt").write_text("".join(rows[1:]).replace("inputs=3", "inputs=4", 1))
+
+        def loaded_rows(start):
+            return "".join(row.replace(f"CT {i + start} ", f"CT {i} ", 1)
+                           for i, row in enumerate(rows[start:], 1))
+
+        (sl / "ct-1-load-1.txt").write_text(loaded_rows(2))
+        (sl / "ct-1-load-2.txt").write_text(loaded_rows(1).replace("inputs=3", "inputs=4", 1))
         out = io.StringIO()
         bad = compare_loads(sl, [1], [1, 2, 3], out)
         text = out.getvalue()
         checks.append(("saveload", bad == 2 and "seed 1 save 1 s: identical (loaded at game ms 1050, 3 ticks" in text
                        and "seed 1 save 2 s: FIRST DIVERGENT TICK game ms 700 (0 ticks after" in text
                        and "inputs" in text and "seed 1 save 3 s: MISSING" in text))
+        (sl / "ct-1.txt").write_text("".join(rows[:3] + rows[4:]))
+        out = io.StringIO()
+        results = {}
+        bad = compare_loads(sl, [1], [1], out, results)
+        checks.append(("trace gap", bad == 1 and results[(1, 1)] == "INVALID"
+                       and "expected CT 4, found CT 5" in out.getvalue()
+                       and "DIVERGENT" not in out.getvalue()))
         # the gate's expectation file: worse fails, equal and better pass
         exp = pathlib.Path(tmp, "expect.txt")
         exp.write_text("# a comment\nx 1 1 END\nx 1 2 10\nx 1 3 5\n")
@@ -373,6 +405,9 @@ def saveload(a):
             print(f"  {n:<22} {len(seed_list) * len(at) - results[n]}/{len(seed_list) * len(at)}")
     if not a.compare_only:
         print(f"saveload: {time.monotonic() - started:.0f} s wall")
+    if any("INVALID" in row.values() for row in outcomes.values()):
+        print("saveload: FAIL (incomplete checksum trace)")
+        return 1
     if a.write_expect:
         pathlib.Path(a.write_expect).write_text("".join(
             f"{n} {seed} {t} {outcomes[n][(seed, t)]}\n" for n in names for seed in seed_list for t in at), newline="\n")

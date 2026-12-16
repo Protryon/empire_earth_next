@@ -236,8 +236,8 @@ mod live {
         TerrainSampler {
             lod_bias: 0.0,
             ..TerrainSampler::for_settings(
-                global_objects::with_pref(|p| p.mTrilinearFilter),
-                global_objects::with_pref(|p| p.mTextureFiltering) as u32,
+                global_objects::with_settings(|p| p.mTrilinearFilter),
+                global_objects::with_settings(|p| p.mTextureFiltering) as u32,
             )
         }
     }
@@ -378,9 +378,9 @@ mod live {
                 use_pack: load.use_pack,
             };
             let pack = texture_files::with_pack(|p| p.clone());
-            let path = crate::gamecpp::globals::get!(gDataPath) as usize;
+            let path = crate::gamecpp::startup::data_path();
             let files = texture_files::texture_files(name, &request, &pack, |file| {
-                let found = ee_render::openformats::find::find_texture_in_path(path, file.as_bytes()).ok();
+                let found = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok();
                 found.map(|png| png.frames.len() as u32)
             })?;
             let (_, first) = files.frames[0];
@@ -398,11 +398,11 @@ mod live {
     }
 
     pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
-        let path = crate::gamecpp::globals::get!(gDataPath) as usize;
+        let path = crate::gamecpp::startup::data_path();
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
         let found = [name, stem]
             .into_iter()
-            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).ok())
+            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
             .or_else(|| ro_views::sky_texture_png(name));
         if found.is_none() {
             ee_render::gx::ffi::log_line(&format!("renderer: model texture {name} not found (drawn untextured)"));

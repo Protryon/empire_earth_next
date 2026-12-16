@@ -12,7 +12,7 @@ use crate::gx::consts::{GXERR_INVALIDPARAMS, GXERR_NOTFOUND};
 use crate::gx::ffi::{self as gxffi, DeviceId, DirectDrawId, VertexBufferId};
 use crate::gx::surface::SurfaceId;
 
-use ee_base::plat_core::time::PlatSleep;
+use ee_base::plat_core::time::sleep;
 
 // ---- the DX7 layer's `H` for a GX object: its typed id as a number (`dx7::api::H` is still the plug-in's
 // untyped slot; these are its only conversions)
@@ -70,7 +70,7 @@ pub fn with_surface_bytes<R>(s: H, read: impl FnOnce(&[u8]) -> Option<R>) -> Opt
 
 /// `PlatSleep(0)`.
 pub fn yield_now() {
-    PlatSleep(0);
+    sleep(0);
 }
 
 impl Device for RawDevice {
@@ -91,10 +91,10 @@ pub struct RawHost;
 
 impl Host for RawHost {
     fn sleep(&mut self, milliseconds: u32) {
-        PlatSleep(milliseconds)
+        sleep(milliseconds)
     }
     fn record_native_error(&mut self, error: i32) {
-        ee_base::error::ee_error_record_native(error as i32 as u32);
+        ee_base::error::record_native_error(error as i32 as u32);
     }
 }
 

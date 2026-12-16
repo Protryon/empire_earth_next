@@ -249,10 +249,10 @@ mod game_host {
             unsafe { EeDx7Surface::allocated_size(cppobj::counted(s)) }
         }
         fn surface_logical_shift(&self, s: usize) -> u32 {
-            shell(s).logical_shift
+            shell(s).logical_shift.get()
         }
         fn set_surface_logical_shift(&self, s: usize, shift: u32) {
-            shell(s).logical_shift = shift;
+            shell(s).logical_shift.set(shift);
         }
         fn surface_lock(&self, s: usize) -> i32 {
             surface(s).lock(&mut RawGx, &mut RawHost)

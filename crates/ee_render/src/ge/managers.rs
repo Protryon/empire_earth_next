@@ -82,7 +82,7 @@ pub unsafe fn write_dump(file: usize, text: &[u8]) {
     extern "C" {
         fn fputs(s: *const c_char, stream: *mut std::ffi::c_void) -> std::ffi::c_int;
     }
-    let stream = ee_base::fs::CppFile(file as *mut std::ffi::c_void).as_file().as_spec().stream;
+    let stream = unsafe { ee_base::fs::CppFile::from_raw(file as *mut std::ffi::c_void) }.as_file().as_spec().stream;
     if !stream.is_null() {
         let text = c_string(text);
         fputs(text.as_ptr().cast(), stream);

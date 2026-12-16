@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Score, Timing};
-use crate::sound::mixerobj;
+use crate::sound::mixerobj::MixerId;
 use crate::sound::objects;
 use crate::sound::sys;
 
@@ -16,7 +16,7 @@ const MAX_PATH: usize = 260;
 struct Inner {
     table: Conductor,
     fields: ConductorFields,
-    mixer: usize,
+    mixer: Option<MixerId>,
     loader: usize,
 }
 
@@ -43,17 +43,13 @@ fn get_conductor(c: usize) -> Option<Arc<EeSoundConductor>> {
 struct Dm<'a> {
     id: usize,
     c: &'a EeSoundConductor,
-    mixer: usize,
+    mixer: Option<MixerId>,
     loader: usize,
 }
 
 impl Host for Dm<'_> {
     fn output_rate(&mut self) -> u32 {
-        if self.mixer == 0 {
-            0
-        } else {
-            mixerobj::ee_sound_mixer_output_rate(self.mixer)
-        }
+        self.mixer.and_then(MixerId::output_rate).unwrap_or(0)
     }
     fn start(&mut self, rate: u32) -> bool {
         let mut loader = 0usize;
@@ -80,12 +76,16 @@ impl Host for Dm<'_> {
         self.loader = 0;
     }
     fn set_music_source(&mut self, on: bool) {
-        if on {
-            mixerobj::ee_sound_mixer_set_music_source(self.mixer, Some(render), self.id)
-        } else if self.mixer != 0 {
+        let Some(mixer) = self.mixer else {
+            return;
+        };
+        // A deleted mixer has no device thread left to feed: nothing to do.
+        let _ = if on {
+            mixer.set_music_source(Some(render), self.id)
+        } else {
             // the device thread no longer renders after this returns
-            mixerobj::ee_sound_mixer_set_music_source(self.mixer, None, 0)
-        }
+            mixer.set_music_source(None, 0)
+        };
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
         let name = String::from_utf8_lossy(name);
@@ -152,12 +152,12 @@ impl EeSoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> usize {
-    let lock = sys::ee_ts_section_new();
+    let lock = sys::ts_section_new();
     let c = Arc::new(EeSoundConductor {
         lock,
         performance: AtomicUsize::new(0),
         folder: Mutex::new(vec![0]),
-        inner: Mutex::new(Inner { table: Conductor::new(), fields: ConductorFields::new(), mixer: 0, loader: 0 }),
+        inner: Mutex::new(Inner { table: Conductor::new(), fields: ConductorFields::new(), mixer: None, loader: 0 }),
     });
     let mut tbl = conductors();
     if let Some(i) = tbl.iter().position(Option::is_none) {
@@ -169,9 +169,9 @@ pub(crate) fn create() -> usize {
     }
 }
 
-pub(crate) fn set_mixer(c: usize, m: usize) {
+pub(crate) fn set_mixer(c: usize, m: MixerId) {
     if let Some(cond) = get_conductor(c) {
-        cond.inner.lock().unwrap_or_else(|e| e.into_inner()).mixer = m;
+        cond.inner.lock().unwrap_or_else(|e| e.into_inner()).mixer = Some(m);
     }
 }
 
@@ -183,7 +183,7 @@ pub(crate) fn destroy(c: usize) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ee_ts_section_free(cond.lock);
+    sys::ts_section_free(cond.lock);
     if let Some(slot) = conductors().get_mut(c.wrapping_sub(1)) {
         *slot = None;
     }

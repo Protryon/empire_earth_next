@@ -489,24 +489,46 @@ impl PlayerTick {
     pub fn update_units(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        view: crate::world::WorldView<'_>,
+        roster: Option<crate::world::WorldView<'_>>,
         detection_unit: u32,
-        step: &mut dyn FnMut(u32, usize),
-    ) {
+    ) -> Result<(), crate::app::capture::Divergence> {
         use super::player::PlayerQuery;
-        let mut players = (0..view.num_players() as usize).filter_map(|i| view.player(i).map(|p| p.handle()));
-        let begin = BeginTick { detection_unit, game_time: self.game_time, first: players.next() };
-        let first = owner.update(|world| begin.prepare(world));
-        let later = players.map(|player| {
-            let view = owner.inspect(|world| ViewedUnits::Begin(self.game_time).read(world, player));
-            (player, view)
+        use crate::ids::PlayerId;
+        let mut slots = 0..roster.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+        let resolve = |world: &crate::World, i: usize| match roster {
+            Some(view) => view.player(i).map(|p| p.handle()),
+            None => world.player(PlayerId::from_index(i)?).map(|p| p.as_handle()),
+        };
+        let (first, shared) = owner.update(|world| {
+            let first = slots.find_map(|i| resolve(world, i));
+            let begin = BeginTick { detection_unit, game_time: self.game_time, first };
+            (begin.prepare(world), world.shared.clone())
+        });
+        let later = std::iter::from_fn(|| {
+            if slots.is_empty() {
+                return None;
+            }
+            owner.inspect(|world| {
+                let player = slots.find_map(|i| resolve(world, i))?;
+                Some((player, ViewedUnits::Begin(self.game_time).read(world, player)))
+            })
         });
         super::tick::run_ordered_units(
             owner,
             first.into_iter().chain(later),
             |(player, initial_view)| update_player(&mut LivePlayer { owner, player, tick: self, initial_view }),
-            step,
+            |id, address, run_ai| {
+                let unit = address as u64;
+                shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
+                if run_ai {
+                    super::ai::game::ee_units_cu_ai_step(owner, unit);
+                }
+                super::uck_kinds::game::update_after_ai(owner, unit);
+                super::notes::ee_units_note_update_commit(id, &shared.recording);
+            },
         );
+        shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
+        super::notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
     }
 }
 

@@ -329,6 +329,11 @@ pub fn off_map_load(r: &mut EeUnitsOffMapInfo, f: &mut dyn SaveIo) -> i32 {
 /// `EEWUnitsOffMapInfo::Save`: the unit's id (-1 none), the tile, the time, the reason; the first error.
 pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn SaveIo) -> i32 {
     let id = if r.mUnit.is_null() { u32::MAX } else { h.unit_id(r.mUnit.raw() as u64) };
+    off_map_save_id(r, id, f)
+}
+
+/// Write a previously resolved ID without looking up a unit during file I/O.
+pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo) -> i32 {
     let mut result = f.write_ulong(id);
     if result != 0 {
         return result;
@@ -359,16 +364,6 @@ impl ListReferences for OwnedGame<'_> {
             RefChange::Retain(ListReference::Patrol(group)) => super::patrol_group::reference(self.0, group),
             RefChange::Release(ListReference::Patrol(group)) => super::patrol_group::game_dereference(self.0, group),
         }
-    }
-}
-
-#[cfg(not(test))]
-impl UnitLookup for OwnedGame<'_> {
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        self.0.inspect(|w| super::rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID))
-    }
-    fn unit_by_id(&mut self, id: u32) -> u64 {
-        self.0.inspect(|w| super::uu_cases::world_unit_in(w, id))
     }
 }
 
@@ -709,17 +704,6 @@ pub enum OffMapOp {
     Clear,
     /// `RepairPointers`' walk
     Repair,
-}
-
-/// Resolve the copied off-map entry in the archive's own session. No World
-/// borrow survives into the file callbacks.
-#[cfg(not(test))]
-pub(super) fn off_map_save_one(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    r: &EeUnitsOffMapInfo,
-    file: &mut dyn SaveIo,
-) -> i32 {
-    off_map_save(r, &mut OwnedGame(owner), file)
 }
 
 #[cfg(test)]

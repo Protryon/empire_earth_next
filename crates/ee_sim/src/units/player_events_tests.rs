@@ -432,3 +432,63 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     assert_eq!(deferred.iter().map(|e| e.text).collect::<Vec<_>>(), [5, 6]);
     list.shutdown(&mut w);
 }
+
+#[test]
+fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
+    use crate::ids::PlayerId;
+    use crate::world::{
+        game_hooks::{GameSession, WorldStore},
+        view_tests::FakeWorld,
+        Map, Player, WorldView,
+    };
+
+    let mut header = FakeWorld::default();
+    let mut world = crate::World::new();
+    let make_map = || {
+        let mut map = Box::new(Map::new(1.0));
+        map.terrain.create_flat_mesh(4, 4);
+        map
+    };
+    let published = world.install_map(make_map());
+    header.rts.mMap = published as *mut _;
+    // The editor may install another map while the RTS game is still published.
+    world.install_map(make_map());
+    let [local, ally] = [1, 2].map(|id| {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = id as _;
+        player.saved.mSharedLOS = true;
+        player.saved.mEnemies.fill(0);
+        let handle = player.as_handle();
+        world.set_player(PlayerId::new(id).unwrap(), player);
+        handle
+    });
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mNumPlayers = 3;
+    header.rts.mPlayers[1] = local as *mut _;
+    header.rts.mPlayers[2] = ally as *mut _;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let store = WorldStore::new(world);
+    let mut host = LiveEvents { session: &store, player: ally, channel: None };
+    let mut list = EeUnitsPlayerEvents::default();
+    let counts = || {
+        store.inspect(|world| {
+            (
+                world.map_by_handle(published).unwrap().terrain.tile(4, 3).reference_count,
+                world.map().unwrap().terrain.tile(4, 3).reference_count,
+            )
+        })
+    };
+    list.add(&mut host, (1, 1), (4, 3), 1, -1, false);
+    assert_eq!(counts(), (2, 0));
+    list.tick(&mut host, 4999.0);
+    assert_eq!(counts(), (2, 0));
+    list.tick(&mut host, 2.0);
+    assert_eq!(counts(), (1, 0));
+    list.clear(&mut host);
+    assert_eq!(counts(), (1, 0));
+
+    store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
+    list.add(&mut host, (1, 1), (4, 3), 1, -1, false);
+    assert_eq!(counts(), (1, 0));
+    assert!(store.update(crate::World::take_outputs).is_none());
+}

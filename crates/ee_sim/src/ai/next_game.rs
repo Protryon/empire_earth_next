@@ -200,20 +200,6 @@ fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
     session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
 }
 
-fn in_danger(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> bool {
-    reflex::in_danger(owner, me, x, y)
-}
-
-/// The placement's town centre tile (None: no placement; x -10000: no town centre)
-fn town(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
-    next_host::town_tile_raw(owner, me)
-}
-
-/// The town centre tile when there is one
-fn town_tile(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
-    town(owner, me).filter(|t| t.0 != NO_TILE)
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The game's reads
 
@@ -391,6 +377,24 @@ impl<'t> Game<'t> {
         );
     }
 
+    /// The placement can exist before a town centre has been chosen.
+    fn town_tile(&self) -> Option<(i32, i32)> {
+        let [x, y] = self.me.player().computer()?.objects.placement.as_ref()?.town_tile();
+        (x != NO_TILE).then_some((x, y))
+    }
+
+    fn town_distance(&self, x: i32, y: i32) -> i32 {
+        self.town_tile().map_or(-1, |(tx, ty)| isqrt(d2(x, y, tx, ty)))
+    }
+
+    fn in_danger(&self, x: i32, y: i32) -> bool {
+        self.world_owner().inspect(|world| self.me_ptr.in_danger_range(world, x, y, reflex::DANGER_RANGE))
+    }
+
+    fn centers(&self) -> Vec<super::next_resources::Center> {
+        self.world_owner().inspect(|world| self.me_ptr.centers(world).collect())
+    }
+
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))
     }
@@ -465,17 +469,6 @@ impl<'t> G<'t> {
     }
 }
 
-fn rc_count(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> usize {
-    next_host::rc_count(owner, me)
-}
-
-/// The centre `k`: its unit (handle), whether it is active, its resource units (handles)
-fn rc(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
-    let v = next_host::rc_info(owner, me, k);
-    let units = (0..v[2].max(0) as usize).map(|u| next_host::rc_unit(owner, me, k, u)).collect();
-    (v[0] as u64, v[1] != 0, units)
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The state of a player
 
@@ -508,8 +501,8 @@ pub fn next_state_set_ai(owner: &dyn crate::world::game_hooks::GameWorld, me: Cp
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
-pub(crate) fn next_income_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, index: i32, amount: i32) {
-    if let Some(state) = next_state_of_in(owner, me) {
+pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: i32) {
+    if let Some(state) = LiveNext::existing(&player.computer().expect("computer player").objects) {
         state.apply(|s| s.income(index, amount));
     }
 }
@@ -551,7 +544,7 @@ fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.towers.is_empty() && s.seen.is_empty() {
         return 0;
     }
-    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else { return 0 };
+    let Some((tx, ty)) = g.town_tile() else { return 0 };
     let length = isqrt(d2(x, y, tx, ty));
     let mut d = ROUTE_STEP;
     while d < length {
@@ -571,7 +564,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g)) != 0 || route_tower(g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
-    if let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) {
+    if let Some((tx, ty)) = g.town_tile() {
         if d2(x, y, tx, ty) <= (BUILD_HOME * BUILD_HOME) as i64 {
             return BLOCKED_NONE;
         }
@@ -580,7 +573,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if unit != 0 {
         return kind;
     }
-    if in_danger(g.world_owner(), g.me_ptr, x, y) {
+    if g.in_danger(x, y) {
         return BLOCKED_DANGER;
     }
     BLOCKED_NONE
@@ -604,24 +597,26 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
     if cause != 0 {
         return (BLOCKED_TOWER, cause);
     }
-    if in_danger(g.world_owner(), g.me_ptr, x, y) {
+    if g.in_danger(x, y) {
         return (BLOCKED_DANGER, 0);
     }
-    for j in 0..g.players() {
-        let Some(o) = g.player(j) else { continue };
-        if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
-            continue;
+    g.world_owner().inspect(|world| {
+        for j in 0..g.players() {
+            let Some(o) = g.player(j) else { continue };
+            if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
+                continue;
+            }
+            let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
+                continue;
+            };
+            let dx = px.wrapping_sub(x) as i64;
+            let dy = py.wrapping_sub(y) as i64;
+            if dx * dx + dy * dy <= 100 {
+                return (BLOCKED_AREA, 0);
+            }
         }
-        let Some((px, py)) = next_host::area_hull(g.world_owner(), o.handle(), [x, y]) else {
-            continue;
-        };
-        let dx = px.wrapping_sub(x) as i64;
-        let dy = py.wrapping_sub(y) as i64;
-        if dx * dx + dy * dy <= 100 {
-            return (BLOCKED_AREA, 0);
-        }
-    }
-    (BLOCKED_NONE, 0)
+        (BLOCKED_NONE, 0)
+    })
 }
 
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
@@ -651,19 +646,12 @@ pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     if kind != Some(TYPE_FORAGE_BUSH) {
         return true;
     }
-    // the resource centre holding it
-    let me = g.me_ptr;
-    let mut centre = None;
-    for k in 0..rc_count(g.world_owner(), me) {
-        let (_, _, units) = rc(g.world_owner(), me, k);
-        if units.contains(&resource.handle()) {
-            centre = Some(units);
-            break;
-        }
-    }
-    let Some(units) = centre else { return true };
+    // Stop at the first resource centre holding this patch.
+    let center =
+        g.world_owner().inspect(|world| g.me_ptr.centers(world).find(|c| c.units.contains(&resource.handle())));
+    let Some(center) = center else { return true };
     let mut patch = 0;
-    for h in units {
+    for h in center.units {
         if g.unit(h).and_then(|u| u.class()).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH) {
             patch += assigned(g, h);
         }
@@ -710,14 +698,14 @@ fn unit_drop_ready(g: &G<'_>, u: &UnitView<'_>) -> bool {
 
 /// `EECPNextUpdateHome`
 fn update_home(g: &G<'_>, s: &mut NextState) {
-    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else {
+    let Some((tx, ty)) = g.town_tile() else {
         s.home.clear();
         return;
     };
     const WANTED: [bool; 5] = [true, false, true, true, true];
     let mut found: [Vec<(i64, i32)>; 5] = Default::default();
-    for k in 0..rc_count(g.world_owner(), g.me_ptr) {
-        for h in rc(g.world_owner(), g.me_ptr, k).2 {
+    for center in g.centers() {
+        for h in center.units {
             let Some(u) = g.unit(h) else { continue };
             let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if !(0..5).contains(&r) || !WANTED[r as usize] || !resource_left(&u) {
@@ -739,13 +727,8 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
 // ---------------------------------------------------------------------------------------------------------------
 // The forests by the town
 
-fn forest_point(owner: &dyn crate::world::game_hooks::GameWorld, i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
-    next_host::forest_point(owner, i as usize, [x, y], hull)
-}
-
 /// `EECPNextSortForests`
-fn sort_forests(g: &G<'_>, s: &mut NextState) {
-    let Some(town) = town(g.world_owner(), g.me_ptr) else { return };
+fn sort_forests(g: &G<'_>, s: &mut NextState, town: (i32, i32), forests: &next_host::Forests<'_>) {
     let now = g.world.game_time() as u32;
     if !s.forests.is_empty()
         && s.forests_x == town.0
@@ -759,28 +742,21 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
     s.forests_x = town.0;
     s.forests_y = town.1;
     s.forests_time = now;
-    let n = next_host::forests_len(g.world_owner());
     let mut order: Vec<(i64, u16)> = Vec::new();
-    for i in 0..n {
-        let id = next_host::forest_id(g.world_owner(), i);
-        if id < 0 {
-            continue;
-        }
-        let mut key = 0i64;
-        if town.0 != NO_TILE {
-            let (px, py) = forest_point(g.world_owner(), i as u16, town.0, town.1, true);
-            key = d2(px, py, town.0, town.1);
-        }
-        order.push((key, id as u16));
+    for i in 0..forests.len() {
+        let Some(id) = forests.id(i) else { continue };
+        let (px, py) = forests.point(i as u16, town.0, town.1, true);
+        order.push((d2(px, py, town.0, town.1), id));
     }
     order.sort_by_key(|o| o.0); // stable
     s.forests.extend(order.iter().map(|o| o.1));
 }
 
 /// `EECPNextTreeAt`
-fn tree_at<'t>(g: &G<'t>, x: i32, y: i32, with_wood: bool) -> Option<UnitView<'t>> {
+fn tree_at<'t>(world: &crate::World, g: &G<'t>, x: i32, y: i32, with_wood: bool) -> Option<UnitView<'t>> {
     let tile = g.world.map()?.tile(x as i64, y as i64)?;
-    Scan::on_tile(g.t, tile).next_matching(g.world_owner(), |world, u| {
+    let mut scan = Scan::on_tile(g.t, tile);
+    (&mut scan).select_in(world)?.find_map(|u| {
         (class_resource(&u.class_in(world)?) == RESOURCE_WOOD && (!with_wood || u.resource_amount() > 0)).then_some(u)
     })
 }
@@ -791,21 +767,24 @@ fn has_map(g: &G<'_>) -> bool {
 
 /// `EECPNextForestTarget`
 fn forest_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
-    let center = town_tile(g.world_owner(), g.me_ptr)?;
+    let center = g.town_tile()?;
     if !has_map(g) {
         return None;
     }
-    sort_forests(g, s);
-    for &id in &s.forests {
-        if next_host::forest_id(g.world_owner(), id as usize) < 0 {
-            continue;
+    g.world_owner().inspect(|world| {
+        let forests = next_host::Forests::new(world);
+        sort_forests(g, s, center, &forests);
+        for &id in &s.forests {
+            if forests.id(id as usize).is_none() {
+                continue;
+            }
+            let (px, py) = forests.point(id, center.0, center.1, false);
+            if let Some(t) = tree_at(world, g, px, py, false) {
+                return Some(t);
+            }
         }
-        let (px, py) = forest_point(g.world_owner(), id, center.0, center.1, false);
-        if let Some(t) = tree_at(g, px, py, false) {
-            return Some(t);
-        }
-    }
-    None
+        None
+    })
 }
 
 /// `EECPNextWoodTarget`
@@ -816,7 +795,7 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
             return Some(t);
         }
     }
-    let town = town_tile(g.world_owner(), g.me_ptr)?;
+    let town = g.town_tile()?;
     if !has_map(g) {
         return None;
     }
@@ -824,30 +803,33 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
     let mut order: Vec<(i64, usize)> =
         (0..drops.len() / 3).map(|k| (d2(drops[3 * k], drops[3 * k + 1], town.0, town.1), 3 * k)).collect();
     order.sort();
-    for &(_, d) in &order {
-        let (dx, dy) = (drops[d], drops[d + 1]);
-        let reach = DROP_REACH + WOOD_SLACK + drops[d + 2];
-        let mut best: Option<UnitView<'t>> = None;
-        let mut best_d = 0i64;
-        for &id in &s.forests {
-            if next_host::forest_id(g.world_owner(), id as usize) < 0 {
-                continue;
+    g.world_owner().inspect(|world| {
+        let forests = next_host::Forests::new(world);
+        for &(_, d) in &order {
+            let (dx, dy) = (drops[d], drops[d + 1]);
+            let reach = DROP_REACH + WOOD_SLACK + drops[d + 2];
+            let mut best: Option<UnitView<'t>> = None;
+            let mut best_d = 0i64;
+            for &id in &s.forests {
+                if forests.id(id as usize).is_none() {
+                    continue;
+                }
+                let (px, py) = forests.point(id, dx, dy, false);
+                let dist = d2(px, py, dx, dy);
+                if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
+                    continue;
+                }
+                if let Some(u) = tree_at(world, g, px, py, true) {
+                    best = Some(u);
+                    best_d = dist;
+                }
             }
-            let (px, py) = forest_point(g.world_owner(), id, dx, dy, false);
-            let dist = d2(px, py, dx, dy);
-            if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
-                continue;
-            }
-            if let Some(u) = tree_at(g, px, py, true) {
-                best = Some(u);
-                best_d = dist;
+            if best.is_some() {
+                return best;
             }
         }
-        if best.is_some() {
-            return best;
-        }
-    }
-    None
+        None
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1003,7 +985,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
     }
     v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
     v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
-    let town = town_tile(g.world_owner(), me);
+    let town = g.town_tile();
     let (town_x, town_y) = town.unwrap_or((-1, -1));
     v.town_x = town_x;
     v.town_y = town_y;
@@ -1175,13 +1157,12 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
     let limit = g.mining_limit();
     let ready = ready_drops(g, false);
     let ready_food = ready_drops(g, true);
-    for k in 0..rc_count(g.world_owner(), me) {
-        let (unit, active, units) = rc(g.world_owner(), me, k);
-        let units: Vec<UnitView<'_>> = units.iter().filter_map(|&h| g.unit(h)).collect();
+    for (k, center) in g.centers().into_iter().enumerate() {
+        let units: Vec<UnitView<'_>> = center.units.into_iter().filter_map(|h| g.unit(h)).collect();
         let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
         site.id = if let Some(u) = units.first() {
             u.id() as i32
-        } else if let Some(u) = g.unit(unit) {
+        } else if let Some(u) = g.unit(center.main) {
             -(u.id() as i32)
         } else {
             -(k as i32) - 1
@@ -1203,7 +1184,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 site.resource = r as i32;
             }
         }
-        site.claimed = active as i32;
+        site.claimed = i32::from(center.active);
         if site.resource >= 0 {
             for u in &units {
                 if !resource_left(u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
@@ -1274,7 +1255,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 site.danger = site.danger.wrapping_add(e.strength);
             }
         }
-        if in_danger(g.world_owner(), me, site.x, site.y) {
+        if g.in_danger(site.x, site.y) {
             site.danger += 1;
         }
         v.sites.push(site);
@@ -1615,13 +1596,6 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
     (foes, st, animals, own, tower, drop)
 }
 
-fn town_distance(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
-    match town_tile(owner, me) {
-        Some((tx, ty)) => isqrt(d2(x, y, tx, ty)),
-        None => -1,
-    }
-}
-
 fn has_state_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> bool {
     next_state_of_in(owner, me).is_some()
 }
@@ -1649,7 +1623,7 @@ pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: 
         trace::with_losses(&g.session, id as usize, now, |_| ());
         let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
         let what = doing(&g, &c);
-        let distance = town_distance(g.world_owner(), me, x, y);
+        let distance = g.town_distance(x, y);
         trace::with_losses(&g.session, id as usize, now, |l| {
             let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
                 Some(k) => k,
@@ -1738,7 +1712,7 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         }
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
-        let distance = town_distance(g.world_owner(), me, x, y);
+        let distance = g.town_distance(x, y);
         let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {

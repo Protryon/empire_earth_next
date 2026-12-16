@@ -42,7 +42,6 @@ pub(super) enum PlayerEdit {
     TerrainVisibility { player: u64 },
     ShareBonus { remove: bool },
     Kill { player: super::player_units::Roster, unit: u64, force: bool },
-    Healed { player: u64, index: Option<usize> },
     Sight { unit: u64, value: Option<f32> },
 }
 
@@ -113,11 +112,6 @@ impl PlayerMutation for PlayerEdit {
             }
             Self::Kill { player, unit, force } => {
                 return crate::units::player_units::queue_kill_in(world, player, unit, force)
-            }
-            Self::Healed { player, index } => {
-                let set = index.map_or(0, |i| crate::app::unit_sets::set_handle_in(world, i));
-                world.player_by_handle_mut(player)?.objects.mHealedUnitSet =
-                    crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
             }
             Self::Sight { unit, value } => {
                 let units = world.units_mut();

@@ -871,8 +871,8 @@ impl EeWonSocketOp {
 const FLAG_APPEND: i32 = 0;
 const FLAG_BINARY: i32 = 1;
 
-fn sockaddr(a: Addr) -> ee_base::plat_sys::constants::PlatSockAddrIn {
-    ee_base::plat_sys::constants::PlatSockAddrIn {
+fn sockaddr(a: Addr) -> ee_base::plat_sys::constants::SockAddrIn {
+    ee_base::plat_sys::constants::SockAddrIn {
         mFamily: ee_base::plat_sys::constants::PLAT_AF_INET,
         mPort: a.port,
         mAddress: a.address,

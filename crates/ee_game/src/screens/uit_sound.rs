@@ -44,5 +44,5 @@ pub(crate) fn ui_set_master_volume(volume: f32) {
 }
 /// `gSoundManager->SetMasterVolume(gMasterVolume)` (the preferences' sound volume).
 pub(crate) fn mf_master_volume() {
-    ui_set_master_volume(crate::gamecpp::records::settings().mSoundVolume)
+    ui_set_master_volume(crate::gamecpp::records::with_settings(|s| s.mSoundVolume))
 }

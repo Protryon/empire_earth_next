@@ -19,7 +19,7 @@ pub fn ee_units_statistics_file(
     save: bool,
 ) -> i32 {
     let f = file.as_ptr();
-    let mut cpp_file = ee_base::fs::CppFile(f);
+    let mut cpp_file = unsafe { ee_base::fs::CppFile::from_raw(f) };
     let r = if save { s.mName.save(&mut cpp_file) } else { s.mName.load(&mut cpp_file) };
     if r != 0 {
         r
@@ -61,13 +61,18 @@ pub(super) fn transfer(
                     .inspect(|w| super::atc_save::AirTraffic(index as usize).read(w, p))
                     .save(&mut crate::units::player_save::SaveCtx(file.file))
             } else {
-                let id = owner
-                    .inspect(|w| w.player_by_handle(p).and_then(|pl| pl.objects.mAirTraffic[index as usize]))
-                    .expect("player air traffic");
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
                 let rc = crate::units::atc_save::load(&mut loaded, &mut crate::units::player_save::SaveCtx(file.file));
                 use super::player::PlayerMutation;
-                owner.update(|w| super::atc::RestoreControl(id, loaded).apply_in(w));
+                // Only primitive reads precede this commit. Publish the
+                // successfully loaded prefix even on a truncated file.
+                owner.update(|w| {
+                    let id = w
+                        .player_by_handle(p)
+                        .and_then(|pl| pl.objects.mAirTraffic[index as usize])
+                        .expect("player air traffic");
+                    super::atc::RestoreControl(id, loaded).apply_in(w);
+                });
                 rc
             }
         }
@@ -102,10 +107,18 @@ pub(super) fn transfer(
                     );
                     0
                 }
-                Section::Civilization if save => pl.civilization.save(&mut ee_base::fs::CppFile(f)),
-                Section::Civilization => pl.civilization.load(major, minor, &mut ee_base::fs::CppFile(f)),
-                Section::CivilizationFile if save => pl.names.mCivilizationFile.save(&mut ee_base::fs::CppFile(f)),
-                Section::CivilizationFile => pl.names.mCivilizationFile.load(&mut ee_base::fs::CppFile(f)),
+                Section::Civilization if save => {
+                    pl.civilization.save(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::Civilization => {
+                    pl.civilization.load(major, minor, &mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::CivilizationFile if save => {
+                    pl.names.mCivilizationFile.save(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
+                Section::CivilizationFile => {
+                    pl.names.mCivilizationFile.load(&mut unsafe { ee_base::fs::CppFile::from_raw(f) })
+                }
                 Section::Events => crate::units::player_events::ee_units_events_file(
                     &mut pl.events,
                     &mut crate::units::player_save::SaveCtx(file.file),

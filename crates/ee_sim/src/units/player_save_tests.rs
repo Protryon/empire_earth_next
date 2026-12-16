@@ -193,10 +193,10 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("herd", i64::from(index)));
         OK
     }
-    fn load_offmap(&mut self, index: u32) -> i32 {
+    fn load_offmap(&mut self, index: u32, _record: &mut EeUnitsOffMapInfo) -> i32 {
         self.obj("off map", i64::from(index))
     }
-    fn save_offmap(&mut self, index: u32) -> i32 {
+    fn save_offmap(&mut self, _record: EeUnitsOffMapInfo, index: u32) -> i32 {
         self.out.push(Tok::Obj("off map", i64::from(index)));
         OK
     }
@@ -210,11 +210,8 @@ impl PlayerArchive for Mock {
         self.log.push((Trace::UpgradeLoad, 0, i64::from(index)));
         self.obj("upgrade", i64::from(index))
     }
-    fn upgrade_slots(&mut self) -> usize {
-        self.upgrades.len()
-    }
-    fn has_upgrade(&mut self, index: u32) -> bool {
-        self.upgrades[index as usize]
+    fn upgrade_indices(&mut self) -> Vec<u32> {
+        self.upgrades.iter().enumerate().filter_map(|(i, &present)| present.then_some(i as u32)).collect()
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
         self.out.push(Tok::Obj("upgrade", i64::from(index)));
@@ -270,38 +267,29 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("patrol", -1));
         OK
     }
-    fn construction_count(&mut self) -> u32 {
-        self.constructions.len() as u32
+    fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
+        (self.constructions.iter().map(|&id| id as u32).collect(), self.herds as u32)
     }
-    fn wonder_count(&mut self) -> u32 {
-        self.wonders.len() as u32
+    fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
+        for id in sites {
+            self.log.push((Trace::ConstructionPush, 0, i64::from(id)));
+        }
+        if let Some(count) = herds {
+            self.log.push((Trace::HerdsResize, 0, i64::from(count)));
+        }
     }
-    fn herd_count(&mut self) -> u32 {
-        self.herds as u32
+    fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>) {
+        let offmap = (0..self.offmap as u32).map(|i| (EeUnitsOffMapInfo::default(), i)).collect();
+        (offmap, self.wonders.iter().map(|&id| id as u32).collect())
     }
-    fn construction_id(&mut self, index: u32) -> u32 {
-        self.constructions[index as usize] as u32
-    }
-    fn push_construction(&mut self, value: i32) {
-        self.log.push((Trace::ConstructionPush, 0, value as i64));
-    }
-    fn wonder_id(&mut self, index: u32) -> u32 {
-        self.wonders[index as usize] as u32
-    }
-    fn push_wonder(&mut self, value: i32) {
-        self.log.push((Trace::WonderPush, 0, value as i64));
+    fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {
+        self.log.push((Trace::OffmapResize, 0, records.len() as i64));
+        for id in wonders {
+            self.log.push((Trace::WonderPush, 0, i64::from(id)));
+        }
     }
     fn clear_wonders(&mut self) {
         self.log.push((Trace::WondersClear, 0, 0));
-    }
-    fn resize_herds(&mut self, value: u32) {
-        self.log.push((Trace::HerdsResize, 0, value as i64));
-    }
-    fn resize_off_map(&mut self, value: u32) {
-        self.log.push((Trace::OffmapResize, 0, value as i64));
-    }
-    fn offmap_count(&mut self) -> u32 {
-        self.offmap as u32
     }
     fn load_queue(&mut self, id: u32) -> i32 {
         let id = i64::from(id);
@@ -528,6 +516,25 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
     // end-of-game count, and era 4's free-unit counter: the reads the original makes whatever came before
     assert_eq!(h.reads_tried, 4 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
     assert!(h.log.iter().any(|e| e.0 == Trace::StorePlayerTable));
+}
+
+#[test]
+fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
+    let (file, _) = saved(0, 280, &sample());
+    let trace = |end, op| {
+        let (_, _, h) = loaded(0, 280, &file[..end], EeUnitsPlayerSaved::default());
+        h.log.into_iter().filter(|entry| entry.0 == op).map(|entry| entry.2).collect::<Vec<_>>()
+    };
+    let herd = file.iter().position(|t| *t == Tok::Obj("herd", 0)).unwrap();
+    assert_eq!(trace(herd - 2, Trace::ConstructionPush), [31]);
+    assert_eq!(trace(herd - 1, Trace::ConstructionPush), [31, 33]);
+    assert!(trace(herd - 1, Trace::HerdsResize).is_empty());
+    assert_eq!(trace(herd, Trace::HerdsResize), [2]);
+    let off = file.iter().position(|t| *t == Tok::Obj("off map", 0)).unwrap();
+    assert!(trace(off - 1, Trace::OffmapResize).is_empty());
+    assert_eq!(trace(off, Trace::OffmapResize), [1]);
+    assert!(trace(off, Trace::WonderPush).is_empty());
+    assert_eq!(trace(off + 3, Trace::WonderPush), [71]);
 }
 
 #[test]

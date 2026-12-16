@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use std::sync::atomic::Ordering;
 
 use super::world_stack;
-use ee_base::ts::{EeTsEvent, PlatHost, SCHEDULER};
+use ee_base::ts::{Event, SCHEDULER};
 
 use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI};
 
@@ -13,10 +13,9 @@ pub fn ee_screens_ui_construct(
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut EeScreensUserInterfaceFields {
-    let thread = SCHEDULER.current_arc(&PlatHost);
-    let mut rec = ui_objects::construct(owner, thread, ee_base::time::ee_time_get(), generators, session.clone());
-    rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
-    debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
+    let thread = SCHEDULER.current();
+    let mut rec = ui_objects::construct(owner, thread, ee_base::time::current_time(), generators, session.clone());
+    rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
     let posts = rec.posts.clone();
     let ptr = UI.register(rec);
     session.ui.register(&posts);
@@ -38,7 +37,7 @@ pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
 pub fn ee_screens_ui_resume_graphics() {
     crate::screens::gfx_direct::post_resume();
     while crate::screens::uit_direct::ui_graphics_paused() {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
@@ -92,17 +91,17 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
                 if let Some(thread) = &rec.mThread {
                     let lock = thread.message_lock();
                     if a != 0 {
-                        lock.enter(&PlatHost)
+                        lock.enter()
                     } else {
-                        lock.leave(&PlatHost)
+                        lock.leave()
                     }
                 }
             }
             0
         }
-        EE_SCREENS_UG_OP_TIME => ee_base::time::ee_time_get() as i64,
+        EE_SCREENS_UG_OP_TIME => ee_base::time::current_time() as i64,
         EE_SCREENS_UG_OP_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(a as u32);
+            ee_base::plat_core::time::sleep(a as u32);
             0
         }
         EE_SCREENS_UG_OP_THREAD_NAME => 0,
@@ -158,13 +157,13 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
             0
         }
         EE_SCREENS_UI_OP_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             0
         }
         EE_SCREENS_UI_OP_QUEUE_DONE => {
             if let Some(rec) = UI.matching(ui.cast()) {
                 if let Some(event) = &rec.mMessageQueueDone {
-                    event.set(&PlatHost);
+                    event.set();
                 }
             }
             0
@@ -260,7 +259,7 @@ pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UI_EV_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             0
         }
         _ => return None,
@@ -328,7 +327,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         // (the main game form's empty FnE123D)
         EE_SCREENS_GAME_MG_REFRESH_FORM => 0,
         EE_SCREENS_OP_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(a);
+            ee_base::plat_core::time::sleep(a);
             0
         }
         EE_SCREENS_GAME_EDITOR_MODE_OFF => {

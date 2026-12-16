@@ -14,8 +14,6 @@ use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::platlock::Held;
 use crate::rc::WonObj;
 use crate::routemsg::{dispatch, header, unsolicited, EE_WON_RT_UNPACK_FAILURE};
@@ -64,7 +62,7 @@ pub struct EeWonRouteConn {
     conn: WonObj,
     host: &'static dyn RouteConnHost,
     /// the socket's lock
-    lock: *mut plat::PlatMutex,
+    lock: *mut crate::platlock::ReentrantMutex,
     state: UnsafeCell<State>,
 }
 
@@ -93,7 +91,11 @@ impl Drop for Local<'_> {
 
 impl EeWonRouteConn {
     /// `RoutingConnection()`: no op waiting, no completion.
-    pub fn new(conn: *mut c_void, host: &'static dyn RouteConnHost, lock: *mut plat::PlatMutex) -> Self {
+    pub fn new(
+        conn: *mut c_void,
+        host: &'static dyn RouteConnHost,
+        lock: *mut crate::platlock::ReentrantMutex,
+    ) -> Self {
         EeWonRouteConn {
             conn: WonObj::of(conn),
             host,

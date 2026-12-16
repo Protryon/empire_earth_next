@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::{EeTimePoll, PlatClock, TIME};
+use ee_base::time::{SystemClock, TimePoll, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
@@ -170,18 +170,18 @@ fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_fo
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = EeTimePoll::new(&TIME, &PlatClock, milliseconds, 0, false);
+    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, 0, false);
     with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
     with_objects(form(rec) as usize, |o| {
         if let Some(poll) = o.mPoll.as_mut() {
-            poll.start(&PlatClock);
+            poll.start(&SystemClock);
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &PlatClock))))
+    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
         .unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
@@ -681,7 +681,7 @@ pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
 }
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool) {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     uic::ee_screens_ui_resize_game_screen(s.mGameWindowWidth as u32, s.mGameWindowHeight as u32, a, b)
 }
 pub(crate) fn uim_resize_game(_ui: usize) {
@@ -695,7 +695,7 @@ pub(crate) fn uim_resize_menu(_ui: usize) {
 }
 /// `ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
 pub(crate) fn ug_resize_menu(_ui: usize, a: bool, b: bool) {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     uic::ee_screens_ui_resize_game_screen(width as u32, menu_height(), a, b)
 }
@@ -737,7 +737,7 @@ fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs<'static
     let ty = r::uc(class_of(unit as usize)).mUnitType;
     (player_refs(r::unit_player(unit as usize)), ty)
 }
-pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::UWideString) -> i64 {
     let (refs, ty) = upgrade_owner(unit);
     i64::from(refs.economy(|e| e.can_buy(ty, attribute as i32, Some(reason))))
 }
@@ -882,15 +882,17 @@ pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64) -> i64 {
     tt::nf(tree_node(tree, technology)).mScenEditorObsoleted as i64
 }
 /// The portrait's name being built (`EEScratch<UWideString>(kScratchPTName)`).
-fn pt_name() -> CppWide {
-    CppWide { rec: crate::screens::str_direct::scratch(crate::screens::scratch::WideSlot::kScratchPTName) }
+fn pt_name() -> &'static mut CppWide {
+    crate::gamecpp::records::ref_mut(crate::screens::str_direct::scratch(
+        crate::screens::scratch::WideSlot::kScratchPTName,
+    ))
 }
 pub(crate) fn pt_name_node(node: usize) {
-    load_string(tt::nd(tt::live(node)).mNameID as i64, &mut pt_name())
+    load_string(tt::nd(tt::live(node)).mNameID as i64, pt_name())
 }
 pub(crate) fn pt_name_unit_class(node: usize) {
     let class = screen_uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
-    load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
+    load_string(r::uc(class).mNameStringID as i64, pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead) {
     let id = rec
@@ -960,7 +962,7 @@ fn comms() -> crate::gamecpp::net::Net {
 }
 /// `server->UnpauseGame()`.
 pub(crate) fn server_unpause(server: usize) {
-    ee_net::net::ffi_server::ee_net_sv_pause_game(crate::gamecpp::net::net(server as *const c_void).server, false)
+    ee_net::net::ffi_server::sv_pause_game(crate::gamecpp::net::net(server as *const c_void).server, false)
 }
 pub(crate) fn server_set_humans(humans: u32) {
     comms().set(EeNetCommsField::NumHumanPlayers, humans as u8 as u32)
@@ -969,10 +971,10 @@ pub(crate) fn server_set_multiplayer(multiplayer: bool) {
     comms().set(EeNetCommsField::IsMultiplayerSession, multiplayer as u32)
 }
 pub(crate) fn client_disconnect() {
-    ee_net::net::ffi_client::ee_net_cl_disconnect(comms().client);
+    ee_net::net::ffi_client::cl_disconnect(comms().client);
 }
 pub(crate) fn client_start_threads() {
-    ee_net::net::ffi_client::ee_net_cl_start_threads(comms().client)
+    ee_net::net::ffi_client::cl_start_threads(comms().client)
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
 pub(crate) fn ib_send(message: usize) {

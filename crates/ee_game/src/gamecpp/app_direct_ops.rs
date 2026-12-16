@@ -98,9 +98,8 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-    use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
+    use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
 
     use super::super::global_objects as gobj;
@@ -114,9 +113,8 @@ mod imp {
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
 
-        pub(crate) use ee_base::plat_core::message::PlatMessageShow;
-        pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
-        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
+        pub(crate) use ee_base::plat_core::message::show_message;
+        pub(crate) use ee_base::plat_winit::primary_display_logical_size;
         pub(crate) use ee_render::gx::ffi::game_size;
     }
 
@@ -130,12 +128,8 @@ mod imp {
         core::ptr::with_exposed_provenance(h)
     }
 
-    fn startup(directory: bool) -> *const EeFsString {
-        ee_ustring_startup_path(directory) as *const EeFsString
-    }
-
-    fn path_of(path: usize) -> *mut EeFsPath {
-        super::super::cppobj_counted::<EeFsPath>(path)
+    fn startup(directory: bool) -> EeFsString {
+        startup_path(directory)
     }
 
     fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
@@ -182,7 +176,7 @@ mod imp {
         unsafe {
             match cmd {
                 AppCmd::DataPathFindFile(name_h, out) => {
-                    let name = ee_base::ustring::OwnedUString::from_bytes(&wstr::bytes(name_h));
+                    let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
                     let mut spec: *mut EeFsSpec = core::ptr::null_mut();
                     let r = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut dir.0))
@@ -196,20 +190,16 @@ mod imp {
                         pl as u64,
                     ))
                     .unwrap_or_default();
-                    let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
+                    let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");
-                    (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64
+                    (ee_base::plat_core::string::compare_ignore_case(owned.as_bytes(), other.to_bytes()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
                     // The platform dialog can process nested UI events that change either string.
                     let text = wstr::c_string(text_h);
                     let title = wstr::c_string(title_h);
                     // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                    sys::PlatMessageShow(
-                        text.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        title.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        1 | 4 | 8,
-                    );
+                    sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
@@ -217,34 +207,31 @@ mod imp {
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
-                    let pr = gobj::settings();
-                    let (width, height) = sys::game_size((*pr).mUIScale as u32, !(*pr).mFullScreen);
-                    (*pr).mGameWindowWidth = width;
-                    (*pr).mGameWindowHeight = height;
+                    // game_size is ee_render's arithmetic: it cannot reach the settings again
+                    gobj::with_settings_mut(|s| {
+                        (s.mGameWindowWidth, s.mGameWindowHeight) = sys::game_size(s.mUIScale as u32, !s.mFullScreen);
+                    });
                     0
                 }
                 AppCmd::DataAddArchive(archive) => {
-                    let _guard = crate::gamecpp::startup::DATA_PATH_ACCESS.lock().unwrap();
-                    let data = g::get!(gDataPath);
-                    if !data.is_null() {
-                        crate::screens::file_archive::with(archive, |a| (*path_of(data as usize)).add_archive(a, true));
-                    }
+                    crate::gamecpp::startup::with_data_path_mut(|data| {
+                        crate::screens::file_archive::with(archive, |a| data.add_archive(a, true))
+                    });
                     0
                 }
                 AppCmd::DataArchivePresent => {
-                    let mut path = (*startup(false)).bytes().to_vec();
-                    path.extend_from_slice((*startup(true)).bytes());
+                    let mut path = startup(false).bytes().to_vec();
+                    path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
                     path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
-                    path.push(0);
-                    (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
+                    ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
                 }
 
                 AppCmd::MouseSetWindowBounds => {
                     let window = &*game_window_rust();
                     let (w, h) = (window.width() as f32, window.height() as f32);
                     ee_render::gfx::input_views::set_mouse_bounds(
-                        ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
+                        ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
                         false,
                     );
                     0
@@ -319,19 +306,18 @@ mod imp {
                 }
                 AppCmd::PrefSetRasterizerName => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const EeUStringObj;
-                    let dst =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
+                    let rname = (**rast).name() as *const UString;
+                    let dst = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
                     (*dst).assign_bytes((*rname).bytes());
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = (**rast).name() as *const EeUStringObj;
+                    let rname = (**rast).name() as *const UString;
                     let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
-                    let a_ptr = (*rname).string();
-                    let b_ptr = (*pref).string();
+                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
+                    let a_ptr = (*rname).as_ptr();
+                    let b_ptr = (*pref).as_ptr();
                     let eq = if a_ptr.is_null() || b_ptr.is_null() {
                         a_ptr.is_null() && b_ptr.is_null()
                     } else {
@@ -344,7 +330,7 @@ mod imp {
                     let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
                     let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
-                    let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));
+                    let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::status::NOT_FOUND as i64;
                     };
@@ -361,7 +347,7 @@ mod imp {
                     ) as i64
                 }
                 AppCmd::ScreenCapture => {
-                    let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
+                    let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
                             ee_render::dx7::scrobj::EeDx7Screen::capture(
@@ -443,7 +429,7 @@ mod imp {
         exec(AppCmd::WindowResize(w, h));
     }
     pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+        let Some(size) = sys::primary_display_logical_size() else { return 0 };
         (*w, *h) = size;
         1
     }
@@ -459,7 +445,7 @@ mod imp {
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid).with_display(|screen| i64::from(screen.current_mode)).unwrap_or_default()
     }
     pub(crate) fn data_add_archive(archive: P) {
@@ -480,7 +466,7 @@ mod imp {
         rast_on(sid).with_display(|screen| screen.video_mode(index.unwrap_or(screen.current_mode))).unwrap_or_default()
     }
     pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid)
             .with_display(|screen| {
                 let [bottom, left, right, top] = *screen.desktop_rectangle();
@@ -544,7 +530,7 @@ mod imp {
         exec(AppCmd::ScreenCapture)
     }
     pub(crate) fn screen_release_window() {
-        release_window_on(gobj::with_pref(|p| p.mScreenID as u32));
+        release_window_on(gobj::with_settings(|p| p.mScreenID as u32));
     }
     pub(crate) fn release_window_on(screen: u32) {
         exec(AppCmd::ScreenReleaseWindow(screen));
@@ -574,7 +560,7 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
         crate::rts::graphics::construct_direct(
             owner,
