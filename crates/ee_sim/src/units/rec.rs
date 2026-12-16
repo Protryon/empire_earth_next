@@ -49,13 +49,13 @@ pub(crate) fn complex_handle(handle: u64) -> u64 {
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
 #[inline]
-pub fn unit_view_in<'t>(t: &'t RecordRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
+pub fn unit_view_in<'t>(t: &'t RecordRead<'t>, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
     UnitView::of_handle_in(t, w, handle)
 }
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
 #[inline]
-pub(crate) fn unit_view<'t>(t: &'t RecordRead, handle: u64) -> Option<UnitView<'t>> {
+pub(crate) fn unit_view<'t>(t: &'t RecordRead<'t>, handle: u64) -> Option<UnitView<'t>> {
     UnitView::of(t, handle)
 }
 
@@ -192,12 +192,12 @@ pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>)
 
 /// Read only the map published as `gWorld.mMap`. Random map generation can
 /// already have an installed terrain while the live map is still absent.
-pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'_>> {
+pub(super) fn published_map<'t>(token: &'t WorldRead<'_>) -> Option<crate::world::MapView<'t>> {
     token.view()?.map()
 }
 
 /// Safe view of a live player handle (returns `None` when `player == 0`).
-pub(crate) fn player_view<'t>(t: &'t RecordRead, player: u64) -> Option<crate::world::PlayerView<'t>> {
+pub(crate) fn player_view<'t>(t: &'t RecordRead<'t>, player: u64) -> Option<crate::world::PlayerView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live player
     {
         crate::world::PlayerView::of(t, player)
@@ -205,7 +205,7 @@ pub(crate) fn player_view<'t>(t: &'t RecordRead, player: u64) -> Option<crate::w
 }
 
 /// Safe view of a live class handle (returns `None` when `class_obj == 0`).
-pub(crate) fn class_view<'t>(t: &'t RecordRead, class_obj: u64) -> Option<crate::world::view::ClassView<'t>> {
+pub(crate) fn class_view<'t>(t: &'t RecordRead<'t>, class_obj: u64) -> Option<crate::world::view::ClassView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live class
     {
         crate::world::view::ClassView::of(t, class_obj)
@@ -213,12 +213,12 @@ pub(crate) fn class_view<'t>(t: &'t RecordRead, class_obj: u64) -> Option<crate:
 }
 
 /// Safe view of a live group handle (returns `None` when `group == 0`).
-pub(crate) fn group_view<'t>(t: &'t RecordRead, group: u64) -> Option<crate::world::GroupView<'t>> {
+pub(crate) fn group_view<'t>(t: &'t RecordRead<'t>, group: u64) -> Option<crate::world::GroupView<'t>> {
     crate::world::GroupView::of(t, group)
 }
 
 /// Safe view of a live stats handle (returns `None` when `stats == 0`).
-pub(crate) fn stats_view<'t>(t: &'t RecordRead, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
+pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live stats object
     {
         crate::world::view::StatsView::of(t, stats)

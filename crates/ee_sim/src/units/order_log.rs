@@ -316,7 +316,7 @@ fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Optio
 
 struct Game<'t> {
     owner: &'t dyn crate::world::game_hooks::GameWorld,
-    t: &'t WorldRead,
+    t: &'t WorldRead<'t>,
     player: PlayerView<'t>,
     group: Option<GroupView<'t>>,
 }
@@ -371,7 +371,7 @@ impl OrderWorld for Game<'_> {
 /// slot. Resolve its group at the point of logging (after a selection executes).
 pub fn ee_units_order_log(
     log: &crate::world::game_log::GameLog,
-    (owner, t): (&dyn crate::world::game_hooks::GameWorld, &WorldRead),
+    (owner, t): (&dyn crate::world::game_hooks::GameWorld, &WorldRead<'_>),
     player: PlayerView<'_>,
     ty: u8,
     bytes: &[u8],
