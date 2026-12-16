@@ -147,6 +147,13 @@ pub fn ee_gamecpp_minimap_set_map(map: P) {
     crate::screens::mini_map_calls::ffi::ee_screens_mm_update();
 }
 
+#[cfg(not(test))]
+pub(crate) fn flush_redraw(shared: &ee_sim::world::game_hooks::SharedWorld) {
+    if shared.minimap.take_redraw_request() {
+        redraw_if_installed();
+    }
+}
+
 pub(crate) fn redraw_if_installed() {
     if crate::rts::minimap::installed() {
         ee_gamecpp_minimap_redraw();
