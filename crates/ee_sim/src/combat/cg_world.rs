@@ -20,7 +20,7 @@ mod game {
     use crate::world::view::UnitView;
     use ee_base::math::types::Ge3DPoint;
 
-    pub(crate) fn obstruction(owner: Option<&dyn GameWorld>, unit: u64, target: u64) -> Option<Obstruction> {
+    pub(crate) fn obstruction(owner: &dyn GameWorld, unit: u64, target: u64) -> Option<Obstruction> {
         let (blocked, blocker, x, y) = crate::units::uu_line::game::line_blocked_with_blocker(owner, unit, target);
         if !blocked {
             return None;

@@ -1962,7 +1962,7 @@ pub mod game {
                     .is_some_and(|s| s.fields.mCanFireOverWalls)
         })
         .unwrap_or(false);
-        over || !uu_line::line_blocked_for(Some(owner), unit, target)
+        over || !uu_line::line_blocked_for(owner, unit, target)
     }
 
     pub(crate) fn can_priest_convert(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {

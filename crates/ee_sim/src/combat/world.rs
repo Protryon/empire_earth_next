@@ -151,7 +151,7 @@ pub trait WorldHost: QueryHost {
     fn obstruction(&mut self, unit: u64, target: u64) -> Option<Obstruction> {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::obstruction(self.world_owner(), unit, target)
+            crate::combat::cg_world::obstruction(self.action_session(), unit, target)
         }
         #[cfg(test)]
         {

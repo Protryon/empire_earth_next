@@ -40,6 +40,13 @@ impl Mock {
     }
 }
 
+impl Mock {
+    fn tile_top_above(&mut self, x: i32, y: i32, _height: f32, _bare: bool) -> (bool, u64) {
+        self.walls.push((x, y));
+        (self.above, self.wall)
+    }
+}
+
 impl LfHost for Mock {
     type Model = u64;
     fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
@@ -68,10 +75,6 @@ impl LfHost for Mock {
             point: [0.5, 0.25, 1.5],
             transforms: vec![[1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]; self.steps],
         }
-    }
-    fn tile_top_above(&mut self, x: i32, y: i32, _height: f32, _bare: bool) -> (bool, u64) {
-        self.walls.push((x, y));
-        (self.above, self.wall)
     }
     fn active_capture(&self, w: &crate::World) -> CombatCapture {
         CombatCapture(self.capture.then(|| w.shared.recording.clone()))
@@ -112,7 +115,7 @@ fn a_near_or_skipping_shot_asks_nothing_of_the_walls() {
     let mut m = Mock { capture: true, ..Default::default() };
     let a = m.unit(10);
     let b = m.unit(20);
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, Mock::tile_top_above);
     assert!(!blocked);
     assert_eq!(blocker, None);
     assert!(m.walls.is_empty());
@@ -133,7 +136,7 @@ fn a_blocking_wall_is_the_blocker() {
     m.world.unit_classes_mut().insert(id, class);
     m.edit(a).unit.mUnitClass = Some(id);
     m.edit(b).rts.mTileX = 6;
-    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b);
+    let (blocked, blocker, _, _) = line_to_unit_blocked(&mut m, a, b, Mock::tile_top_above);
     assert!(blocked);
     assert_eq!(blocker, Some(m.wall));
     assert!(!m.walls.is_empty());

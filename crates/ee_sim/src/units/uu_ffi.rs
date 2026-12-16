@@ -1030,11 +1030,6 @@ pub fn tile_top_above_in(owner: &dyn GameWorld, [x, y]: Tile, height: f32, bare:
     (above, found)
 }
 
-/// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).
-pub fn tile_top_above(x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    tile_top_above_in(&crate::astar::world_view::RegisteredWorld, [x, y], height, bare)
-}
-
 /// `EEIsLineBlocked` (78) (`wall` Some when a tile was asked, `last`: the last free tile).
 pub fn line_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) -> (bool, Option<u64>, [i32; 2]) {
     let (endpoints, session) = super::uu_cases::read_records_in(owner, |reader| {
