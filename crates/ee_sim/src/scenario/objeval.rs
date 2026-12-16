@@ -13,25 +13,24 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::object::{accepts_class, EeScenarioObjectFilter};
 use crate::scenario::placement::near_unit;
-use crate::scenario::placement::TileQuery;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObjectEdit {
+pub enum ObjectEdit<'a> {
     Clear,
     CopyParent(usize),
     Erase(usize),
-    Shuffle,
-    Truncate(usize),
+    Rebuild(&'a [i32], &'a EeScenarioObjectFilter),
+    FinishRebuild,
 }
 
 /// `kActionResourcesRotting`, `kActionUnitRotting`, `kActionDead`, `kActionResourcesDepleting`: states whose units
 /// are dead (the dead are included).
 const EE_SCENARIO_DEAD_STATES: [u32; 4] = [6001, 6002, 6003, 6004];
 
-/// The object being evaluated: its numbers (a fresh copy at each call) and its `mIsSelectOnMap`.
+/// Each read resolves the active object again after any nested evaluation.
 pub trait ObjectHost: Host {
     fn fields(&mut self) -> EeScenarioObjectFields;
-    fn set_select_on_map(&mut self);
+    fn edit_object(&mut self, edit: ObjectEdit<'_>);
 }
 
 fn count<H: ObjectHost>(h: &mut H) -> i64 {
@@ -59,8 +58,8 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     let (parent, target, area) = (f.mParent as i32, f.mNearObject as i32, f.mArea as i32);
     let include = include_dead || EE_SCENARIO_DEAD_STATES.contains(&f.mState);
     let mut rebuilt = false;
-    if !h.fields().mIsSelectOnMap {
-        if h.fields().mIsDynamic {
+    if !f.mIsSelectOnMap {
+        if f.mIsDynamic {
             h.edit_object(ObjectEdit::Clear);
         }
         if count(h) == 0 {
@@ -91,7 +90,7 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
             } else {
                 let owners = players(h, |f| f.mOwner);
                 let o = filter(h);
-                h.rebuild_player_units(&owners, &o);
+                h.edit_object(ObjectEdit::Rebuild(&owners, &o));
             }
             if (count(h) as u64) < h.fields().mMinCount as u64 {
                 h.edit_object(ObjectEdit::Clear);
@@ -162,88 +161,19 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
         if (count(h) as u64) < h.fields().mMinCount as u64 {
             h.edit_object(ObjectEdit::Clear);
         } else {
-            h.edit_object(ObjectEdit::Shuffle);
-            let max = h.fields().mMaxCount;
-            if count(h) as u64 > max as u64 {
-                h.edit_object(ObjectEdit::Truncate(max as usize));
-            }
+            h.edit_object(ObjectEdit::FinishRebuild);
         }
         result = count(h) > 0;
-        if result && !h.fields().mIsDynamic {
-            h.set_select_on_map();
-        }
     }
     result
 }
 
-/// The C ABI's object host: the reads and writes, and the object's typed id.
-pub struct ObjectTable<'a, H> {
-    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub host: H,
-    pub object: crate::ids::ScenarioElementId,
-}
-
-impl<H: Host> Host for ObjectTable<'_, H> {
-    fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        self.host.trigger_state(index)
-    }
-    fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-        self.host.technology_available(player, technology)
-    }
-    fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-        self.host.object_unit(id)
-    }
-    fn scenario_time_ms(&mut self) -> f32 {
-        self.host.scenario_time_ms()
-    }
-    fn time_of_day(&mut self) -> f32 {
-        self.host.time_of_day()
-    }
-    fn rebuild_player_units(&mut self, players: &[i32], filter: &EeScenarioObjectFilter) {
-        self.host.rebuild_player_units(players, filter);
-    }
-    fn map_size(&mut self) -> (i32, i32) {
-        self.host.map_size()
-    }
-    fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        self.host.unit_tile(id)
-    }
-    fn line_of_sight(&mut self, id: i32) -> f32 {
-        self.host.line_of_sight(id)
-    }
-    fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        self.host.footprint_distance(id, (x, y))
-    }
-    fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        self.host.nearest_tile(id, other)
-    }
-
-    fn read(&mut self, op: ScenarioRead) -> i64 {
-        self.host.read(op)
-    }
-    fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        self.host.players(kind, single, result, players, seed)
-    }
-    fn edit_object(&mut self, edit: ObjectEdit) {
-        self.host.edit_object(edit)
-    }
-    fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
-        self.host.tiles(op)
-    }
-}
-
-impl<H: Host> ObjectHost for ObjectTable<'_, H> {
-    fn fields(&mut self) -> EeScenarioObjectFields {
-        self.owner
-            .inspect(|w| w.scenario().element(self.object).and_then(|e| e.as_object()).map(|o| o.mFields))
-            .unwrap_or_default()
-    }
-    fn set_select_on_map(&mut self) {
-        self.owner.update(|w| {
-            if let Some(o) = w.scenario_mut().element_mut(self.object).and_then(|e| e.as_object_mut()) {
-                o.mFields.mIsSelectOnMap = true;
-            }
-        });
+/// The shuffle can re-enter gameplay. Apply the live limit and selection
+/// policy only after every draw has returned.
+pub(super) fn finish_rebuild<T>(fields: &mut EeScenarioObjectFields, shuffled: &mut Vec<T>) {
+    shuffled.truncate(fields.mMaxCount as usize);
+    if !shuffled.is_empty() && !fields.mIsDynamic {
+        fields.mIsSelectOnMap = true;
     }
 }
 
@@ -300,16 +230,6 @@ mod tests {
         fn line_of_sight(&mut self, _: i32) -> f32 {
             1.5
         }
-        fn rebuild_player_units(&mut self, players: &[i32], filter: &EeScenarioObjectFilter) {
-            for &player in players {
-                for id in self.chains[player as usize].clone() {
-                    let class = self.units[id as usize].1;
-                    if accepts_class(self, filter, class) {
-                        self.list.push(id);
-                    }
-                }
-            }
-        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0, 0, 0));
             match op {
@@ -349,28 +269,35 @@ mod tests {
                 _ => panic!("read {op:?}"),
             }
         }
-        fn edit_object(&mut self, op: ObjectEdit) {
-            match op {
-                ObjectEdit::Clear => self.list.clear(),
-                ObjectEdit::CopyParent(_) => self.list = self.parent.clone(),
-                ObjectEdit::Erase(b) => {
-                    self.list.remove(b);
-                }
-                ObjectEdit::Shuffle => {
-                    self.list.reverse();
-                    self.log.push("shuffle".into());
-                }
-                ObjectEdit::Truncate(b) => self.list.truncate(b),
-            }
-        }
     }
 
     impl ObjectHost for World {
         fn fields(&mut self) -> EeScenarioObjectFields {
             self.f
         }
-        fn set_select_on_map(&mut self) {
-            self.f.mIsSelectOnMap = true;
+        fn edit_object(&mut self, op: ObjectEdit<'_>) {
+            match op {
+                ObjectEdit::Clear => self.list.clear(),
+                ObjectEdit::CopyParent(_) => self.list = self.parent.clone(),
+                ObjectEdit::Erase(b) => {
+                    self.list.remove(b);
+                }
+                ObjectEdit::Rebuild(players, filter) => {
+                    for &player in players {
+                        for id in self.chains[player as usize].clone() {
+                            let class = self.units[id as usize].1;
+                            if accepts_class(self, filter, class) {
+                                self.list.push(id);
+                            }
+                        }
+                    }
+                }
+                ObjectEdit::FinishRebuild => {
+                    self.list.reverse();
+                    self.log.push("shuffle".into());
+                    finish_rebuild(&mut self.f, &mut self.list);
+                }
+            }
         }
     }
 
@@ -396,6 +323,19 @@ mod tests {
         let mut w = world(fields());
         assert!(evaluate(&mut w, true));
         assert_eq!(w.list, vec![3, 2, 0]);
+    }
+
+    #[test]
+    fn final_limit_is_applied_before_marking_a_static_selection() {
+        let mut w = world(EeScenarioObjectFields { mMaxCount: 0, ..fields() });
+        assert!(!evaluate(&mut w, false));
+        assert_eq!(w.log, ["shuffle"]);
+        assert!(w.list.is_empty());
+        assert!(!w.f.mIsSelectOnMap);
+        w.f.mMaxCount = 1;
+        assert!(evaluate(&mut w, false));
+        assert_eq!(w.list, [3]);
+        assert!(w.f.mIsSelectOnMap);
     }
 
     #[test]

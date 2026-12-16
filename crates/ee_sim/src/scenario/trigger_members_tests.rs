@@ -124,7 +124,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
 #[test]
 fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks() {
     use crate::scenario::lists::{names_in, NameList};
-    use crate::scenario::objeval::{self, ObjectTable};
+    use crate::scenario::objeval;
     use crate::world::game_hooks::GameWorld;
     use std::sync::Mutex;
 
@@ -169,25 +169,28 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
                 _ => 0,
             }
         }
+    }
 
-        fn rebuild_player_units(
-            &mut self,
-            _players: &[i32],
-            _filter: &crate::scenario::object::EeScenarioObjectFilter,
-        ) {
-            // Re-enter the same world mid-object-evaluation and mutate the object's fields.
-            self.owner.update(|world| {
-                let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
-                obj.mFields.mMaxCount = 1;
-            });
-            self.units = vec![101, 202];
+    impl objeval::ObjectHost for ReentrantHost<'_> {
+        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
+            self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields)
         }
-
-        fn edit_object(&mut self, edit: objeval::ObjectEdit) {
+        fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
             match edit {
                 objeval::ObjectEdit::Clear => self.units.clear(),
-                objeval::ObjectEdit::Truncate(n) => self.units.truncate(n),
-                _ => {}
+                objeval::ObjectEdit::Rebuild(..) => {
+                    // Change the live limit during evaluation. The finalizer must observe it.
+                    self.owner.update(|world| {
+                        let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                        obj.mFields.mMaxCount = 1;
+                    });
+                    self.units = vec![101, 202];
+                }
+                objeval::ObjectEdit::FinishRebuild => self.owner.update(|world| {
+                    let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                    objeval::finish_rebuild(&mut obj.mFields, &mut self.units);
+                }),
+                _ => panic!("unexpected object edit"),
             }
         }
     }
@@ -246,13 +249,10 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     );
 
     // Re-entrant object evaluation on world_a updates mMaxCount -> 1 and truncates only world_a's list.
-    let mut obj_table_a = ObjectTable {
-        owner: world_a,
-        host: ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() },
-        object: obj_a,
-    };
-    assert!(objeval::evaluate(&mut obj_table_a, false));
-    assert_eq!(obj_table_a.host.units, [101]);
+    let mut object_host =
+        ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() };
+    assert!(objeval::evaluate(&mut object_host, false));
+    assert_eq!(object_host.units, [101]);
     assert_eq!(world_b.inspect(|w| w.scenario().element(obj_b).unwrap().as_object().unwrap().mFields.mMaxCount), 2,);
 
     // Interleaved re-entrant trigger evaluation across world_a and world_b.
