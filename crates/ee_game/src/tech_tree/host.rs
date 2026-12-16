@@ -26,7 +26,7 @@ const TK_OK: i64 = 0;
 const TK_STAT_EPOCHS: i32 = 0x13;
 
 fn media(
-    owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     areas: &ee_sim::tech::area_records::AreaRecords,
     player: P,
     what: Media,
@@ -154,11 +154,8 @@ impl TechGame for Game {
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
     }
-    fn on_researched(&self, owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32) {
-        let player = match owner {
-            Some(owner) => owner.inspect(|world| ee_sim::tech::tree_objects::tree_owner_in(world, tree) as P),
-            None => tree_player(tree.to_raw() as P),
-        };
+    fn on_researched(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) {
+        let player = owner.inspect(|world| ee_sim::tech::tree_objects::tree_owner_in(world, tree) as P);
         if player != 0 {
             ee_sim::units::player_kind::epoch_reached(owner, player as u64, id);
             ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
@@ -191,7 +188,7 @@ impl TechGame for Game {
     }
     fn media(
         &self,
-        owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
         areas: &ee_sim::tech::area_records::AreaRecords,
         player: P,
         kind: Media,

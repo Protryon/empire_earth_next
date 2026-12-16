@@ -740,25 +740,28 @@ fn assignment_copies_each_kinds_fields() {
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
     use crate::units::player_save::SaveCtx;
+    use crate::world::game_hooks::{GameWorld, TestOwner};
     use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
-    let id = store::new_tree();
-    store::with_tree_mut(id, |tree| {
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let id = owner.update(|world| {
+        let id = world.tech_mut().new_tree();
+        let tree = world.tech_mut().tree_fields_mut(id);
         tree.mCurrentEpoch = 2;
         tree.mStartEpoch = 1;
         tree.mEndEpoch = 4;
         tree.mEpochsBeforeWonders = 3;
+        id
     });
     let mut file = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
-    assert_eq!(save_player_tree(id, SaveCtx::from_ptr(&mut file)), 0);
+    assert_eq!(save_player_tree_in(owner, id, SaveCtx::from_ptr(&mut file)), 0);
     assert_eq!(file.state().position(), 24);
     file.state_mut().set_position(0, 0);
-    let loaded = store::new_tree();
-    assert_eq!(load_player_tree(loaded, SaveCtx::from_ptr(&mut file), crate::save_versions::CURRENT), 0);
-    let result = store::remove_tree(loaded).unwrap();
+    let loaded = owner.update(|world| world.tech_mut().new_tree());
+    assert_eq!(load_player_tree_in(owner, loaded, SaveCtx::from_ptr(&mut file), crate::save_versions::CURRENT), 0);
+    let result = owner.update(|world| world.tech_mut().remove_tree(loaded)).unwrap();
     assert!(result.mIsLoaded);
     assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
     assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
-    store::remove_tree(id);
 }
 
 #[test]
@@ -803,7 +806,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     impl TechGame for RecordingGame {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
         fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32) {
+        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) {
             self.researched.lock().unwrap().push((tree, id));
         }
         fn count_research(&self, _: TechTreeId) {}
@@ -819,7 +822,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         }
         fn media(
             &self,
-            _: Option<&dyn crate::world::game_hooks::GameWorld>,
+            _: &dyn crate::world::game_hooks::GameWorld,
             _: &crate::tech::area_records::AreaRecords,
             _: usize,
             _: Media,
@@ -1042,7 +1045,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     impl TechGame for TraceGame {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
         fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, _: TechTreeId, id: i32) {
+        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, id: i32) {
             self.0.lock().unwrap().push(id);
         }
         fn count_research(&self, _: TechTreeId) {}
@@ -1058,7 +1061,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         }
         fn media(
             &self,
-            _: Option<&dyn crate::world::game_hooks::GameWorld>,
+            _: &dyn crate::world::game_hooks::GameWorld,
             _: &crate::tech::area_records::AreaRecords,
             _: usize,
             _: Media,

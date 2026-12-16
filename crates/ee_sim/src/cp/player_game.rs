@@ -1116,14 +1116,6 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     s.close_in(owner);
 }
 
-/// `EpochReached`: the reached epoch's SOL count starts over, a real epoch entered, then the player's.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
-    epoch_reached_in(&crate::astar::world_view::RegisteredWorld, player, epoch);
-}
-
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
     type Output = Option<(EpochWalk, usize)>;
@@ -1146,14 +1138,6 @@ pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     if let Some((walk, tree_owner)) = resolved {
         walk.tree.walk_in(owner).epoch_media(walk.node, 7, loaded, tree_owner);
     }
-}
-
-/// `EpochMediaLoaded` (`loaded`) and `EpochMediaUnloaded`: a real epoch's kind-7 media, then the player's.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
-    epoch_media_in(&crate::astar::world_view::RegisteredWorld, player, epoch, loaded);
 }
 
 struct CivilizationChoice {

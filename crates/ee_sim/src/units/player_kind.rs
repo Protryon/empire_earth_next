@@ -270,20 +270,16 @@ pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, att
 
 /// Tree walks with a session keep epoch notifications in the same world.
 #[cfg(not(test))]
-pub fn epoch_media(owner: Option<&dyn crate::world::game_hooks::GameWorld>, player: u64, epoch: i32, loaded: bool) {
-    match owner {
-        Some(owner) if computer_in(owner, player) => cp::epoch_media_in(owner, player, epoch, loaded),
-        None if is_computer(player) => cp::ee_cp_pl_epoch_media(player, epoch, loaded),
-        _ => {}
+pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
+    if computer_in(owner, player) {
+        cp::epoch_media_in(owner, player, epoch, loaded);
     }
 }
 
 #[cfg(not(test))]
-pub fn epoch_reached(owner: Option<&dyn crate::world::game_hooks::GameWorld>, player: u64, epoch: i32) {
-    match owner {
-        Some(owner) if computer_in(owner, player) => cp::epoch_reached_in(owner, player, epoch),
-        None if is_computer(player) => cp::ee_cp_pl_epoch_reached(player, epoch),
-        _ => {}
+pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
+    if computer_in(owner, player) {
+        cp::epoch_reached_in(owner, player, epoch);
     }
 }
 
