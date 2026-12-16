@@ -26,7 +26,7 @@ use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
-use super::placement::{EeCpPlacement, EeCpPlacementObj};
+use super::placement::EeCpPlacementObj;
 use super::player_world as pw;
 use std::sync::Arc;
 
@@ -587,7 +587,6 @@ impl PlayerMutation for ArrivalNotice {
 enum PlacementEdit {
     UnitAdded(u64),
     Reset,
-    Restore(EeCpPlacement),
     LoadTown([i32; 2]),
 }
 
@@ -615,7 +614,6 @@ impl PlayerMutation for EditPlacement {
                 }
             }
             PlacementEdit::Reset => Arc::make_mut(placement).reset(),
-            PlacementEdit::Restore(sites) => Arc::make_mut(placement).restore_sites(sites),
             PlacementEdit::LoadTown(tile) => Arc::make_mut(placement).town = tile,
         }
         Some(placement.clone())
@@ -1475,29 +1473,29 @@ pub fn repair_managers_in(
     }
 }
 
-fn placement_restore(cp: &Cp<'_>) -> i32 {
-    let s = cp.place_scope(plce::RESTORE);
-    let present = cp
-        .select(super::Owner::Player(cp.me()), |_, p| p.computer().is_some_and(|cp| cp.objects.placement.is_some()))
-        .unwrap_or_default();
-    if !present {
-        s.i(0);
-        return 0;
-    }
-    let (r, sites) = pg::restored_sites(cp);
-    let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::Restore(sites)));
-    s.i(r as i64).state(state.as_deref());
-    r
-}
-
-/// Snapshot the centre handles after placement restoration, alongside
-/// the attack timer. Centre callbacks can change the expansion clock.
-struct RestoreCenters(u64);
-impl PlayerMutation for RestoreCenters {
+/// Restore always succeeds, including when placement is absent. Complete
+/// PLCE before sampling the attack clock, then release the world before
+/// repairing the first resource centre.
+struct RestoreCenters<'a>(&'a EeCpPlaceCtx);
+impl PlayerMutation for RestoreCenters<'_> {
     type Output = Vec<u64>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let ctx = self.0;
+        let scope = pc::placement_in(world, &ctx.session.shared.recording, ctx.player, plce::RESTORE);
+        let player = world.player_by_handle(ctx.player).expect("registered player");
+        let center = player.computer().expect("computer player").objects.placement.as_ref().map(|p| p.town);
+        let sites = center.map(|town| pg::restored_sites(world, ctx, town));
+        let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+        let placement = &mut player.computer_mut().expect("computer player").objects.placement;
+        if let (Some(p), Some(sites)) = (placement.as_mut(), sites) {
+            Arc::make_mut(p).restore_sites(sites);
+        }
+        if let Some(mut scope) = scope {
+            scope.word(0);
+            scope.finish_placement(placement.as_deref());
+        }
         let now = clock(world);
-        let p = world.player_by_handle_mut(self.0).expect("registered player");
+        let p = world.player_by_handle_mut(ctx.player).expect("registered player");
         let f = &mut p.computer_mut().expect("computer player").fields;
         f.rebase_attack_time(now);
         f.lists().handles().collect()
@@ -1565,10 +1563,7 @@ fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32
     s.i(major as i64).i(minor as i64).i(result as i64);
     let mut r = result;
     if r == 0 {
-        r = placement_restore(cp);
-    }
-    if r == 0 {
-        let centers = cp.notify(RestoreCenters(cp.me()));
+        let centers = cp.notify(RestoreCenters(&cp.ctx));
         r = pg::centers_restore_in(cp, (major, minor), &centers);
     }
     let roster = RestoreRoster { player: cp.me(), seed: cp.ctx.player_id % 10, version: (major, minor) };

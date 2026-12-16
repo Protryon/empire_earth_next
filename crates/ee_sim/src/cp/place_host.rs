@@ -372,13 +372,10 @@ pub trait PlaceHost {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
-    /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
-    fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
     fn tile_free(&mut self, t: Tile) -> Option<bool>;
 
     // ---- the continent manager
-    fn site_shore(&mut self, center: Tile, kind: i32) -> SiteShore;
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
     fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;

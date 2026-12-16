@@ -344,14 +344,8 @@ impl PlaceHost for Game<'_> {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.cp.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
     }
-    fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
-        self.cp.select(pw::Grid, |_, grid| grid.terrain(t)).flatten()
-    }
     fn tile_free(&mut self, t: Tile) -> Option<bool> {
         self.cp.select(pw::Grid, |_, grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty())).flatten()
-    }
-    fn site_shore(&mut self, center: Tile, kind: i32) -> super::place_host::SiteShore {
-        self.cp.select(Regions, |w, r| pw::site_shore_in(w, r, center, kind)).expect("live continent manager")
     }
     fn shore_at(&mut self, [x, y]: Tile) -> Vec<Tile> {
         self.cp
@@ -726,10 +720,31 @@ fn game_in<'a>(cp: &'a Cp<'a>) -> Game<'a> {
 
 /// Build replacement site lists without retaining a player borrow during
 /// ring capture. Install both lists together after the final callback.
-pub(super) fn restored_sites(cp: &Cp<'_>) -> (i32, EeCpPlacement) {
+pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: Tile) -> EeCpPlacement {
     let mut sites = EeCpPlacement::default();
-    let result = pl::restore(&mut game_in(cp), &mut sites);
-    (result, sites)
+    let grid = pw::Terrain::from_world(world);
+    if grid.map.is_none() || center.contains(&super::place_host::CP_NO_TILE) {
+        return sites;
+    }
+    let regions = Regions.select_in(world).expect("live continent manager");
+    for kind in [2, 4] {
+        let shore = pw::site_shore_in(world, regions, center, kind);
+        pl::collect_site_tiles(
+            &mut sites,
+            center,
+            kind,
+            shore,
+            |[x, y]| {
+                if ctx.capture {
+                    crate::units::uu_ffi::square_ring_tiles(&ctx.session.shared.recording, x, y, 1)
+                } else {
+                    crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+                }
+            },
+            |tile| grid.terrain(tile),
+        );
+    }
+    sites
 }
 
 pub(super) fn count_own_in(cp: &Cp<'_>, unit_type: i32) -> i32 {
