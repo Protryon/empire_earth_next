@@ -47801,3 +47801,27 @@ changes the panel height.
 
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
+
+## GE host traits replace integer host ops (r4-ge, 2026-12-16)
+
+- A C++ golden replay survives the move from `op(code, obj, a, b)` hosts to a trait. Its fake implements the
+  trait and writes the same trace lines at the same points. Calls that write no trace line can be merged freely:
+  `SurfWidth` and `SurfHeight` became `surface_size`, and the five `SurfPixelFormat`.. reads became
+  `surface_description`. A call that writes a line must stay at its position in the call order.
+- A host call that can come back to the same object must keep a raw-pointer entry. For example, `Promote` asks the
+  manager, and the manager marks the texture promoted. Methods like these stay `unsafe fn f(p: *mut Self)` that copy
+  out what they need before calling the host. Making them `&mut self` would alias the live borrow when the host
+  writes back.
+- A `must_use` `Result` in a caller's statement position (`EeGeTexture::promote(t);`) warns once the function
+  stops returning a status code. Clippy's `-D warnings` then fails in the caller lane's file: make the one-line
+  `let _ =` edit there and name it.
+
+## Line endings and shell quoting in lane work (r4-ge, 2026-12-16)
+
+- The repository stores bytes as they are (`* -text`), and a few base files are CRLF (`golden_visible.txt`).
+  Rewriting such a file as LF shows thousands of changed lines. Before committing, compare
+  `git diff --shortstat BASE HEAD` with `--ignore-cr-at-eol`. If they differ, restore the file's base endings.
+- In the agent's Bash tool, `grep -c $'\r'` inside `$(...)` counts every line. Count carriage returns with
+  `tr -cd '\r' < f | wc -c`.
+- The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
+  the file tool, and pass them paths.

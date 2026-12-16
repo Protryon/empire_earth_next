@@ -1953,3 +1953,32 @@ both runs reproduced that difference on the baseline alone. Its second capture m
 at tolerance 8. Evidence in `build/p3-render-comparison` and `build/p3-stone-{before,after}-repeat`.
 The 10 game render-object tests and 379 graphics tests passed, as did workspace Clippy and the unsafe
 ratchet. The other renderer sessions and the Windows gates have not run for this change.
+
+### R4 lane r4-ge: GE draw objects retired, hosts typed (2026-12-16)
+
+Base `origin/idiomatic-render` 14dd6eec2c. Deleted, because nothing drew them any more:
+- `GEBitmap` (`bmpobj.rs`, its golden), `GEFontBitmap` (`fbobj.rs`, its golden), `GEFont`/`GEText` (`font.rs`,
+  `font_ffi.rs`, `golden_font.*`), `bitmap.rs` (the bitmap and rhombus corners);
+- the scene's unread `SCENE_BITMAP`, `GEVertexHost`/`GEObjectHost`, the primitives' constructors.
+
+Converted to typed values or traits:
+- the 2D screen line is `prim::ScreenLine` (its vertices and the `GELine*` shell the DX7 line path reads);
+- the game window is `smallobj::GameWindow` over a `WindowPlatform` trait, with methods and a `Drop`;
+- `GETexture` and `GETextureManager` call a `TextureHost` and a `ManagerHost` trait (`GameTextureHost`,
+  `GameManagerHost` in the game) instead of `EeGeTexOp`/`EeGeManOp` codes. They have methods and accessors and
+  return `Result`/`Option`. The C++ golden replays (`golden_gtex.txt`, `golden_texman.txt`) drive the same traits
+  through fakes that write the original trace lines;
+- `GERasterizer`'s base calls a `RasterizerHost` trait (`EeGeRastOp` is gone), is made by `EeGeRasterizer::new`
+  and freed by `Drop`. Its list is `rastobj::list::{clear, add, count, get}`, replacing `ee_ge_rast_list(op, ..)`.
+
+Left for the owning lanes (the old names still compile):
+- `ee_ge_tex_get`/`EeGeTexVal`, `ee_ge_tex_stage`, `ee_ge_tex_corner`, `ee_ge_tex_frame_uv_size`,
+  `ee_ge_tex_set_stage(_bias)`, `ee_ge_texman_set_screen`, `ee_ge_rast_get`/`ee_ge_rast_set`/`EeGeRastVal`,
+  `ee_ge_prim_*` (dx7, `gamecpp/rast.rs`; r4-dx7);
+- `ee_ge_light_set_*` and `ee_ge_win_*` (`gfxops_direct.rs`; the methods exist);
+- `ee_ge_surf_*` (`openformats/surface_file.rs`, r4-geval).
+
+Sim data still under `ee_render::ge`, to move to `ee_sim` (not moved here):
+- `ge::physical` re-exports `ee_sim::geom::visibility`, and `model_store` re-exports `ee_sim::geom::model_store`;
+- `golden_visible` tests the terrain's visibility;
+- `rastobj::placed_pixel_size` and `volumes_pixel_size` serve the picker.
