@@ -462,6 +462,14 @@ pub enum EditTarget {
 
 impl EditTarget {
     /// Update the model and mirror its translation to the owning store entry.
+    pub fn set_transform_in(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        matrix: [[f32; 4]; 4],
+    ) -> Option<()> {
+        self.edit(&mut crate::units::eu_more::Game::for_owner(owner), UnitEdit::Transform(matrix))
+    }
+    #[cfg(test)]
     pub fn set_transform(self, matrix: [[f32; 4]; 4]) -> Option<()> {
         self.edit(&mut crate::units::eu_more::Game, UnitEdit::Transform(matrix))
     }
@@ -687,7 +695,7 @@ pub trait UcHost {
     /// Apply the transformation and let the movement code repair an off-map position.
     fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4]) {
         #[cfg(not(test))]
-        crate::units::uu_body::game::update_tile(unit, matrix);
+        crate::units::uu_body::game::update_tile(self.session_owner(), unit, matrix);
         #[cfg(test)]
         panic!("unexpected placement for {unit}: {matrix:?}");
     }
@@ -888,7 +896,7 @@ pub trait UcHost {
     fn transfer_passengers(&mut self, from: u64, to: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uu_body::game::transfer_passengers(to, from);
+            crate::units::uu_body::game::transfer_passengers(self.session_owner(), to, from);
         }
         #[cfg(test)]
         {

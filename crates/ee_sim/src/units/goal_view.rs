@@ -173,8 +173,8 @@ fn set_hit_points(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, va
     0
 }
 
-pub(super) fn class_has_action(class: u64, action: i32) -> bool {
-    Query::ClassAction(class, action).live(0).unwrap_or(0) != 0
+pub(super) fn class_has_action(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, action: i32) -> bool {
+    Query::ClassAction(class, action).live_in(owner, 0).unwrap_or(0) != 0
 }
 
 /// Read-only questions for the goal host.

@@ -257,17 +257,28 @@ impl PmHost for Game<'_> {
     }
     fn set_location(&mut self, obj: u64, t: &GeTransformation) {
         // `mPhysicalModel.SetLocation(transformation)`
-        crate::units::uc_body::EditTarget::Direct(obj).set_transform(t.m);
+        crate::units::uc_body::EditTarget::Direct(obj).set_transform_in(self.owner, t.m);
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
         // `SetLocation(GE3DPoint(x, y, z), true)`
-        crate::units::u12a_small::game::cu_set_location(obj, p.x, p.y, p.z, true);
+        crate::units::u12a_small::set_location(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            obj,
+            [p.x, p.y, p.z],
+            true,
+        );
     }
     fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
-        crate::units::u12a_small::set_location_xy(&mut crate::units::cu_body::game::Game::default(), obj, x, y, true);
+        crate::units::u12a_small::set_location_xy(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            obj,
+            x,
+            y,
+            true,
+        );
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
-        crate::units::uu_body::game::update_tile(obj, &t.m);
+        crate::units::uu_body::game::update_tile(Some(self.owner), obj, &t.m);
     }
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
         super::step::UnitStep::for_owner(self.owner, obj, |step| step.scale_on_carrier(z, animal));
@@ -786,7 +797,7 @@ impl FlightHost for Game<'_> {
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
-        crate::units::uu_body::game::update_tile(obj, &matrix);
+        crate::units::uu_body::game::update_tile(Some(self.owner), obj, &matrix);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
         let Some(owner) = self.recording else { return };

@@ -633,7 +633,7 @@ pub mod game {
             }
         }
         fn complete_space(&mut self, unit: u64) {
-            cu_body::game::complete_space(unit);
+            cu_body::game::complete_space(self.world_owner(), unit);
         }
         fn sinking(&mut self, unit: u64) -> bool {
             self.inspect_unit(unit, |_, u| u.complex_fields().mCollisionState == 8).unwrap_or(false)

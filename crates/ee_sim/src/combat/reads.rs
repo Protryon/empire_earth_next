@@ -780,7 +780,11 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn ignore_target(&mut self, object: u64) {
         if let Some(ctx) = self.ctx {
             let unit = ctx.borrow().unit;
-            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, object);
+            crate::units::cu_small::ignore_target(
+                &mut crate::units::cu_body::game::Game { owner: self.owner },
+                unit,
+                object,
+            );
         }
     }
     #[cfg(test)]
@@ -809,6 +813,12 @@ impl QueryHost for EeCombatQueryHost<'_> {
         (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0
     }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
+        #[cfg(not(test))]
+        if let Some(owner) = self.owner {
+            let unit = self.ctx.map_or(0, |c| c.borrow().unit);
+            let (_, x, y) = owner.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, object)));
+            return (x as i32, y as i32);
+        }
         let out = (self.footprint_tile)(self.ctx, object);
         (out[0], out[1])
     }

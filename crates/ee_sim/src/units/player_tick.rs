@@ -447,7 +447,7 @@ impl PlayerTickHost for LivePlayer<'_> {
         self.observe(NextHealed(previous))
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
+        crate::units::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
     }
 }
 

@@ -286,7 +286,7 @@ pub(crate) mod game {
             crate::cp::player_world::total_population(player, false, false) as i32
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(unit)
+            cu_body::game::clear_built(None, unit)
         }
         fn fortress(&self, unit: u64) -> Fortress {
             rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |_, u, class| Fortress {

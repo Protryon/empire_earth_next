@@ -312,9 +312,19 @@ mod live {
             })
             .unwrap_or((0, 0, Some(0)));
         if let Some(container) = container {
-            units::cu_body::game::unload_cargo_by_id_matrix(container, i64::from(unit_id), &s.mTransformation.m);
+            units::cu_body::game::unload_cargo_by_id_matrix(
+                Some(scene.owner()),
+                container,
+                i64::from(unit_id),
+                &s.mTransformation.m,
+            );
         } else {
-            units::u12a_small::game::ee_units_cu_set_transformation(cx, &s.mTransformation.m, true);
+            units::u12a_small::set_transformation(
+                &mut units::cu_body::game::Game::for_owner(scene.owner()),
+                cx,
+                &s.mTransformation.m,
+                true,
+            );
         }
         let (handle, size) = scene.saved_unit(id as i32, |world, handle| {
             let size = crate::world::UnitView::from_world_handle(world, handle)
@@ -363,8 +373,8 @@ mod live {
         })
     }
 
-    fn finish_building<G: ScenarioGame>(unit: u64) {
-        units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
+    fn finish_building<G: ScenarioGame>(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        units::cu_body::game::set_built_with_input(Some(owner), unit, true, false, true, |unit_id| {
             G::unit_action(units::uu_body::UnitAction::Replant { unit_id });
         });
     }
@@ -382,7 +392,7 @@ mod live {
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
             (class, scene.player(player as usize).unwrap_or_default()),
-            units::uu_world::WallPlacement::Complete(&mut finish_building::<G>),
+            units::uu_world::WallPlacement::Complete(&mut |u| finish_building::<G>(scene.owner(), u)),
             true,
             &mut run.wall_pieces,
         );
@@ -495,7 +505,7 @@ mod live {
             Some(views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle))
         });
         if let Some(complex) = initial {
-            finish_building::<G>(complex);
+            finish_building::<G>(scene.owner(), complex);
         }
         let air = scene.owner().inspect(|world| {
             let class =

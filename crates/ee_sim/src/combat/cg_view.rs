@@ -35,7 +35,10 @@ pub(super) fn shot_class(owner: Option<&dyn GameWorld>, class: u64) -> ShotClass
 }
 
 pub(super) fn take_hit(world_owner: Option<&dyn GameWorld>, victim: u64, source: u64, amount: i32) {
-    let owner = crate::units::cu_fwd_view::owner(source);
+    let owner = match world_owner {
+        Some(world) => crate::units::cu_fwd_view::owner_in(world, source),
+        None => crate::units::cu_fwd_view::owner(source),
+    };
     let id = read_player_for(world_owner, owner, |pl| pl.rts.mPlayerID as u32).unwrap_or(0);
     crate::units::eu_hit::game::ee_units_eu_take_hit(world_owner, p(victim), p(source), i64::from(amount), id, 1);
 }

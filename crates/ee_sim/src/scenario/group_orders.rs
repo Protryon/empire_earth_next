@@ -103,7 +103,7 @@ pub(crate) fn plan_group<G: crate::scenario::entry::ScenarioGame>(
     action: i32,
 ) {
     group_obj::order_goal(&mut go::GameGroups::for_owner(owner), state.mGroup, state.mGroupGoal, false, Some(action));
-    ag::ee_units_ag_plan(G::GROUP_MARKER, state.mGroup as u64);
+    ag::ee_units_ag_plan(owner, G::GROUP_MARKER, state.mGroup as u64);
 }
 
 #[cfg(not(test))]
@@ -118,7 +118,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.scene.owner().inspect(|world| group_obj::len(world, group) as u32)
     }
     fn group_keep_mobile(&mut self) {
-        ag::ee_units_ag_keep_mobile(self.ctx.run_state_mut().expect("effect run").mGroup as u64);
+        ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
         let (player, complex) = self.scene.saved_unit(id as i32, |w, handle| {
@@ -198,7 +198,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_attack(&mut self, target: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
         let (unit, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
-        ag::ee_units_ag_spread_around_unit(G::GROUP_MARKER, state.mGroup as u64, unit, x, y);
+        ag::ee_units_ag_spread_around_unit(self.scene.owner(), G::GROUP_MARKER, state.mGroup as u64, unit, x, y);
         clear_group_goal(self.scene.owner(), state);
         let (first, target) =
             self.scene.saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
@@ -207,7 +207,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_spread(&mut self, x: i32, y: i32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        ag::ee_units_ag_spread_around_tile(G::GROUP_MARKER, state.mGroup as u64, x, y, 0);
+        ag::ee_units_ag_spread_around_tile(self.scene.owner(), G::GROUP_MARKER, state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         let (repairer, target) = self.scene.saved_unit(target as i32, |world, target| {

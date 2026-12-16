@@ -446,7 +446,7 @@ pub(crate) mod game {
             let owner = self.records.owner;
             let target = self.attack_unit_target(attack);
             let tile = rec::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
-            if !crate::units::eu_body::game::run_can_gather((created, target), tile, (false, true)) {
+            if !crate::units::eu_body::game::run_can_gather_in(owner, (created, target), tile, (false, true)) {
                 return None;
             }
             let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
@@ -464,7 +464,7 @@ pub(crate) mod game {
             crate::cp::player_world::total_population(player, true, false) as i32
         }
         fn is_aircraft(&mut self, class: u64) -> bool {
-            crate::units::cu_fwd_view::is_aircraft(class) != 0
+            self.records.owner.inspect(|w| crate::units::cu_fwd_view::is_aircraft_in(w, class))
         }
         fn traffic_load(&mut self, unit: u64, traffic: i32) -> TrafficLoad {
             self.records

@@ -16,10 +16,6 @@ use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec;
 use crate::units::step::UnitStep;
 
-fn with_registered<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).inspect(f)
-}
-
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
@@ -94,11 +90,6 @@ pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
     owner.inspect(|w| rec::unit_class_handle_in(w, unit))
 }
 
-/// `mUnitClass`
-pub(crate) fn class(unit: u64) -> u64 {
-    class_for(&crate::astar::world_view::RegisteredWorld, unit)
-}
-
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     UnitStep::for_owner(owner, unit, |step| {
@@ -130,14 +121,9 @@ pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
 }
 
-/// The virtual `IsFoundation()` (an `EEUnit`'s is false).
-pub(crate) fn is_foundation(unit: u64) -> i64 {
-    i64::from(with_registered(|w| is_foundation_in(w, unit)))
-}
-
 /// The complex unit's location's x, y, z (its transformation's last column)
-fn location(unit: u64) -> [f32; 3] {
-    with_registered(|w| {
+fn location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [f32; 3] {
+    owner.inspect(|w| {
         rec::unit_in(w, unit)
             .map(|u| {
                 let m = &u.physical_model.location.m;
@@ -151,14 +137,17 @@ fn location(unit: u64) -> [f32; 3] {
 // player_econ.rs, uck_dispatch.rs) and the plain reads of the player records, called here (the hosts' cases went)
 
 /// `mPlayer` (an `EEPlayer*`)
+pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+    super::cu_view::LocalOwnership.live_in(owner, unit).owner
+}
 pub(crate) fn owner(unit: u64) -> u64 {
     super::cu_view::LocalOwnership.live(unit).owner
 }
 
 /// Resolve the owner and producing type together. Player callbacks must
 /// run after the unit and class borrows end.
-fn owner_and_type(unit: u64) -> (u64, i32) {
-    with_registered(|w| {
+fn owner_and_type(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, i32) {
+    owner.inspect(|w| {
         rec::unit_and_class_in(w, unit)
             .map(|(u, cls)| {
                 let player = rec::player_handle_in(w, u.rts.mPlayer);
@@ -172,22 +161,20 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
     crate::units::rec::ClassRef::Handle(class).resolve(world).is_some_and(crate::units::cls_dispatch::is_aircraft)
 }
 
-/// `IsAircraft()` of the class `class`
-pub(crate) fn is_aircraft(class: u64) -> i64 {
-    i64::from((super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| is_aircraft_in(t.world, class)))
-}
-
 /// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
 fn with_player_objects<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
 ) -> Option<R> {
-    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
+    owner.inspect(|w| {
+        crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
+    })
 }
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
-pub(crate) fn transport_class(unit: u64) -> u64 {
-    with_registered(|w| {
+pub(crate) fn transport_class(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+    owner.inspect(|w| {
         rec::unit_and_class_in(w, unit).and_then(|(_, cls)| cls).map_or(0, crate::units::cu_cargo::transport_handle)
     })
 }
@@ -197,7 +184,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::uu_cloak::game::set_land_planet(unit);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
-        let (player, kind) = owner_and_type(unit);
+        let (player, kind) = owner_and_type(self.world_owner(), unit);
         if let Some(refs) = crate::units::player::refs_of(player) {
             refs.economy(|e| e.refund(node, kind as i32, fraction));
         }
@@ -206,29 +193,38 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player_kind::unit_completed(self.world_owner(), player, part);
     }
     fn player_views(&mut self, part: u64, player: i64) -> bool {
-        with_player_objects(player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false)
+        with_player_objects(self.world_owner(), player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false)
     }
     fn player_selected_views(&mut self, part: u64, player: i64) -> bool {
-        with_player_objects(player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part).unwrap_or(false)
+        with_player_objects(self.world_owner(), player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part)
+            .unwrap_or(false)
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
-        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, player as u64, 0, true);
+        crate::units::selection::update_selection(
+            &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
+            player as u64,
+            0,
+            true,
+        );
     }
     fn player_clear_selected_viewed(&mut self, _part: u64, player: i64) {
         crate::units::player_body::set_selected_viewed_unit(
-            &mut crate::units::group_host::GameGroups,
+            &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
             player as u64,
             0,
         );
     }
     fn set_off_map_reason(&mut self, other: u64, reason: i64) {
-        crate::units::player_lists::set_off_map_reason(other, reason as i32);
+        self.world_owner().update(|world| crate::units::player_lists::set_reason_in(world, other, reason as i32));
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        crate::units::cls_dispatch::class_flies_over(selected.map_or_else(|| class(unit), std::num::NonZeroU64::get))
+        crate::units::cls_dispatch::class_flies_over(
+            selected.map_or_else(|| class_for(self.world_owner(), unit), std::num::NonZeroU64::get),
+        )
     }
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|t| match selected {
+        (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(self.world_owner(), |t| match selected
+        {
             Some(cls) => is_aircraft_in(t.world, cls.get()),
             None => t
                 .unit()
@@ -338,7 +334,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
     fn get_position(&mut self, unit: u64, position: &mut [f32; 4]) {
-        let l = location(unit);
+        let l = location(self.world_owner(), unit);
         position[..3].copy_from_slice(&l);
     }
     fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32 {
@@ -349,16 +345,16 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32)
     }
     fn unit_container_dereference(&mut self, other: u64) {
-        let link = crate::units::cu_records::Query::Container.live(other) as u64;
+        let link = crate::units::cu_records::Query::Container.live_in(self.world_owner(), other) as u64;
         release_unit_ref_in(self.world_owner(), link);
     }
     fn holder_release(&mut self, unit: u64) {
-        let holder = crate::units::cu_records::Query::Holder.live(unit) as u64;
+        let holder = crate::units::cu_records::Query::Holder.live_in(self.world_owner(), unit) as u64;
         crate::units::cu_world::release_held(self, holder, unit);
     }
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
-        let class = if kind != 0 { kind } else { class(unit) };
+        let class = if kind != 0 { kind } else { class_for(self.world_owner(), unit) };
         eu_more::init_complex(&mut Simple::for_owner(self.world_owner()), unit, class, player as u64);
     }
     // The base EEUnit contributes zero for all checksum flags.
@@ -367,7 +363,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let [v, pa, pi, ..] = parameters;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(p(class(unit)), p(unit), p(sound), v, pa, pi);
+        crate::units::uck_dispatch::game::ee_units_uck_sound(
+            p(class_for(self.world_owner(), unit)),
+            p(unit),
+            p(sound),
+            v,
+            pa,
+            pi,
+        );
     }
     fn has_swim_animation(&mut self, unit: u64) -> bool {
         self.world_owner().inspect(|w| crate::units::pm_host::has_swim_animation_in(w, unit))
@@ -391,10 +394,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::action_changed(class(unit), unit);
+        crate::units::uck_kinds::game::action_changed(class_for(self.world_owner(), unit), unit);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::action_changed(class(other), other);
+        crate::units::uck_kinds::game::action_changed(class_for(self.world_owner(), other), other);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);
@@ -412,29 +415,35 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         }
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
-        let (player, kind) = owner_and_type(unit);
+        let (player, kind) = owner_and_type(self.world_owner(), unit);
         crate::units::player_kind::can_produce(player, (technology as i32, kind, 1), false, 2, None)
     }
     fn pay(&mut self, unit: u64, node: u64) {
-        let (player, kind) = owner_and_type(unit);
+        let (player, kind) = owner_and_type(self.world_owner(), unit);
         crate::units::player_kind::ee_units_player_pay(p(player), p(node), kind, 1.0);
     }
     fn can_afford(&mut self, unit: u64, node: u64) -> bool {
-        let (player, kind) = owner_and_type(unit);
+        let (player, kind) = owner_and_type(self.world_owner(), unit);
         crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(node, kind, 1))
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(owner(unit)).map_or(0, |r| r.hero_count(true, true))
+        crate::units::player::refs_of(owner_in(self.world_owner(), unit)).map_or(0, |r| r.hero_count(true, true))
     }
     fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
-        owner(part)
+        owner_in(self.world_owner(), part)
     }
     fn off_map_info(&mut self, _unit: u64, cargo: u64) -> u64 {
         let found = cargo != 0
-            && crate::units::player_lists::with_player_lists(owner(cargo), |l| {
-                l.off_map.iter().rev().any(|r| r.mUnit.raw() as u64 == cargo)
-            })
-            .unwrap_or(false);
+            && self
+                .world_owner()
+                .inspect(|w| {
+                    crate::units::player_lists::with_player_lists_in(
+                        w,
+                        super::cu_view::LocalOwnership.resolve(w, cargo).owner,
+                        |l| l.off_map.iter().rev().any(|r| r.mUnit.raw() as u64 == cargo),
+                    )
+                })
+                .unwrap_or(false);
         if found {
             cargo
         } else {
@@ -442,20 +451,24 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         }
     }
     fn deselect(&mut self, unit: u64, part: u64) {
-        crate::units::selection::deselect_unit(&mut crate::units::group_host::GameGroups, owner(unit), part);
+        crate::units::selection::deselect_unit(
+            &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
+            owner_in(self.world_owner(), unit),
+            part,
+        );
     }
     fn is_land_building(&mut self, unit: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(class(unit))
+        crate::units::cls_dispatch::class_is_land_building(class_for(self.world_owner(), unit))
     }
     fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(class(part))
+        crate::units::cls_dispatch::class_is_land_building(class_for(self.world_owner(), part))
     }
     fn affecting_count(&mut self, unit: u64) -> usize {
         self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAffectingAreaEffects.len()))
     }
 
     fn transport_class(&mut self, unit: u64) -> u64 {
-        transport_class(unit)
+        transport_class(self.world_owner(), unit)
     }
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
@@ -497,7 +510,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         sight_here_for(self.world_owner(), part, true);
     }
     fn other_is_foundation(&mut self, _unit: u64, other: u64) -> bool {
-        is_foundation(other) != 0
+        self.world_owner().inspect(|w| is_foundation_in(w, other))
     }
     fn add_dead_statistic(&mut self, unit: u64) -> i32 {
         crate::units::player_rest::game::ee_units_dead_unit_statistic(unit)

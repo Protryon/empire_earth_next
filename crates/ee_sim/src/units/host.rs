@@ -503,7 +503,7 @@ pub mod game {
             )
         }
         fn group_keep_mobile(&mut self, group: HostRef) {
-            crate::units::ag::keep_mobile(&mut AgGame(self.markers), group.0 as u64)
+            crate::units::ag::keep_mobile(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
         }
         fn group_clear_goal(&mut self, group: HostRef) {
             go::clear_goal(&mut GameGroups::for_owner(self.owner), grp(group))
@@ -518,7 +518,7 @@ pub mod game {
             });
         }
         fn group_plan(&mut self, group: HostRef) {
-            crate::units::ag::plan(&mut AgGame(self.markers), group.0 as u64)
+            crate::units::ag::plan(&mut AgGame { owner: self.owner, markers: self.markers }, group.0 as u64)
         }
         fn random(&mut self, draw: Self::Draw, low: i32, high: i32) -> i32 {
             draw.generate_int(low, high)
@@ -560,7 +560,7 @@ pub mod game {
                 return None;
             }
             let town = crate::units::cu_world::find_nearest_town_with_capture(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 object,
                 self.town_capture,
             );
@@ -592,10 +592,20 @@ pub mod game {
         }
         fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
             let target = self.by_id(target);
-            crate::units::ag::spread_around_resource(&mut AgGame(self.markers), group.0 as u64, target)
+            crate::units::ag::spread_around_resource(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.0 as u64,
+                target,
+            )
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame(self.markers), group.0 as u64, x as i32, y as i32, false)
+            crate::units::ag::spread_around_tile(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.0 as u64,
+                x as i32,
+                y as i32,
+                false,
+            )
         }
         fn unit_add_build_target(&mut self, unit: u32, target: u32) {
             uh::unit_add_build_target(&mut UhGame(self.owner), unit, target)
@@ -641,7 +651,13 @@ pub mod game {
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
             let target = self.by_id(target);
-            crate::units::ag::spread_around_unit(&mut AgGame(self.markers), group.0 as u64, target, x as i32, y as i32)
+            crate::units::ag::spread_around_unit(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.0 as u64,
+                target,
+                x as i32,
+                y as i32,
+            )
         }
         fn unit_complex_id(&mut self, unit: u32) -> u32 {
             // `GetComplexUnit()`: `mComplexUnit`
@@ -663,7 +679,13 @@ pub mod game {
             crate::units::uu_ffi::build_wall(group.0 as u64, pieces)
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame(self.markers), group.0 as u64, x as i32, y as i32, true)
+            crate::units::ag::spread_around_tile(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.0 as u64,
+                x as i32,
+                y as i32,
+                true,
+            )
         }
         fn unit_can_unload(&mut self, unit: u32) -> bool {
             self.owner.inspect(|world| crate::units::goal_spec::can_unload_in(world, unit))
@@ -729,14 +751,14 @@ pub mod game {
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
             crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
                 self.by_id(target),
             )
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
             crate::units::cu_cargo::order_repair(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
                 self.by_id(target),
             )
@@ -758,7 +780,7 @@ pub mod game {
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
                 0,
             )
@@ -841,7 +863,7 @@ pub mod game {
             let node = uh::ResearchQueries::tech_node(&mut UhGame(self.owner), player.0 as u64, i64::from(technology));
             let target = self.by_id(target);
             crate::units::ag::split_calamity_casters(
-                &mut AgGame(self.markers),
+                &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
                 class.0 as u64,
                 node,
@@ -858,7 +880,11 @@ pub mod game {
             go::remove_unit(&mut GameGroups::for_owner(self.owner), grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), self.by_id(unit), 0)
+            crate::units::cu_life::clear_goals(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                self.by_id(unit),
+                0,
+            )
         }
         fn object_hit_points(&mut self, unit: u32) -> i32 {
             self.view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
@@ -922,14 +948,14 @@ pub mod game {
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
             // (the queue an `unsigned long`)
             crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
                 queue as u32 as i64,
             )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
             crate::units::cu_small::clear_all_goal_queues(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
             );
         }
@@ -1008,7 +1034,7 @@ pub mod game {
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
             crate::units::cu_world::clear_build_targets(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.by_id(unit),
             )
         }
@@ -1023,7 +1049,7 @@ pub mod game {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, complex);
         }
         fn unit_halt(&mut self, unit: u32) {
-            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), self.by_id(unit))
+            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::for_owner(self.owner), self.by_id(unit))
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             uh::unit_load_traits(&mut UhGame(self.owner), unit)
@@ -1103,7 +1129,7 @@ pub mod game {
                 )
             });
             if let Some(record) = crate::units::cu_more::queue_research(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 handle,
                 technology,
                 front,
@@ -1153,9 +1179,16 @@ pub mod game {
                 let complex = self.owner.inspect(|w| {
                     crate::units::rec::UnitKey::ComplexOf(unit).resolve(w).map_or(0, |(_, u)| u.as_handle())
                 });
-                crate::units::cu_body::game::set_built_with_input(complex, true, false, true, |unit_id| {
-                    self.replant(unit_id);
-                });
+                crate::units::cu_body::game::set_built_with_input(
+                    Some(self.owner),
+                    complex,
+                    true,
+                    false,
+                    true,
+                    |unit_id| {
+                        self.replant(unit_id);
+                    },
+                );
             })
         }
     }

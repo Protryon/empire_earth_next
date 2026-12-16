@@ -416,7 +416,7 @@ fn quake_cracks(random: &ee_base::random::RandomStream, kl: P, c: P) {
 
 /// EECCHurricane::CreateStorm 0xb1226: the storm unit centred on the target at the calamity's height, with the storm
 /// effect on it, as the calamity's target; false if the unit could not be created.
-fn create_storm(kl: P, c: P) -> bool {
+fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     let mut t = GeTransformation::IDENTITY;
     let at = target_location(c);
     let index = klass(kl).mUnitClassIndex as i64;
@@ -427,7 +427,7 @@ fn create_storm(kl: P, c: P) -> bool {
         return false;
     }
     eff_unit(u, effect(kl, 2), None);
-    crate::gamecpp::gameops_direct::cx_set_built(complex(u), &[1, 0, 1], &[]);
+    crate::gamecpp::gameops_direct::cx_set_built(owner, complex(u), &[1, 0, 1], &[]);
     set_target(c, u);
     true
 }
@@ -666,7 +666,7 @@ fn create_volcano(run: &Run<'_>) {
     set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight - 0.9);
     let u = super::calamity_objects::create_unit(c, index as i32, t.m, cal(c).mPlayerNumber as i32);
     if u != 0 {
-        crate::gamecpp::gameops_direct::cx_set_built(complex(u), &[1, 0, 1], &[]);
+        crate::gamecpp::gameops_direct::cx_set_built(run.owner, complex(u), &[1, 0, 1], &[]);
         volcano_clear_area(run, uc, floor(at.x - 0.5) as i32, floor(at.y - 0.5) as i32);
         set_target(c, u);
     }
@@ -887,7 +887,7 @@ fn bomb_disable(kl: P, c: P) {
 
 /// EECCMeteorStorm::LaunchMeteor 0xb2795: a nature-owned meteor 7 tiles north of and above a random point near the
 /// target, diving onto that point.
-fn launch_meteor(random: &ee_base::random::RandomStream, kl: P, c: P) {
+fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::RandomStream, kl: P, c: P) {
     let at = target_location(c);
     let offset_x = (0.5 - random.generate()) * klass(kl).mRadius;
     let offset_y = (0.5 - random.generate()) * klass(kl).mRadius;
@@ -927,7 +927,7 @@ fn launch_meteor(random: &ee_base::random::RandomStream, kl: P, c: P) {
         &[um_cos(-0.707) * crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
     );
     t.set_orientation(RotationOrder::Ypr, yaw, -0.707, 0.0);
-    ee_sim::units::uu_body::game::update_tile(meteor as u64, &t.m);
+    ee_sim::units::uu_body::game::update_tile(Some(owner), meteor as u64, &t.m);
 }
 
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
@@ -1419,7 +1419,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             }
         }
         C::CreateStorm => {
-            let created = create_storm(kl, c);
+            let created = create_storm(r.owner, kl, c);
             capture(cap::CAL_W_CREATE_STORM, created as i64, 0, 0.0, 0.0);
         }
         C::StormPrepare => {
@@ -1443,7 +1443,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::LaunchMeteor => {
             capture(cap::CAL_W_LAUNCH_METEOR, 0, 0, 0.0, 0.0);
-            launch_meteor(r.random, kl, c);
+            launch_meteor(r.owner, r.random, kl, c);
         }
         C::CreateVolcano => {
             create_volcano(r);

@@ -759,7 +759,11 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-            cu_world::find_passenger(&mut cu_body::game::Game::default(), unit, i64::from(id))
+            cu_world::find_passenger(
+                &mut cu_body::game::Game { owner: self.records.session_owner() },
+                unit,
+                i64::from(id),
+            )
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
             let tag = *self.tags.first()?;
@@ -789,14 +793,14 @@ pub(crate) mod game {
             }
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
-            cu_body::game::unload_cargo_by_id_matrix(unit, i64::from(id), &location.m)
+            cu_body::game::unload_cargo_by_id_matrix(self.records.session_owner(), unit, i64::from(id), &location.m)
         }
 
         fn set_home(&mut self, cargo: u64, base: u64) {
-            cu_world::set_home_base(&mut cu_body::game::Game::default(), cargo, base)
+            cu_world::set_home_base(&mut cu_body::game::Game { owner: self.records.session_owner() }, cargo, base)
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(unit);
+            cu_body::game::clear_built(self.records.session_owner(), unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
             let at = tile(unit);
@@ -828,11 +832,30 @@ pub(crate) mod game {
             uc_rest::game::collect_surrounding(objects, corners, append, tiles);
         }
         fn try_mine(&mut self, mine: u64, other: u64) -> bool {
-            let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
-            if !crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)) {
+            let (gather, complex) = match self.records.session_owner() {
+                Some(owner) => {
+                    let Some(at) =
+                        owner.inspect(|w| crate::world::UnitView::from_world_handle(w, other).map(|u| u.tile_xy()))
+                    else {
+                        return false;
+                    };
+                    (
+                        crate::units::eu_body::game::run_can_gather_in(owner, (mine, other), at, (false, false)),
+                        owner.inspect(|w| rec::complex_handle_in(w, mine)),
+                    )
+                }
+                None => {
+                    let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
+                    (
+                        crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)),
+                        rec::complex_handle(mine),
+                    )
+                }
+            };
+            if !gather {
                 return false;
             }
-            cu_world::set_mine(&mut cu_body::game::Game::default(), rec::complex_handle(mine), other);
+            cu_world::set_mine(&mut cu_body::game::Game { owner: self.records.session_owner() }, complex, other);
             true
         }
         fn disabled(&mut self, unit: u64) -> bool {
@@ -860,14 +883,16 @@ pub(crate) mod game {
 
         fn regenerates(&mut self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target(|target| target.stats().is_some_and(|stats| stats.mRegeneration > 0))
+                .inspect_target_for_owner(self.records.session_owner(), |target| {
+                    target.stats().is_some_and(|stats| stats.mRegeneration > 0)
+                })
         }
 
         fn converting(&mut self, unit: u64) -> bool {
             with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
         }
         fn end_conversion(&mut self, class: u64, unit: u64) {
-            cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
+            cu_world::release_conversion_effect(&mut cu_body::game::Game { owner: self.records.session_owner() }, unit);
             ucp_people::game::hide_effects(class, unit);
         }
 

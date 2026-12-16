@@ -925,7 +925,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         (row.mFloatValue, row.mFloatValue2)
     }
     fn unload_failed_text(&mut self, unit: u64) -> i32 {
-        crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit))
+        crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+        ))
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);
