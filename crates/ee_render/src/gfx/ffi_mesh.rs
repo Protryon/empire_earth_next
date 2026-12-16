@@ -1,16 +1,12 @@
-//! The C ABI of the effects' mesh builders (`farm.rs`, `volcano.rs`) and the tracer beam (`beam.rs`), called by
-//! `EEE3DFarm.cpp`, `EEE3DVolcano.cpp` and `EEE3DTracerBeam.cpp`, and of the effect manager's containers
+//! The farm's terrain callbacks (`farm.rs`, `EEE3DFarm.cpp`) and the effect manager's containers
 //! (`effect_store.rs`, `EEEffectManager.cpp`). The terrain callbacks run while Rust holds no
 //! reference to a C++ object: the outputs are the C++'s own arrays, which the callbacks do not touch.
 
 use std::ffi::c_void;
 
-use ee_base::math::types::{Ge3DPoint, GeVector};
+use ee_base::math::types::GeVector;
 
-use crate::gfx::effects::EeGfxColor;
 use crate::gfx::farm::FarmTerrain;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
-use crate::gfx::volcano::{self, EeGfxVolcanoArea, EeGfxVolcanoBuilt, VolcanoTerrain};
 use ee_sim::world::effect_store::EffectStore;
 
 /// The terrain under a farm field, as callbacks over `context` (the `GETerrainMesh`).
@@ -37,34 +33,6 @@ impl FarmTerrain for CppFarmTerrain {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         (self.0.mesh_z)(self.0.context, x, y)
     }
-}
-
-/// `EEE3DVolcano::BuildModel`'s image: `pixels` is the locked image, `row` pixels a row (19 rows of at least 19),
-/// into `colors` and `heights` (`mHeights`) of a mesh `side` vertices a side; returns the writes dropped.
-pub fn ee_gfx_volcano_image(
-    height_scale: f32,
-    side: i32,
-    image: &[u32],
-    row: usize,
-    colors: &mut [EeGfxColor],
-    heights: &mut [f32],
-) -> u32 {
-    volcano::image(height_scale, side, image, row, colors, heights)
-}
-
-/// `EEE3DVolcano::BuildModel`'s mesh over the image's `colors` and `heights`; `points` and `heights` are `mPoints`
-/// and `mHeights`.
-pub fn ee_gfx_volcano_build(
-    area: &EeGfxVolcanoArea,
-    colors: &[EeGfxColor],
-    terrain: &mut impl VolcanoTerrain,
-    points: &mut [Ge3DPoint],
-    heights: &mut [f32],
-    vertices: &mut [EeGfxMeshVertex],
-    triangles: &mut [EeGfxMeshTriangle],
-) -> EeGfxVolcanoBuilt {
-    let mut mesh = Mesh::new(vertices, triangles);
-    volcano::build(area, colors, terrain, points, heights, &mut mesh)
 }
 
 // ---- the effect manager's capture (effect_store.rs, ffi_manager.rs)

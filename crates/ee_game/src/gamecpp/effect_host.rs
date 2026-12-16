@@ -26,7 +26,8 @@ use ee_render::gfx::effect_sprite::EeGfx2DPoint;
 use ee_render::gfx::effect_state::EeGfxDamagedTick;
 use ee_render::gfx::effect_weather::{EE_GFX_RAIN_FADE_SHARE, EE_GFX_RAIN_FADE_TIME};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfxFarmTerrain};
+use ee_render::gfx::ffi_mesh::EeGfxFarmTerrain;
+use ee_render::gfx::mesh::Mesh;
 use ee_render::gfx::volcano::VolcanoTerrain;
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -323,7 +324,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     let pixels = super::surface_pixels(surface).unwrap_or_default();
     super::gfxops_direct::surface_lock(surface, false);
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
-    ee_gfx_volcano_image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
+    ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     super::release_counted(surface);
     let table = super::ro_raster::ee_gamecpp_ro_raster();
     let mut x = table.list(false);
@@ -341,8 +342,14 @@ pub fn ee_gamecpp_fx_volcano_build(
     x.material_ranges(model, polygons, vertices);
     let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
     let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
-    let built =
-        ee_gfx_volcano_build(&area, &colors, &mut MapVolcanoTerrain, points_slice, heights_slice, &mut vertices, &mut triangles);
+    let built = ee_render::gfx::volcano::build(
+        &area,
+        &colors,
+        &mut MapVolcanoTerrain,
+        points_slice,
+        heights_slice,
+        &mut Mesh::new(&mut vertices, &mut triangles),
+    );
     x.store_mesh(model, &vertices, &triangles);
     // SAFETY: the effect's record (no C++ call between)
     super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0)

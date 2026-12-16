@@ -479,7 +479,9 @@ pub fn ee_gamecpp_startup_load_media() {
     super::ro_units::ee_gamecpp_ru_load_media();
     super::ro_views::ee_gamecpp_te_create_sky_model();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, |l| {
+        ee_render::gfx::shadows::create_shadow_model(l);
+    });
 }
 
 /// EEUnloadGameMedia: the same released.
@@ -491,7 +493,7 @@ pub fn ee_gamecpp_startup_unload_media() {
     super::ro_units::ee_gamecpp_ru_release_media();
     super::ro_views::ee_gamecpp_te_release_sky_models();
     // SAFETY: the same
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::shadows::release_shadow_model);
 }
 
 // Searches can touch an archive's file cursor. Serialize these lookups with

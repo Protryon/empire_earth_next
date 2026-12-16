@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::rfil::EeGfxRfilFrame;
-use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
+use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 
 use super::ro_raster::ee_gamecpp_ro_raster as raster;
 use super::P;
@@ -138,13 +138,14 @@ pub fn ee_gamecpp_ru_frame_done(camera: &ee_sim::world::camera_targets::CameraTa
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn ee_gamecpp_ru_load_media() {
     // SAFETY: the raster table
-    ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail));
+    let detail = super::global_objects::with_pref(|p| p.mModelDetail);
+    raster().drawn(false, |l| ro_units::load_media(l, detail));
 }
 
 /// EEROUnits::ReleaseMedia: ee_gfx's textures, ring and selection models.
 pub fn ee_gamecpp_ru_release_media() {
     // SAFETY: the raster table
-    ee_gfx_ro_units_release(raster());
+    raster().drawn(false, ro_units::release_media);
 }
 
 #[cfg(test)]

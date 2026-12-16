@@ -858,16 +858,6 @@ pub fn draw_labels(x: &mut DrawList, s: &EeGfxUnitsScene<'_>) {
     }
 }
 
-/// `EEROUnits::LoadMedia`'s textures and models.
-pub fn ee_gfx_ro_units_load(raster: &crate::gfx::raster::EeGfxRaster, detail: i32) {
-    raster.drawn(false, |l| load_media(l, detail))
-}
-
-/// `EEROUnits::ReleaseMedia`'s textures and models.
-pub fn ee_gfx_ro_units_release(raster: &crate::gfx::raster::EeGfxRaster) {
-    raster.drawn(false, release_media)
-}
-
 #[cfg(test)]
 #[path = "ro_units_tests.rs"]
 mod tests;

@@ -290,32 +290,6 @@ pub fn render_scene(s: &EeGfxTerrainScene<'_>, mut drawn: impl FnMut(bool, &mut 
     });
 }
 
-/// `EEROTerrain::CreateSkyModel`.
-pub fn ee_gfx_ro_terrain_create(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    media: &EeGfxTerrainMedia,
-) -> EeGfxTerrainTextures {
-    raster.drawn(false, |l| create_sky_model(l, media))
-}
-
-/// `EEROTerrain::ReleaseSkyModels`.
-pub fn ee_gfx_ro_terrain_release() {
-    release_sky_models();
-}
-
-/// `EEROTerrain::FrameStarting`'s sky and clouds.
-pub fn ee_gfx_ro_terrain_frame(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    frame_facts: &EeGfxTerrainFrame,
-) -> EeGfxTerrainFrameOut {
-    raster.drawn(false, |l| frame(l, frame_facts))
-}
-
-/// `EEROTerrain::RenderScene`.
-pub fn ee_gfx_ro_terrain_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene<'_>) {
-    render_scene(scene, |draws, f| raster.drawn(draws, f));
-}
-
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
 
 /// The names of the sky's textures (the classic loads' names): the clouds' and the stars'.

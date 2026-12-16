@@ -213,22 +213,6 @@ pub fn shadow_model() -> EeGfxModel {
     SHADOW_MODEL.get()
 }
 
-/// `EEROGroundShadows::CreateShadowModel`.
-pub fn ee_gfx_ground_shadows_create(raster: &crate::gfx::raster::EeGfxRaster) {
-    raster.drawn(false, |l| {
-        create_shadow_model(l);
-    })
-}
-
-/// `EEROGroundShadows::ReleaseShadowModel`.
-pub fn ee_gfx_ground_shadows_release(raster: &crate::gfx::raster::EeGfxRaster) {
-    raster.drawn(false, release_shadow_model)
-}
-
-/// `EEROGroundShadows::RenderScene` over the frame's lists.
-pub fn ee_gfx_ground_shadows_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxShadowScene<'_>) {
-    render_scene(shadow_model(), scene.shadows, scene.units, scene, |draws, f| raster.drawn(draws, f));
-}
 
 #[cfg(test)]
 mod tests {

@@ -18,11 +18,8 @@ use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil::{self, EeGfxListUnit};
-use ee_render::gfx::ro_terrain::{
-    ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
-    EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
-};
-use ee_render::gfx::shadows::{ee_gfx_ground_shadows_render, EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
+use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
@@ -224,7 +221,8 @@ pub fn ee_gamecpp_gs_render_scene() {
         draw_effects: &gs_effects,
     };
     super::ro_models::scene_shadows(true);
-    ee_gfx_ground_shadows_render(raster(), &scene);
+    let quad = ee_render::gfx::shadows::shadow_model();
+    ee_render::gfx::shadows::render_scene(quad, scene.shadows, scene.units, &scene, |draws, f| raster().drawn(draws, f));
     super::ro_models::scene_shadows(false);
 }
 
@@ -258,7 +256,7 @@ pub fn ee_gamecpp_te_frame_starting(
     };
     #[cfg(not(test))]
     te_sky_meshes(&frame);
-    let out = ee_gfx_ro_terrain_frame(raster(), &frame);
+    let out = raster().drawn(false, |l| ro_terrain::frame(l, &frame));
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
@@ -553,13 +551,13 @@ pub fn te_place_sky() {
 pub fn ee_gamecpp_te_create_sky_model() {
     let media = te_media();
     // SAFETY: the raster table and the media live through the call
-    let textures = ee_gfx_ro_terrain_create(raster(), &media);
+    let textures = raster().drawn(false, |l| ro_terrain::create_sky_model(l, &media));
     *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 pub fn ee_gamecpp_te_release_sky_models() {
-    ee_gfx_ro_terrain_release();
+    ro_terrain::release_sky_models();
     *area_textures() = None;
 }
 
@@ -595,7 +593,7 @@ fn te_effects() {
 pub fn ee_gamecpp_te_render_scene(_ro: *mut c_void) {
     let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
     // SAFETY: the raster table and the scene live through the call
-    ee_gfx_ro_terrain_render(raster(), &scene);
+    ro_terrain::render_scene(&scene, |draws, f| raster().drawn(draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
