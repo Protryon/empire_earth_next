@@ -600,6 +600,12 @@ pub mod list {
     pub fn get(index: usize) -> Option<usize> {
         locked().get(index).copied()
     }
+
+    /// `GERasterizer::GetRasterizer(index)`: the rasterizer at `index` as the game's `GERasterizer*` (NULL past the
+    /// end).
+    pub fn rasterizer(index: usize) -> *mut std::ffi::c_void {
+        get(index).unwrap_or(0) as *mut std::ffi::c_void
+    }
 }
 
 #[cfg(test)]

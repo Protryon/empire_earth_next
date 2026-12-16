@@ -82,7 +82,7 @@ impl Manager {
                 status::OK
             }
             Update::Load(name, desc, texture) => {
-                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0) as *mut c_void;
+                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
                 status::OK
             }
             Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
@@ -146,7 +146,7 @@ enum Update<'a> {
     Refresh,
     Filter(u32),
     Path,
-    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut *mut c_void),
+    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut usize),
     Reload(&'a CStr, &'a EeGeTextureDescription),
     Find(&'a CStr, &'a mut *mut EeFsSpec),
 }
@@ -175,11 +175,11 @@ pub(super) fn set_data_path() {
 }
 
 pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
-    let mut texture = ptr::null_mut();
+    let mut texture = 0;
     if let Some(manager) = current() {
         manager.apply(Update::Load(name, desc, &mut texture));
     }
-    texture as usize
+    texture
 }
 
 pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {

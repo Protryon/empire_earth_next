@@ -200,7 +200,7 @@ pub fn ee_gamecpp_enumerate_display_devices() {
     }
     display_clear();
     for i in 0..list::count() as i64 {
-        let rasterizer = list::get(i as usize).unwrap_or(0) as *mut std::ffi::c_void;
+        let rasterizer = list::rasterizer(i as usize);
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
