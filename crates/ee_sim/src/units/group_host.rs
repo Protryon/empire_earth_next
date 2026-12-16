@@ -190,239 +190,218 @@ mod live {
                 .expect("live player for group lists")
                 .get(list)
         }
+        fn terrain_flags(&self, unit: u64) -> [u8; 17] {
+            #[cfg(not(test))]
+            {
+                crate::units::gather_spot::unit_terrain_flags_in(self, unit).map(u8::from)
+            }
+            #[cfg(test)]
+            {
+                let _ = unit;
+                [1; 17]
+            }
+        }
+        fn continent_of(&self, unit: u64) -> u16 {
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
+            crate::astar::world_view::RegisteredManager::in_world(self)
+                .record()
+                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::EePoint { x, y }))
+        }
+        fn continent_at(&self, x: i64, y: i64) -> u16 {
+            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            crate::astar::world_view::RegisteredManager::in_world(self)
+                .record()
+                .map_or(0, |r| r.region_id_in(self, point, 4))
+        }
+        fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
+            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let sub = crate::astar::world_view::RegisteredManager::in_world(self)
+                .record()
+                .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(self, point)));
+            self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
+        }
+        fn path_area_at(&self, x: i64, y: i64) -> u16 {
+            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let area = crate::astar::world_view::RegisteredManager::in_world(self)
+                .record()
+                .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
+            self.areas().path_area(area).map_or(0, |pa| pa.rec.id)
+        }
+        fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(self);
+            let map = manager.record()?;
+            ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
+        }
+        fn player_units(&self, player: u64) -> Vec<u64> {
+            crate::units::player_units::Roster::Player(player).handles_in(self, false)
+        }
+        fn selection_pair(&self, player: u64) -> go::SelectionPair {
+            crate::units::player::with_player_in(self, player, |pl| go::SelectionPair {
+                active: pl.objects.mActiveGroup.raw() as u64,
+                selected: pl.objects.mSelectedGroup.raw() as u64,
+            })
+            .unwrap_or_default()
+        }
+        fn saved_group_at(&self, player: u64, index: i64) -> u64 {
+            let Ok(index) = usize::try_from(index) else { return 0 };
+            crate::units::player::with_player_in(self, player, |pl| {
+                pl.objects.mGroups.get(index).map_or(0, |group| group.raw() as u64)
+            })
+            .unwrap_or(0)
+        }
         fn current_selection(&self) -> Option<(u64, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;
             Some((p.handle(), p.selected_group_handle()))
         }
     }
 
-    macro_rules! impl_group_hosts {
-    ($($ty:tt)+) => {
-        impl GroupHost for $($ty)+ {
-            type Records = crate::World;
-            fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-                self.world_owner().inspect(|world| read(world, world))
-            }
-            fn update_world<R>(&self, f: impl FnOnce(&mut crate::World)->R)->R {
-                self.world_owner().update(f)
-            }
-            fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
-                self.world_owner().update(|world| {
-                    let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                    let member = go::GroupRecords::snapshot(step.world, unit);
-                    let added = step.append_member(group, &member, sort);
-                    if update_speeds {
-                        update_group_speeds(step.world, group);
-                    }
-                    added
-                })
-            }
-            fn reference_unit(&mut self, unit: u64) {
-                #[cfg(not(test))]
-                crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
-                #[cfg(test)]
-                self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
-            }
-            fn dereference_unit(&mut self, unit: u64) {
-                #[cfg(not(test))]
-                crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
-                #[cfg(test)]
-                self.world_owner().update(|w| {
-                    let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
-                });
-            }
-            fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-                self.world_owner().update(|world| {
-                    let mut step = crate::units::step::UnitStep::for_tick(world, unit);
-                    let id = step.change_membership(change);
-                    let go::Membership::Remove(group) = change else { return None };
+    impl GroupHost for OwnedGroups<'_> {
+        type Records = crate::World;
+        fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
+            self.world_owner().inspect(|world| read(world, world))
+        }
+        fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.world_owner().update(f)
+        }
+        fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
+            self.world_owner().update(|world| {
+                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
+                let member = go::GroupRecords::snapshot(step.world, unit);
+                let added = step.append_member(group, &member, sort);
+                if update_speeds {
                     update_group_speeds(step.world, group);
-                    go::remove_path_member(step.world, group as G, id)
-                })
-            }
-            fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
-                #[cfg(not(test))]
-                {
-                    // the unit's class's GetTerrainFlags (gather_spot.rs)
-                    let class = self.world_owner().inspect(|w| {
-                        crate::world::UnitView::from_world_handle(w, unit)
-                            .and_then(|u| u.class_in(w))
-                            .map_or(0, |c| c.handle())
-                    });
-                    crate::units::gather_spot::class_terrain_flags(self.world_owner(), class, unit).map(u8::from)
                 }
-                #[cfg(test)]
-                {
-                    let _ = unit;
-                    [1; 17]
-                }
+                added
+            })
+        }
+        fn reference_unit(&mut self, unit: u64) {
+            #[cfg(not(test))]
+            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
+            #[cfg(test)]
+            self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
+        }
+        fn dereference_unit(&mut self, unit: u64) {
+            #[cfg(not(test))]
+            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
+            #[cfg(test)]
+            self.world_owner().update(|w| {
+                let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
+            });
+        }
+        fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
+            self.world_owner().update(|world| {
+                let mut step = crate::units::step::UnitStep::for_tick(world, unit);
+                let id = step.change_membership(change);
+                let go::Membership::Remove(group) = change else { return None };
+                update_group_speeds(step.world, group);
+                go::remove_path_member(step.world, group as G, id)
+            })
+        }
+        fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
+            // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
+            let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
+            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
+        }
+        fn path_cancel(&mut self, path: u64) {
+            request::cancel(self.world_owner(), path);
+        }
+        fn path_reference(&mut self, path: u64) {
+            // SAFETY: the group's live request
+            request::reference(self.world_owner(), path);
+        }
+        fn path_dereference(&mut self, path: u64) {
+            // SAFETY: the group's reference
+            request::dereference(self.world_owner(), path);
+        }
+        fn path_done(&mut self, path: u64) -> bool {
+            with_request(self.world_owner(), path, |r| r.r.done)
+        }
+        fn path_id(&mut self, path: u64) -> i64 {
+            with_request(self.world_owner(), path, |r| i64::from(r.r.id))
+        }
+        fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
+            with_request(self.world_owner(), path, |r| {
+                r.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
+            })
+        }
+        fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
+            // `unit->SetGroupPathGoals(points)` (waypoints.rs)
+            #[cfg(not(test))]
+            crate::units::waypoints::group_path_goals(self.world_owner(), unit, points);
+            #[cfg(test)]
+            let _ = (unit, points);
+        }
+        fn clear_build_targets(&mut self, unit: u64) {
+            #[cfg(not(test))]
+            crate::units::cu_world::clear_build_targets(
+                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
+                unit,
+            );
+            #[cfg(test)]
+            let _ = unit;
+        }
+        fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
+            if let Some(ui) = owner.ui.current() {
+                ui.icon_bar_once();
             }
-            fn continent_of(&mut self, unit: u64) -> u16 {
-                self.world_owner().inspect(|w| {
-                let (_,x,y)=crate::astar::cm_queries::unit_facts_in(w,unit);
-                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0,|r|r.continent_id_at_in(w,crate::astar::continent_grid::EePoint{x,y}))
+        }
+        fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
+            // (the C++ tests `gUserInterface != NULL` first)
+            if let Some(ui) = owner.ui.current() {
+                ui.saved_group(i64::from(index));
+            }
+        }
+        fn player_id(&mut self, player: u64) -> u32 {
+            self.inspect(|world, _| world.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
+        }
+        fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
+            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
+        }
+        fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
+            with_lists_in(self.world_owner(), player, |l| l.erase_first(list, group))
+        }
+        fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
+            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
+        }
+        fn compute_values(&mut self, group: u64) {
+            self.world_owner().update(|world| update_group_speeds(world, group));
+        }
+        fn goal_location(&mut self, goal: u64) -> [f32; 3] {
+            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
+            crate::units::goal_obj::invoke_io_in(
+                self.world_owner(),
+                goal,
+                crate::units::rust_goal::GoalAction::Location,
+                (0, 0),
+                &mut io,
+            );
+            [io.f[0], io.f[1], io.f[2]]
+        }
+        fn delete_goal(&mut self, goal: u64) {
+            crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
+        }
+        fn goal_moves_together(&mut self, goal: u64) -> bool {
+            self.inspect(|world, _| {
+                world.goals().get_raw(goal).is_some_and(|g| {
+                    g.kind == GOAL_LOCATION
+                        && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
                 })
-            }
-            fn continent_at(&mut self, x: i64, y: i64) -> u16 {
-                // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
-                self.world_owner().inspect(|w| {
-                    crate::astar::world_view::RegisteredManager::in_world(w)
-                        .record()
-                        .map_or(0, |r| {
-                            r.region_id_in(
-                                w,
-                                crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 },
-                                4,
-                            )
-                        })
-                })
-            }
-            fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
-                // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs)
-                self.world_owner().inspect(|w| {
-                    let pt = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
-                    let sub = crate::astar::world_view::RegisteredManager::in_world(w)
-                        .record()
-                        .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(w, pt)));
-                    w.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
-                })
-            }
-            fn path_area_at(&mut self, x: i64, y: i64) -> u16 {
-                path_area_id_at_in(self.world_owner(), x as i32, y as i32)
-            }
-            fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16> {
-                // `(unsigned long)` of the tile's `long` coordinates against the map's size
-                let (ux, uy) = (x as i32 as u32, y as i32 as u32);
-                let (w, h) = map_dimensions_in(self.world_owner());
-                if (ux as u64) < (w as u32 as u64) && (uy as u64) < (h as u32 as u64) {
-                    Some(self.path_area_at(x, y))
-                } else {
-                    None
-                }
-            }
-            fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
-                // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
-                let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-                request::request_path(self.world_owner(),player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
-            }
-            fn path_cancel(&mut self, path: u64) {
-                request::cancel(self.world_owner(),path);
-            }
-            fn path_reference(&mut self, path: u64) {
-                // SAFETY: the group's live request
-                request::reference(self.world_owner(),path);
-            }
-            fn path_dereference(&mut self, path: u64) {
-                // SAFETY: the group's reference
-                request::dereference(self.world_owner(),path);
-            }
-            fn path_done(&mut self, path: u64) -> bool {
-                with_request(self.world_owner(),path, |r| r.r.done)
-            }
-            fn path_id(&mut self, path: u64) -> i64 {
-                with_request(self.world_owner(),path, |r| i64::from(r.r.id))
-            }
-            fn path_tiles(&mut self, path: u64) -> Vec<(i64, i64)> {
-                with_request(self.world_owner(),path, |r| r.path.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect())
-            }
-            fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
-                // `unit->SetGroupPathGoals(points)` (waypoints.rs)
-                #[cfg(not(test))]
-                crate::units::waypoints::group_path_goals(self.world_owner(),unit, points);
-                #[cfg(test)]
-                let _ = (unit, points);
-            }
-            fn clear_build_targets(&mut self, unit: u64) {
-                #[cfg(not(test))]
-                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), unit);
-                #[cfg(test)]
-                let _ = unit;
-            }
-            fn post_selection(&mut self, owner: &crate::world::game_hooks::SharedWorld) {
-                if let Some(ui) = owner.ui.current() {
-                    ui.icon_bar_once();
-                }
-            }
-            fn post_saved_group(&mut self, owner: &crate::world::game_hooks::SharedWorld, index: i32) {
-                // (the C++ tests `gUserInterface != NULL` first)
-                if let Some(ui) = owner.ui.current() {
-                    ui.saved_group(i64::from(index));
-                }
-            }
-            fn player_group(&mut self, player: u64, index: i64) -> u64 {
-                let Ok(index) = usize::try_from(index) else { return 0 };
-                self.world_owner()
-                    .inspect(|world| {
-                        crate::units::player::with_player_in(world, player, |pl| {
-                            pl.objects.mGroups.get(index).map_or(0, |group| group.raw() as u64)
-                        })
-                    })
-                    .unwrap_or(0)
-            }
-            fn player_id(&mut self, player: u64) -> u32 {
-                self.inspect(|world, _| world.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
-            }
-            fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
-                with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
-            }
-            fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-                with_lists_in(self.world_owner(), player, |l| l.erase_first(list, group))
-            }
-            fn player_selection(&mut self, player: u64) -> go::SelectionPair {
-                self.world_owner()
-                    .inspect(|world| {
-                        crate::units::player::with_player_in(world, player, |pl| go::SelectionPair {
-                            active: pl.objects.mActiveGroup.raw() as u64,
-                            selected: pl.objects.mSelectedGroup.raw() as u64,
-                        })
-                    })
-                    .unwrap_or_default()
-            }
-            fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
-                with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
-            }
-            fn compute_values(&mut self, group: u64) {
-                self.world_owner().update(|world| update_group_speeds(world, group));
-            }
-            fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-                let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-                crate::units::goal_obj::invoke_io_in(
-                    self.world_owner(),
-                    goal,
-                    crate::units::rust_goal::GoalAction::Location,
-                    (0, 0),
-                    &mut io,
-                );
-                [io.f[0], io.f[1], io.f[2]]
-            }
-            fn delete_goal(&mut self, goal: u64) {
-                crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);
-            }
-            fn goal_moves_together(&mut self, goal: u64) -> bool {
-                self.inspect(|world, _| {
-                    world.goals().get_raw(goal).is_some_and(|g| {
-                        g.kind == GOAL_LOCATION
-                            && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
-                    })
-                })
-            }
-            fn clear_area_outlines_if_shown(&mut self) {
-                self.world_owner().update(|w| {
-                    crate::units::rec::MapWrite::ClearOutlines.edit_in(w, |m| m.tile_runs.clear());
-                });
-            }
-            fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
-                // Resolve the RTS map once. The continent lookup may re-enter the world,
-                // so detach the output buffer until the last edge has been visited.
-                use crate::units::rec::{MapSource, MapWrite};
-                let Some((handle, space, mut runs)) = self.world_owner().update(|w| {
-                    MapWrite::Plain(MapSource::Published)
-                        .edit_in(w, |m| (m.as_handle(), m.terrain.is_space_map(), std::mem::take(&mut m.tile_runs)))
+            })
+        }
+        fn clear_area_outlines_if_shown(&mut self) {
+            self.world_owner().update(|w| {
+                crate::units::rec::MapWrite::ClearOutlines.edit_in(w, |m| m.tile_runs.clear());
+            });
+        }
+        fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
+            use crate::units::rec::{MapSource, MapWrite};
+            // End the mutable map projection before resolving each edge against
+            // the same world's continent manager. No callbacks are dispatched.
+            self.world_owner().update(|world| {
+                let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
+                    (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
                 }) else {
-                    // The selection still needs a matching clear even if no map was published.
-                    self.world_owner().update(|w| {
-                        MapWrite::ShowOutlines(None).edit_in(w, |_| ());
-                    });
+                    MapWrite::ShowOutlines(None).edit_in(world, |_| ());
                     return;
                 };
                 crate::terrain::raise::selection_runs(
@@ -430,151 +409,138 @@ mod live {
                     continents,
                     space,
                     &mut |x, y| {
-                        self.world_owner().inspect(|w| {
-                            crate::astar::world_view::RegisteredManager::in_world(w)
-                                .record()
-                                .expect("the continent manager's record is registered")
-                                .region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, 4)
-                        })
+                        crate::astar::world_view::RegisteredManager::in_world(world)
+                            .record()
+                            .expect("the continent manager's record is registered")
+                            .region_id_in(world, crate::astar::continent_grid::EePoint { x, y }, 4)
                     },
                     &mut runs,
                 );
-                self.world_owner().update(|w| {
-                    MapWrite::ShowOutlines(Some(handle)).edit_in(w, |m| m.tile_runs = runs);
-                });
-            }
-            fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
-                records.template_radius(template as u32)
-            }
-            fn player_units(&mut self, player: u64) -> Vec<u64> {
-                self.world_owner().inspect(|w| crate::units::player_units::Roster::Player(player).handles_in(w, false))
-            }
+                MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+            });
         }
+        fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
+            records.template_radius(template as u32)
+        }
+    }
 
-        #[cfg(not(test))]
-        impl crate::units::selection::SelectionHost for $($ty)+ {
-            fn selectable(&mut self, unit: u64) -> bool {
-                self.world_owner()
-                    .inspect(|w| {
-                        let u = crate::units::rec::unit_in(w, unit)?;
-                        let c = w.class(u.unit.mUnitClass?)?;
-                        let f = &c.fields;
-                        Some(crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare))
-                    })
-                    .unwrap_or(true)
-            }
-            fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
-                self.inspect(|world, _| {
-                    let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-                    let tile = crate::units::rec::tile_handle_in(world, position);
-                    let id = world.player_by_handle(player).map_or(0, |p| p.raw_id());
-                    tile != 0 && crate::units::dm_body::get_doppelganger(world, tile, unit, i64::from(id)).is_some()
+    #[cfg(not(test))]
+    impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
+        fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
+            self.inspect(|world, records| {
+                if let Some(class) =
+                    crate::units::rec::unit_in(world, unit).and_then(|u| world.class(u.unit.mUnitClass?))
+                {
+                    let f = &class.fields;
+                    if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
+                        return None;
+                    }
+                }
+                Some(go::GroupRecords::snapshot(records, unit))
+            })
+        }
+        fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
+            self.inspect(|world, _| {
+                let position = world.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
+                let tile = crate::units::rec::tile_handle_in(world, position);
+                let id = world.player_by_handle(player).map_or(0, |p| p.raw_id());
+                tile != 0 && crate::units::dm_body::get_doppelganger(world, tile, unit, i64::from(id)).is_some()
+            })
+        }
+        fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
+            crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(), player);
+        }
+        fn viewed_unit(&mut self, player: u64) -> u64 {
+            self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
+        }
+        fn set_viewed_unit(&mut self, player: u64, unit: u64) {
+            self.world_owner().update(|world| {
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
+                });
+            });
+        }
+        fn sees_all(&mut self, player: u64) -> bool {
+            self.inspect(|world, _| world.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll))
+        }
+        fn try_acknowledge(&mut self, player: u64) -> bool {
+            use ee_data::world_constants::EEWorldConstant;
+            self.world_owner().update(|world| {
+                let (active, last) = crate::units::player::with_player_in(world, player, |p| {
+                    (
+                        p.objects.mActiveGroup.raw() as u64,
+                        (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
+                    )
                 })
-            }
-            fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-                crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(),player);
-            }
-            fn acknowledgement_delay(&mut self) -> u32 {
-                use ee_data::world_constants::EEWorldConstant;
-                self.world_owner().inspect(|world| {
+                .unwrap_or_default();
+                let change = go::change_time_of(world, active);
+                let now = world.shared.clock.presentation_ms();
+                let delay = if change == last.0 {
                     world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
-                })
-            }
-            fn viewed_unit(&mut self, player: u64) -> u64 {
-                self.inspect(|world, _| world.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64))
-            }
-            fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-                self.world_owner().update(|world| {
-                    crate::units::player::with_player_mut_in(world, player, |p| {
-                        p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
-                    });
+                } else {
+                    0
+                };
+                if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
+                    return false;
+                }
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.fields.mLastAcknowledgedGroup = change;
+                    p.fields.mLastAcknowledgementTime = now as i32;
                 });
-            }
-            fn sees_all(&mut self, player: u64) -> bool {
-                self.inspect(|world, _| world.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll))
-            }
-            fn acknowledged(&mut self, player: u64) -> (i32, i32) {
-                self.world_owner()
-                    .inspect(|world| {
-                        crate::units::player::with_player_in(world, player, |p| {
-                            (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime)
-                        })
-                    })
-                    .unwrap_or_default()
-            }
-            fn set_acknowledged(&mut self, player: u64, group: i32, time: i32) {
-                self.world_owner().update(|world| {
-                    crate::units::player::with_player_mut_in(world, player, |p| {
-                        p.fields.mLastAcknowledgedGroup = group;
-                        p.fields.mLastAcknowledgementTime = time;
-                    });
-                });
-            }
-            fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
-                self.inspect(|world, _| crate::units::ffi::Selection::Pick(player).read(world, ids)).finish()
-            }
+                true
+            })
         }
-
-        #[cfg(not(test))]
-        impl crate::units::selection::UpgradesHost for $($ty)+ {
-            fn refresh_next(
-                &mut self,
-                player: u64,
-                cursor: &mut crate::units::selection::UpgradeCursor,
-            ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-                let owner=self.world_owner(); crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle,slot,value|crate::units::upgrade_media::game::set_slot(owner,handle,slot,value))
-            }
-            fn set_hit_points(&mut self, unit: u64, value: i32) {
-                crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));
-            }
-            fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
-                self.world_owner().update(|world| {
-                    crate::units::step::UnitStep::for_tick(world, complex).rescale_flight_time(old, new);
-                });
-            }
-            fn make_area_effects(&mut self, complex: u64) {
-                crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), complex);
-            }
+        fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
+            self.inspect(|world, _| crate::units::ffi::Selection::Pick(player).read(world, ids)).finish()
         }
+    }
 
-        #[cfg(not(test))]
-        impl PathWaits for $($ty)+ {
-            fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-                // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-                request::await_request(
-                    self.world_owner(),
-                    request_id as i32 as i64,
-                    request::Attach { group: group as usize, key },
-                );
-            }
+    #[cfg(not(test))]
+    impl crate::units::selection::UpgradesHost for OwnedGroups<'_> {
+        fn refresh_next(
+            &mut self,
+            player: u64,
+            cursor: &mut crate::units::selection::UpgradeCursor,
+        ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
+            let owner = self.world_owner();
+            crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle, slot, value| {
+                crate::units::upgrade_media::game::set_slot(owner, handle, slot, value)
+            })
         }
-    };
-}
+        fn set_hit_points(&mut self, unit: u64, value: i32) {
+            crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));
+        }
+        fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
+            self.world_owner().update(|world| {
+                crate::units::step::UnitStep::for_tick(world, complex).rescale_flight_time(old, new);
+            });
+        }
+        fn make_area_effects(&mut self, complex: u64) {
+            crate::units::cu_world::make_area_effects(
+                &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
+                complex,
+            );
+        }
+    }
 
-    impl_group_hosts!(OwnedGroups<'_>);
+    #[cfg(not(test))]
+    impl PathWaits for OwnedGroups<'_> {
+        fn await_path(&mut self, request_id: i64, group: G, key: i64) {
+            // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
+            request::await_request(
+                self.world_owner(),
+                request_id as i32 as i64,
+                request::Attach { group: group as usize, key },
+            );
+        }
+    }
 
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
+    #[cfg(not(test))]
     pub(crate) fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
-        owner.inspect(|w| {
-            let area = crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
-                r.area_at_in(
-                    w,
-                    crate::astar::cm_queries::CmArea::PathArea,
-                    crate::astar::continent_grid::EePoint { x, y },
-                )
-            });
-            w.areas().path_area(area).map_or(0, |pa| pa.rec.id)
-        })
-    }
-
-    fn map_dimensions_in(owner: &dyn crate::world::game_hooks::GameWorld) -> (i64, i64) {
-        owner.inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .map_or((0, 0), |r| (r.width as i64, r.height as i64))
-        })
+        owner.inspect(|world| go::GroupRecords::path_area_at(world, i64::from(x), i64::from(y)))
     }
 
     fn update_group_speeds(world: &mut crate::World, group: u64) {

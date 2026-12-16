@@ -40,20 +40,16 @@ struct Context<'a> {
 }
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
-pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, kind: u8, archive: SaveFile) -> i32 {
+pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
+    let (kind, loading_scenario) = owner.inspect(|world| {
+        let kind = world.units().get_by_handle(u).expect("unit file").rts.mObjectKind.mValue;
+        (kind, load && world.scenario().loading_scenario())
+    });
     let depth = i32::from(kind);
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
     let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
-    let mut ctx = Context {
-        owner,
-        unit: u,
-        file,
-        major,
-        minor,
-        spare,
-        loading_scenario: load && owner.inspect(|world| world.scenario().loading_scenario()),
-    };
+    let mut ctx = Context { owner, unit: u, file, major, minor, spare, loading_scenario };
     let input = EeUnitsUnitSaveIn {
         major,
         minor,
@@ -233,15 +229,15 @@ impl Writer for Context<'_> {
         })
     }
     fn save_turret_angles(&mut self) -> i32 {
-        let owner = self.owner;
-        let unit = self.unit;
-        let n = owner.inspect(|w| {
-            let model = crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, unit));
-            model.assets.graphics.turret_count(model.handle) as i32
+        // Count follows the linked model, even when the unit has spare
+        // angle slots. Copy the values before the first file primitive.
+        let (n, angles) = self.owner.inspect(|world| {
+            let unit = rec::unit_in(world, self.unit);
+            let model = crate::units::host_fwd::UnitModel::linked(world, unit);
+            let n = model.assets.graphics.turret_count(model.handle) as i32;
+            (n, unit.map(|u| u.complex.mTurretAngles.clone()))
         });
-        dop_save::turrets(self, n, |i| {
-            owner.inspect(|w| rec::unit_in(w, unit).map(|u| u.complex.mTurretAngles[i])).unwrap_or_default()
-        })
+        dop_save::turrets(self, n, |i| angles.as_ref().map_or(0.0, |values| values[i]))
     }
     fn save_goal_queues(&mut self) -> i32 {
         let unit = self.unit;
@@ -260,12 +256,8 @@ impl Writer for Context<'_> {
         })
     }
     fn save_ignored_targets(&mut self) -> i32 {
-        let owner = self.owner;
-        let unit = self.unit;
-        let count = self.read(|u| u.complex.mIgnoredTargets.len()).unwrap_or_default();
-        dop_save::ignored(self, count, |i| {
-            owner.inspect(|w| rec::unit_in(w, unit).map(|u| u.complex.mIgnoredTargets[i])).unwrap_or_default()
-        })
+        let targets = self.read(|u| u.complex.mIgnoredTargets.clone()).unwrap_or_default();
+        dop_save::ignored(self, targets.len(), |i| targets[i])
     }
     fn save_path(&mut self) -> i32 {
         let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {

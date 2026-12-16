@@ -22,20 +22,8 @@ pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, pe
         .map_or(0, |parts| parts.attribute(attribute, percent))
 }
 
-/// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
-/// (`ScenarioRead::ContextUnit`); None when the host must answer (a member no record holds, an index the arrays
-/// do not have).
-pub(super) fn read(
-    scene: super::world_views::ScenarioContext<'_>,
-    cpp: &mut dyn FnMut(ScenarioRead) -> i64,
-    op: ScenarioRead,
-) -> Option<i64> {
-    if op == ScenarioRead::UnitHasComplex {
-        let handle = cpp(ScenarioRead::ContextUnit) as u64;
-        return scene.owner().inspect(|world| {
-            world.units().get_by_handle(handle).map(|unit| i64::from(unit.unit.mComplexUnit.is_some()))
-        });
-    }
+/// Resolve class queries without a second host read.
+pub(super) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     // Unrelated requests (including recursive host reads) must not borrow the class table.
     use ScenarioRead::*;
     match op {
@@ -96,7 +84,7 @@ mod tests {
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
         use ScenarioRead::*;
-        let query = |op| read(owner.scene(), &mut |_| panic!("unexpected host read"), op);
+        let query = |op| read(owner.scene(), op);
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));
@@ -107,7 +95,7 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        assert_eq!(query(ContextUnit), None);
+        assert_eq!(query(ContextUnitCount), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);
@@ -147,7 +135,6 @@ mod tests {
             // Attribute 33 is the upgrade bonus as a percentage of the current class.
             assert_eq!(read_attribute(w, handle, 33, true), 50);
         });
-        assert_eq!(read(owner.scene(), &mut |_| handle as i64, ScenarioRead::UnitHasComplex), Some(0));
 
         owner.update(|w| {
             w.units_mut().remove(id);

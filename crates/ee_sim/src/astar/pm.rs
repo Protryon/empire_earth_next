@@ -629,7 +629,7 @@ impl PathManager {
                     to = tile;
                 }
             }
-            no_path = host.waypoint_count(unit) == 0;
+            no_path = host.path_position(unit).count == 0;
         }
         if unit != 0 && !no_path {
             return;
@@ -641,7 +641,7 @@ impl PathManager {
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
         }
         self.cancel_paths(host, unit, false);
-        if !unlimited && (!arg8 || unit == 0 || host.waypoint_count(unit) < 7) {
+        if !unlimited && (!arg8 || unit == 0 || host.path_position(unit).count < 7) {
             let queued = self.paths.len() as i32;
             let mut short = to;
             let done = self.during_callback(|| {

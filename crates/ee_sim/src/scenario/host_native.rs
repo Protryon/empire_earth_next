@@ -48,20 +48,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             value as i32 as i64
         }
-        ScenarioRead::Continent(a, b) => scene.owner().inspect(|world| {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .expect("the continent manager's record is registered");
-            i64::from(manager.continent_id_at_in(world, ee_base::sparse::EePoint { x: a, y: b }))
-        }),
-        ScenarioRead::TownContains(a, b, c, d) => {
-            let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
-            let inside = scene.owner().inspect(|w| {
-                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as usize)?;
-                Some(crate::astar::area_ops::hull_contains(&w.shared.recording, area, pt))
-            });
-            i64::from(inside.unwrap_or(false))
-        }
         ScenarioRead::UnitSeenBy(a, b) => {
             let u = scene.saved_unit(a, |_, handle| handle);
             let player = scene.player(b as usize).unwrap_or(0);
@@ -82,7 +68,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             });
             i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
         }
-        ScenarioRead::ContextUnit => ctx.unit as i64,
         ScenarioRead::ObjectPick(a) => {
             ee_scenario_en_object_pick_unit_type::<G>(scene, p(entry(ScenarioElementKind::Objects, a))) as i64
         }

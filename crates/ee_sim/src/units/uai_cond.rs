@@ -148,12 +148,11 @@ pub trait UaiHost {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
-    fn goal_kind(&mut self, goal: u64) -> u8;
     fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch>;
-    fn goal_b1c(&mut self, goal: u64) -> bool;
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
-    fn goal_state(&mut self, unit: u64) -> u64;
+    /// Current goal kind and forced flag after the target search.
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)>;
     fn obstacle_state(&mut self, unit: u64) -> ObstacleState;
     fn is_land_building(&mut self, target: u64) -> bool;
     fn attack_of(&mut self, target: u64) -> f32;
@@ -170,8 +169,7 @@ pub trait UaiHost {
     fn in_space(&mut self, unit: u64) -> bool;
     fn stray(&mut self, unit: u64) -> bool;
 
-    fn motion(&mut self, unit: u64) -> Motion;
-    fn clear_collision_count(&mut self, unit: u64);
+    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool;
     fn ground_point(&mut self, point: [f32; 3]) -> f32;
     fn has_queued_build(&mut self, unit: u64) -> bool;
     fn pop_build_target(&mut self, unit: u64) -> u64;
@@ -186,9 +184,8 @@ pub trait UaiHost {
     fn exiting_id(&mut self, unit: u64) -> Option<u32>;
     fn find_passenger(&mut self, unit: u64, id: u32) -> u64;
     fn clearance(&mut self, cargo: u64) -> bool;
-    fn clear_exiting(&mut self, unit: u64);
-    fn world_unit(&mut self, id: u32) -> u64;
-    fn complex_of(&mut self, target: u64) -> u64;
+    /// Clear the stale passenger ID and resolve the plane before traffic callbacks.
+    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64;
     fn remove_plane(&mut self, unit: u64, plane: u64);
     /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
     fn uai_location(&mut self, unit: u64) -> [f32; 3];
@@ -205,29 +202,25 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
         } else {
             h.find_nearby_target(unit)
         };
-        if target != 0 {
-            let state = h.goal_state(unit);
-            if state == 0
-                || h.goal_kind(state) != GOAL_ATTACK_UNIT
-                || h.goal_b1c(state)
+        if target != 0
+            && (h.current_goal(unit) != Some((GOAL_ATTACK_UNIT, false))
                 || !h.is_land_building(target)
-                || h.attack_of(target) != 0.0
-            {
-                let mut attack = true;
-                if h.category(unit) == CATEGORY_BUILDING_PRIEST {
-                    let other = h.as_complex(target);
-                    if other != 0 {
-                        let (allowed, shielded) = h.conversion(unit, other);
-                        attack = allowed && shielded != Some(true);
-                    }
+                || h.attack_of(target) != 0.0)
+        {
+            let mut attack = true;
+            if h.category(unit) == CATEGORY_BUILDING_PRIEST {
+                let other = h.as_complex(target);
+                if other != 0 {
+                    let (allowed, shielded) = h.conversion(unit, other);
+                    attack = allowed && shielded != Some(true);
                 }
-                if attack {
-                    let new_goal = h.new_attack(unit, target);
-                    let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
-                    h.set_goal(unit, new_goal, keep);
-                    result = true;
-                    h.notice_foreign(unit, target);
-                }
+            }
+            if attack {
+                let new_goal = h.new_attack(unit, target);
+                let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
+                h.set_goal(unit, new_goal, keep);
+                result = true;
+                h.notice_foreign(unit, target);
             }
         }
         h.restart_search(unit);
@@ -239,24 +232,25 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
 /// longer for a citizen going to build); the count cleared when it is.
 pub(super) fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     let ObstacleState::Waiting { goal, random } = h.obstacle_state(unit) else { return true };
-    let motion = h.motion(unit);
-    let scale = UNIT_AI_WAIT_SCALE;
-    let mut wait = lrintf(random * scale as f32) as u32;
-    if motion.melee && motion.velocity > 0.0 && goal != 0 && h.goal_kind(goal) == GOAL_ATTACK_UNIT {
-        wait = lrintf(wait as f32 * SHORT_WAIT) as u32;
-    } else if matches!(motion.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-        && motion.velocity > 0.0
-        && goal != 0
-        && h.goal_kind(goal) == GOAL_BUILD_REPAIR
-    {
-        wait = lrintf(wait as f32 * LONG_WAIT) as u32;
-    }
+    h.finish_obstacle_wait(unit, goal, random)
+}
 
-    if motion.collisions <= wait as f32 {
-        return false;
+impl Motion {
+    pub(super) fn wait_expired(self, kind: u8, random: f32) -> bool {
+        let scale = UNIT_AI_WAIT_SCALE;
+        let mut wait = lrintf(random * scale as f32) as u32;
+        if self.melee && self.velocity > 0.0 && kind == GOAL_ATTACK_UNIT {
+            wait = lrintf(wait as f32 * SHORT_WAIT) as u32;
+        } else if matches!(self.category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+            && self.velocity > 0.0
+            && kind == GOAL_BUILD_REPAIR
+        {
+            wait = lrintf(wait as f32 * LONG_WAIT) as u32;
+        }
+
+        // The original only waits while the counter is <= the threshold.
+        self.collisions.partial_cmp(&(wait as f32)).is_none_or(|order| order.is_gt())
     }
-    h.clear_collision_count(unit);
-    true
 }
 
 /// A vanished exiting plane is dropped when checking its clearance.
@@ -271,13 +265,9 @@ pub(super) fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, clearance: bool)
     if cargo != 0 {
         return h.clearance(cargo);
     }
-    h.clear_exiting(unit);
-    let other = h.world_unit(id);
-    if other != 0 {
-        let complex = h.complex_of(other);
-        if complex != 0 {
-            h.remove_plane(unit, complex);
-        }
+    let plane = h.clear_exiting(unit, id);
+    if plane != 0 {
+        h.remove_plane(unit, plane);
     }
     false
 }

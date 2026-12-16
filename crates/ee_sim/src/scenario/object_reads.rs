@@ -92,29 +92,6 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list
         }
-        TileQuery::Town(a, b) => {
-            let Some(player) = scene.player(a as usize) else { return Vec::new() };
-            let points = scene
-                .owner()
-                .inspect(|w| {
-                    let area = crate::units::player_lists::town_area_in(w, player, b as u32 as usize)?;
-                    Some(crate::astar::area_ops::area_get_tiles(&w.shared.recording, area, 0))
-                })
-                .unwrap_or_default();
-            return points.into_iter().map(|p| (p.x, p.y)).collect();
-        }
-        TileQuery::Continent(a) => {
-            let points = scene
-                .owner()
-                .inspect(|w| {
-                    crate::astar::world_view::RegisteredManager::in_world(w)
-                        .record()
-                        .expect("live continent manager")
-                        .continent_tiles_in(w, a as u16, &[])
-                })
-                .unwrap_or_default();
-            return points.into_iter().map(|p| (p.x, p.y)).collect();
-        }
         TileQuery::Area(_) => return Vec::new(),
     };
     list.into_iter().map(|t| (t[0], t[1])).collect()
@@ -148,7 +125,6 @@ mod tests {
         assert!(!expected.is_empty());
         let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5));
         assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
-        assert!(tiles(Default::default(), TileQuery::Town(-1, 2)).is_empty());
         assert!(tiles(Default::default(), TileQuery::Area(0)).is_empty());
     }
 

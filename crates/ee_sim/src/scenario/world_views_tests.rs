@@ -232,8 +232,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    let class =
-        |op| crate::scenario::unit_views::read(fixture_scene(world), &mut |_| panic!("unexpected host query"), op);
+    let class = |op| crate::scenario::unit_views::read(fixture_scene(world), op);
     assert_eq!(class(ScenarioRead::UnitSetCount), Some(3));
     assert_eq!(class(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(class(ScenarioRead::CategoryInSet(8, 2)), Some(0));

@@ -50,6 +50,7 @@ impl SaveCtx {
 
 const OK: i32 = 0;
 use crate::units::patrol_group::PatrolSave;
+use crate::units::player_lists::EeUnitsOffMapInfo;
 
 /// Slots, points and counter must all belong to the same player archive.
 /// An empty list slot is absent. A nonzero but missing handle still emits
@@ -132,13 +133,12 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn save_events(&mut self) -> i32;
     fn load_herd(&mut self, index: u32) -> i32;
     fn save_herd(&mut self, index: u32) -> i32;
-    fn load_offmap(&mut self, index: u32) -> i32;
-    fn save_offmap(&mut self, index: u32) -> i32;
+    fn load_offmap(&mut self, index: u32, record: &mut EeUnitsOffMapInfo) -> i32;
+    fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32;
     fn begin_upgrades(&mut self, line: u32);
     fn end_upgrades(&mut self);
     fn load_upgrade(&mut self, index: u32) -> i32;
-    fn upgrade_slots(&mut self) -> usize;
-    fn has_upgrade(&mut self, index: u32) -> bool;
+    fn upgrade_indices(&mut self) -> Vec<u32>;
     fn save_upgrade(&mut self, index: u32) -> i32;
     type Technology;
     fn tech_header(&mut self) -> (u32, Option<Self::Technology>);
@@ -150,21 +150,30 @@ pub trait PlayerArchive: PlayerSaveHost {
     fn load_patrol(&mut self) -> i32;
     fn patrols(&mut self) -> Vec<PatrolSave>;
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
-    fn construction_count(&mut self) -> u32;
-    fn wonder_count(&mut self) -> u32;
-    fn herd_count(&mut self) -> u32;
-    fn construction_id(&mut self, index: u32) -> u32;
-    fn push_construction(&mut self, value: i32);
-    fn wonder_id(&mut self, index: u32) -> u32;
-    fn push_wonder(&mut self, value: i32);
+    fn sites_and_herds(&mut self) -> (Vec<u32>, u32);
+    fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>);
+    fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>);
+    fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>);
     fn clear_wonders(&mut self);
-    fn resize_herds(&mut self, value: u32);
-    fn resize_off_map(&mut self, value: u32);
-    fn offmap_count(&mut self) -> u32;
     fn load_queue(&mut self, id: u32) -> i32;
     fn queue_len(&mut self) -> u32;
     fn queue_entry(&mut self, index: u32) -> (u32, f32);
     fn save_queue_list(&mut self, index: u32) -> i32;
+}
+
+/// Only successfully decoded IDs are appended. Never reserve the
+/// untrusted count up front when the file might end after one ID.
+fn read_ids(h: &mut (impl PlayerSaveHost + ?Sized), count: u32) -> (Vec<i32>, i32) {
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let mut id = 0;
+        let status = h.read_long(&mut id);
+        if status != OK {
+            return (ids, status);
+        }
+        ids.push(id);
+    }
+    (ids, OK)
 }
 
 /// Sparse class tables can have gaps at the beginning.
@@ -413,25 +422,21 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
         result = h.read_ulong(&mut count);
     }
     if result == OK {
-        i = 0;
-        while i < count && result == OK {
-            let mut unit_id: i32 = 0;
-            result = h.read_long(&mut unit_id);
-            if result == OK {
-                h.push_construction(unit_id);
-            }
-            i += 1;
-        }
-    }
-    if result == OK {
-        count = 0;
-        result = h.read_ulong(&mut count);
+        // Site IDs and the herd count are consecutive primitives. Commit the
+        // prefix before calling any herd loader, even if a read failed.
+        let (sites, status) = read_ids(h, count);
+        result = status;
         if result == OK {
-            h.resize_herds(count);
-            i = 0;
-            while i < count && result == OK {
-                result = h.load_herd(i as u32);
-                i += 1;
+            count = 0;
+            result = h.read_ulong(&mut count);
+        }
+        h.install_sites(sites, (result == OK).then_some(count));
+        if result == OK {
+            for index in 0..count {
+                result = h.load_herd(index);
+                if result != OK {
+                    break;
+                }
             }
         }
     }
@@ -487,31 +492,28 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
         count = 0;
         result = h.read_ulong(&mut count);
         if result == OK {
-            h.resize_off_map(count);
-            i = 0;
-            while i < count && result == OK {
-                result = h.load_offmap(i as u32);
-                i += 1;
+            // The old loader resized first. Preserve both the partially
+            // read record and the untouched default suffix on failure.
+            let mut records = vec![EeUnitsOffMapInfo::default(); count as usize];
+            for (index, record) in records.iter_mut().enumerate() {
+                result = h.load_offmap(index as u32, record);
+                if result != OK {
+                    break;
+                }
             }
+            let mut wonders = Vec::new();
+            if era > 2 && result == OK {
+                count = 0;
+                result = h.read_ulong(&mut count);
+                if result == OK {
+                    (wonders, result) = read_ids(h, count);
+                }
+            }
+            h.install_offmap(records, wonders);
         }
     }
     if era == 2 {
         return result;
-    }
-    if result == OK {
-        count = 0;
-        result = h.read_ulong(&mut count);
-        if result == OK {
-            i = 0;
-            while i < count && result == OK {
-                let mut unit_id: i32 = 0;
-                result = h.read_long(&mut unit_id);
-                if result == OK {
-                    h.push_wonder(unit_id);
-                }
-                i += 1;
-            }
-        }
     }
     if major == 0 && minor < 0xe2 {
         h.clear_wonders();
@@ -561,31 +563,21 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
 pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, minor: u32) -> i32 {
-    let mut result = OK;
-    let mut i: u32 = 0;
-    while i < 10 && result == OK {
-        result = h.write_ulong(rec.get().mScenarioVariables[i as usize]);
-        i += 1;
-    }
-    let slots = h.upgrade_slots() as u64;
-    let mut count: u64 = 0;
-    for j in 0..slots {
-        if h.has_upgrade(j as u32) {
-            count += 1;
+    for value in rec.get().mScenarioVariables {
+        if h.write_ulong(value) != OK {
+            break;
         }
     }
-    h.write_ulong(count as u32);
-    result = h.write_ulong(0x10);
-    if result == OK {
-        let mut u: u64 = 0;
-        while u < slots && result == OK {
-            if h.has_upgrade(u as u32) {
-                result = h.write_ulong(u as u32);
-                if result == OK {
-                    result = h.save_upgrade(u as u32);
-                }
-            }
-            u += 1;
+    let upgrades = h.upgrade_indices();
+    h.write_ulong(upgrades.len() as u32);
+    let mut result = h.write_ulong(0x10);
+    for index in upgrades {
+        if result != OK {
+            break;
+        }
+        result = h.write_ulong(index);
+        if result == OK {
+            result = h.save_upgrade(index);
         }
     }
     h.save_rts();
@@ -599,16 +591,16 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
             result = h.save_tech(tree);
         }
         if result == OK {
-            result = h.write_long(rec.get().mPopLimit);
-        }
-        if result == OK {
-            result = h.write_ulong(7);
+            let saved = rec.get();
+            result = h.write_long(saved.mPopLimit);
             if result == OK {
-                let mut r = 0;
-                while r < 7 && result == OK {
-                    result = h.write_long(rec.get().mResourceCaps[r]);
-                    r += 1;
+                result = h.write_ulong(7);
+            }
+            for cap in saved.mResourceCaps {
+                if result != OK {
+                    break;
                 }
+                result = h.write_long(cap);
             }
             if result == OK {
                 let mut patrols = h.patrols();
@@ -628,17 +620,18 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
         }
     }
     h.save_saved_groups();
-    h.write_long(rec.get().mPopulationCount);
-    h.write_long(rec.get().mEndOfGameCount);
+    let saved = rec.get();
+    h.write_long(saved.mPopulationCount);
+    h.write_long(saved.mEndOfGameCount);
     for e in 0..17 {
-        h.write_ulong(rec.get().mEnemies[e]);
-        h.write_bool(rec.get().mSendChatMessage[e]);
+        h.write_ulong(saved.mEnemies[e]);
+        h.write_bool(saved.mSendChatMessage[e]);
     }
     result = h.write_ulong(4);
     if result != OK {
         return result;
     }
-    i = 0;
+    let mut i = 0;
     while i < 4 && result == OK {
         result = h.save_air(i);
         i += 1;
@@ -646,17 +639,19 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
     if result == OK {
         result = h.save_active();
     }
+    if result != OK {
+        return result;
+    }
+    let saved = rec.get();
+    result = h.write_ulong(saved.mCombatState);
     if result == OK {
-        result = h.write_ulong(rec.get().mCombatState);
+        result = h.write_long(saved.mNumCapitols);
     }
     if result == OK {
-        result = h.write_long(rec.get().mNumCapitols);
+        result = h.write_bool(saved.mSharedLOS);
     }
     if result == OK {
-        result = h.write_bool(rec.get().mSharedLOS);
-    }
-    if result == OK {
-        result = h.write_ulong(rec.get().mChatType);
+        result = h.write_ulong(saved.mChatType);
     }
     if result == OK {
         result = h.save_civ();
@@ -689,23 +684,22 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
         }
     }
     if result == OK {
-        let size = h.construction_count();
-        result = h.write_ulong(size as u32);
+        let (sites, herds) = h.sites_and_herds();
+        result = h.write_ulong(sites.len() as u32);
         if result == OK {
-            // every id written, the last write's result kept
-            for k in 0..size as u32 {
-                let unit_id = h.construction_id(k);
-                result = h.write_ulong(unit_id as u32);
+            // Every site ID is written. Only the last result survives.
+            for id in sites {
+                result = h.write_ulong(id);
             }
         }
-    }
-    if result == OK {
-        let herds = h.herd_count() as u64;
-        result = h.write_ulong(herds as u32);
-        let mut k = 0;
-        while k < herds && result == OK {
-            result = h.save_herd(k as u32);
-            k += 1;
+        if result == OK {
+            result = h.write_ulong(herds);
+        }
+        for index in 0..herds {
+            if result != OK {
+                break;
+            }
+            result = h.save_herd(index);
         }
     }
     if result == OK {
@@ -713,79 +707,81 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
     }
     if result == OK {
         result = h.write_ulong(5);
-        for direction in 0..2 {
-            let mut c = 0;
-            while c < 5 && result == OK {
-                result = h.write_ulong(rec.get().mTributes[direction * 5 + c]);
-                c += 1;
+        if result == OK {
+            let saved = rec.get();
+            for tribute in saved.mTributes {
+                result = h.write_ulong(tribute);
+                if result != OK {
+                    return result;
+                }
             }
+            result = h.write_ulong(saved.mGameResult);
         }
-    }
-    if result == OK {
-        result = h.write_ulong(rec.get().mGameResult);
     }
     if result == OK {
         result = h.save_events();
     }
+    if result != OK {
+        return result;
+    }
+    let saved = rec.get();
+    result = h.write_float(saved.mHighGroundBonus);
     if result == OK {
-        result = h.write_float(rec.get().mHighGroundBonus);
+        result = h.write_float(saved.mHealTimer);
     }
     if result == OK {
-        result = h.write_float(rec.get().mHealTimer);
+        result = h.write_bool(saved.mDisconnected);
     }
     if result == OK {
-        result = h.write_bool(rec.get().mDisconnected);
+        result = h.write_bool(saved.mCivilizationLocked);
     }
     if result == OK {
-        result = h.write_bool(rec.get().mCivilizationLocked);
+        result = h.write_bool(saved.mCivilizationChosen);
     }
     if result == OK {
-        result = h.write_bool(rec.get().mCivilizationChosen);
+        result = h.write_bool(saved.mCivUpgradesPurchased);
     }
     if result == OK {
-        result = h.write_bool(rec.get().mCivUpgradesPurchased);
-    }
-    if result == OK {
-        let offmap = h.offmap_count() as u64;
-        result = h.write_ulong(offmap as u32);
-        let mut k = 0;
-        while k < offmap && result == OK {
-            result = h.save_offmap(k as u32);
-            k += 1;
+        let (records, wonders) = h.offmap_and_wonders();
+        result = h.write_ulong(records.len() as u32);
+        for (record, id) in records {
+            if result != OK {
+                break;
+            }
+            result = h.save_offmap(record, id);
+        }
+        if result == OK {
+            result = h.write_ulong(wonders.len() as u32);
+        }
+        for id in wonders {
+            if result != OK {
+                break;
+            }
+            result = h.write_ulong(id);
         }
     }
     if result == OK {
-        let wonders = h.wonder_count() as u64;
-        result = h.write_ulong(wonders as u32);
-        let mut k = 0;
-        while k < wonders && result == OK {
-            let unit_id = h.wonder_id(k as u32);
-            result = h.write_ulong(unit_id as u32);
-            k += 1;
-        }
-    }
-    if result == OK {
-        result = h.write_ulong(rec.get().mFreeUnitCounter);
-    }
-    if result == OK {
-        let mut k = 0;
-        while k < 5 && result == OK {
-            result = h.write_long(rec.get().mResourceTrade[k]);
-            k += 1;
-        }
+        result = h.write_ulong(saved.mFreeUnitCounter);
     }
     if result == OK {
         let mut k = 0;
         while k < 5 && result == OK {
-            result = h.write_long(rec.get().mInsuranceRefunds[k]);
+            result = h.write_long(saved.mResourceTrade[k]);
             k += 1;
         }
     }
     if result == OK {
-        result = h.write_long(rec.get().mNumVitalBuildings);
+        let mut k = 0;
+        while k < 5 && result == OK {
+            result = h.write_long(saved.mInsuranceRefunds[k]);
+            k += 1;
+        }
     }
     if result == OK {
-        result = h.write_ulong(rec.get().mFreeUnitInterval);
+        result = h.write_long(saved.mNumVitalBuildings);
+    }
+    if result == OK {
+        result = h.write_ulong(saved.mFreeUnitInterval);
     }
     result
 }
@@ -850,6 +846,7 @@ struct PlayerFile<'a> {
     player: u64,
     file: SaveFile,
     dummy: u64,
+    upgrades: Vec<u32>,
     unit: u64,
 }
 
@@ -895,7 +892,7 @@ pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     let mut queued =
         owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
     let r = load(
-        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, upgrades: Vec::new(), unit: 0 },
         Rec::Player(owner, player),
         file.major,
         file.minor,
@@ -910,10 +907,16 @@ pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
 
 #[cfg(not(test))]
 pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut queued =
-        owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
+    // Before the first upgrade only scenario words are written. Collect
+    // the occupied slots once, then resolve each object at transfer time.
+    let (mut queued, upgrades) = owner.inspect(|w| {
+        let Some(pl) = w.player_by_handle(player) else { return Default::default() };
+        let slots =
+            pl.objects.upgrades.iter().enumerate().filter_map(|(i, &slot)| (slot != 0).then_some(i as u32)).collect();
+        (pl.fields.mQueued.clone(), slots)
+    });
     save(
-        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, unit: 0 },
+        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, upgrades, unit: 0 },
         Rec::Player(owner, player),
         file.major,
         file.minor,
@@ -928,7 +931,8 @@ pub(super) fn player_unit(
     file: SaveFile,
     unit: Option<u64>,
 ) -> i32 {
-    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
+    let mut h =
+        PlayerFile { owner, queued: None, player, file, dummy: 0, upgrades: Vec::new(), unit: unit.unwrap_or(0) };
     if unit.is_some() {
         save_unit(&mut h, file.major, file.minor)
     } else {

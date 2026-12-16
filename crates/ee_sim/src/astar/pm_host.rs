@@ -349,6 +349,30 @@ impl GraphWorld for PathServices<'_> {
 }
 
 type Tile = (i32, i32);
+/// Values used together when trimming or reconnecting a path. Refresh
+/// after callbacks that can move the unit or change its waypoint list.
+#[derive(Default, Debug, PartialEq)]
+pub struct PathPosition {
+    pub tile: Tile,
+    pub location: (f32, f32),
+    pub count: usize,
+    pub first: Option<(f32, f32)>,
+}
+
+impl PathPosition {
+    fn read(world: &crate::World, handle: u64) -> Self {
+        let Some(unit) = world.units().get_by_handle(handle) else { return Self::default() };
+        let path = unit.waypoints.as_deref();
+        let m = &unit.physical_model.location.m;
+        Self {
+            tile: (unit.rts.mTileX, unit.rts.mTileY),
+            location: (m[0][3], m[1][3]),
+            count: path.map_or(0, |p| p.len()),
+            first: path.and_then(|p| p.front()).map(|p| (p.location[0], p.location[1])),
+        }
+    }
+}
+
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
@@ -362,12 +386,10 @@ pub trait PathUnits {
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
-    fn unit_location(&mut self, unit: u64) -> (f32, f32);
-    fn unit_tile(&mut self, unit: u64) -> Tile;
+    fn path_position(&mut self, unit: u64) -> PathPosition;
     fn unit_player(&mut self, unit: u64) -> i64;
     fn path_type(&mut self, unit: u64) -> i64;
     fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32;
-    fn waypoint_count(&mut self, unit: u64) -> usize;
     fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint>;
     fn goal_tile(&mut self, unit: u64) -> Option<Tile>;
     fn drop_path(&mut self, unit: u64);
@@ -414,25 +436,8 @@ impl PathUnits for PathServices<'_> {
     fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
         self.recording.commit(tag, bytes);
     }
-    fn unit_location(&mut self, unit: u64) -> (f32, f32) {
-        self.owner.inspect(|w| {
-            UnitView::from_world_handle(w, unit)
-                .map(|u| {
-                    let p = u.location_in(w);
-                    (p[0], p[1])
-                })
-                .unwrap_or_default()
-        })
-    }
-    fn unit_tile(&mut self, unit: u64) -> Tile {
-        self.owner.inspect(|w| {
-            UnitView::from_world_handle(w, unit)
-                .map(|u| {
-                    let (x, y) = u.tile_xy();
-                    (x as i32, y as i32)
-                })
-                .unwrap_or_default()
-        })
+    fn path_position(&mut self, unit: u64) -> PathPosition {
+        self.owner.inspect(|w| PathPosition::read(w, unit))
     }
     fn unit_player(&mut self, unit: u64) -> i64 {
         self.owner
@@ -467,10 +472,6 @@ impl PathUnits for PathServices<'_> {
             let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
             path_revs(tile_distance(from, to) as i32, amphibious, same)
         })
-    }
-    fn waypoint_count(&mut self, unit: u64) -> usize {
-        self.owner
-            .inspect(|w| w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, |l| l.len()))
     }
     fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint> {
         self.owner.inspect(|w| {
@@ -571,6 +572,32 @@ fn auto_waypoint(world: &crate::World, u: &UnitView<'_>) -> Option<[f32; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn position_tracks_the_live_path_and_expires_on_removal() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 1;
+        unit.rts.mTileY = 4;
+        unit.physical_model.location.m[0][3] = 1.5;
+        unit.physical_model.location.m[1][3] = 4.25;
+        let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
+        path.push_back(crate::units::waypoints::EeUnitsWaypoint {
+            location: [3.5, 6.0, 0.0],
+            distance: 2.,
+            start_distance: 0.,
+        });
+        unit.waypoints = Some(path);
+        let (id, handle) = world.units_mut().insert(unit, false);
+        let pos = PathPosition::read(&world, handle);
+        assert_eq!(pos.tile, (1, 4));
+        assert_eq!(pos.location, (1.5, 4.25));
+        assert_eq!(pos.count, 1);
+        assert_eq!(pos.first, Some((3.5, 6.0)));
+        world.units_mut().remove(id).unwrap();
+        assert_eq!(PathPosition::read(&world, handle), PathPosition::default());
+    }
 
     #[test]
     fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
