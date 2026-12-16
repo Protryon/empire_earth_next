@@ -69,9 +69,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
                 return 0;
             };
             match &goal.state {
-                crate::world::GoalKind::Patrol(p) if goal.kind == 9 && order.world.goals().service.is_some() => {
-                    p.group_handle()
-                }
+                crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
                 _ => 0,
             }
         })
@@ -85,7 +83,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
                 return u32::MAX;
             };
             match &goal.state {
-                crate::world::GoalKind::Gather(g) if goal.kind == 6 && order.world.goals().service.is_some() => {
+                crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
                     crate::units::uh_body::farm_id(order.world, g.handles().0)
                 }
                 _ => u32::MAX,

@@ -247,8 +247,7 @@ impl crate::units::dop_records::RecordUpdate for ResetPath {
     type Output = ();
     fn apply(self, world: &mut crate::World, unit: u64) {
         if let Some(active) = world.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGoal) {
-            let bound = world.goals().service.is_some();
-            crate::units::goal_obj::update_attempts(world.goals_mut(), active.to_raw(), 0, None, bound);
+            crate::units::goal_obj::update_attempts(world.goals_mut(), active.to_raw(), 0, None, false);
         }
         if let Some(goal) = self.0 {
             Edit::Finish.apply_in(world.goals_mut(), goal);

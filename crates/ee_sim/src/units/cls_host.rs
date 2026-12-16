@@ -336,9 +336,7 @@ impl FlightHost for ClsGame<'_> {
         self.next_flight_point(unit).unwrap_or_default()
     }
     fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |world, u| air::flight_target(world, u?, world.goals().service.is_some()))
-            .map(point)
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| air::flight_target(world, u?)).map(point)
     }
     fn drop_path(&mut self, unit: u64) {
         waypoints::drop_path(self.owner, unit);
