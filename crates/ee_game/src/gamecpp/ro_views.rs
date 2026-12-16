@@ -212,7 +212,7 @@ pub fn ground_shadows_render_scene() {
     let mut units = Vec::new();
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
-        super::ro_lists::with_view(|frame| gs_lists(&frame, &mut shadows, &mut units));
+        super::ro_lists::with_view(None, |frame| gs_lists(&frame, &mut shadows, &mut units));
     }
     let scene = EeGfxShadowScene {
         shadows: &shadows,
@@ -312,6 +312,8 @@ pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
 fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
     use ee_render::gfx::ro_terrain::{sky_meshes, CLOUD_TEXTURE_NAME, STAR_TEXTURE_NAME};
     use ee_render::renderer::{sky::SkyDraw, textures::TextureLoad};
+    // the sky's textures (the renderer's media: read before the renderer is borrowed)
+    let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
     ee_render::gx::ffi::with_renderer(|r| {
         if r.frame_mut().is_none() {
             return;
@@ -320,7 +322,6 @@ fn te_sky_meshes(frame: &EeGfxTerrainFrame) {
             TextureLoad { drop_levels: frame.media.mip_levels_to_drop, mip_maps: frame.media.trilinear, opaque: false };
         let (mut cloud, mut stars) = (None, None);
         // the sky's own files and load, or the pack's file its load decoded
-        let (cloud_texture, star_texture) = ee_render::gfx::ro_terrain::sky_textures();
         let mut sky = |name: &str, texture: ee_render::gfx::raster::EeGfxTexture| match decoded_as(
             r,
             texture.material().map(|m| m.texture),
@@ -727,7 +728,8 @@ pub(super) fn rc_fill(
             let world_key = super::render_object::world_key(owner, world, player, group);
             (picked, world_key, rfil::ClassNames::capture(world, handles))
         });
-    super::ro_lists::with_view(|lists| {
+    let session = owner.shared();
+    super::ro_lists::with_view(Some(&session.graphics), |lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
             ticks,

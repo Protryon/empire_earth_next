@@ -93,7 +93,6 @@ pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
 use crate::rts::graphics::is_paused as graphics_paused;
-use ee_render::gfx::input_views;
 
 pub(crate) fn ug_graphics_paused() -> bool {
     graphics_paused()
@@ -110,19 +109,19 @@ pub(crate) fn ui_graphics_paused() -> bool {
 }
 /// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
 pub(crate) fn cur_set_pointer(kind: i32) {
-    input_views::set_mouse_pointer(kind)
+    crate::rts::mouse::with(|m| m.set_pointer(kind));
 }
 pub(crate) fn mouse_shift_off() {
-    input_views::set_mouse_shift_mode(false)
+    crate::rts::mouse::with(|m| m.set_shift_mode(false));
 }
 pub(crate) fn mouse_set_pointer(pointer: i32) {
-    input_views::set_mouse_pointer(pointer)
+    crate::rts::mouse::with(|m| m.set_pointer(pointer));
 }
 pub(crate) fn mm_pointer_clear() {
-    input_views::set_mouse_pointer(0)
+    crate::rts::mouse::with(|m| m.set_pointer(0));
 }
 pub(crate) fn mm_pointer() -> i64 {
-    i64::from(input_views::mouse_pointer().unwrap_or_default())
+    i64::from(crate::rts::mouse::with(|m| m.pointer()).unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {

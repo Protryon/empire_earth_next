@@ -15,9 +15,8 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::ro_media;
 use crate::renderer::built_models::ModelCounts;
 
 /// `kShadowHeight`: the shadows' lift over the ground (.rdata 0x4413e4).
@@ -80,9 +79,6 @@ pub struct EeGfxShadowScene<'a> {
     pub draw_effects: &'a dyn Fn(),
 }
 
-/// The shared quad (0x529098), referenced while it lives.
-static SHADOW_MODEL: BuiltSlot = BuiltSlot::new();
-
 /// `CreateShadowModel` (0x511df8): a unit square in the ground plane, white, opaque, two triangles.
 pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "StaticShadow", 1);
@@ -101,13 +97,13 @@ pub fn create_shadow_model(x: &mut DrawList) -> EeGfxModel {
     x.material_ranges(model, 2, 4);
     x.model_normals(model);
     x.model_bounds(model);
-    SHADOW_MODEL.set(model);
+    x.media(|m| m.shadow_model = ro_media::keep(model));
     model
 }
 
 /// `ReleaseShadowModel` (0x512513).
 pub fn release_shadow_model(x: &mut DrawList) {
-    let model = SHADOW_MODEL.take();
+    let model = x.media(|m| ro_media::model(m.shadow_model.take()));
     if !model.is_null() {
         x.model_dereference(model);
     }
@@ -207,9 +203,9 @@ fn over_space(s: &EeGfxShadowScene, p: &Ge3DPoint) -> bool {
     water < 0 || water == 0x80
 }
 
-/// The shared quad (null before `create_shadow_model`).
+/// The renderer's shared quad (0x529098: null before `create_shadow_model`).
 pub fn shadow_model() -> EeGfxModel {
-    SHADOW_MODEL.get()
+    ro_media::live(|m| ro_media::model(m.shadow_model))
 }
 
 #[cfg(test)]
@@ -244,11 +240,11 @@ mod tests {
         assert_eq!(x.model(q).points[3], Ge3DPoint { x: 0.5, y: -0.5, z: 0.0 });
         assert_eq!(x.model(q).triangles, vec![[0, 3, 1], [0, 2, 3]]);
         assert_eq!(x.calls[0], "create StaticShadow 2 4 0 1");
-        assert_eq!(shadow_model(), q);
+        assert_eq!(x.tables.borrow().media.shadow_model, ro_media::keep(q));
         let mut l = DrawList::unread(x.resources());
         release_shadow_model(&mut l);
         l.log_lines(&mut x);
-        assert!(shadow_model().is_null());
+        assert!(x.tables.borrow().media.shadow_model.is_none());
         assert_eq!(x.calls.last().unwrap(), "dereference 1");
     }
 

@@ -140,6 +140,7 @@ pub mod quake;
 pub mod raster;
 pub mod raster_direct;
 pub mod rfil;
+pub mod ro_media;
 pub mod ro_terrain;
 pub mod ro_units;
 pub mod scene;

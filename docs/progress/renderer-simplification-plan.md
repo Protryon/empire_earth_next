@@ -2343,3 +2343,26 @@ Base `cdfbbd1081` (round 2 merged), then `origin/idiomatic-render` `46e4caab89` 
     `scrobj_replay.rs`, `rastobj.rs`, `ge/` and ee_game, and they take C++-owned objects by `H`.
   - The `Gx` trait's DirectDraw and device calls still use status ints and `H` (`dd_*`, `device_*`).
   - CLAUDE.md's `EE_GX_STATS` line still says "draw summaries"; it counts scenes and clears now.
+
+#### Round 2 (`r4-gfx`, 2026-12-16)
+
+- `raster_direct.rs`: the model, material and texture operations are methods of `RasterTables<'a>` (the built
+  models, animated textures, scene state, model store and render-object media, borrowed together:
+  `Renderer::raster_tables`). A draw list takes them per call or per replayed item (`DrawList::tables`, live through
+  `raster_direct::with_live`); a test `LogRaster` owns its own `TestTables`, shared by its lists. The test
+  thread-locals for the built models and animated textures are gone; `Renderer::dereference_built` folded into the
+  tables. Left: `raster_direct::scene` keeps a test thread-local for effect_batch.rs's tests (sim agent's file).
+- `rfil.rs` / `units_lists.rs`: a unit's or object's model, texture, bar, record and file-name hash are read from its
+  `EeGameGraphicObject` row in the session's `GraphicLibrary` (lent by `ro_lists::with_view` as
+  `EeGfxRfilFrame::graphics`), under the row's lock, instead of at registered offsets. The lists' pool indices come
+  from the frame's entries (`unit_index` / `shadow_index`), not address arithmetic.
+- `input_views`: the mouse registry static is gone; the mouse's owner (ge_direct's `MouseOwner`) is the one way to its
+  `MouseSignals` (`rts::mouse::signals` / `with` / `position`).
+- `ro_media.rs`: the units', terrain's and shadows' media (five statics) are the renderer's `RoMedia`, reached through a
+  draw list (`DrawList::media`) or `ro_media::live`; their tests no longer serialize on a lock.
+- Remaining for the sim agent: `goal_markers.rs` (`ee_gfx_goals_new/free/update` over `*mut EeGfxGoalMarkers` and
+  `*mut c_void` targets: `ffi_manager.rs` should own the markers by value and pass `&mut`, `effect_host.rs` /
+  `fx_world.rs` name targets by a typed id); `ffi_mesh.rs`'s `EeGfxFarmTerrain` (a `*mut c_void` context with fn
+  pointers: a `&dyn` terrain trait at `effect_farm.rs`, `effect_rising.rs`, `effect_obj.rs`); the gobj layout
+  (`EeGfxObjectLayout`'s `gobj_*` offsets: `Gobj`'s reads in `effect_reads.rs` could become row reads the same way);
+  `raster_direct::scene`'s test thread-local (effect_batch.rs's tests).

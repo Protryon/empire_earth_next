@@ -243,10 +243,9 @@ mod imp {
                 AppCmd::MouseSetWindowBounds => {
                     let window = &*game_window_rust();
                     let (w, h) = (window.width() as f32, window.height() as f32);
-                    ee_render::gfx::input_views::set_mouse_bounds(
-                        ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
-                        false,
-                    );
+                    crate::rts::mouse::with(|m| {
+                        m.set_bounds(ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
+                    });
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {

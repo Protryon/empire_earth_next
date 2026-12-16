@@ -37,7 +37,7 @@ use ee_sim::ids::UnitId;
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
 fn pointer_position() -> Ge2DPoint {
-    ee_render::gfx::input_views::mouse_position().unwrap_or_default()
+    crate::rts::mouse::position()
 }
 
 #[cfg(test)]

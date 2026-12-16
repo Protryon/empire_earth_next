@@ -1,9 +1,5 @@
 use super::*;
 use crate::gfx::raster::LogRaster;
-use std::sync::Mutex;
-
-/// The media are one set of statics: one test at a time.
-static LOCK: Mutex<()> = Mutex::new(());
 
 fn no_models(_: bool) {}
 
@@ -108,7 +104,6 @@ impl<'a> Frame<'a> {
 
 #[test]
 fn the_media_are_loaded_and_released() {
-    let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
     x.drawn(false, |d| {
         load_media(d, 2);
@@ -120,15 +115,18 @@ fn the_media_are_loaded_and_released() {
     assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2");
     assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2");
     assert_eq!(textures.len(), 6);
-    assert_eq!(x.model(get(RING_MODEL)).triangles.len(), 10);
-    assert_eq!(x.model(get(SELECTION0 + 2)).opacities, vec![1.0; 20]);
-    assert!(!command_texture(1).is_none() && !line_texture().is_none());
+    assert_eq!(x.model(kept(&x, RING_MODEL)).triangles.len(), 10);
+    assert_eq!(x.model(kept(&x, SELECTION0 + 2)).opacities, vec![1.0; 20]);
+    {
+        let media = &x.tables.borrow().media;
+        assert!(!command_texture_in(media, 1).is_none() && !media.units_textures[LINE_TEXTURE].is_none());
+    }
     x.drawn(false, |d| {
         release_media(d);
         0
     });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
-    assert!(command_texture(0).is_none());
+    assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
 }
 
 #[test]
@@ -158,7 +156,6 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
 
 #[test]
 fn the_area_effect_ring_colours_one_segment_per_strength_point() {
-    let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
     x.drawn(false, |d| {
         load_media(d, 0);
@@ -174,7 +171,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
         draw_rings(d, &l, 0.0);
         0
     });
-    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(get(RING_MODEL)))));
+    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(kept(&x, RING_MODEL)))));
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
     x.drawn(false, |d| {
         release_media(d);
@@ -318,4 +315,9 @@ fn a_placement_outlines_land_buildings_in_batches() {
         0
     });
     assert!(x.calls.is_empty());
+}
+
+/// The model `x`'s media keep in slot `i`.
+fn kept(x: &LogRaster, i: usize) -> EeGfxModel {
+    crate::gfx::ro_media::model(x.tables.borrow().media.units_models[i])
 }
