@@ -1289,13 +1289,12 @@ fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::finish_units_load(
-                &mut ee_sim::units::player_rest::LoadUnits(owner),
-                player(w, i) as u64,
-                major as i32,
-                minor as i32,
-            );
+        let current = player(w, i);
+        if current != 0 {
+            let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
+            while let Some(foundation) = owner.update(std::panic::Location::caller(), |world| units.advance(world)) {
+                foundation.reload(owner);
+            }
         }
     }
 }

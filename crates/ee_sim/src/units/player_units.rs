@@ -365,10 +365,6 @@ pub fn player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     UnitQuery::ById { player, id }.read_for(owner, |_, h| h).unwrap_or(0)
 }
 
-pub fn next(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, previous: u64) -> u64 {
-    UnitQuery::Next { player, previous }.read_for(owner, |_, h| h).unwrap_or(0)
-}
-
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
     player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
 }
