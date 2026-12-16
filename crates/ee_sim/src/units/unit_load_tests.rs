@@ -10,7 +10,6 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 struct File {
     sections: Vec<&'static str>,
     loaded: Option<Box<crate::world::Unit>>,
-    live: Option<crate::units::dop_load::EeUnitsLiveState>,
     data: std::collections::VecDeque<(i64, u32, u8)>,
     log: Vec<&'static str>,
     fail_at: Option<usize>,
@@ -58,12 +57,6 @@ impl crate::units::save_prim::SaveIo for File {
 impl crate::units::dop_load::Restore for File {
     fn edit(&mut self, edit: crate::units::dop_records::UnitEdit) {
         edit.apply(self.loaded.get_or_insert_with(|| Box::new(crate::world::Unit::new(true))));
-    }
-    fn turrets(&self) -> Vec<f32> {
-        vec![]
-    }
-    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        self.live = Some(state)
     }
 }
 
@@ -485,7 +478,7 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
     let h =
         crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(Box::new(Unit::new(true)), false).1);
     let mut f = saved(&NOW);
-    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, 2, &NOW), 0);
+    assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, 2, &NOW).0, 0);
     assert_eq!(
         crate::units::rec::with_unit(h, |u| (u.rts.mTileX, u.unit.mResourceAmount, u.complex.mHeight)),
         Some((40, 300, 1.25))
@@ -516,7 +509,7 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         let before = world.units().get(id).unwrap();
         let (amount, height) = (before.unit.mResourceAmount, before.complex.mHeight);
         let mut file = saved(&NOW);
-        assert_eq!(load_with(&mut file, &mut world, handle, depth, &NOW), 0);
+        assert_eq!(load_with(&mut file, &mut world, handle, depth, &NOW).0, 0);
         let after = world.units().get(id).unwrap();
         assert_eq!(after.rts.mTileX, 40);
         assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
@@ -536,7 +529,33 @@ fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
     let (id, handle) = world.units_mut().insert(unit, false);
-    assert_ne!(load_with(&mut file, &mut world, handle, 2, &NOW), 0);
+    assert_ne!(load_with(&mut file, &mut world, handle, 2, &NOW).0, 0);
     let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
     assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
+}
+
+#[test]
+fn live_contacts_are_staged_only_after_the_last_id_is_read() {
+    for complete in [false, true] {
+        let mut world = crate::World::new();
+        let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut file = saved(&NOW);
+        // Five floats, three counters, empty attacker and path lists, seven running counters.
+        file.data.extend([(0, 0, 0); 17]);
+        file.data.extend([(2, 0, 0), (71, 0, 0)]);
+        if complete {
+            file.data.push_back((72, 0, 0));
+        }
+        let input = EeUnitsUnitSaveIn { live_state: 1, running_state: 1, ..NOW };
+        let (status, pending) = load_with(&mut file, &mut world, handle, 2, &input);
+        assert_eq!(status == 0, complete);
+        assert_eq!(pending.is_some(), complete);
+        assert!(file.data.is_empty());
+        if complete {
+            let id = world.units().get_by_handle(handle).unwrap().rts.mUnitID;
+            assert_eq!(world.dop_contacts_loaded, [(handle, id, vec![71, 72])]);
+        } else {
+            assert!(world.dop_contacts_loaded.is_empty());
+        }
+    }
 }

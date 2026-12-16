@@ -1254,15 +1254,10 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
     let kind = crate::lle::nemsg::message_type(message);
     let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    if let Some(line) = ee_sim::units::order_log::ee_units_order_log(
-        log,
-        (frame.owner, frame.token),
-        player,
-        kind,
-        bytes,
-        time as u32,
-        select,
-    ) {
+    let entry = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::order_log::ee_units_order_log(world, player, kind, bytes, time as u32, select)
+    });
+    if let Some(line) = entry.and_then(|entry| entry.finish(log)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }

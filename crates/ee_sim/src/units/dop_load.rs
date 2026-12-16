@@ -6,8 +6,6 @@ use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
 pub(super) trait Restore: SaveIo {
     fn edit(&mut self, edit: UnitEdit);
-    fn turrets(&self) -> Vec<f32>;
-    fn defer(&mut self, state: EeUnitsLiveState);
 }
 
 fn signed(h: &mut (impl SaveIo + ?Sized), old: i64) -> (i32, i64) {
@@ -116,10 +114,14 @@ pub struct EeUnitsLiveState {
 }
 
 /// The port's live state (0.254; 0.256's running state when `running`): the floats and counters, the ignored
-/// targets, the bounded path tiles, then the running counters and the contacts' ids; on success the contacts go to
-/// `sLoadedContacts` and the state to `EEAfterLoad`. The result.
-pub(super) fn live_state<H: Restore + ?Sized>(h: &mut H, running: bool) -> i32 {
-    let mut s = EeUnitsLiveState { turret_angles: h.turrets(), ..Default::default() };
+/// targets, the bounded path tiles, then the running counters and the contacts' ids.
+/// The caller stages only complete records for the first tick.
+pub(super) fn live_state<H: SaveIo + ?Sized>(
+    h: &mut H,
+    running: bool,
+    turret_angles: Vec<f32>,
+) -> Result<EeUnitsLiveState, i32> {
+    let mut s = EeUnitsLiveState { turret_angles, ..Default::default() };
     let mut live_count = 0i64;
     let mut r;
     macro_rules! long {
@@ -226,9 +228,10 @@ pub(super) fn live_state<H: Restore + ?Sized>(h: &mut H, running: bool) -> i32 {
         }
     }
     if r == 0 {
-        h.defer(s);
+        Ok(s)
+    } else {
+        Err(r)
     }
-    r
 }
 
 /// The unit saved by the loader may have been removed or its ID reused.
