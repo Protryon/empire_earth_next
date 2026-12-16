@@ -73,21 +73,14 @@ pub trait Host {
     /// supply their own deterministic draws and need no shared state.
     type Draw;
     fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw;
-    /// Snapshot selection order and target hostility before any visibility callback.
+    /// Snapshot selection and decide whether a listed target can be attacked.
     fn airport_selection(
         &mut self,
         selection: HostRef,
         player: HostRef,
-        target: Option<u32>,
+        target: Option<super::rally::AirportTarget>,
         ids: &mut Vec<u32>,
-    ) -> Option<(EeUnitRecord, bool)> {
-        ids.clear();
-        if !selection.0.is_null() {
-            self.group_ids(selection, ids);
-        }
-        let id = target?;
-        self.command_unit(id, Some(player.0 as u64)).target(id)
-    }
+    ) -> Option<(EeUnitRecord, bool)>;
     /// Resolve the selected part and then its complex building in the player's list.
     fn rally_source(&mut self, id: u32, target: Option<u32>) -> Option<RallySource> {
         let part = self.unit(id).filter(|u| u.owner == id >> 24)?;
@@ -264,14 +257,9 @@ pub trait Host {
     fn unit_clear_goals(&mut self, unit: u32);
     /// `player->mActiveGroup` (null: none)
     fn player_selection(&mut self, player: HostRef) -> HostRef;
-    /// `EEIsSeenBy(unit, player, true)`, read on the objects
-    fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool;
-    /// `unit->mUnitClass->CanBeAttacked() && EEDamageFactor(unit->mUnitClass->mFamily, index) > 0.0f`
-    fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool;
-    /// A rally target must be visible or have a live image, and have a targetable class.
-    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool;
-    /// `unit->mComplexUnit->CanAttackClass(target->mUnitClass)`
-    fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool;
+    /// Visible or remembered target with a usable class, including the
+    /// extra class restriction for aircraft.
+    fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>) -> bool;
     /// `unit->mStats->mMaxHitPoints`
     fn unit_max_hit_points(&mut self, unit: u32) -> i32;
     /// `unit->mUnitClass->mGarrisonCapacity`
@@ -489,13 +477,12 @@ pub mod game {
             &mut self,
             selection: HostRef,
             player: HostRef,
-            target: Option<u32>,
+            target: Option<crate::units::rally::AirportTarget>,
             ids: &mut Vec<u32>,
         ) -> Option<(EeUnitRecord, bool)> {
             GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, selection, ids);
-                let id = target?;
-                world.command_unit(id, Some(player.0 as u64)).target(id)
+                target?.resolve(world, player.0 as u64)
             })
         }
         fn rally_source(&mut self, id: u32, target: Option<u32>) -> Option<RallySource> {
@@ -601,16 +588,8 @@ pub mod game {
             crate::units::selection::Speaker::Live(unit).play(&mut GameGroups::for_owner(self.owner), player.0 as u64)
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            let object = UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle);
-            if object == 0 {
-                return None;
-            }
-            let town = crate::units::cu_world::find_nearest_town_with_capture(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                object,
-                self.town_capture,
-            );
-            uh::town_patrol_point(&mut UhGame(self.owner), unit, town)
+            UnitQueries::order(unit)
+                .inspect_target_for(self.owner, |target| target.town_patrol_point(self.town_capture))
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
@@ -687,7 +666,7 @@ pub mod game {
             )
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            let target = UnitQueries::order(target).inspect_target_for(self.owner, |order| order.handle);
+            let target = crate::units::ag::SpreadTarget::Live(target);
             crate::units::ag::spread_around_unit(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
@@ -803,12 +782,8 @@ pub mod game {
             )
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            let (unit, target) = self.live_pair(unit, target);
-            crate::units::cu_cargo::order_repair(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
-            )
+            crate::units::cu_cargo::RepairOrder::Build { unit, target }
+                .issue(&mut crate::units::cu_body::game::Game::for_owner(self.owner));
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame(self.owner), unit, action)
@@ -833,11 +808,10 @@ pub mod game {
             UhGame(self.owner).can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            crate::units::cu_misc::set_gathered_resource(
+            crate::units::cu_misc::release_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                0,
-            )
+                crate::units::step::StepUnit::Live(unit),
+            );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
             let (farm, unit) = self.live_pair(farm, unit);
@@ -879,14 +853,10 @@ pub mod game {
             technology: i32,
             target: u32,
         ) {
-            let (node, target) = crate::units::player::ee_units_player_refs(self.owner, player.0)
-                .read(crate::units::commands::SplitTarget { technology, target });
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
-                class.0 as u64,
-                node,
-                target,
+                crate::units::ag::CastOrder { player: player.0 as u64, class: class.0 as u64, technology, target },
             );
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
@@ -899,40 +869,18 @@ pub mod game {
             go::remove_unit(&mut GameGroups::for_owner(self.owner), grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            crate::units::cu_life::clear_goals(
+            crate::units::cu_life::clear_actor_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
+                crate::units::step::StepUnit::Live(unit),
                 0,
-            )
+            );
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             self.sender(player).1
         }
-        fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-            // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
-            // SAFETY: a registered unit and a live player
-            crate::combat::cg_query::is_seen_by_for(
-                self.owner,
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                player.0 as u64,
-                true,
-            )
-        }
-        fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.attackable(damage_index as i32))
-        }
-        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-            UhGame(self.owner).rally_targetable(unit, seen)
-        }
-        fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
-                let Some(target) = order.world.command_member(target).and_then(|u| u.class_in(order.world)) else {
-                    return false;
-                };
-                crate::world::UnitView::from_world_handle(order.world, order.handle).is_some_and(|actor| {
-                    crate::units::ag_host::can_attack_class_in(order.world, actor, target.unit_class())
-                })
-            })
+        fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>) -> bool {
+            UnitQueries::order(target)
+                .inspect_target_for(self.owner, |order| order.rally_attack(target, viewer.0 as u64, aircraft))
         }
         fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
             self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints)).unwrap_or(0)
@@ -952,26 +900,25 @@ pub mod game {
             self.view_of(unit, |_, u| u.goal_queues().len()).unwrap_or(0)
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
-            // (the queue an `unsigned long`)
-            crate::units::cu_misc::clear_goal_queue(
+            let index = queue as u32;
+            let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize);
+            crate::units::cu_misc::finish_queue_clear(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                queue as u32 as i64,
-            )
+                actor,
+                index,
+            );
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            crate::units::cu_small::clear_all_goal_queues(
+            crate::units::cu_small::clear_actor_queues(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
+                crate::units::goals::QueueActor::Live(unit),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
-            // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(
+            crate::units::goals::queue_and_refresh(
                 self.owner,
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                goal.as_ptr() as usize as u64,
-                queue as i32,
+                UnitQueries::order(unit),
+                crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: goal.as_ptr() as usize as u64 },
             )
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
@@ -1002,47 +949,36 @@ pub mod game {
                 .unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue_in(
-                self.owner,
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                queue as usize,
-            );
+            crate::units::goals::clear_order_queue(self.owner, unit, queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
-            use crate::units::host_fwd::p;
-            let entry = UnitQueries::order(unit).inspect_target_for(self.owner, |order| {
-                let idx = order
-                    .unit()?
-                    .unit
-                    .mUnitClass
-                    .and_then(|id| order.world.class(id))
-                    .map_or(0, |class| class.fields.mAirTrafficType as usize - 1);
-                Some((order.handle, order.owner()?.objects.mAirTraffic[idx]?))
-            });
-            if let Some((object, atc)) = entry {
-                crate::units::atc::host_clear_airport_queue(self.owner, atc, p(object), 0);
-            }
+            crate::units::atc::clear_order(self.owner, unit);
         }
         fn unit_refresh_goals(&mut self, unit: u32) {
             use crate::units::{goal_obj::GoalMutation, goals::QueueCommand};
             (unit, QueueCommand::Refresh).commit_for(self.owner);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
-            crate::units::cu_world::clear_build_targets(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-            )
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start);
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            let (complex, class) = UnitQueries::order(unit)
-                .inspect_target_for(self.owner, |order| (order.handle, order.class(order.handle)));
-            crate::units::uck_kinds::game::action_for_owner(self.owner, class, complex);
+            UnitQueries::order(unit)
+                .inspect_target_for(self.owner, |order| {
+                    crate::units::uck_kinds::ActionChange::for_unit(order.world, order.handle)
+                })
+                .deliver(self.owner);
         }
         fn unit_halt(&mut self, unit: u32) {
-            crate::units::cu_misc::halt(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-            )
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            let handle = drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start);
+            crate::units::cu_misc::finish_halt(&mut crate::units::cu_body::game::Game::for_owner(self.owner), handle);
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits())
@@ -1797,16 +1733,33 @@ pub(crate) mod tests {
             self.calls.push(Call::PlayerSelection(player));
             HostRef(self.selections.get(&(player.0 as usize)).copied().unwrap_or(0) as *mut c_void)
         }
-        fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-            self.calls.push(Call::SeenBy(unit, player));
-            self.seen.contains(&unit)
+        fn airport_selection(
+            &mut self,
+            selection: HostRef,
+            player: HostRef,
+            target: Option<crate::units::rally::AirportTarget>,
+            ids: &mut Vec<u32>,
+        ) -> Option<(EeUnitRecord, bool)> {
+            ids.clear();
+            if !selection.0.is_null() {
+                self.group_ids(selection, ids);
+            }
+            let request = target?;
+            let (target, hostile) = self.command_unit(request.id, Some(player.0 as u64)).target(request.id)?;
+            let attack = hostile
+                && {
+                    self.calls.push(Call::SeenBy(target.id, player));
+                    self.seen.contains(&target.id)
+                }
+                && {
+                    self.calls.push(Call::Attackable(target.id, i64::from(request.damage_index)));
+                    self.attackable.contains(&target.id) || request.any_visible
+                };
+            Some((target, attack))
         }
-        fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            self.calls.push(Call::Attackable(unit, damage_index));
-            self.attackable.contains(&unit)
-        }
-        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-            if !seen {
+        fn rally_attack(&mut self, unit: u32, viewer: HostRef, aircraft: Option<u32>) -> bool {
+            self.calls.push(Call::SeenBy(unit, viewer));
+            if !self.seen.contains(&unit) {
                 self.calls.push(Call::GhostSeen(unit));
                 if self.off_tiles.contains(&unit) || !self.ghosts.contains(&unit) {
                     return false;
@@ -1814,10 +1767,10 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::Targetable(unit));
             self.targetable.contains(&unit)
-        }
-        fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            self.calls.push(Call::CanAttackClass(unit, target));
-            self.attackable.contains(&target)
+                && aircraft.is_none_or(|actor| {
+                    self.calls.push(Call::CanAttackClass(actor, unit));
+                    self.attackable.contains(&unit)
+                })
         }
         fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
             self.calls.push(Call::MaxHitPoints(unit));

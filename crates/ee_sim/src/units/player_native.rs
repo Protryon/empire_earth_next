@@ -16,10 +16,6 @@ pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64)
     });
 }
 
-pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, town: u64) {
-    crate::cp::town_game::refresh_patrol_group_in(owner, town);
-}
-
 pub(crate) use super::player::PlayerMutation;
 
 use super::patrol_group;
@@ -65,6 +61,7 @@ use super::player::PlayerEdit;
 type Draw = std::sync::Arc<ee_base::random::RandomStream>;
 
 impl AreaRoster for PlayerEdit<'_> {
+    type Patrol = crate::cp::town_world::PatrolPoints;
     type Draw = Draw;
     fn append(&mut self, kind: AreaKind, area: u64) {
         let list = kind.list();
@@ -184,8 +181,12 @@ impl AreaRoster for PlayerEdit<'_> {
     fn group(&self, town: u64) -> u64 {
         self.world.towns().get(town).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
     }
-    fn missing_patrol(&mut self, mode: super::player_rest::TownRefresh, remaining: &mut Option<usize>) -> Option<u64> {
-        mode.next(self.world, self.player, remaining)
+    fn missing_patrol(
+        &mut self,
+        mode: super::player_rest::TownRefresh,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol> {
+        scan.advance(self.world, self.player, mode)
     }
     fn next_patrol(&self, mut previous: u64) -> Option<(u64, u64)> {
         let w = &*self.world;
@@ -210,6 +211,7 @@ impl AreaRoster for PlayerEdit<'_> {
 }
 
 impl Areas for OwnedPlayerAreas<'_> {
+    type Patrol = crate::cp::town_world::PatrolPoints;
     type Draw = Draw;
     type Records<'w> = PlayerEdit<'w>;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
@@ -246,8 +248,8 @@ impl Areas for OwnedPlayerAreas<'_> {
     fn merge_members(&mut self, town: u64, old: u64) {
         town_game::merge_in(self.owner, town, old);
     }
-    fn refresh(&mut self, town: u64) {
-        refresh_town_in(self.owner, town);
+    fn refresh(&mut self, route: Self::Patrol) {
+        route.apply(self.owner);
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);

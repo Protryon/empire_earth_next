@@ -7,28 +7,6 @@ use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::combat::walks::EeCombatHandle;
 
-/// Keep related record lookups on one world borrow. Host tests can provide their own
-/// isolated world without installing a simulation or changing another test's reads.
-pub(super) fn read_records<R>(
-    #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
-    #[cfg(test)] owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    #[cfg(test)] fixture: Option<&crate::World>,
-    read: impl FnOnce(&crate::World) -> R,
-) -> R {
-    #[cfg(test)]
-    if let Some(world) = fixture {
-        return read(world);
-    }
-    #[cfg(test)]
-    {
-        owner.expect("record fixture requires an owner or a borrowed world").inspect(read)
-    }
-    #[cfg(not(test))]
-    {
-        owner.inspect(read)
-    }
-}
-
 /// Fields used by combat queries and goal evaluation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

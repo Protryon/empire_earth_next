@@ -296,11 +296,19 @@ impl CopyPair<'_> {
             step.apply_in(dst.world, [dst.handle, self.source]);
         }
     }
+    fn parts(&self, unit: u64) -> usize {
+        let world = &*self.destination.world;
+        let model = AnimationModel::read(world, unit);
+        world.shared.graphics.turret_count(model.handle)
+    }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source]
             .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, 0).unwrap_or(0))
     }
 
+    fn take_over_load(&mut self) {
+        super::cu_cargo::take_over_load(&mut self.destination, self.source);
+    }
     /// Check both ends each time, since clearing or cloning a goal may resize the queues.
     fn shared_queue(&self, queue: usize) -> bool {
         let dst = &self.destination;
@@ -368,6 +376,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn copy(&mut self, step: CopyStep) {
         self.host.copy_step(self.pair, step);
     }
+    fn take_over_load(&mut self) {
+        self.host.take_over_load(self.pair[0], self.pair[1]);
+    }
     fn shared_queue(&mut self, queue: usize) -> bool {
         let [unit, source] = self.pair;
         queue < self.host.unit_goal_queue_count(unit, source) && queue < self.host.unit_goal_queue_count(unit, unit)
@@ -392,6 +403,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         handle
     }
 
+    fn parts(&mut self, unit: u64) -> usize {
+        self.host.unit_model_parts(self.pair[0], unit)
+    }
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -433,14 +447,10 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    let angles = if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
-        let src_parts = s.h.unit_model_parts(s.unit, other);
-        Some(if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 })
-    } else {
-        None
-    };
     let playing = copy_records(s.h, pair, |records| {
-        if let Some(turrets) = angles {
+        if records.read(Query::SameType(other)) != 0 {
+            let source = records.parts(other);
+            let turrets = if source > 0 { source.min(records.parts(unit)) } else { 0 };
             records.copy(CopyStep::Angles { turrets });
         }
         records.read(Query::Sound) != 0
@@ -461,9 +471,15 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
     transfer_passengers(s.h, other, owners);
-    s.h.take_over_load(s.unit, other);
     let mut i = 0;
-    while copy_records(s.h, pair, |records| records.shared_queue(i)) {
+    while copy_records(s.h, pair, |records| {
+        // Passenger transfers may alter both units. Move any excess garrison
+        // once after those callbacks, even when neither unit has queues.
+        if i == 0 {
+            records.take_over_load();
+        }
+        records.shared_queue(i)
+    }) {
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
         while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {
@@ -901,6 +917,18 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
+#[cfg(not(test))]
+pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
+    clear_actor_goals(h, super::step::StepUnit::Handle(unit), index as u32 as usize);
+}
+
+#[cfg(not(test))]
+pub(crate) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
+    let unit = super::cu_misc::release_resource(h, source);
+    super::goals::QueuePass::cancel(h.world_owner(), unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let s = &mut S { h, unit };
     s.h.clear_gathered_resource(s.unit);
@@ -1179,14 +1207,41 @@ impl FanaticismColors {
 
 /// Only the first active pulse of a tick needs a sample from the effect catalog.
 /// Do not hold the world while reading the catalog's table lock.
-struct PulseSample {
+pub(super) struct PulseSample {
     effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
     key: crate::ids::UnitId,
     now: u32,
     left: u32,
 }
 
+pub(super) struct PulseTint {
+    sample: PulseSample,
+    period: i32,
+    params: [f32; 6],
+}
+
+impl PulseTint {
+    pub(super) fn apply(self, step: crate::units::step::UnitStep<'_>) {
+        self.sample.finish(step, self.period, self.params);
+    }
+}
+
 impl PulseSample {
+    pub(super) fn live(step: crate::units::step::UnitStep<'_>) -> Option<Self> {
+        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        Self::begin(step, now)
+    }
+
+    /// Read the graphic catalog only after releasing the simulation records.
+    pub(super) fn tint(self) -> PulseTint {
+        let effect = self
+            .effects
+            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
+            .unwrap_or_default();
+        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
+        PulseTint { sample: self, period: effect.mIntParam1, params }
+    }
+
     fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units().get(key)?;
@@ -1221,17 +1276,9 @@ impl PulseSample {
 #[cfg(not(test))]
 pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::step::UnitStep;
-    let pending = UnitStep::for_owner(owner, unit, |step| {
-        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
-        PulseSample::begin(step, now)
-    });
-    if let Some(sample) = pending {
-        let effect = sample
-            .effects
-            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
-            .unwrap_or_default();
-        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        UnitStep::for_owner(owner, unit, |step| sample.finish(step, effect.mIntParam1, params));
+    if let Some(sample) = UnitStep::for_owner(owner, unit, PulseSample::live) {
+        let tint = sample.tint();
+        UnitStep::for_owner(owner, unit, |step| tint.apply(step));
     }
 }
 
@@ -1346,7 +1393,7 @@ impl QueueCleanup {
                         }
                     });
                 }
-                Self::Held(held) => return held.run_in(owner, unit, true),
+                Self::Held(held) => return super::cu_world::HeldRelease::drain(owner, unit, Some(held)),
             }
         }
     }

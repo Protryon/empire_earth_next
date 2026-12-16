@@ -208,7 +208,15 @@ impl Driver {
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
         if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
             while let Some(phase) = paths.run() {
-                owner.inspect(|world| phase.prepare(world));
+                use ee_sim::astar::pm::PathPhase;
+                match phase {
+                    PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
+                    PathPhase::Repair(mut repair) => {
+                        while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
+                            repair = next;
+                        }
+                    }
+                }
             }
         }
         let area_due = tick.area_check_due();

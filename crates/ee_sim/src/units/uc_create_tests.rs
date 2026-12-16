@@ -12,8 +12,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         h.notices,
         [
             CreationEvent::SimpleCreated(70),
-            CreationEvent::Pending { player: 50, unit: 70, place_after: None },
-            CreationEvent::Count { unlisted: None },
+            CreationEvent::Publish(Publication::Pending { player: 50, unit: 70 }),
             CreationEvent::Release(70)
         ]
     );
@@ -39,15 +38,22 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
 #[test]
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
-    h.creation.attached_effect = 5;
     let made = base_create_unit(&mut h, 1, 3, 4, 2, false, 0);
     assert_eq!(made, 80);
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
     assert_eq!(h.orientation(80).yaw, YAW_PI);
     assert_eq!(h.planet_units, [80]);
-    assert!(h.notices.contains(&CreationEvent::Runways { unit: 80, player: 0, foundation: false }));
-    assert!(h.notices.contains(&CreationEvent::Attach { unit: 80, effect: 5, keep: false }));
-    assert!(h.notices.ends_with(&[CreationEvent::Count { unlisted: Some(80) }, CreationEvent::Release(80)]));
+    assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
+        unit: 80,
+        complex: 80,
+        creator: 0,
+        player: 0,
+        foundation: false,
+        keep: false
+    })));
+    assert!(h
+        .notices
+        .ends_with(&[CreationEvent::Publish(Publication::Count { unlisted: Some(80) }), CreationEvent::Release(80)]));
 }
 
 #[test]
@@ -60,7 +66,8 @@ fn base_create_unit_at_floors_the_point_and_keeps_the_foundation_unloaded() {
     assert_eq!(h.allocations[0].2, Placement::Tile([-1, 7]));
     assert!(!h.notices.iter().any(|e| matches!(
         e,
-        CreationEvent::ClassMedia { buttons: false, .. } | CreationEvent::Count { unlisted: Some(_) }
+        CreationEvent::ClassMedia { buttons: false, .. }
+            | CreationEvent::Publish(Publication::Count { unlisted: Some(_) })
     )));
     assert!(h.notices.contains(&CreationEvent::UnitMedia { unit: 70, foundation: true }));
 }
@@ -261,11 +268,12 @@ fn transform_chains_are_owned_by_each_launch() {
     let mut mock =
         Mock { launch_tag: Some(TagChain { point: [0.0, 0.0, 3.0], transforms: vec![lift] }), ..Default::default() };
     let mut first = EeCombatLaunchIn { location: identity, point_count: 1, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut first, 0, TAG_CBLS, Default::default());
+    let chain = mock.launch_tag.take();
+    let result = chained_launch(&mut mock, &mut first, chain, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 5.0);
     assert_eq!(first.chain, 1);
     let mut second = EeCombatLaunchIn { location: identity, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut second, -1, TAG_CBLS, Default::default());
+    let result = chained_launch(&mut mock, &mut second, None, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 0.5);
     assert_eq!(second.chain, 0);
 }
@@ -286,9 +294,9 @@ fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());
     let (id, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     w.units_mut().get_mut(id).unwrap().rts.mUnitID = u32::MAX;
-    count_unit(&mut w, class, None);
+    assert!(Publication::Count { unlisted: None }.publish(&mut w, class).is_none());
     assert!(!w.units().get(id).unwrap().rts.mInUnitStore);
-    count_unit(&mut w, class, Some(unit));
+    assert!(Publication::Count { unlisted: Some(unit) }.publish(&mut w, class).is_none());
     assert!(w.units().get(id).unwrap().rts.mInUnitStore);
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
     w.with_unit_store_ctx(|s, _| assert_eq!(s.unlisted_objects(), [unit]));
@@ -386,6 +394,11 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
     assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
     assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
+    let prepared = shot.prepare(4, Default::default(), |index| {
+        assert_eq!(index, 3);
+        Some(TagChain { point: [1., 2., 3.], transforms: Vec::new() })
+    });
+    assert_eq!(prepared.chain.unwrap().point, [1., 2., 3.]);
     assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(true), SpecialShot::Ordinary);
     world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = true;
     assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(false), SpecialShot::Special);
@@ -452,13 +465,46 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let (other, second) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let start = w.units().holders(key).unwrap();
     let before = w.units().holders(other).unwrap();
-    add_pending(&mut w, player, unit, None);
-    add_pending(&mut w, player, second, Some(0));
+    let mut record = crate::world::UnitClass::new();
+    record.links.mAttachedEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(55);
+    let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), record);
+    assert!(Publication::Pending { player, unit }.publish(&mut w, class).is_none());
+    assert!(Publication::Place { player, unit: second, creator: 0, complex: second, foundation: false, keep: true }
+        .publish(&mut w, class)
+        .is_none());
+    assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 1);
+    use crate::world::{
+        effects::{EffectPlace, EffectRequest},
+        outputs::Output,
+    };
+    assert_eq!(
+        w.take_outputs().unwrap(),
+        [Output::Effect {
+            request: EffectRequest {
+                graphic_effect: 55,
+                place: EffectPlace::Unit { unit: second, keeps_unit: true, tag_point: 0, goal_index: 0 }
+            },
+            reserved: None
+        }]
+    );
     assert_eq!(w.units().holders(key), Some(start + 1));
     assert_eq!(w.units().holders(other), Some(before + 2));
     assert_eq!(w.active_lists.placements, [(second, 0)]);
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
+
+    w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
+    let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let Airport { unit, keep, foundation, player: slot, plan } =
+        Publication::Place { player, unit: third, creator: 0, complex: third, foundation: true, keep: false }
+            .publish(&mut w, class)
+            .unwrap();
+    assert_eq!(
+        (unit, keep, foundation, slot),
+        (third, false, true, w.player_by_handle(player).unwrap().raw_id() as i32)
+    );
+    drop(plan);
+    assert!(!w.has_outputs(), "airport attachment must wait until runway callbacks return");
 }
 
 #[test]

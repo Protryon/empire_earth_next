@@ -271,27 +271,19 @@ pub trait PlayerHost {
     fn extra_population(&mut self, _: i64) -> i32 {
         1
     }
-    fn hero_count(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, living: bool, requests: bool) -> i32 {
+    fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
         #[cfg(not(test))]
-        return self.live().hero_count(owner, living, requests);
+        return self.live().hero_count(living, requests);
         #[cfg(test)]
         {
-            let _ = owner;
             panic!("missing hero count {living} {requests}")
         }
     }
-    fn can_afford(
-        &mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        node: u64,
-        unit_type: i32,
-        count: i32,
-    ) -> bool {
+    fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
         #[cfg(not(test))]
-        return self.live().can_afford(owner, node, unit_type, count);
+        return self.live().can_afford(node, unit_type, count);
         #[cfg(test)]
         {
-            let _ = owner;
             panic!("missing affordability {node} {unit_type} {count}")
         }
     }
@@ -655,7 +647,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     }
                 }
                 if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
-                    let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(owner, a, b);
+                    let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(a, b);
                     match wonder_mode {
                         3 => allowed = heroes(self, true, true) < self.production_count(ProductionCount::HeroLimit),
                         1 => allowed = heroes(self, false, true) < self.production_count(ProductionCount::HeroLimit),
@@ -672,7 +664,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         if check_cost && allowed {
-            allowed = self.h.can_afford(owner, node, unit_class, count);
+            allowed = self.h.can_afford(node, unit_class, count);
             if !allowed {
                 *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
             }

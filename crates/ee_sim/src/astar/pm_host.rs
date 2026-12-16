@@ -489,6 +489,16 @@ impl UnitStart {
     }
 }
 
+/// Bounded reset may release units and change their goals. A detour
+/// installs its points first and resolves the current goal only after reset.
+#[derive(Clone, Copy)]
+pub enum PathDelivery<'a> {
+    Found(&'a [EePathPoint]),
+    Failed(&'a [EePathPoint]),
+    Detour { points: &'a [EePathPoint], replace: bool },
+    AfterReset,
+}
+
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
@@ -496,7 +506,6 @@ pub trait PathUnits {
     fn held_unit(&mut self, id: u32) -> u64;
     fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn rebuild_regions(&mut self) -> bool;
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
@@ -504,8 +513,7 @@ pub trait PathUnits {
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
     fn drop_path(&mut self, unit: u64);
-    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
-    fn snap_path(&mut self, unit: u64, taken: bool);
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
     fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart>;
     /// Complete the path and sample the waypoints for a possible detour.
@@ -524,9 +532,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
-    }
-    fn rebuild_regions(&mut self) -> bool {
-        crate::astar::cm_passes::rebuild(self.owner)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0
@@ -558,25 +563,12 @@ impl PathUnits for PathServices<'_> {
             let _ = unit;
         }
     }
-    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool) {
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>) {
         #[cfg(not(test))]
-        {
-            let mut path: Vec<_> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
-            crate::units::waypoints::take_path(self.owner, unit, &mut path, flag);
-        }
+        crate::units::waypoints::deliver_path(self.owner, unit, delivery);
         #[cfg(test)]
-        {
-            let _ = (unit, points, flag);
-        }
-    }
-    fn snap_path(&mut self, unit: u64, taken: bool) {
-        #[cfg(not(test))]
-        {
-            crate::units::waypoints::snap_and_take(self.owner, unit, taken);
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, taken);
+        if matches!(delivery, PathDelivery::Found(_)) {
+            self.path_done(unit);
         }
     }
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)> {

@@ -10,9 +10,6 @@ pub(crate) struct Sea {
     location: [f32; 3],
     placed: Option<(u64, [f32; 3])>,
     seabed: Option<(u64, [f32; 3])>,
-    draws: usize,
-    ranges: Vec<[f32; 2]>,
-    sample: f32,
 }
 impl SeaPlacement for Mock {
     fn create_at(&mut self, _: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
@@ -35,20 +32,6 @@ impl UcgSeaRust for Mock {
     }
     fn place(&mut self, unit: u64, at: [f32; 3]) {
         self.sea.placed = Some((unit, at))
-    }
-
-    fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
-        let mut t = GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut t.m);
-        (t.m[2][3], Default::default())
-    }
-    fn random(&mut self, _: &ee_base::random::RandomStream) -> f32 {
-        self.sea.draws += 1;
-        0.1
-    }
-    fn random_range(&mut self, _: &ee_base::random::RandomStream, low: f32, high: f32) -> f32 {
-        self.sea.ranges.push([low, high]);
-        self.sea.sample
     }
 }
 
@@ -133,30 +116,48 @@ fn a_submarine_arrives_when_slow_or_sinking() {
 
 #[test]
 fn a_fish_path_stays_between_the_surface_and_the_floor() {
-    let mut h = Mock::default();
-    h.sea.mesh = -2.0;
-    h.sea.sample = 0.4;
+    let mut probes = Vec::new();
+    let mut draws = 0;
     let mut path = [[1.0, 1.0, 0.0], [2.0, 2.0, 0.0]];
-    sea_animal_adjust_path(&mut h, 1, 2, &mut path);
+    adjust_depth(
+        &mut path,
+        0.,
+        false,
+        |x, y| {
+            probes.push([x, y]);
+            -2.
+        },
+        |_, _| {
+            draws += 1;
+            0.4
+        },
+    );
     // from depth 0: target min(-0.6, -0.8) = -0.8, step 0.4 down: -0.4, capped at -0.6
     assert_eq!(path[1][2], -0.6);
     assert_eq!(path[0][2], -1.0);
-    assert_eq!(h.sea.draws, 0);
-    assert_eq!(h.sea.probes, [[2.0, 2.0], [1.0, 1.0]]);
-    assert_eq!(h.sea.ranges.len(), 4);
+    assert_eq!(probes, [[2., 2.], [1., 1.]]);
+    assert_eq!(draws, 4);
 }
 
 #[test]
 fn a_dolphin_may_dive_after_its_first_point() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_RES_DOLPHIN);
-    h.sea.mesh = -10.0;
-    h.sea.sample = 0.5;
+    let mut ranges = Vec::new();
     let mut path = [[1.0, 1.0, 0.0], [2.0, 2.0, 0.0], [3.0, 3.0, 0.0]];
-    sea_animal_adjust_path(&mut h, 1, 2, &mut path);
-    // the last point never dives (surfaced), the middle one draws, the first never draws
-    assert_eq!(h.sea.draws, 1);
-    assert_eq!(h.sea.ranges[2][..2], [0.45, 0.85]);
-    assert_eq!(h.sea.ranges[1][..2], [0.2, 1.2]);
+    adjust_depth(
+        &mut path,
+        0.,
+        true,
+        |_, _| -10.,
+        |low, high| {
+            ranges.push([low, high]);
+            if low == 0. {
+                0.1
+            } else {
+                0.5
+            }
+        },
+    );
+    assert_eq!(ranges, [[0.1, 0.81], [0.2, 1.2], [0., 1.], [0.45, 0.85], [0.2, 1.2], [0.1, 0.81], [0.2, 1.2]]);
 }
 
 #[test]

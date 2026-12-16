@@ -253,20 +253,17 @@ impl Shot<'_> {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
-        let Some((cue, sample)) = self.source().inspect_target_for(self.owner, |source| {
-            let w = source.world;
-            let sound = stats_in(w, &source.view()?)?.links().mDeathSound.raw() as u64;
-            (sound != 0).then(|| {
-                (
-                    audio::Cue::new(w, sound),
-                    crate::units::uck_dispatch::SpatialSound::read(w, self.unit, Some(self.class)),
-                )
-            })
-        }) else {
-            return;
-        };
-        let at = sample.parameters(self.owner, cue.handle);
-        cue.play(self.owner, Playback::Spatial(at));
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let world = step.world;
+            let Some(view) = crate::world::UnitView::from_world_handle(world, self.unit) else { return };
+            let Some(stats) = stats_in(world, &view) else { return };
+            let sound = stats.links().mDeathSound.raw() as u64;
+            if sound != 0 {
+                let at = crate::units::uck_dispatch::SpatialSound::read(world, self.unit, Some(self.class))
+                    .parameters(world, sound);
+                audio::Cue::new(world, sound).queue(world, Playback::Spatial(at));
+            }
+        });
     }
     pub(super) fn set_animation(&self, index: i32) {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);

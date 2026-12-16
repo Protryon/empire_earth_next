@@ -7,6 +7,7 @@ use super::civ_apply::{self, EeTechCivStats, PlayerChange, StatStep, UpgradeChan
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
 use crate::ids::TechNodeId;
+use crate::units::player_objects::SelectedGroupHandle;
 use crate::units::player_units::Roster;
 use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
@@ -175,7 +176,7 @@ fn research_target(
 
 enum Resume {
     Health(HealthUpgrade),
-    Area,
+    Area(SelectedGroupHandle),
     Population(i32),
 }
 
@@ -223,7 +224,9 @@ impl<'a> CivilizationEdit<'a> {
                 StatStep::Write(stat) => {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        return Some(Resume::Area);
+                        use crate::units::player::PlayerQuery;
+                        crate::units::uu_body::GeneratedEffects.read(world, player);
+                        return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup));
                     }
                 }
                 StatStep::HitPoints => {
@@ -279,6 +282,34 @@ impl<'a> CivilizationEdit<'a> {
     }
 }
 
+/// Resolve the player slot just once, then follow the live successor of
+/// the last match. A sight callback can change that link.
+struct SightWalk {
+    player: usize,
+    kind: u32,
+    previous: Option<u64>,
+}
+
+impl SightWalk {
+    fn next(&mut self, world: &crate::World) -> Option<u64> {
+        let mut handle = match self.previous {
+            None => crate::units::player::with_player_in(world, Roster::Slot(self.player), |p| {
+                p.objects.mFirstUnit.raw() as u64
+            })?,
+            Some(previous) => world.units().handle_of_opt(world.units().get_by_handle(previous)?.rts.mNext),
+        };
+        while let Some(row) = world.units().get_by_handle(handle) {
+            let kind = row.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType);
+            if kind == self.kind {
+                self.previous = Some(handle);
+                return Some(handle);
+            }
+            handle = world.units().handle_of_opt(row.rts.mNext);
+        }
+        None
+    }
+}
+
 impl Session<'_> {
     fn player(&self, index: i32) -> u64 {
         self.read(index, |_, p| p.as_handle())
@@ -299,29 +330,6 @@ impl Session<'_> {
 
     fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
         super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(index as usize)).change(change))
-    }
-
-    fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
-        use crate::units::player_units::UnitQuery;
-
-        let matching = |w: &crate::World, mut handle: u64| {
-            while let Some(row) = w.units().get_by_handle(handle) {
-                let kind = row.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
-                if kind == unit as u32 {
-                    return Some(handle);
-                }
-                handle = w.units().handle_of_opt(row.rts.mNext);
-            }
-            None
-        };
-        // Resolve the slot and scan the head together. Sight callbacks can
-        // relink the list, so follow the live successor only after each visit.
-        let (player, mut next) =
-            self.read(player, |w, p| (p.as_handle(), matching(w, p.objects.mFirstUnit.raw() as u64)));
-        while let Some(previous) = next {
-            visit(previous);
-            next = UnitQuery::Next { player, previous }.read_for(self.owner, matching).flatten();
-        }
     }
 
     #[cfg(not(test))]
@@ -346,7 +354,9 @@ impl CivHost for Session<'_> {
             });
             match next {
                 Some(Resume::Health(post)) => post.apply(self.owner),
-                Some(Resume::Area) => self.area_effects(player),
+                Some(Resume::Area(group)) => {
+                    crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast())
+                }
                 Some(Resume::Population(mode)) => civ_apply::population(self, player, mode, value),
                 None => break,
             }
@@ -356,9 +366,17 @@ impl CivHost for Session<'_> {
         self.read(player, |w, p| EeTechCivStats::hit_point_factor(w, p.as_handle().into(), unit))
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
-        self.walk_type(player, unit, |current| {
-            crate::units::unit_calls::game::sight_here_in(self.owner, current, enabled)
-        });
+        let mut walk = SightWalk { player: player as usize, kind: unit as u32, previous: None };
+        while let Some((sight, at)) = super::store::with_in(self.owner, |_, world| {
+            while let Some(current) = walk.next(world) {
+                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
+                    return Some(prepared);
+                }
+            }
+            None
+        }) {
+            sight.run(self.owner, at, enabled);
+        }
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         if let Some((tree, node)) = self.edit(player, change) {
@@ -368,15 +386,6 @@ impl CivHost for Session<'_> {
     fn population_limit(&mut self, player: i32) -> i32 {
         use crate::cp::player_game::{population_limit_in, PopulationSeat};
         population_limit_in(self.owner, PopulationSeat::Slot(player as usize))
-    }
-    fn area_effects(&mut self, player: i32) {
-        use crate::units::player::PlayerQuery;
-        if let Some(group) = self.read(player, |world, p| {
-            crate::units::uu_body::GeneratedEffects.read(world, p.as_handle());
-            Some(p.objects.mSelectedGroup)
-        }) {
-            crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast());
-        }
     }
     fn research(&mut self, player: i32, tech: i64) {
         let tree = self.read(player, |w, p| BoundTree::resolve(w, active_tree(w, p.as_handle())?));
@@ -578,6 +587,7 @@ mod tests {
         let old = w.register_upgrade(old);
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![0, old];
+        p.objects.mSelectedGroup = SelectedGroupHandle::from_raw(73);
         let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
@@ -589,7 +599,9 @@ mod tests {
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
         let mut iter = changes.iter();
-        assert!(matches!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter), Some(Resume::Area)));
+        assert!(
+            matches!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter), Some(Resume::Area(group)) if group.raw() == 73)
+        );
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
         let mut new = crate::world::UnitClassUpgrade::new(Some(id));
         new.fields.mAttack = 20.;
@@ -636,7 +648,8 @@ mod tests {
         let session = Session { owner };
         let mut visited = Vec::new();
         let mut appended = 0;
-        session.walk_type(2, 7, |u| {
+        let mut walk = SightWalk { player: 2, kind: 7, previous: None };
+        while let Some(u) = owner.inspect(|world| walk.next(world)) {
             visited.push((session.player(2), u));
             if u == expected {
                 appended = owner.update(|w| {
@@ -647,7 +660,7 @@ mod tests {
                     unit
                 });
             }
-        });
+        }
         assert_eq!(visited, [(player, expected), (player, appended)]);
     }
 }

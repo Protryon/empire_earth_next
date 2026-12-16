@@ -31,9 +31,9 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
-    use crate::units::group_obj::{PathWaits, SavedPaths};
+    use crate::units::group_obj::SavedPaths;
+    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -135,15 +135,6 @@ mod live {
         }
         fn snapshot(&self, unit: u64) -> GroupUnit {
             UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
-        }
-
-        fn next_validation(
-            &self,
-            _: &crate::world::group::Groups,
-            pending: &[u64],
-            start: usize,
-        ) -> Option<(usize, go::Validation)> {
-            go::next_validation_in(self, pending, start)
         }
 
         fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
@@ -317,38 +308,37 @@ mod live {
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
         }
-        fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
-            use crate::units::rec::{MapSource, MapWrite};
-            self.update_world(|world| {
-                let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
-                    go::Outlines::Keep => return,
-                    go::Outlines::Clear => {
-                        MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
-                        return;
-                    }
-                    go::Outlines::Draw { areas, continents } => (areas, continents),
-                };
-                let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
-                    (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
-                }) else {
-                    MapWrite::ShowOutlines(None).edit_in(world, |_| ());
-                    return;
-                };
-                crate::terrain::raise::selection_runs(
-                    &areas,
-                    &continents,
-                    space,
-                    &mut |x, y| {
-                        crate::astar::world_view::RegisteredManager::in_world(world)
-                            .record()
-                            .expect("the continent manager's record is registered")
-                            .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
-                    },
-                    &mut runs,
-                );
-                MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
-            });
-        }
+    }
+
+    pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: G, changed: Option<u64>) {
+        use crate::units::rec::{MapSource, MapWrite};
+        let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
+            go::Outlines::Keep => return,
+            go::Outlines::Clear => {
+                MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
+                return;
+            }
+            go::Outlines::Draw { areas, continents } => (areas, continents),
+        };
+        let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
+            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+        else {
+            MapWrite::ShowOutlines(None).edit_in(world, |_| ());
+            return;
+        };
+        crate::terrain::raise::selection_runs(
+            &areas,
+            &continents,
+            space,
+            &mut |x, y| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager's record is registered")
+                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+            },
+            &mut runs,
+        );
+        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -427,17 +417,25 @@ mod live {
             &mut self,
             player: u64,
             cursor: &mut crate::units::selection::UpgradeCursor,
-        ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-            let next =
-                self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
-            let before = next.before;
-            let Some(media) = next.media else {
-                return Some((before, before));
-            };
-            for (slot, value) in media {
-                crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+        ) -> Option<crate::units::selection::UpgradeBatch> {
+            loop {
+                let next =
+                    self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
+                let before = next.before;
+                let Some(media) = next.media else {
+                    continue;
+                };
+                for (slot, value) in media {
+                    crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+                }
+                let batch = self.update_world(|world| {
+                    let after = next.finish(world);
+                    crate::units::selection::UpgradeBatch::prepare(world, player, before, after)
+                });
+                if batch.is_some() {
+                    return batch;
+                }
             }
-            Some((before, self.update_world(|world| next.finish(world))))
         }
         fn upgrade_member(
             &mut self,
@@ -469,18 +467,6 @@ mod live {
             crate::units::cu_world::make_area_effects(
                 &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
                 complex,
-            );
-        }
-    }
-
-    #[cfg(not(test))]
-    impl PathWaits for OwnedGroups<'_> {
-        fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-            // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-            request::await_request(
-                self.world_owner(),
-                request_id as i32 as i64,
-                request::Attach { group: group as usize, key },
             );
         }
     }
@@ -585,7 +571,7 @@ mod live {
                 Err(e) => e as i32,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(lists));
+                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));
                     0
                 }
             }
@@ -596,6 +582,8 @@ mod live {
     pub use entry_points::*;
 }
 
+#[cfg(test)]
+pub(super) use live::refresh_outlines_in;
 #[cfg(not(test))]
 pub use live::*;
 

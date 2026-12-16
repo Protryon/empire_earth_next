@@ -34,7 +34,7 @@ pub(crate) enum WorldFixup {
     #[cfg(not(test))]
     Schedule(SavedSchedule),
     #[cfg(not(test))]
-    Groups(Vec<Vec<crate::units::group_obj::SavedGroup>>),
+    Groups(Box<crate::units::group_obj::GroupRestore>),
     #[cfg(not(test))]
     ReleaseGhosts,
     #[cfg(not(test))]
@@ -62,7 +62,7 @@ pub(crate) enum OutsideWorld {
     #[cfg(not(test))]
     Warning(&'static str),
     #[cfg(not(test))]
-    Groups(Vec<Vec<crate::units::group_obj::SavedGroup>>),
+    Groups(Box<crate::units::group_obj::GroupRestore>, crate::units::group_obj::RestorePause),
     #[cfg(not(test))]
     Ghosts(Vec<usize>),
     #[cfg(not(test))]
@@ -78,10 +78,10 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
             #[cfg(not(test))]
-            Self::Groups(mut lists) => crate::units::group_obj::restore_all(
-                &mut crate::units::group_host::GameGroups::for_owner(owner),
-                &mut lists,
-            ),
+            Self::Groups(restore, pause) => {
+                pause.run(owner);
+                return Some(WorldFixup::Groups(restore));
+            }
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
@@ -133,7 +133,9 @@ impl WorldFixup {
                 }
             }
             #[cfg(not(test))]
-            Self::Groups(lists) => return Some(OutsideWorld::Groups(lists)),
+            Self::Groups(mut restore) => {
+                return restore.advance(world).map(|pause| OutsideWorld::Groups(restore, pause))
+            }
             #[cfg(not(test))]
             Self::ReleaseGhosts => {
                 return Some(OutsideWorld::Ghosts(crate::units::world_save::take_ghost_references(world)))

@@ -2,54 +2,90 @@ use super::*;
 use crate::units::uc_mock::Mock;
 use crate::units::ucs_shots::fixture::Event;
 
+fn shot(category: u32, height: f32) -> (crate::World, u64, u64) {
+    use crate::world::{Map, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (index, _) = map.take_next_tile(1.).unwrap();
+    map.set_grid_slot(0, 0, Some(index));
+    world.install_map(map);
+    let mut kind = UnitClass::new();
+    kind.fields.mCategory = category;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), kind);
+    let mut u = Box::new(Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    u.complex.mFlightTime = 2000;
+    u.complex.mProjectileStart.z = 10.;
+    u.physical_model.location.m[0][3] = 4.5;
+    u.physical_model.location.m[1][3] = 5.5;
+    u.physical_model.location.m[2][3] = height;
+    let (_, unit) = world.units_mut().insert(u, true);
+    (world, class, unit)
+}
+
 #[test]
 fn a_projectile_above_the_ground_has_not_hit() {
-    // a projectile launched high, still above the ground: the test reads the ground and stops
+    let (world, class, unit) = shot(9, 3.);
+    let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
+    assert_eq!(result.input.tile_height, 1.);
     let mut h = Mock::default();
-    h.shots.flight = 2000;
-    h.shots.start_z = 10.;
-    h.shots.position = [4.5, 5.5, 3.];
-    h.shots.floor = 1.;
-    h.shots.has_tile = true;
-    assert!(!projectile_ground(&mut h, 1, 2));
-    assert!(h.shots.events.contains(&Event::Tile([4, 5])));
-    assert!(h.shots.events.contains(&Event::Capture(false)));
-    assert!(!h.shots.events.iter().any(|e| matches!(e, Event::Attack(_))));
+    assert!(!result.apply(&mut h));
+    assert_eq!(h.shots.events, [Event::Capture(false)]);
 }
 
 #[test]
-fn a_projectile_on_the_ground_attacks_it() {
+fn a_projectile_on_the_ground_attacks_after_capture() {
+    let (world, class, unit) = shot(9, 0.5);
+    let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
     let mut h = Mock::default();
-    h.shots.flight = 2000;
-    h.shots.start_z = 10.;
-    h.shots.position = [4.5, 5.5, 0.5];
-    h.shots.floor = 1.;
-    h.shots.has_tile = true;
-    assert!(projectile_ground(&mut h, 1, 2));
-    let index = |event| h.shots.events.iter().position(|e| e == &event).unwrap();
-    assert!(index(Event::Capture(false)) < index(Event::Attack([4.5, 5.5, 1.])));
+    assert!(result.apply(&mut h));
+    assert_eq!(h.shots.events, [Event::Capture(false), Event::Attack([4.5, 5.5, 1.])]);
 }
 
 #[test]
-fn the_water_tests_are_captured_as_cbwi() {
-    let mut h = Mock::default();
-    missile_water(&mut h, 1, 2);
-    assert!(h.shots.events.contains(&Event::Capture(true)));
-    let mut h = Mock::default();
-    projectile_water(&mut h, 1, 2);
-    assert!(h.shots.events.contains(&Event::Capture(true)));
-    let mut h = Mock::default();
-    torpedo_ground(&mut h, 1, 2);
-    assert!(h.shots.events.contains(&Event::Capture(false)));
+fn water_tests_capture_cbwi_and_skip_torpedoes() {
+    for category in [9, 11, 12] {
+        let (world, class, unit) = shot(category, 1.);
+        let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, true) else { panic!() };
+        assert_eq!(result.input.bomb, i32::from(category == 11));
+        assert_eq!(result.input.flight_time, if category == 12 { 0 } else { 2000 });
+        let mut h = Mock::default();
+        assert!(!result.apply(&mut h));
+        assert_eq!(h.shots.events, [Event::Capture(true)]);
+    }
+    let (world, class, unit) = shot(0x14, 1.);
+    assert!(ImpactRequest::start(&world, class, unit, true).is_none());
 }
 
 #[test]
-fn a_missile_without_a_goal_reads_its_record_in_order() {
-    let mut h = Mock::default();
-    h.shots.flight = 5;
-    missile_ground(&mut h, 1, 2);
-    assert_eq!(&h.shots.events[..4], &[Event::Goal, Event::Location, Event::Flight, Event::Launcher]);
-    assert!(h.goal_queries.is_empty());
+fn only_a_missile_with_an_eligible_goal_yields_for_location() {
+    use crate::unit_ids::EEUnitGoalKind;
+    let (mut world, class, unit) = shot(12, 3.);
+    let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
+    assert_eq!(result.output.stage, 0);
+    let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    let id = world.units().id_of_handle(unit).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
+    let Some(ImpactPhase::Locate { goal: retained, request }) = ImpactRequest::start(&world, class, unit, false) else {
+        panic!()
+    };
+    assert_eq!(retained, goal.to_raw());
+    world.units_mut().get_mut(id).unwrap().complex.mFlightTime = 0;
+    let result = request.resolve(&world, Some([1., 2., 3.]));
+    assert_eq!(result.input.goal_location, [1., 2., 3.]);
+    assert_eq!(result.input.flight_time, 2000);
+    assert_eq!(result.output.stage, 1);
+    let mut base = crate::world::UnitClass::new();
+    base.fields.mUnitType = 749;
+    let launcher = crate::ids::ClassId::new(2);
+    world.unit_classes_mut().insert(launcher, base);
+    world.units_mut().get_mut(id).unwrap().complex.mLauncherClass = Some(launcher);
+    let Some(ImpactPhase::Ready(result)) = ImpactRequest::start(&world, class, unit, false) else { panic!() };
+    assert_eq!(result.output.stage, 0);
 }
 
 #[test]
@@ -65,17 +101,20 @@ fn impact_distinguishes_missing_publication_from_two_off_map_tiles() {
     world.install_map(map);
     let published = world.map().unwrap().as_handle();
     let mut u = crate::world::Unit::new(false);
+    u.complex.mFlightTime = 320;
+    u.complex.mProjectileStart.z = 1.25;
     u.rts.mTileX = 0;
     u.rts.mTileY = 0;
     u.rts.mTile = None;
     let (id, handle) = world.units_mut().insert(Box::new(u), true);
     let unpublished = ImpactSite::new(&world, handle, 0).unwrap();
     assert!(!unpublished.same_tile(-1, -1));
-    assert!(!unpublished.projectile().1);
+    assert_eq!(unpublished.projectile().tile_present, 0);
     let site = ImpactSite::new(&world, handle, published).unwrap();
     assert!(site.same_tile(-1, -1));
     assert!(!site.same_tile(0, 0));
-    assert!(site.projectile().1);
+    let snapshot = site.projectile();
+    assert_eq!((snapshot.tile_present, snapshot.flight_time, snapshot.start_z), (1, 320, 1.25));
     world.units_mut().get_mut(id).unwrap().rts.mTile = Some(crate::ids::TilePos::new(0, 0));
     let site = ImpactSite::new(&world, handle, published).unwrap();
     assert!(site.same_tile(0, 0));

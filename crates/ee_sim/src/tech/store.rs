@@ -292,7 +292,7 @@ impl<'a> TechEdit<'a> {
     pub(super) fn advance_spread<W: super::contagion_store::ContagionIo>(
         self,
         spread: &mut super::contagion_store::Spread<'_, '_, W>,
-    ) -> Option<(u64, bool)> {
+    ) -> Option<super::contagion_store::SpreadPause> {
         spread.advance(self.0)
     }
 
@@ -314,7 +314,7 @@ impl<'a> TechEdit<'a> {
         super::nodes::TreeMutation::new(self.0, id)
     }
 
-    pub(super) fn publish_media(self, media: &mut super::node_media::NodeMedia, player: usize, load: bool) -> bool {
+    pub(super) fn publish_media(self, media: &mut super::node_media::MediaWalk<'_>, player: usize, load: bool) -> bool {
         media.publish_next(self.0, player, load)
     }
 }

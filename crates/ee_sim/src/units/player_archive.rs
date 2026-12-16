@@ -88,7 +88,7 @@ impl ArchiveRecords<'_> {
 }
 
 impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
-    type Herd = crate::astar::objects::HerdSnapshot;
+    type Herd = crate::cp::herd_game::HerdArchive;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
         let lists = self
             .owner
@@ -101,7 +101,12 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             }
             *slot
         });
-        crate::astar::objects::HerdSnapshot::archive(self.owner, handle)
+        use crate::cp::herd_game::HerdArchive;
+        if replacement.is_some() {
+            HerdArchive::Load(Box::new(crate::astar::objects::HerdSnapshot::archive(self.owner, handle)))
+        } else {
+            HerdArchive::Save(Box::new(crate::cp::herd::SavedHerd::read(self.owner, handle)))
+        }
     }
     type Tree = crate::ids::TechTreeId;
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
@@ -118,8 +123,17 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn create_tech(&mut self) -> Self::Tree {
         crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
     }
-    fn after_copy(&mut self) -> Self::Tree {
-        ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree")
+    fn load_copied_tech(&mut self) -> i32 {
+        let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
+        crate::tech::nodes::load_player_tree_in(
+            self.owner,
+            tree,
+            SaveCtx(self.file.file),
+            (self.file.major, self.file.minor),
+        )
+    }
+    fn save_tech(&mut self, tree: Self::Tree) -> i32 {
+        crate::tech::nodes::save_player_tree_in(self.owner, tree, SaveCtx(self.file.file))
     }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
@@ -277,11 +291,5 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         let file = SaveCtx(self.file.file);
         let (_, entry) = self.queued.map.iter().nth(index as usize).expect("queued item");
         save_list(&entry.1, &mut SaveCtx(file.0))
-    }
-}
-
-impl UnitArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
-        crate::units::unit_file::transfer_unit(self.owner, unit.handle, self.file, Some(&unit.snapshot))
     }
 }

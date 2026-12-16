@@ -67,6 +67,7 @@ impl ResearchProperties {
 }
 
 pub enum OrderAction {
+    Linked(i64),
     Explicit(i64),
     GarrisonLoad,
 }
@@ -74,7 +75,7 @@ pub enum OrderAction {
 impl OrderAction {
     pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> i64 {
         match self {
-            Self::Explicit(action) => action,
+            Self::Explicit(action) | Self::Linked(action) => action,
             Self::GarrisonLoad if max_velocity() > 0.0 => ACTION_PREPARE_TO_MOVE,
             Self::GarrisonLoad => ACTION_PICKED_UP_LOADABLE_UNITS,
         }
@@ -88,16 +89,12 @@ pub trait ResearchQueries {
 }
 
 pub trait UnitOrders {
-    fn start_linked_action(&mut self, id: u32, action: i64);
-    fn linked_action_changed(&mut self, id: u32);
     fn start_unit_action(&mut self, id: u32, action: OrderAction);
-    fn unit_action_changed(&mut self, id: u32);
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64;
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
@@ -169,12 +166,24 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
     h.mesh_height([x, y])
 }
 
-/// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
-pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 {
-        return None;
+impl super::unit_queries::Target<'_> {
+    /// Look up the owning town and its closest patrol point on the same tile snapshot.
+    pub(super) fn town_patrol_point(&self, capture: crate::astar::area_ops::GeometryCapture) -> Option<u32> {
+        use super::cu_records::RecordQuery;
+        let unit = self.unit()?;
+        let town = super::cu_world::NearestTown(capture).resolve(self.world, self.handle);
+        if town == 0 {
+            return None;
+        }
+        let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
+        let units = self.world.units();
+        let point = self
+            .world
+            .patrol_groups()
+            .get(patrol)
+            .map_or(0, |route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
+        Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
     }
-    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
@@ -185,14 +194,12 @@ pub fn unit_add_build_target<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u
 /// `ee_units_host_unit_order_repair`: the repair ordered, the unit idle.
 pub fn unit_order_repair<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32) {
     h.order_repair(unit, target);
-    h.start_linked_action(unit, 5000);
-    h.linked_action_changed(unit);
+    h.start_unit_action(unit, OrderAction::Linked(5000));
 }
 
 /// `ee_units_host_unit_start_action`
 pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) {
     h.start_unit_action(unit, OrderAction::Explicit(i64::from(action)));
-    h.unit_action_changed(unit);
 }
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
@@ -210,6 +217,20 @@ impl Target<'_> {
     #[cfg(not(test))]
     pub(super) fn sender_id(&self, player: u64) -> u32 {
         crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
+    }
+
+    pub(super) fn rally_attack(&self, id: u32, viewer: u64, aircraft: Option<u32>) -> bool {
+        let world = self.world;
+        let seen = crate::combat::leaves::seen_by_in(world, self.handle, Some(viewer), true);
+        rally_targetable(world, id, self.handle, seen)
+            && aircraft.is_none_or(|actor| {
+                let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
+                    return false;
+                };
+                let attacker = UnitQueries::order(actor).resolve(world);
+                crate::world::UnitView::from_world_handle(world, attacker.handle)
+                    .is_some_and(|unit| can_attack_class_in(world, unit, target.unit_class()))
+            })
     }
 
     pub(super) fn attackable(&self, damage_index: i32) -> bool {
@@ -409,6 +430,19 @@ pub(crate) fn targetable_input(
     input
 }
 
+/// Shared attack test for the simulation and the cursor, with the attack and
+/// target classes resolved under the caller's existing world borrow.
+pub fn can_attack_class_in(
+    world: &crate::World,
+    u: crate::world::UnitView<'_>,
+    target: &crate::world::UnitClass,
+) -> bool {
+    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
+    stats.upgrade().fields.mAttack > 0.0
+        && !target.fields.mIsFlare
+        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
+}
+
 /// The ghost belongs to the live registry entry. The target class follows
 /// UnitView::of's saved index and store fallback, even across reload.
 pub(super) fn rally_targetable(world: &crate::World, id: u32, live: u64, seen: bool) -> bool {
@@ -442,7 +476,6 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 
     }
     h.set_goal(garrison, load);
     h.start_unit_action(garrison, OrderAction::GarrisonLoad);
-    h.unit_action_changed(garrison);
     h.goal_clone(load)
 }
 

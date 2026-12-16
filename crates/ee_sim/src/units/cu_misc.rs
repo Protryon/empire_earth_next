@@ -186,10 +186,8 @@ pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i
     }
 }
 
-/// `LoadMedia(foundation)`: the unit's media, its class's buttons (not a land building's), the foundation's model
-/// or the animation's with fresh turret angles, orbitals and wheels copied from the model.
-pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
-    h.unit_load_media(unit, foundation);
+/// After loading unit media, populate buttons, the model and its moving parts.
+pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     if !h.is_land_building(unit) {
         h.load_buttons(unit);
     }
@@ -198,14 +196,44 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
         h.set_foundation_model(unit);
         return;
     }
-    let model = h.model(unit);
-    h.set_graphic_model(unit, model.handle);
+    let Some(model) = h.set_graphic_model(unit) else { return };
     let parts = h.graphic_components(&model);
     h.update_life(unit, crate::units::cu_life::LifeUpdate::LoadParts(parts));
 }
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
 /// tint, or the tint cleared when not cloaked.
+#[cfg(not(test))]
+pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
+    set_actor_disabled(h, unit.into(), away, reason as i32);
+}
+
+impl super::step::UnitStep<'_> {
+    fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
+        if (Query::Disabled.get(self.world, self.handle) != 0) == away {
+            return None;
+        }
+        let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
+        self.change(Change::Field(Field::Disabled(away)));
+        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        Some((self.handle, airport))
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
+    h: &mut H,
+    source: super::step::StepUnit,
+    away: bool,
+    reason: i32,
+) {
+    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| step.set_disabled(away, reason));
+    if let Some(recipient) = change {
+        finish_disabled(h, recipient, away, reason);
+    }
+}
+
+#[cfg(test)]
 pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
     if (h.read_record(unit, Query::Disabled) != 0) == away {
         return;
@@ -213,6 +241,10 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
+    finish_disabled(h, (unit, airport), away, reason as i32);
+}
+
+fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);
@@ -220,11 +252,9 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
             h.atc_add_airport(unit, airport);
         }
     }
-    let reason = reason as i32;
     if away {
         if reason == 0x1a || reason == 0x1c {
-            h.write_record(unit, Change::Field(Field::Tinted(true)));
-            h.write_record(unit, Change::Field(Field::TimeWarp));
+            h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)]);
         }
     } else if h.read_record(unit, Query::HasCloakTime) == 0 {
         h.write_record(unit, Change::Field(Field::Tinted(false)));
@@ -299,6 +329,57 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
 
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
+#[cfg(not(test))]
+pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, command: CamouflageCommand) {
+    CommandChange::Camouflage { unit, command }.run(h.world_owner());
+}
+
+impl super::step::UnitStep<'_> {
+    fn camouflage_clock(&mut self, timer: u32, delay: u32) {
+        self.change(Change::Field(Field::CamouflageTimer(timer)));
+        self.change(Change::Field(Field::U32C(delay)));
+    }
+    pub(super) fn clear_camouflage(&mut self) {
+        self.change(Change::Field(Field::ClearCloakable));
+        self.change(Change::Field(Field::ClearCloaked));
+        self.camouflage_clock(0, 0);
+    }
+    #[cfg(not(test))]
+    pub(super) fn adjust_camouflage(
+        &mut self,
+        command: CamouflageCommand,
+    ) -> Option<crate::app::minimap::live::UnitDot> {
+        use super::cu_records::RecordQuery;
+        let unit = self.handle;
+        let set = CamouflageSet.resolve(self.world, unit);
+        if set == 0 || Query::SetHasType(set).get(self.world, unit) == 0 {
+            self.camouflage_clock(0, 0);
+        } else if (Query::VitalBuildings.get(self.world, unit) as i32) < 1 {
+            if Query::Cloakable.get(self.world, unit) != 0 && Query::Cloaked.get(self.world, unit) != 0 {
+                if let Some(dot) = self
+                    .world
+                    .units()
+                    .get_by_handle(unit)
+                    .filter(|u| super::uu_reads::cloaked_from_viewer(self.world, u))
+                    .and_then(|u| crate::app::minimap::live::UnitDot::read(self.world, u))
+                {
+                    return Some(dot);
+                }
+            }
+            self.clear_camouflage();
+        } else {
+            let (transition, duration) = command.resolve(self.world, unit);
+            match transition {
+                CamouflageClock::Keep => {}
+                CamouflageClock::EnterIdle => self.camouflage_clock(duration, 0),
+                CamouflageClock::LeaveIdle => self.camouflage_clock(0, duration),
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
     let set = h.read_record(unit, CamouflageSet);
     if set == 0 || h.read_record(unit, Query::SetHasType(set)) == 0 {
@@ -366,54 +447,63 @@ impl super::step::UnitStep<'_> {
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
+    #[cfg(test)]
     if let Some(waiting) = h.release_gatherer(unit) {
-        if waiting != 0 {
-            h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
-            h.unit_action_changed(unit, waiting);
-        }
-        // Waking a worker can change the resource before the release.
-        let old = h.read_record(unit, Query::Gathered) as u64;
-        h.dereference(unit, old);
-        h.write_record(unit, Change::Link(Link::GatheredResource, 0));
+        finish_release(h, unit, waiting);
     }
-    if resource == 0 {
-        return;
+    #[cfg(not(test))]
+    release_resource(h, super::step::StepUnit::Handle(unit));
+    if resource != 0 {
+        h.start_gathering(unit, resource);
     }
-    h.start_gathering(unit, resource);
+}
+
+#[cfg(not(test))]
+pub(super) fn release_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit) -> u64 {
+    let owner = h.world_owner();
+    let (unit, search) = super::step::UnitStep::for_owner(owner, source, |step| {
+        (step.handle, super::uu_ffi::ResourceSearch::release(step))
+    });
+    if let Some(search) = search {
+        let waiting = search.map_or(0, |search| search.waiting_worker(owner));
+        finish_release(h, unit, waiting);
+    }
+    unit
+}
+
+fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
+    if waiting != 0 {
+        h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
+        h.unit_action_changed(unit, waiting);
+    }
+    // Waking a worker can change the resource before the release.
+    let old = h.read_record(unit, Query::Gathered) as u64;
+    h.dereference(unit, old);
+    h.write_record(unit, Change::Link(Link::GatheredResource, 0));
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     #[cfg(not(test))]
-    if let Some((clearing, current)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        if Query::Research.get(step.world, unit) == 100000 {
-            return None;
-        }
-        let current = step.release_current_hero();
-        Some((Query::WorldClearing.get(step.world, unit) != 0, current))
-    }) {
-        if !clearing {
-            h.post_unload_technology(unit);
-        } else if let Some(current) = current {
-            current.unload(h.world_owner());
-        }
-    }
+    super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit);
     #[cfg(test)]
-    if h.read_record(unit, Query::Research) != 100000 {
-        let node = h.current_node(unit);
-        if node != 0 {
-            crate::units::cu_cargo::release_queued_hero(h, unit, node);
+    {
+        if h.read_record(unit, Query::Research) != 100000 {
+            let node = h.current_node(unit);
+            if node != 0 {
+                crate::units::cu_cargo::release_queued_hero(h, unit, node);
+            }
+            if h.read_record(unit, Query::WorldClearing) == 0 {
+                h.post_unload_technology(unit);
+            } else {
+                h.unload_research_media(unit);
+            }
         }
-        if h.read_record(unit, Query::WorldClearing) == 0 {
-            h.post_unload_technology(unit);
-        } else {
-            h.unload_research_media(unit);
+        h.write_record(unit, Change::Field(Field::Research(technology as i32)));
+        if technology as i32 != 100000 {
+            h.post_load_technology(unit, technology);
         }
-    }
-    h.write_record(unit, Change::Field(Field::Research(technology as i32)));
-    if technology as i32 != 100000 {
-        h.post_load_technology(unit, technology);
     }
 }
 
@@ -485,6 +575,10 @@ pub(super) fn prepare_tools<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 /// idle.
 pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     crate::units::cu_world::clear_build_targets(h, unit);
+    finish_halt(h, unit);
+}
+
+pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_goal_queue(unit, 0);
     h.clear_goals(unit);
     if h.is_air_base(unit) {
@@ -558,6 +652,14 @@ pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous:
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,
 /// an air base's queue cleared, the goals refreshed.
+#[cfg(not(test))]
+pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, source: impl super::unit_queries::UnitAddress, index: i64) {
+    let index = index as u32;
+    let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source);
+    finish_queue_clear(h, unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
     if index == 0 {
@@ -568,6 +670,10 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
         }
     }
     h.goal_queue_clear(unit, index as usize);
+    finish_queue_clear(h, unit, index);
+}
+
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32) {
     h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
         if h.is_air_base(unit) && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0 {

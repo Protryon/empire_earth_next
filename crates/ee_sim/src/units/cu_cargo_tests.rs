@@ -456,7 +456,11 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     assert!(!(Admission::Load { cargo, ignore_room: true }).update(&mut step));
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 1;
     assert!(!(Admission::Load { cargo, ignore_room: false }).update(&mut step));
-    assert!((Admission::Load { cargo, ignore_room: true }).update(&mut step));
+    assert_eq!(
+        AdmissionRequest::Ready(Admission::Load { cargo, ignore_room: true })
+            .begin(UnitStep::for_tick(step.world, handle)),
+        Some(AdmissionResult::Loaded(cargo))
+    );
     assert!(Admission::Garrison(cargo).update(&mut step));
     assert!(!Admission::Garrison(cargo).update(&mut step));
     let cx = &step.world.units().get(id).unwrap().complex;
@@ -592,7 +596,13 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     let (_, unit) = world.units_mut().insert(transport, true);
     Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert_eq!(Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo), None);
+    let carrier = world.units().id_of_handle(unit);
+    world.units_mut().get_mut(id).unwrap().complex.mContainer = carrier;
+    assert_eq!(
+        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo).map(|pair| pair.0),
+        Some(unit)
+    );
     assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
@@ -608,6 +618,60 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
 }
 
 #[test]
+fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callback() {
+    use std::ops::ControlFlow;
+    let mut world = crate::World::new();
+    let mut spawn = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (carrier, unit) = spawn();
+    let (a, old) = spawn();
+    let (b, new) = spawn();
+    let (other, _) = spawn();
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(a));
+    world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(carrier);
+    world.units_mut().set_holders(a, 1);
+    world.units_mut().set_holders(carrier, 2);
+    world.units_mut().set_holders(other, 2);
+    world.units_mut().set_holders(b, 1);
+    let request = TransferStep::Begin(CargoTransfer::Replace { old, new });
+    let ControlFlow::Continue((phase, release)) = request.advance(UnitStep::for_tick(&mut world, unit), None) else {
+        panic!("expected final release")
+    };
+    assert_eq!(release.unit, old);
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a)]);
+    world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(other);
+    assert!(matches!(phase.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(false)));
+    assert_eq!(world.units().holders(other), Some(1));
+    assert_eq!(world.units().holders(carrier), Some(3));
+    assert_eq!(world.units().holders(b), Some(2));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(b)]);
+    assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
+    let release = TransferStep::Begin(CargoTransfer::Release(new));
+    assert!(matches!(release.advance(UnitStep::for_tick(&mut world, unit), None), ControlFlow::Break(false)));
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
+    assert_eq!(world.units().holders(carrier), Some(2));
+    assert_eq!(world.units().holders(b), Some(1));
+}
+
+#[test]
+fn replacing_a_part_takes_the_last_matching_cargo_slot() {
+    let mut world = crate::World::new();
+    let (carrier, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (a, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().set_holders(a, 2);
+    world.units_mut().set_holders(carrier, 2);
+    world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(a), Some(a)]);
+    let pass = TransferStep::Begin(CargoTransfer::Relink { old, new });
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), Some(old)).is_break());
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
+    let pass = TransferStep::Begin(CargoTransfer::Detach(new));
+    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), None).is_break());
+    assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
+}
+
+#[test]
 fn boarding_follows_the_created_objects_live_aircraft_link() {
     let mut world = crate::World::new();
     let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -617,10 +681,14 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     let mut base = Box::new(crate::world::Unit::new(false));
     base.unit.mComplexUnit = Some(aircraft);
     let (_, created) = world.units_mut().insert(base, false);
-    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), Some(cargo));
+    assert_eq!(
+        AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)),
+        Some(AdmissionResult::Loaded(cargo))
+    );
+    assert_eq!(world.units().get(aircraft).unwrap().complex.mContainer, Some(carrier));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
     world.units_mut().remove(aircraft);
-    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), None);
+    assert_eq!(AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)), None);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
 }
 
@@ -641,7 +709,7 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
         let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
         donor.mGarrisonCount = count;
         donor.mGarrisonPopulation = pop;
-        take_over_load(crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), other);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
         let donor = &world.units().get(source).unwrap().complex;

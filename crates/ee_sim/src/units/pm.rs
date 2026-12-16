@@ -5,8 +5,8 @@
 //! one): every value they read or write is the unit's. So the move is the classes' virtual dispatch and their bodies:
 //! `Step` (by the unit's physics action, then `AfterStep`), every `Step0`..`Step5`, `Move`, `Collide`, `Push`,
 //! `PushMoving`, `ClipStep`, the bobs, the turns, the speed and pitch modes and the displayed pitch and roll, each
-//! kind's override chosen as its vtable chose it ([`Kind`]). The C++ `EEPhysicsModel` is one class with its kind and
-//! three forwarders (`Step`, `Step0` for EE-SIM's missile sweep, `ComputeRoll` for the classes' death rolls).
+//! kind's override chosen as its vtable chose it ([`Kind`]). Aircraft death rolls use the same arithmetic with a
+//! motion sample borrowed during the class update.
 //!
 //! The unit's plain members are its records (`EeUnitsRtsUnitFields`, `EeUnitsUnitFields`,
 //! `EeUnitsComplexUnitFields`, the C++ object's bases): read and written in place through [`EeUnitsPmUnit`]'s
@@ -99,26 +99,44 @@ pub struct EeUnitsPmTick {
     pub height_epsilon: f32,
 }
 
-/// The carrier and its physical state at one boarding or speed decision.
+/// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
-pub struct HomeBase {
+pub struct AirRoute {
     pub carrier: u64,
+    pub carrier_pose: GeTransformation,
+    pub carrier_speed: f32,
     pub location: GeTransformation,
-    pub velocity: f32,
+    pub traffic: i32,
+    pub command: u32,
+    pub clearance: bool,
+    pub waypoints: i32,
+    pub next: Ge3DPoint,
+    pub max_velocity: f32,
 }
 
-impl HomeBase {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
-        let carrier = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.complex.mHomeBase)
-            .and_then(|home| world.units().get(home));
-        carrier.map_or_else(Self::default, |u| Self {
-            carrier: u.as_handle(),
+impl AirRoute {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let Some(u) = target.unit() else { return Self::default() };
+        let world = target.world;
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        let carrier = u.complex.mHomeBase.and_then(|home| world.units().get(home));
+        let view = target.view();
+        let path = u.waypoints.as_deref();
+        Self {
+            carrier: carrier.map_or(0, |c| c.as_handle()),
+            carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
+            carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
             location: u.physical_model.location,
-            velocity: u.complex.mVelocity,
-        })
+            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
+            command: view.as_ref().map_or(0, |u| u.command_type()),
+            clearance: u.complex.mIsClearanceGranted,
+            waypoints: path.map_or(0, |p| p.len() as i32),
+            next: path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |wp| {
+                let [x, y, z] = wp.location;
+                Ge3DPoint { x, y, z }
+            }),
+            max_velocity: view.and_then(|u| u.stats()).map_or(0., |s| s.upgrade().fields.mMaxVelocity),
+        }
     }
 }
 
@@ -127,7 +145,6 @@ impl HomeBase {
 pub struct EeUnitsPmClass {
     pub category: u32,
     pub unit_type: u32,
-    pub air_traffic_type: i32,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
     pub rolls_with_terrain: u8,
@@ -169,6 +186,37 @@ pub struct EeUnitsPmTile {
     pub height: f32,
 }
 
+/// The landing model decides when the aircraft crosses sea level. The
+/// surface and velocity must then be resolved together on the live map.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AircraftContact {
+    pub tile: u64,
+    pub at: Ge3DPoint,
+    pub plane: bool,
+    pub splash: bool,
+    pub death: bool,
+    pub decal: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SurfaceHit {
+    Clear,
+    Splash,
+    Stop { death: bool, decal: bool },
+}
+
+impl AircraftContact {
+    pub(super) fn resolve(self, tile: EeUnitsPmTile) -> SurfaceHit {
+        if self.splash && tile.height < 0. {
+            return SurfaceHit::Splash;
+        }
+        if self.at.z < tile.height && (!self.plane || tile.terrain_type != TERRAIN_SPACE) {
+            return SurfaceHit::Stop { death: tile.height >= 0. && self.death, decal: tile.height >= 0. && self.decal };
+        }
+        SurfaceHit::Clear
+    }
+}
+
 /// A clipping attempt reads the position, terrain permissions and map
 /// edge together. Each retry uses the updated coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -204,6 +252,25 @@ impl StepTile {
 pub struct CarrierDeck {
     pub deck: Ge3DPoint,
     pub start: Option<Ge3DPoint>,
+}
+
+/// Braking needs the linked model to decide between turning and spinning down.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TurnSource {
+    Direction { facing: bool },
+    Braking,
+}
+impl TurnSource {
+    pub(super) fn facing(self) -> bool {
+        !matches!(self, Self::Direction { facing: false })
+    }
+}
+
+#[derive(Default)]
+pub struct TurnSample {
+    pub input: EeUnitsTurnIn,
+    pub location: GeTransformation,
+    pub has_parts: bool,
 }
 
 /// Steady turns use individual statistics, even in a group moving together.
@@ -253,6 +320,46 @@ impl AttackTarget {
         }
         let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
         Self { unit, point: Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.), ..Default::default() }
+    }
+}
+
+/// One goal generation supplies both the kind and its linked target.
+/// Location handlers that can reenter still run after the read.
+#[derive(Clone, Copy, Default)]
+pub struct MotionGoal {
+    pub kind: u8,
+    pub attack: AttackTarget,
+    pub heal: Option<Ge3DPoint>,
+    pub facing: Option<(f32, f32)>,
+    pub work_target: u64,
+}
+
+impl MotionGoal {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        use crate::unit_ids::EEUnitGoalKind;
+        use crate::world::GoalKind;
+        let goal = target.current_goal();
+        let Some(record) = goal.record else { return Self::default() };
+        let mut out = Self { kind: record.kind, ..Self::default() };
+        match &record.state {
+            GoalKind::AttackUnit(attack) if record.kind == GOAL_ATTACK_UNIT => {
+                out.attack = AttackTarget::read(target.world, attack.target);
+            }
+            GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target != 0 => {
+                let pose = super::rec::unit_in(target.world, heal.target)
+                    .map(|u| u.physical_model.location)
+                    .unwrap_or_default();
+                out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));
+            }
+            GoalKind::Gather(_) if record.kind == GOAL_GATHER => out.work_target = goal.gather_resource(),
+            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => out.work_target = build.target(),
+            _ => {}
+        }
+        if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
+            out.facing =
+                goal.movement().map(|movement| (movement.yaw, target.unit().map_or(0., |u| u.complex.mVelocity)));
+        }
+        out
     }
 }
 
@@ -445,7 +552,6 @@ pub trait PmHost {
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
     fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
-    fn set_orientation(&mut self, obj: u64, o: GeOrientation);
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
@@ -462,11 +568,12 @@ pub trait PmHost {
         }
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
-    fn turn_input(&mut self, obj: u64, facing: bool) -> EeUnitsTurnIn {
+    fn turn_input(&mut self, obj: u64, source: TurnSource) -> TurnSample {
+        let facing = source.facing();
         let Rates { accel, max, inverse_accel } = self.motion(obj).angular;
         let rate = self.angular_velocity(obj).yaw;
         let class = self.class(obj);
-        EeUnitsTurnIn {
+        let input = EeUnitsTurnIn {
             accel,
             max,
             inverse_accel,
@@ -475,7 +582,8 @@ pub trait PmHost {
             broadside: u8::from(facing && class.fires_broadside != 0),
             facing_offset: if facing { class.facing_offset } else { 0. },
             ..Default::default()
-        }
+        };
+        TurnSample { input, location: self.location(obj), has_parts: false }
     }
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
@@ -507,30 +615,16 @@ pub trait PmHost {
     fn first_waypoint_z(&mut self, obj: u64) -> f32;
     /// `GetPathLength(io)`
     fn path_length(&mut self, obj: u64, io: &mut f32);
-    /// `GetPathStart(out, length)`'s point
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
-    /// `GetModel()->GetNumParts()`, `GetModel()->mFrameTimes[animation]`
-    fn model_parts(&mut self, obj: u64) -> i32;
-    fn frame_time(&mut self, obj: u64, animation: u32) -> u32;
+    /// Recheck the selected graphic after a shuffle callback before advancing collision time.
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32);
     /// `mTile`
     fn tile_of(&mut self, obj: u64) -> u64;
-    /// `mGoalState ? mGoalState->mKind : 0`
-    fn goal_kind(&mut self, obj: u64) -> u8;
-    /// `EEAttackUnitCast(goal) ? GetAttackTarget() : 0` (an `EEUnit*`), `EEHealGoalCast(goal) ? GetHealTarget() : 0`,
-    /// `EECastCalamityGoalCast(goal) != 0`
-    fn attack_target(&mut self, obj: u64) -> AttackTarget;
-    fn heal_target(&mut self, obj: u64) -> u64;
-    fn is_cast_goal(&mut self, obj: u64) -> bool;
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint;
-    /// `EEGoalHasLocation(goal)`, with `EELocationGoalYaw(goal)`
-    fn goal_facing(&mut self, obj: u64, yaw: &mut f32) -> bool;
-    /// the gather goal's `GetGatherResource()` (an `EEUnit*`), the build goal's `GetBuildTarget()`
-    fn gather_resource(&mut self, obj: u64) -> u64;
-    fn build_target(&mut self, obj: u64) -> u64;
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
@@ -562,7 +656,7 @@ pub trait PmHost {
         input.location = self.location(obj);
         input.max_velocity = self.motion(obj).linear.max;
         input.melee = self.class(obj).is_melee != 0;
-        input.goal_kind = self.goal_kind(obj);
+        input.goal_kind = self.motion_goal(obj).kind;
         input
     }
     fn collision_at_rest(&mut self, obj: u64) -> bool {
@@ -571,7 +665,7 @@ pub trait PmHost {
         self.with_cx(obj, &mut |cx| stopped = linear_rest(cx, class.max_velocity));
         stopped
             && self.angular_velocity(obj).yaw == 0.
-            && !(class.is_melee != 0 && self.goal_kind(obj) == GOAL_ATTACK_UNIT)
+            && !(class.is_melee != 0 && self.motion_goal(obj).kind == GOAL_ATTACK_UNIT)
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         let mut shuffle = false;
@@ -605,7 +699,6 @@ pub trait PmHost {
     fn contact_gate(&mut self, obj: u64) -> i32;
     /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
     fn tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -620,13 +713,11 @@ pub trait PmHost {
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
-    /// the class's splash effect placed at p, its death effect on the unit, `EEPlaceImpactDecal`, land effects
-    fn splash(&mut self, obj: u64, p: Ge3DPoint);
-    fn death_effect(&mut self, obj: u64);
-    fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
+    /// Apply terrain contact and emit splash, death and decal effects in that order.
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
-    fn home_base(&mut self, obj: u64) -> HomeBase;
+    fn air_route(&mut self, obj: u64) -> AirRoute;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
@@ -719,11 +810,13 @@ fn nudge_stationary(c: &mut Ctx, u: EeUnitsPmUnit) {
 
 /// `SetVelocity` (written only when it differs: the same value either way)
 pub(crate) fn set_velocity(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) {
-    write_cx(c, u, |cx| {
-        if v != cx.mVelocity {
-            cx.mVelocity = v;
-        }
-    });
+    write_cx(c, u, |cx| apply_velocity(cx, v));
+}
+
+pub(super) fn apply_velocity(cx: &mut EeUnitsComplexUnitFields, v: f32) {
+    if v != cx.mVelocity {
+        cx.mVelocity = v;
+    }
 }
 
 // ---- the constants, as the C++ spells them
@@ -1123,13 +1216,12 @@ pub(crate) fn compute_pitch(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f
 
 /// `ComputeRoll` (the airplanes', the helicopter's, the sea animal's; the others have none: 0).
 pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
-    model_roll(c.h, k, u, v)
-}
-
-fn model_roll(h: &mut dyn PmHost, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
+    let h = &mut *c.h;
     match k {
-        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => crate::units::pm_air::bank_for_turn(h, u, v),
-        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h, u, v),
+        Kind::Airplane | Kind::AirAnimal | Kind::SeaAnimal => {
+            crate::units::pm_air::bank_for_turn(v, h.stats(u.obj).max_angular_velocity, h.class(u.obj).max_roll)
+        }
+        Kind::Helicopter => crate::units::pm_air::heli_compute_roll(h.motion(u.obj), v),
         _ => 0.0,
     }
 }
@@ -1144,7 +1236,11 @@ pub(crate) fn turn_toward_angle(
     target: f32,
     flag: bool,
 ) -> (f32, f32, f32) {
-    let mut i = c.h.turn_input(u.obj, flag);
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: flag });
+    turn_from_sample(c, u, current, target, sample.input)
+}
+
+fn turn_from_sample(c: &mut Ctx, u: EeUnitsPmUnit, current: f32, target: f32, mut i: EeUnitsTurnIn) -> (f32, f32, f32) {
     i.tick_seconds = c.t.tick_seconds;
     i.ticks_per_second = c.t.ticks_per_second;
     i.current = current;
@@ -1162,7 +1258,7 @@ pub(crate) fn turn_toward_angle(
             bits(target),
             u32::from(i.use_facing),
             u32::from(i.broadside),
-            if flag { bits(i.facing_offset) } else { 0 },
+            if i.use_facing != 0 { bits(i.facing_offset) } else { 0 },
             bits(t.delta),
             bits(t.rate),
             bits(t.heading),
@@ -1181,9 +1277,8 @@ pub(crate) fn turn_toward_base(
     facing: bool,
 ) -> (f32, f32, f32) {
     let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
-    let location = c.h.location(u.obj);
-    let current = heading(&location);
-    turn_toward_angle(c, u, current, bearing, facing)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing });
+    turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
 }
 
 /// `SteadyTurn`: (0, the new rate, the new heading).
@@ -1211,14 +1306,42 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
 
 /// `SpinDown`: (the new rate, the new heading).
 pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32) {
-    let location = c.h.location(u.obj);
-    spin_down_at(c, u, &location)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
+    spin_down_from(c, u, &sample.location, sample.input)
 }
 
 pub(crate) fn spin_down_at(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
+    spin_down_from(c, u, location, sample.input)
+}
+
+/// Resolve the model only after target callbacks. Circling and steady
+/// turns still use their own order-dependent dispatch when unmounted.
+pub(super) fn braking_turn(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    from: Ge3DPoint,
+    to: Ge3DPoint,
+    air: bool,
+) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Braking);
+    if sample.has_parts || air {
+        return spin_down_from(c, u, &sample.location, sample.input);
+    }
+    let (_, rate, yaw) = if matches!(k, Kind::SeaAnimal | Kind::Spaceship) {
+        turn_toward(c, k, u, from, to, true)
+    } else {
+        let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
+        turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
+    };
+    (rate, yaw)
+}
+
+fn spin_down_from(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation, input: EeUnitsTurnIn) -> (f32, f32) {
     let step = c.t.tick_seconds;
     let current = heading(location);
-    let EeUnitsTurnIn { rate, accel, max, .. } = c.h.turn_input(u.obj, false);
+    let EeUnitsTurnIn { rate, accel, max, .. } = input;
     let t = physics::spin_down(rate, current, step, accel, max);
     if c.h.noting() {
         let words = [bits(step), bits(accel), bits(max), bits(rate), bits(current), bits(t.rate), bits(t.heading)];
@@ -1462,6 +1585,27 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::uni
 
 // ---- the base model's bodies
 
+pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
+    if let Some(time) = frame {
+        cx.mIsAnimationPaused = false;
+        cx.mAnimationTime = time;
+    }
+    cx.mCollisionResolutionCount = elapsed + cx.mCollisionResolutionCount;
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_push(self, started_shuffle: bool, elapsed: f32) {
+        let Some(key) = self.key else { return };
+        let frame = started_shuffle.then(|| {
+            let model = super::cu_body::AnimationModel::read(self.world, self.handle);
+            self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
+        });
+        if let Some(u) = self.world.units_mut().get_mut(key) {
+            finish_push(&mut u.complex, frame, elapsed);
+        }
+    }
+}
+
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
@@ -1494,18 +1638,13 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                 c.set_angular(u, 0.0, 0.0, 0.0);
                 action = rd!(c, u, mCurrentPhysicsAction);
             }
+            let mut started_shuffle = false;
             if action != 5 && action != 0 {
                 if p.past_move != 0 {
                     let animation = rd!(c, u, mAnimation);
                     if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
                         c.h.set_animation(u.obj, 0xd, -1, true);
-                        if rb!(c, u, mIsAnimationPaused) {
-                            wr!(c, u, mIsAnimationPaused, false);
-                        }
-                        let frame = c.h.frame_time(u.obj, 13);
-                        if rd!(c, u, mAnimationTime) as u32 != frame {
-                            wr!(c, u, mAnimationTime, frame as u32);
-                        }
+                        started_shuffle = true;
                     } else if rd!(c, u, mAnimation) == 0xd && rb!(c, u, mIsAnimationPaused) {
                         wr!(c, u, mIsAnimationPaused, false);
                     }
@@ -1513,7 +1652,7 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                     stopped = true;
                 }
             }
-            wr!(c, u, mCollisionResolutionCount, c.t.tick_time + rd!(c, u, mCollisionResolutionCount));
+            c.h.finish_push(u.obj, started_shuffle, c.t.tick_time);
             if on_ground && !c.h.is_swimming(u.obj) {
                 let location = c.h.location(u.obj);
                 c.h.place_on_ground(u.obj, position(&location));
@@ -1571,20 +1710,12 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         // each contact is judged on its own
         let mut collides = true;
         if rb!(c, o, mIsCitizen) {
-            let kind = c.h.goal_kind(other);
-            if kind == GOAL_GATHER || kind == GOAL_BUILD_REPAIR {
-                if !rb!(c, u, mIsCitizen) {
-                    collides = false;
-                } else {
-                    let own = c.h.goal_kind(u.obj);
-                    if own != kind {
-                        collides = false;
-                    } else if own == GOAL_GATHER {
-                        collides = c.h.gather_resource(u.obj) == c.h.gather_resource(other);
-                    } else {
-                        collides = c.h.build_target(u.obj) == c.h.build_target(other);
-                    }
-                }
+            let goal = c.h.motion_goal(other);
+            if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
+                collides = rb!(c, u, mIsCitizen) && {
+                    let own = c.h.motion_goal(u.obj);
+                    own.kind == goal.kind && own.work_target == goal.work_target
+                };
             }
         }
         match c.h.contact_gate(other) {
@@ -1755,8 +1886,9 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
         wr!(c, u, mCollisionState, 0);
     }
     let mut wood = false;
-    if c.h.goal_kind(u.obj) == GOAL_GATHER {
-        let resource = c.h.gather_resource(u.obj);
+    let goal = c.h.motion_goal(u.obj);
+    if goal.kind == GOAL_GATHER {
+        let resource = goal.work_target;
         wood = resource != 0 && c.h.resource_type(resource) == RESOURCE_WOOD;
     }
     c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
@@ -1811,8 +1943,8 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
             && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
-            && c.h.goal_kind(o.obj) == GOAL_ATTACK_UNIT
-            && c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(u.obj).kind == GOAL_ATTACK_UNIT
         {
             let goal = c.h.goal_location(u.obj);
             let location = c.h.location(u.obj);
@@ -1844,7 +1976,8 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
         let mut other_move_x = move_x;
         let mut other_move_y = move_y;
-        if c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT && o.obj == c.h.attack_target(u.obj).unit {
+        let goal = c.h.motion_goal(u.obj);
+        if goal.kind == GOAL_ATTACK_UNIT && o.obj == goal.attack.unit {
             other_move_x = move_x * 0.25;
             other_move_y = move_y * 0.25;
         }
@@ -2012,18 +2145,6 @@ pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: 
         (recording, StepStart::prepare(step, k, 0))
     });
     start.run(owner, obj as u64, k, None, recording.as_ref());
-}
-
-/// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
-#[cfg(not(test))]
-pub fn ee_units_pm_compute_roll(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    kind: i32,
-    obj: *mut std::ffi::c_void,
-    value: f32,
-) -> f32 {
-    let Some(k) = Kind::from_index(kind) else { return 0.0 };
-    model_roll(&mut super::pm_host::Game { owner, recording: None }, k, EeUnitsPmUnit { obj: obj as u64 }, value)
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:

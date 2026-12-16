@@ -562,8 +562,12 @@ mod tests {
         UnitStep::new(&mut w, a, false).pay_placed_site();
         assert!(!View(&w).paid(b));
         w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
-        UnitStep::new(&mut w, a, false).pay_placed_site();
+        let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
+        assert_eq!(pending.next(&mut w, 0), None);
         assert!(View(&w).paid(b));
+        w.units_mut().get_mut(site).unwrap().complex.mIsPaidFor = false;
+        assert_eq!(pending.next(&mut w, 0), None);
+        assert!(!View(&w).paid(b));
         w.units_mut().remove(site);
         let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);
         UnitStep::new(&mut w, a, false).pay_placed_site();

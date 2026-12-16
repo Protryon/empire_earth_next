@@ -37,6 +37,7 @@ struct Mock {
     next: u64,
     log: Vec<String>,
     plan_reads: std::cell::Cell<usize>,
+    replacement: Option<u64>,
     disable_on_action: Option<u64>,
     remove_effect: Option<fn(&mut Mock, u64)>,
     can_attack: bool,
@@ -101,6 +102,13 @@ impl Mock {
 }
 
 impl AgRecords for Mock {
+    fn live_handle(&self, id: u32) -> u64 {
+        self.replacement.unwrap_or(u64::from(id))
+    }
+    fn cast_target(&self, order: CastOrder) -> (u64, u64) {
+        (order.technology as u64, self.live_handle(order.target))
+    }
+
     fn group(&self, g: u64) -> EeUnitsAgGroup {
         let m = &self.groups[&g];
         let kind = if m.goal != 0 { self.goals[&m.goal].kind } else { -1 };
@@ -139,9 +147,6 @@ impl AgRecords for Mock {
     }
     fn can_attack_class(&self, _u: u64, _c: u64) -> bool {
         self.can_attack
-    }
-    fn command_type(&self, _u: u64) -> i32 {
-        ACTION_IDLE
     }
     fn num_cargo(&self, _u: u64) -> u32 {
         1
@@ -183,10 +188,25 @@ impl AgRecords for Mock {
 }
 
 impl AgHost for Mock {
-    type Records = Self;
-    fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
+    fn next_departure(&mut self, walk: &mut FilterWalk, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
         self.plan_reads.set(self.plan_reads.get() + 1);
-        phase(self)
+        let (unit, call) = walk.next(self, groups)?;
+        if matches!(call, Departure::HoldAttacker) {
+            self.say(format!("ref {unit}"));
+        }
+        if !matches!(call, Departure::CheckRange { .. }) {
+            self.remove(walk.group, unit);
+        }
+        Some((unit, call))
+    }
+    fn advance_plan(&mut self, plan: &mut Plan) {
+        self.plan_reads.set(self.plan_reads.get() + 1);
+        if let Some((goal, unload)) = plan.advance(self) {
+            if unload {
+                self.groups.get_mut(&plan.group).unwrap().moves_together = true;
+            }
+            plan.location = Some(self.goals[&goal].location);
+        }
     }
     fn remove(&mut self, g: u64, u: u64) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
@@ -197,13 +217,6 @@ impl AgHost for Mock {
     }
     fn finish(&mut self, g: u64) {
         self.say(format!("finish {g}"));
-    }
-    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]) {
-        if unload {
-            self.groups.get_mut(&g).unwrap().moves_together = true;
-        }
-        let group = self.group(g);
-        (group, self.goals[&group.goal].location)
     }
     fn request_all_paths(&mut self, g: u64) {
         self.say(format!("paths {g}"));
@@ -219,9 +232,9 @@ impl AgHost for Mock {
         g: u64,
         center: [f32; 3],
         facing: FormationFacing,
-        scan: Option<u32>,
+        scan: &mut FormationScan,
     ) -> Option<FormationStep> {
-        if let Some(held) = held_aircraft(self, g, scan) {
+        if let Some(held) = scan.held_aircraft(self, g, center, facing) {
             return Some(held);
         }
         let first = *self.groups[&g].units.first()?;
@@ -250,6 +263,7 @@ impl AgHost for Mock {
             })
             .collect();
         Some(FormationStep::Ready(Arrangement {
+            recording: Default::default(),
             slots: self.slots.clone(),
             members,
             speed: group.values[0],
@@ -286,6 +300,10 @@ impl AgHost for Mock {
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.say(format!("queue {u} {goal} {q}"));
+    }
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32 {
+        self.set_goal(unit, goal, 0);
+        ACTION_IDLE
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.say(format!("set goal {u} {goal} {q}"));
@@ -326,27 +344,21 @@ impl AgHost for Mock {
         }
         true
     }
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        if from[1] < to[1] {
-            0.0
-        } else {
-            3.0
-        }
-    }
     fn seen_by(&mut self, _t: u64, _p: u64) -> bool {
         self.seen
     }
     fn can_priest_convert(&mut self, _u: u64, _t: u64) -> bool {
         true
     }
-    fn reference(&mut self, u: u64) {
-        self.say(format!("ref {u}"));
-    }
     fn dereference(&mut self, u: u64) {
         self.say(format!("deref {u}"));
     }
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         [p[0].clamp(r.left, r.right), p[1].clamp(r.top, r.bottom)]
+    }
+    fn clone_for_yard(&mut self, unit: u64, goal: u64) -> (u64, bool) {
+        let append = self.queued_goal(unit, 2) != 0;
+        (self.clone_goal(goal), append)
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         let g = self.goals[&goal];
@@ -374,12 +386,13 @@ impl AgHost for Mock {
     fn can_unload_at_destination(&mut self, goal: u64) -> bool {
         self.goals[&goal].unload_ok
     }
-    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool, carrier: Option<(u64, u32)>) -> bool {
         if !behind {
             self.say(format!("b1d {goal}"));
         } else if self.goals.get(&goal).is_some_and(|g| g.kind == GOAL_LOCATION) {
             self.say(format!("path state {goal}"));
         }
+        carrier.is_some_and(|(unit, queue)| self.queued_goal(unit, queue) == 0)
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         self.say(format!("storage {goal} {storage}"));
@@ -485,6 +498,21 @@ fn plan_dropoff_queues_takes_or_moves_beside_the_storage() {
     assert!(m.has(&format!("ungather {carrying}")));
     assert!(m.has(&format!("storage {current} {storage}")));
     assert!(m.has(&format!("act {carrying} {ACTION_MOVE_TO_STORAGE}")));
+}
+
+#[test]
+fn unchanged_gather_goal_continues_to_the_next_member_in_the_same_read() {
+    let mut m = Mock::new();
+    let resource = m.soldier(7., 8.);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let busy = m.soldier(1., 0.);
+    let idle = m.soldier(2., 0.);
+    m.set(busy, |s| s.goal_state = goal);
+    let g = m.group_of(&[busy, idle], goal, ACTION_GATHER_RESOURCE);
+    plan(&mut m, g);
+    assert_eq!(m.plan_reads.get(), 3);
+    assert!(!m.has(&format!("act {busy} {ACTION_MOVE_TO_WAITING_AREA}")));
+    assert!(m.has(&format!("act {idle} {ACTION_MOVE_TO_WAITING_AREA}")));
 }
 
 #[test]
@@ -628,10 +656,23 @@ fn lay_out_unload_sends_the_unload_command() {
     m.slots = vec![Slot { position: [5.5, 4.5, 0.0], ..Default::default() }];
     plan(&mut m, g);
     assert!(m.groups[&g].moves_together);
+    assert_eq!(m.plan_reads.get(), 1);
     // heading from the first unit's tile (10, 10) to the destination (10, 20)
     assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] {:?}", Some(um::um_arctan2(-0.0, 10.0))));
     assert!(m.log.iter().any(|l| l.starts_with("new unload") && l.ends_with(&format!("{t} 5 4"))));
     assert!(m.has(&format!("send {g} 0 0xbb")));
+}
+
+#[test]
+fn unit_spread_batches_the_attacker_filter_and_every_supported_member() {
+    let mut m = Mock::new();
+    let target = m.soldier(8., 9.);
+    let members = [0., 1., 2., 3.].map(|x| m.soldier(x, 0.));
+    let g = m.group_of(&members, 0, ACTION_IDLE);
+    spread_around_unit(&mut m, g, SpreadTarget::Handle(target), 8, 9);
+    assert_eq!(m.plan_reads.get(), 1);
+    assert_eq!(m.groups[&g].units, members);
+    assert!(m.log.is_empty());
 }
 
 #[test]
@@ -645,14 +686,14 @@ fn spread_around_unit_splits_the_unable() {
     m.seen = false;
     m.set(able, |u| u.unit_type = UNIT_TYPE_CP_MISSILE_BASE);
     let g = m.group_of(&[able, ranged], 0, ACTION_IDLE);
-    spread_around_unit(&mut m, g, target, 9, 9);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), 9, 9);
     // the ranged unit is unseen: removed, kept out of the split (slow); nothing splits
     assert_eq!(m.groups[&g].units, vec![able]);
     assert!(!m.log.iter().any(|l| l.starts_with("new group")));
     m.set(ranged, |u| u.range = 1.0);
     m.groups.get_mut(&g).unwrap().units.push(ranged);
     m.log.clear();
-    spread_around_unit(&mut m, g, target, 9, 9);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), 9, 9);
     let ng: u64 = m.log.iter().find_map(|l| l.strip_prefix("new group ")).unwrap().parse().unwrap();
     let heading = um::um_arctan2(-(9.0 + 0.5 - 1.0), 9.0 + 0.5 - 0.0);
     assert!(m
@@ -705,7 +746,7 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     let unit = m.soldier(1., 1.);
     let group = m.group_of(&[unit], 0, ACTION_IDLE);
     m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
-    split_calamity_casters(&mut m, group, 1, 2, 0);
+    split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: 0 });
     assert_eq!(m.log, [format!("ref {unit}"), format!("remove {group} {unit}"), format!("deref {unit}")]);
 }
 
@@ -719,7 +760,11 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     m.set(weak, |u| (u.has_special_attack, u.power) = (1, 1));
     let g = m.group_of(&[caster, weak], 0, ACTION_IDLE);
     m.groups.get_mut(&g).unwrap().queued = true;
-    split_calamity_casters(&mut m, g, 1, 2, target);
+    // A removal callback can replace a live ID while the split is in progress.
+    m.remove_effect = Some(|m, u| m.replacement = Some(u));
+    split_calamity_casters(&mut m, g, CastOrder { class: 1, technology: 2, target: target as u32, player: 0 });
+    assert_eq!(m.live_handle(target as u32), weak);
+    assert!(m.log.iter().any(|l| l.starts_with("new attack ") && l.ends_with(&format!(" {target}"))));
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
     assert_eq!(m.log[r + 1], format!("remove {g} {weak}"));

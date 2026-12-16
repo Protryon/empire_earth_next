@@ -57,7 +57,12 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
             // The live entry adds the capture note before invoking the geometry query.
 
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point_in(scene.owner(), [a as f32, b as f32, 0.0], distance, &mut list);
+            crate::units::uu_ffi::tiles_near_point_recorded(
+                scene.recording.expect("live scenario recording"),
+                [a as f32, b as f32, 0.0],
+                distance,
+                &mut list,
+            );
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list

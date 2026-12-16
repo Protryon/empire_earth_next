@@ -73,9 +73,6 @@ impl SavedUnit<'_> {
     pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
         super::unit_change::UnitIdentity::read(self.world, self.handle)
     }
-    pub(super) fn action_change(&self) -> crate::units::uck_kinds::ActionChange {
-        crate::units::uck_kinds::ActionChange::for_part(self.world, self.handle)
-    }
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
         let view = crate::world::WorldView::from_world(self.world)?;
         views::effect_unit_in(self.world, &view, self.handle)
@@ -89,9 +86,6 @@ impl SavedUnit<'_> {
     pub(super) fn line_of_sight(&self) -> f32 {
         views::line_of_sight(self.world, self.handle)
     }
-    pub(super) fn flare_tile(&self) -> Option<(i32, i32)> {
-        views::flare_tile(self.world, self.handle)
-    }
     pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
         views::object_unit(self.world, self.handle)
     }
@@ -103,18 +97,8 @@ impl SavedUnit<'_> {
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
-    pub(super) fn town_patrol(&self, town: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
-        let Self { world, handle } = *self;
-        let patrol = world.towns().get(town)?.town.mPatrolGroup?;
-        let tile = world
-            .units()
-            .get_by_handle(handle)
-            .and_then(|unit| unit.unit.mComplexUnit)
-            .and_then(|cid| world.units().get(cid))
-            .map(|u| [u.rts.mTileX, u.rts.mTileY])
-            .unwrap_or_default();
-        let route = world.patrol_groups().get(patrol)?;
-        Some((patrol, route.closest(world.units(), tile)))
+    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, u64)> {
+        crate::units::player_body::nearest_patrol(self.world, self.complex_handle())
     }
 }
 

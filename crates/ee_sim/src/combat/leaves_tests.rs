@@ -154,7 +154,7 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     let mut actor = make(source_id);
     actor.complex.mIsSpecialAttack = true;
     actor.complex.mCollisionRadius = 3.;
-    let (_, unit) = world.units_mut().insert(actor, false);
+    let (actor_key, unit) = world.units_mut().insert(actor, false);
     let (key, target) = world.units_mut().insert(make(target_id), false);
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Ballistic { radius: 3., reach: 5. });
     let firing = ReachKind::Ballistic { radius: 2., reach: 5. };
@@ -167,6 +167,26 @@ fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Unavailable);
     assert_eq!(ReachKind::read(&world, unit, target, ReachUse::FiringPosition), firing);
+    let ReachSample::Ballistic { radius, reach, positions } =
+        ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected ballistic")
+    };
+    assert_eq!((radius, reach), (2., 5.));
+    assert!(matches!(positions.1, HitAim::Melee(_)));
+    world.class_mut(source_id).unwrap().links.mProjectileClass = None;
+    let ReachSample::Direct(direct) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition) else {
+        panic!("expected direct")
+    };
+    assert_eq!(direct.input.inner_sphere, 8.);
+    assert!(matches!(direct.positions.1, HitAim::Melee(_)));
+    world.units_mut().get_mut(actor_key).unwrap().complex.mIsSpecialAttack = false;
+    let ReachSample::Contact(input, positions) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected contact")
+    };
+    assert_eq!(input.other_radius, 1.);
+    assert!(matches!(positions.1, HitAim::Melee(_)));
 }
 
 #[test]
@@ -378,6 +398,25 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
     w.set(Field::UnitType, UNIT, TYPE_ROMAN_LEGIONNAIRE).set(Field::SpecialAttack, UNIT, 1);
     firing_position(&mut w, UNIT, TARGET, &mut out);
     assert!(matches!(w.log[..2], [Capture, Ring(_)]));
+}
+
+#[test]
+fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_height() {
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.physical_model.location.m[0][3] = 4.;
+    actor.physical_model.location.m[2][3] = 8.;
+    actor.rts.mTileX = 12;
+    actor.rts.mTileY = 7;
+    let (key, unit) = world.units_mut().insert(actor, false);
+    assert_eq!(firing_ring_in(&world, unit, 0), ([4., 0., 8.], 0));
+    world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 9.;
+    let mut out = Ge3DPoint::new(0., 0., 0.);
+    fallback_position(&world, unit, unit, &mut out);
+    assert_eq!([out.x, out.y, out.z], [9., 0., 8.]);
+    fallback_position(&world, unit, 0, &mut out);
+    assert_eq!([out.x, out.y, out.z], [12.5, 7.5, 8.]);
 }
 
 #[test]
@@ -656,4 +695,17 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     assert_eq!(hit_distance_squared(&mut w, -10000.0, -10000.0, positions), 25.0);
     assert_eq!(hit_distance_squared(&mut w, 3.0, 0.0, positions), 16.0);
     assert!(w.captures.iter().all(|c| c.0 == u32::from_le_bytes(*b"CBHD")));
+}
+
+#[test]
+fn shot_prediction_defers_the_shooter_read_only_for_a_goal_callback() {
+    let world = crate::World::new();
+    let mut host = World::default();
+    let mut h = Stored::with_world(&mut host, &world);
+    let (plan, sample) = DropPlan::predict(&mut h, UNIT, 0, |_| panic!("location goal must resolve first"));
+    assert!(matches!(plan, DropPlan::Goal(_)));
+    assert!(sample.is_none());
+    let (_, _, sample) = DropPlan::aim(&mut h, UNIT, TARGET, |_| 12);
+    assert_eq!(sample, 12);
+    assert_eq!(host.log, vec![Capture]);
 }

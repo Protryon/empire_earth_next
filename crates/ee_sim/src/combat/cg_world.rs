@@ -40,19 +40,12 @@ mod game {
         uu_reads::units_in_rectangle(regions, uu_reads::near_rect(center, radius), footprint, keep, &mut out);
         out
     }
-    pub(crate) fn firing_ring(
-        owner: &dyn GameWorld,
-        origin: [f32; 3],
-        unit: u64,
-        target: u64,
-        range: i32,
-        point: &mut Ge3DPoint,
-    ) -> bool {
+    pub(crate) fn firing_ring(owner: &dyn GameWorld, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_ffi::pick_tile_near_in(
             owner,
             (unit, target),
-            crate::units::uu_ffi::Approach::Firing { origin, range },
+            crate::units::uu_ffi::Approach::Firing,
             &mut p,
         );
         *point = Ge3DPoint::new(p[0], p[1], p[2]);

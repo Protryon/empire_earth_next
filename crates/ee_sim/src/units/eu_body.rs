@@ -355,10 +355,8 @@ impl super::step::UnitStep<'_> {
 }
 
 pub(super) trait UnitLife {
-    /// Ignore repeat deaths before running any callbacks.
-    fn begin_death(&mut self) -> bool;
-    /// Set health to zero, deliver death media and restore sight. Report whether the unit is complex.
-    fn mark_dead(&mut self, killed: bool) -> bool;
+    /// Return None for a repeated death, otherwise restore sight and report whether the unit is complex.
+    fn mark_dead(&mut self, killed: bool) -> Option<bool>;
     /// Remove an exhausted resource dot and report whether the unit must be removed.
     fn take_and_hide(&mut self, amount: i32) -> bool;
     fn leave_minimap(&mut self);
@@ -372,13 +370,10 @@ pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
 }
 
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
-    if !h.begin_death() {
-        return;
-    }
-    let simple = !h.mark_dead(killed);
+    let Some(complex) = h.mark_dead(killed) else { return };
     h.leave_minimap();
     h.release_camera();
-    if simple {
+    if !complex {
         h.taken(keep_research || other)
     }
 }

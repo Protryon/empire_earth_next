@@ -23,6 +23,7 @@ struct MockUnit {
     angular: GeOrientation,
     orientation: GeOrientation,
     class: EeUnitsPmClass,
+    air_traffic_type: i32,
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
     command: u32,
@@ -109,6 +110,10 @@ impl World {
         self.units.len() as u64
     }
 
+    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
+        let (x, y) = key_tile(tile);
+        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
+    }
     fn u(&mut self, obj: u64) -> &mut MockUnit {
         &mut self.units[obj as usize - 1]
     }
@@ -209,9 +214,6 @@ impl PmHost for World {
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         self.u(obj).orientation
     }
-    fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        self.u(obj).orientation = o;
-    }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
         MotionSample {
@@ -248,58 +250,35 @@ impl PmHost for World {
             *io = l.distance_to(*p);
         }
     }
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint {
-        self.u(obj).waypoints.first().copied().unwrap_or_default()
-    }
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn model_parts(&mut self, _obj: u64) -> i32 {
-        0
-    }
-    fn frame_time(&mut self, _obj: u64, _animation: u32) -> u32 {
-        400
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+        finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         let u = self.u(obj);
         tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
     }
-    fn goal_kind(&mut self, obj: u64) -> u8 {
-        self.u(obj).goal_kind
-    }
-    fn attack_target(&mut self, obj: u64) -> AttackTarget {
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+        let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
-        if unit == 0 {
-            return AttackTarget::default();
+        if unit != 0 {
+            let u = self.u(unit);
+            goal.attack = AttackTarget {
+                unit,
+                point: Ge3DPoint::new(u.location.x(), u.location.y(), 0.),
+                complex: true,
+                planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
+            };
         }
-        let u = self.u(unit);
-        AttackTarget {
-            unit,
-            point: Ge3DPoint::new(u.location.x(), u.location.y(), 0.),
-            complex: true,
-            planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
-        }
-    }
-    fn heal_target(&mut self, _obj: u64) -> u64 {
-        0
-    }
-    fn is_cast_goal(&mut self, _obj: u64) -> bool {
-        false
+        goal
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
         self.u(obj).goal_location
     }
     fn calamity_target_location(&mut self, _obj: u64) -> Ge3DPoint {
         Ge3DPoint::default()
-    }
-    fn goal_facing(&mut self, _obj: u64, _yaw: &mut f32) -> bool {
-        false
-    }
-    fn gather_resource(&mut self, _obj: u64) -> u64 {
-        0
-    }
-    fn build_target(&mut self, _obj: u64) -> u64 {
-        0
     }
     fn resource_type(&mut self, _unit: u64) -> u32 {
         0
@@ -341,7 +320,7 @@ impl PmHost for World {
     fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
         PushInputs {
             motion: self.collision_motion(obj),
-            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.path_start(obj)),
+            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.u(obj).waypoints[0]),
             friendly: self.u(obj).player == self.u(other).player,
         }
     }
@@ -400,10 +379,6 @@ impl PmHost for World {
             0
         }
     }
-    fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        let (x, y) = key_tile(tile);
-        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
-    }
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -438,9 +413,11 @@ impl PmHost for World {
         0.0
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
-    fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn death_effect(&mut self, _obj: u64) {}
-    fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
+    fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
+        if let SurfaceHit::Stop { .. } = contact.resolve(self.tile_info(contact.tile)) {
+            apply_velocity(&mut self.u(obj).cx, 0.);
+        }
+    }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         let arrived = distance < self.u(obj).arrived_within;
         self.u(obj).cx.mHasArrived = arrived;
@@ -448,20 +425,32 @@ impl PmHost for World {
             self.ripples.push((arrived, at));
         }
     }
-    fn home_base(&mut self, obj: u64) -> HomeBase {
-        let carrier = self.u(obj).home;
-        if carrier == 0 {
-            return HomeBase::default();
+    fn air_route(&mut self, obj: u64) -> AirRoute {
+        let unit = self.u(obj);
+        let mut route = AirRoute {
+            carrier: unit.home,
+            location: unit.location,
+            traffic: unit.air_traffic_type,
+            command: unit.command,
+            clearance: unit.cx.mIsClearanceGranted,
+            waypoints: unit.waypoints.len() as i32,
+            next: unit.waypoints.first().copied().unwrap_or_default(),
+            max_velocity: unit.stats.max_velocity,
+            ..AirRoute::default()
+        };
+        if route.carrier != 0 {
+            let carrier = self.u(route.carrier);
+            route.carrier_pose = carrier.location;
+            route.carrier_speed = carrier.cx.mVelocity;
         }
-        let unit = self.u(carrier);
-        HomeBase { carrier, location: unit.location, velocity: unit.cx.mVelocity }
+        route
     }
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
         let tags = self.u(carrier).tags.as_ref()?;
         Some(CarrierDeck { deck: tags.get(2).copied().unwrap_or_default(), start: tags.first().copied() })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        self.set_orientation(obj, orientation);
+        self.u(obj).orientation = orientation;
         self.routed.push(obj);
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
@@ -601,6 +590,32 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     assert_eq!((aim.max, aim.rate, aim.broadside, aim.facing_offset), (1.5, -0.125, 1, 0.5));
     let forward = turn_input_in(&world, &unit, Some(&class), false);
     assert_eq!((forward.broadside, forward.facing_offset), (0, 0.));
+}
+
+#[test]
+fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
+    use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let mut patient = Box::new(crate::world::Unit::new(true));
+    patient.physical_model.location.m[0][3] = 7.5;
+    patient.physical_model.location.m[1][3] = 4.25;
+    patient.physical_model.location.m[2][3] = 5.;
+    let (patient, target) = world.units_mut().insert(patient, false);
+    let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    world.goals_mut().set_kind_state(id.to_raw(), GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.complex.mGoalState = Some(id);
+    actor.complex.mVelocity = 2.25;
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let query = UnitQueries { unit, class: 0 };
+    let goal = MotionGoal::read(query.resolve(&world));
+    world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
+    let point = goal.heal.unwrap();
+    assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
+    assert_eq!(goal.facing, Some((0., 2.25)));
+    assert_eq!(MotionGoal::read(query.resolve(&world)).heal.unwrap().x, 9.);
 }
 
 #[test]
@@ -905,7 +920,7 @@ fn deck_world() -> (World, u64, u64) {
     ]);
     let p = w.u(plane);
     p.home = carrier;
-    p.class.air_traffic_type = 2;
+    p.air_traffic_type = 2;
     p.command = ACTION_TAXI;
     p.cx.mIsClearanceGranted = true;
     p.waypoints = vec![Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 }];
@@ -915,37 +930,42 @@ fn deck_world() -> (World, u64, u64) {
 #[test]
 fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
     let (mut w, carrier, plane) = deck_world();
-    let u = w.view_of(plane);
-    assert!(crate::units::pm_air::docked(&mut w.ctx(), u));
+    let docked = |w: &mut World| {
+        let route = w.air_route(plane);
+        crate::units::pm_air::docked(&mut w.ctx(), &route).is_some()
+    };
+    assert!(docked(&mut w));
     w.u(plane).waypoints = vec![Ge3DPoint { x: 11.0, y: 11.5, z: 0.4 }];
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
     // no tag list: the deck point is the carrier's position at height 1
     w.u(carrier).tags = None;
     w.u(plane).waypoints = vec![Ge3DPoint { x: 10.0, y: 10.0, z: 1.0 }];
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
     w.u(plane).waypoints.clear();
-    assert!(crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(docked(&mut w));
     for (att, command, clearance) in
         [(1, ACTION_TAXI, true), (2, ACTION_CONTINUE_TO_BRAKE, true), (4, ACTION_BRAKE, false)]
     {
         let p = w.u(plane);
-        p.class.air_traffic_type = att;
+        p.air_traffic_type = att;
         p.command = command;
         p.cx.mIsClearanceGranted = clearance;
-        assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+        assert!(!docked(&mut w));
     }
     let p = w.u(plane);
-    p.class.air_traffic_type = 4;
+    p.air_traffic_type = 4;
     p.cx.mIsClearanceGranted = true;
     p.home = 0;
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
 }
 
 #[test]
 fn follow_carrier_places_the_plane_along_the_deck() {
     let (mut w, carrier, plane) = deck_world();
     let u = w.view_of(plane);
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     // the C++ statements: the walked distance, the deck's length less it, the carrier's axes at tag 0
     let here = Ge3DPoint { x: 10.5, y: 10.5, z: 0.2 };
     let next = Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 };
@@ -963,9 +983,13 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     assert_eq!(w.routed, vec![plane]);
     // an empty or missing list: nothing
     w.u(carrier).tags = Some(Vec::new());
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     w.u(carrier).tags = None;
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     assert_eq!(w.routed.len(), 1);
 }
 
@@ -1105,19 +1129,28 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     carrier.complex.mVelocity = 2.125;
     carrier.physical_model.location.m[0][3] = 5.;
     let (id, handle) = world.units_mut().insert(carrier, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mHomeBase = Some(id);
+    plane.complex.mIsClearanceGranted = true;
+    plane.physical_model.location.m[1][3] = 17.;
     let class = crate::ids::ClassId::new(4);
     plane.unit.mUnitClass = Some(class);
     let receiver = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let (pid, object) = world.units_mut().insert(plane, true);
-    let base = HomeBase::read(&world, object);
-    assert_eq!((base.carrier, base.location.x(), base.velocity), (handle, 5., 2.125));
+    let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world));
+    assert!(base.clearance);
+    assert_eq!(base.location.y(), 17.);
+    assert_eq!((base.carrier, base.carrier_pose.x(), base.carrier_speed), (handle, 5., 2.125));
     world.units_mut().remove(id);
-    assert_eq!(HomeBase::read(&world, object).carrier, 0);
+    assert_eq!(
+        AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world)).carrier,
+        0
+    );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
     assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
@@ -1175,4 +1208,45 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
+}
+
+#[test]
+fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCollisionResolutionCount = 2.25;
+    unit.complex.mAnimationTime = 91;
+    unit.complex.mIsAnimationPaused = true;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    UnitStep::new(&mut world, handle, false).finish_push(false, 0.5);
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
+    UnitStep::new(&mut world, handle, false).finish_push(true, 0.25);
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (false, 0, 3.0));
+}
+
+#[test]
+fn aircraft_checks_the_live_surface_after_a_splash_and_planes_ignore_space() {
+    let mut contact = AircraftContact {
+        at: Ge3DPoint::new(1., 2., -3.),
+        plane: true,
+        splash: true,
+        death: true,
+        decal: true,
+        tile: 7,
+    };
+    let water = EeUnitsPmTile { height: -2., terrain_type: 0 };
+    assert_eq!(contact.resolve(water), SurfaceHit::Splash);
+    contact.splash = false;
+    assert_eq!(contact.resolve(water), SurfaceHit::Stop { death: false, decal: false });
+    assert_eq!(contact.resolve(EeUnitsPmTile::default()), SurfaceHit::Stop { death: true, decal: true });
+    let space = EeUnitsPmTile { height: 0., terrain_type: TERRAIN_SPACE };
+    assert_eq!(contact.resolve(space), SurfaceHit::Clear);
+    contact.plane = false;
+    contact.decal = false;
+    assert_eq!(contact.resolve(space), SurfaceHit::Stop { death: true, decal: false });
+    contact.at.z = 0.;
+    assert_eq!(contact.resolve(space), SurfaceHit::Clear);
 }

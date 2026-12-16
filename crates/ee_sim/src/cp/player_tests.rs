@@ -106,36 +106,36 @@ fn the_setters_write_the_difficulty_s_slot() {
 
 #[test]
 fn the_next_attack_time_draws_once_and_clamps() {
-    let mut draws = Vec::new();
     let mut p = player(EASY);
-    // the first: 15 + 2 * 3 epochs = 21, * 1.5 = 31.5 -> 32, clamped to 30
-    p.set_next_attack_time(1000, 3, false, &mut |lo, hi| {
-        draws.push((lo, hi));
-        15
-    });
-    assert_eq!(draws, vec![(10, 20)]);
+    let stream = ee_base::random::RandomStream::default();
+    let expected = ee_base::random::RandomStream::default();
+    assert_eq!(p.attack_interval(), (10, 20));
+    let minutes = expected.generate_int(10, 20);
+    let mut reference = player(EASY);
+    reference.apply_attack_time(1000, 3, false, minutes);
+    p.set_next_attack_time(1000, 3, false, &stream);
+    assert_eq!(stream.seed(), expected.seed());
+    assert_eq!(p.mNextAttackTime, reference.mNextAttackTime);
+    // 15 + 2 * 3 epochs = 21, * 1.5 = 31.5 -> 32, clamped to 30
+    p.apply_attack_time(1000, 3, false, 15);
     assert_eq!(p.mNextAttackTime, 30 * 60000 + 1000);
     assert!(!p.mAttackStarted);
     // deathmatch, one epoch: 15 + 2 = 17, * 2.0 = 34 -> 30; three epochs on medium: 21 * 1.0
-    p.set_next_attack_time(0, 1, true, &mut |_, _| 15);
+    p.apply_attack_time(0, 1, true, 15);
     assert_eq!(p.mNextAttackTime, 30 * 60000);
     p.mDifficulty = MEDIUM;
-    p.set_next_attack_time(0, 3, false, &mut |_, _| 15);
+    p.apply_attack_time(0, 3, false, 15);
     assert_eq!(p.mNextAttackTime, 21 * 60000);
     // later ones: 5 + lrint(0.5 * 3 = 1.5) = 5 + 2 = 7, * 2.0 = 14 -> 12; started
     p.mDifficulty = EASY;
     p.mIsStarted = true;
-    let mut draws = Vec::new();
-    p.set_next_attack_time(500, 3, false, &mut |lo, hi| {
-        draws.push((lo, hi));
-        5
-    });
-    assert_eq!(draws, vec![(4, 8)]);
+    assert_eq!(p.attack_interval(), (4, 8));
+    p.apply_attack_time(500, 3, false, 5);
     assert_eq!(p.mNextAttackTime, 12 * 60000 + 500);
     assert!(p.mAttackStarted);
     // the floor
     p.mDifficulty = HARD;
-    p.set_next_attack_time(0, 1, false, &mut |_, _| 0);
+    p.apply_attack_time(0, 1, false, 0);
     assert_eq!(p.mNextAttackTime, 3 * 60000);
 }
 

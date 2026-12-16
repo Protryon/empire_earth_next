@@ -204,7 +204,6 @@ pub trait CivHost {
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
     fn change_player(&mut self, player: i32, change: PlayerChange);
     fn population_limit(&mut self, player: i32) -> i32;
-    fn area_effects(&mut self, player: i32);
     fn research(&mut self, player: i32, tech: i64);
     fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32);
     fn load_sound(&mut self, player: i32, id: i64);

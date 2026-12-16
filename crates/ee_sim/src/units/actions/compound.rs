@@ -228,13 +228,13 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            let (cue, sample) = self.host.inspect_target(|t| {
-                (
-                    audio::UnitCue::Death.resolve(t.world, self.host.unit),
-                    crate::units::uck_dispatch::SpatialSound::read(t.world, self.host.unit, Some(self.host.class)),
-                )
+            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
+                let world = step.world;
+                let cue = audio::UnitCue::Death.resolve(world, self.host.unit);
+                let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), cue.handle)
+                    .resolve(world, self.host.unit);
+                cue.queue(world, Playback::Spatial(params));
             });
-            cue.play(self.owner, Playback::Spatial(sample.parameters(self.owner, cue.handle)));
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -289,18 +289,16 @@ impl ActionReads<'_> {
         self.note(ActionNote::GateSound, 0, 0);
         #[cfg(not(test))]
         {
-            let gate = self.host.inspect_link(|world, _| {
+            use crate::units::cu_records::RecordQuery;
+            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
+                let world = step.world;
                 let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
-                (sound != 0).then(|| {
-                    (
-                        audio::Cue::new(world, sound),
-                        crate::units::uck_dispatch::SpatialSound::read(world, self.host.unit, Some(self.host.class)),
-                    )
-                })
+                if sound != 0 {
+                    let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), sound)
+                        .resolve(world, self.host.unit);
+                    audio::Cue::new(world, sound).queue_once(world, params);
+                }
             });
-            if let Some((cue, sample)) = gate {
-                cue.one_shot(self.owner, sample.parameters(self.owner, cue.handle));
-            }
         }
     }
     pub(super) fn gate_parts_action(&mut self, action: u32) {

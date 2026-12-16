@@ -110,7 +110,7 @@ fn release_in(world: &mut crate::World, id: SoundInstanceHandle) -> bool {
 /// Playback transfers the initial voice reference to the unit. A copy
 /// instead retains the source voice after the previous one has been freed.
 pub(super) enum VoiceChange<'a> {
-    Frame { handle: usize, params: [f32; 3] },
+    Frame(u64),
     Animation { catalog: &'a Sounds, handle: usize, params: [f32; 3] },
     Copy(u64),
     Clear,
@@ -136,9 +136,11 @@ impl VoicePhase<'_> {
     /// the source before releasing the destination, even for self copies.
     fn advance(self, step: UnitStep<'_>) -> Option<Self> {
         let (next, retain) = match self {
-            Self::Start(VoiceChange::Frame { handle, params }) => {
+            Self::Start(VoiceChange::Frame(sound)) => {
+                let params = super::uck_dispatch::SpatialSound::read(step.world, step.handle, None)
+                    .parameters(step.world, sound);
                 let catalog = step.world.shared.sounds.clone();
-                if let Some(id) = catalog.start_in(step.world, handle, params) {
+                if let Some(id) = catalog.start_in(step.world, sound as usize, params) {
                     return Some(Self::Played(id));
                 }
                 (None, false)
@@ -313,7 +315,7 @@ impl Cue {
 
     /// Enqueue a resolved cue without re-entering the owner. Delivery
     /// starts only when the enclosing world edit has finished.
-    pub(super) fn queue(&self, world: &mut crate::World, playback: Playback) {
+    pub(crate) fn queue(&self, world: &mut crate::World, playback: Playback) {
         if let Some(request) = self.catalog.playback(self.handle as usize, playback) {
             world.request_audio(request);
         }
@@ -321,6 +323,13 @@ impl Cue {
 
     pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback) {
         self.catalog.play(owner, self.handle as usize, playback);
+    }
+    #[cfg(not(test))]
+    pub(super) fn queue_once(&self, world: &mut crate::World, params: [f32; 3]) {
+        let handle = self.handle as usize;
+        if self.catalog.record(handle).is_some() {
+            world.request_audio(Audio::OneShot { handle, params });
+        }
     }
     pub(crate) fn one_shot(&self, owner: &dyn GameWorld, params: [f32; 3]) {
         self.catalog.one_shot(owner, self.handle as usize, params);
@@ -553,7 +562,9 @@ mod tests {
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
         let params = [0.25, 0., 1.];
-        VoiceChange::Frame { handle: 7, params }.apply(&host, unit);
+        // Without a published viewer the first frame must play silently.
+        let frame_params = [0., 0., 1.];
+        VoiceChange::Frame(7).apply(&host, unit);
         let copy =
             host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         VoiceChange::Copy(unit).apply(&host, copy);
@@ -579,7 +590,7 @@ mod tests {
         assert_eq!(
             *host.seen.lock().unwrap(),
             [
-                (play(old), None),
+                (Audio::Play { handle: 7, params: frame_params, looping: true, voice: Some(old) }, None),
                 (play(new), Some(old)),
                 (Audio::Voice { id: old, action: VoiceAction::Release }, Some(old)),
             ]

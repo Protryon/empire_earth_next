@@ -37,14 +37,6 @@ pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
 pub trait UcgSeaRust {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     fn place(&mut self, unit: u64, at: [f32; 3]);
-
-    fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
-    fn random(&mut self, random: &ee_base::random::RandomStream) -> f32 {
-        random.generate()
-    }
-    fn random_range(&mut self, random: &ee_base::random::RandomStream, low: f32, high: f32) -> f32 {
-        self.random(random) * (high - low) + low
-    }
 }
 
 /// Submerged creation queries the same arena where the unit was installed.
@@ -251,37 +243,37 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u6
 
 /// `SeaAnimalAdjustPath(unit, path)`: each point's depth, last first: a random depth under the surface over the
 /// sea floor, stepped from the last one (a dolphin dives now and then and steps further).
-pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
+pub(super) fn sea_animal_path(world: &crate::World, depth: f32, unit_type: u32, path: &mut [[f32; 3]]) {
+    if path.is_empty() {
+        return;
+    }
+    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    adjust_depth(
+        path,
+        depth,
+        i64::from(unit_type) == UNIT_TYPE_RES_DOLPHIN,
+        |x, y| map.terrain.mesh_z(x, y),
+        |low, high| world.shared.random.generate() * (high - low) + low,
+    );
+}
+
+fn adjust_depth(
     path: &mut [[f32; 3]],
+    mut depth: f32,
+    dolphin: bool,
+    mut mesh_z: impl FnMut(f32, f32) -> f32,
+    mut draw: impl FnMut(f32, f32) -> f32,
 ) {
-    let (mut depth, random) = h.sea_origin(unit);
-    let mut surfaced = true;
     for i in (0..path.len()).rev() {
-        let ground = h.mesh_z(path[i][0], path[i][1]);
-        let mut dive = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        if dive {
-            dive = i != 0;
-            if dive {
-                dive = !surfaced;
-                if dive {
-                    dive = h.random(&random) < 0.35;
-                }
-            }
-        }
+        let ground = mesh_z(path[i][0], path[i][1]);
+        // Only interior dolphin points consume the extra dive draw.
+        let dive = dolphin && i != 0 && i + 1 < path.len() && draw(0., 1.) < 0.35;
         let target = if !dive {
-            win_min(SEA_ANIMAL_MINIMUM_DEPTH, h.random_range(&random, 0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
+            win_min(SEA_ANIMAL_MINIMUM_DEPTH, draw(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
         } else {
-            surfaced = true;
-            h.random_range(&random, 0.45, 0.85) * ground
+            draw(0.45, 0.85) * ground
         };
-        if surfaced {
-            surfaced = false;
-        }
-        let dolphin = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        let step = h.random_range(&random, 0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
+        let step = draw(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
         if depth < target {
             depth += step;
         } else {
@@ -305,7 +297,6 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::uc_body::game::Game;
     impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
         fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
             crate::units::uc_create::base_create_unit_at(self, class, t.m, i64::from(player), foundation, creator)
@@ -320,14 +311,6 @@ pub(crate) mod game {
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
             crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true);
         }
-
-        fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
-            let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-            query.inspect_target_for(self.records.owner, |target| {
-                let depth = target.unit().map_or(0., |u| u.physical_model.location.m[2][3]);
-                (depth, target.world.shared.random.clone())
-            })
-        }
     }
 
     impl SeabedHost for crate::units::uc_body::game::SessionGame<'_> {
@@ -335,20 +318,7 @@ pub(crate) mod game {
             crate::units::uu_ffi::seabed_depth_in(self.records.owner, unit, at)
         }
     }
-
-    /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
-    pub fn sea_animal_path(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-        path: &mut [[f32; 3]],
-    ) {
-        sea_animal_adjust_path(&mut Game::for_owner(owner), class, unit, path);
-    }
 }
-
-#[cfg(not(test))]
-pub use game::sea_animal_path;
 
 #[cfg(test)]
 #[path = "ucg_sea_tests.rs"]

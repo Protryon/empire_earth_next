@@ -38,19 +38,6 @@ impl GoalHost for World {
     fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
         panic!("unexpected goal allocation")
     }
-    fn attack_part(&mut self, _: u64, _: u64) -> u64 {
-        self.actors[3]
-    }
-    fn verify_target(&mut self, _: u64, _: u64) {}
-    fn reference(&mut self, u: u64) {
-        self.session().update(|world| retain(world, u));
-    }
-    fn dereference(&mut self, u: u64) {
-        self.session().update(|world| {
-            let key = world.units().id_of_handle(u).unwrap();
-            assert_ne!(world.units_mut().release_holder(key), Some(0));
-        });
-    }
     fn restore_target(&mut self, id: u32) -> u64 {
         self.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
     }
@@ -118,6 +105,20 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
 }
 
 #[test]
+fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
+    let mut w = world();
+    let [attacker, target, _, _] = w.actors;
+    let (source, destination) = (0x7010, 0x7011);
+    create(&mut w, source, attacker, target, true);
+    crate::combat::goal_objects::GoalPatch::Copy { source, destination, ground: false }.commit_for(w.session());
+    assert_eq!(attack_of_for(&w.session, destination).convert, 1);
+    assert_eq!((w.attackers(), w.holders(target)), (2, 3));
+    destroy(&mut w, destination);
+    assert_eq!((w.attackers(), w.holders(target)), (1, 2));
+    destroy(&mut w, source);
+}
+
+#[test]
 fn multipart_attacks_count_once_and_preserve_the_original_destination() {
     let goal = 0x7002;
     let mut w = world();
@@ -161,14 +162,22 @@ fn set_target_replace_and_gate() {
     assert_eq!(attack_of_for(&w.session, goal).tile, [-10000, -10000]);
     assert_eq!(w.holders(target), 1);
     set_target(&mut w, goal, target);
+    let last = attack_of_for(&w.session, goal).tile;
+    w.session().update(|world| world.units_mut().get_by_handle_mut(complex).unwrap().rts.mTileX = 987);
     replace_unit(&mut w, goal, complex, complex);
+    assert_eq!(attack_of_for(&w.session, goal).tile, last);
     assert_eq!(attack_of_for(&w.session, goal).target, complex);
     assert_eq!((w.holders(target), w.holders(complex)), (1, 2));
     replace_unit(&mut w, goal, attacker, part);
     assert_eq!(attack_of_for(&w.session, goal).attacker, part);
-    w.session().update(|world| world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = CATEGORY_GATE);
+    w.session().update(|world| {
+        world.class_mut(ClassId::new(33)).unwrap().fields.mCategory = CATEGORY_GATE;
+        let next = world.units().id_of_handle(part);
+        rec::unit_mut_in(world, complex).unwrap().complex.mNextPart = next;
+    });
     retarget_gate_part(&mut w, goal);
     assert_eq!(attack_of_for(&w.session, goal).target, part);
+    assert_eq!((w.holders(complex), w.holders(part)), (1, 2));
     goal_drop(&w.session, goal);
 }
 
@@ -179,7 +188,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     let [attacker, target, complex, _] = w.actors;
     create(&mut w, goal, attacker, target, false);
     let incoming = [2.0f32.to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits()];
-    let out = destination(&mut w, goal, attacker, incoming);
+    let (out, _) = destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming);
     assert_eq!(out, [2.0f32.to_bits(), 3.0f32.to_bits(), 7.0f32.to_bits()]);
     assert_eq!(attack_of_for(&w.session, goal).location, out);
     w.session().update(|world| {
@@ -188,7 +197,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
         u.rts.mTileX = 8;
         u.rts.mTileY = 9;
     });
-    let out = destination(&mut w, goal, attacker, incoming);
+    let (out, _) = destination(&mut w, (goal, crate::combat::goal_dispatch::GOAL_ATTACK_UNIT), attacker, incoming);
     assert_eq!(out, [1.0f32.to_bits(); 3]);
     assert_eq!(attack_of_for(&w.session, goal).tile, [8, 9]);
     assert_eq!(w.told, Some((attacker, out)));

@@ -320,25 +320,6 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn capture_x_action_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        (func, before): (u32, u32),
-        target: impl FnOnce(&crate::World) -> u64,
-    ) {
-        let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
-        let sample = query.inspect_target_for(owner, |source| {
-            let w = source.world;
-            if !w.shared.recording.active() {
-                return None;
-            }
-            Some(ActionSample::from_source(w, source.view()?, target(w)))
-        });
-        if let Some(sample) = sample {
-            sample.commit(func, before);
-        }
-    }
-
     #[derive(Clone, Copy)]
     pub(crate) struct ReadCapture {
         pub which: u32,
@@ -389,7 +370,7 @@ pub(crate) mod game {
             self.commit();
         }
 
-        fn commit(self) {
+        pub(crate) fn commit(self) {
             let Self { recording, cap, ids: [unit, target] } = self;
             let [a, b, c] = cap.extra;
             let words = [cap.func, unit, target, cap.result as u32, a, b, c];

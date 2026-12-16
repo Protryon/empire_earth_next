@@ -187,6 +187,24 @@ fn of(w: &World, op: Trace) -> Vec<String> {
 }
 
 #[test]
+fn flare_follows_the_first_present_units_container_and_stops_at_a_missing_tile() {
+    let mut w = World::new(2)
+        .object(0, &[9, 1, 2])
+        .unit(1, Unit { container: 3, ..living(1, 1, 1) })
+        .unit(2, living(1, 2, 2))
+        .unit(3, living(1, 5, 6));
+    let mut e = effect(2);
+    e.mPlayerAction = 11;
+    e.mUsesLocationArea = false;
+    execute(&mut w, &e, false);
+    assert_eq!(of(&w, Trace::Flare), [format!("{} 1 5 6", Trace::Flare)]);
+    w.log.clear();
+    w.units.get_mut(&3).unwrap().x = -10000;
+    execute(&mut w, &e, false);
+    assert!(of(&w, Trace::Flare).is_empty());
+}
+
+#[test]
 fn victory_ends_the_chosen_players_game_and_stops_their_ai() {
     let mut w = World::new(4);
     w.answers.insert(Trace::PlayerObserver, 0);
@@ -515,6 +533,23 @@ fn script_camera_moves_between_units_without_camera_objects() {
     execute(&mut w, &e, false);
     let level = (-1.1f32).to_bits();
     assert_eq!(of(&w, Trace::CameraMove), vec![format!("93 2 1 0 100 {level}")]);
+}
+
+#[test]
+fn ai_toggle_visits_computers_in_choice_order_and_excludes_humans() {
+    let mut w = World::new(4);
+    let mut e = effect(6);
+    e.mAIAction = 4;
+    e.mPlayer = 4;
+    e.mAIToggle = 2;
+    e.mIsOn = true;
+    execute(&mut w, &e, false);
+    let tag = Trace::AiToggle;
+    assert_eq!(of(&w, tag), [format!("{tag} 2 2 1"), format!("{tag} 3 2 1")]);
+    w.log.clear();
+    w.answers.insert(Trace::PlayerIsHuman, 1);
+    execute(&mut w, &e, false);
+    assert!(of(&w, tag).is_empty());
 }
 
 #[test]

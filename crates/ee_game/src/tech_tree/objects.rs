@@ -135,27 +135,34 @@ pub fn ee_gamecpp_tech_obj_media(
     player: *mut c_void,
     load: bool,
 ) {
+    #[cfg(test)]
     if !load {
-        #[cfg(not(test))]
-        to::unload_media_in(owner, node, player as P);
         return;
     }
-    enum Load {
+    enum MediaPlan {
+        #[cfg(not(test))]
+        Unload(to::MediaUnload),
         Epoch(Vec<TechNodeId>),
         Node(ee_sim::tech::node_media::NodeMedia),
     }
     let plan = owner.inspect(|world| {
         let store = world.tech();
+        #[cfg(not(test))]
+        if !load {
+            return to::MediaUnload::read(store, node).map(MediaPlan::Unload);
+        }
         if store.lists(node).is_some() {
-            Some(Load::Epoch(store.epoch_nodes(node)))
+            Some(MediaPlan::Epoch(store.epoch_nodes(node)))
         } else {
             store.fields(node).mTree?;
-            Some(Load::Node(ee_sim::tech::node_media::NodeMedia::read(store, node)))
+            Some(MediaPlan::Node(ee_sim::tech::node_media::NodeMedia::read(store, node)))
         }
     });
     match plan {
-        Some(Load::Epoch(nodes)) => super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player as P, nodes),
-        Some(Load::Node(media)) => media.apply(owner, player as P, true),
+        #[cfg(not(test))]
+        Some(MediaPlan::Unload(media)) => media.apply(owner, player as P),
+        Some(MediaPlan::Epoch(nodes)) => super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player as P, nodes),
+        Some(MediaPlan::Node(media)) => media.apply(owner, player as P, true),
         None => (),
     }
 }

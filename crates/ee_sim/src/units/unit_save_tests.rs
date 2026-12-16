@@ -42,7 +42,11 @@ impl Writer for Mock {
     fn save_turret_angles(&mut self) -> i32 {
         self.tape.write(Part("turret_angles"))
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn queue_count(&self) -> usize {
+        3
+    }
+    fn save_goal_queues(&mut self, count: usize) -> i32 {
+        assert_eq!(count, 3);
         self.tape.write(Part("goal_queues"))
     }
     fn save_held_units(&mut self) -> i32 {
@@ -264,4 +268,27 @@ fn snapshot_uses_the_original_unit_kind_and_records() {
         assert_eq!(snapshot.write(&mut file, &NOW), 0);
         assert_eq!(file.tape.log, expected.tape.log);
     }
+}
+
+#[test]
+fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_errors() {
+    let (mut rts, unit, complex) = records();
+    rts.mObjectKind.mValue = 2;
+    let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
+    let mut first = Mock::default();
+    let cx = snapshot.complex.as_ref().unwrap();
+    let SaveAction::Goals(3) = SavePhase::Begin(&snapshot).advance(&mut first, &NOW) else {
+        panic!("expected goal queues")
+    };
+    assert!(!first.ids.contains(&SavedId::Herd));
+    let mut after_goals = Mock::default();
+    let SaveAction::Path = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, &NOW) else {
+        panic!("expected path")
+    };
+    assert_eq!(after_goals.ids, [SavedId::Herd, SavedId::Holder]);
+    assert_eq!(after_goals.tape.log.last(), Some(&Part("fire_effect")));
+    let mut after_path = Mock::default();
+    assert!(matches!(SavePhase::AfterPath(cx, 7).advance(&mut after_path, &NOW), SaveAction::Done(0)));
+    assert_eq!(after_path.tape.log.first(), Some(&Part("unit_variables")));
+    assert!(!after_path.ids.contains(&SavedId::Behavior));
 }
