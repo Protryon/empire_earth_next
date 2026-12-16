@@ -315,6 +315,10 @@ pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.sight_on_here(unit);
+    show_finished_part(h, unit);
+}
+
+pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.not_current_player(unit) {
         h.show_on_minimap(unit);
     }

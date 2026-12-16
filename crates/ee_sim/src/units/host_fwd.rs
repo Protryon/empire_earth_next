@@ -322,28 +322,6 @@ pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::Uni
     }
 }
 
-/// Only queue media after releasing the owner and class records.
-pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, load: bool, background: bool) {
-    if background {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, key| {
-                let class =
-                    world.units().get_by_handle(key).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
-                super::tech_cases::UnitPreload::read(
-                    world,
-                    key,
-                    crate::world::preload::MediaPost::class(load),
-                    class.map_or(0, |c| c.fields.mUnitType as i32),
-                )
-            })
-            .expect("unit media requires an installed simulation")
-            .post();
-    } else {
-        use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
-        unit_class_media(owner, unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
-    }
-}
-
 /// Placement reads the player's upgrade for the class's actual unit type.
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {

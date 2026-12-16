@@ -23,8 +23,7 @@ pub(super) trait Lifecycle: UnitRecords {
     fn reset_complex(&mut self, unit: u64);
     fn free_node(&mut self, unit: u64);
     fn retire(&mut self, id: crate::ids::UnitId);
-    fn removal_media(&mut self, unit: u64, complex: bool) -> bool;
-    fn media(&mut self, unit: u64, load: bool, background: bool);
+    fn removal_media(&mut self, unit: u64, complex: bool);
     fn invalidate(&mut self, unit: u64);
 }
 
@@ -235,8 +234,7 @@ fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -
 }
 
 pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool) {
-    let deferred = h.removal_media(unit, complex);
-    h.media(unit, false, deferred);
+    h.removal_media(unit, complex);
     h.records(|w| {
         UnitEdit::HitPoints(0).apply_in(w, unit);
         if let Some(complex) = rec::unit_in(w, unit).and_then(|u| u.unit.mComplexUnit) {
@@ -301,10 +299,6 @@ pub(super) fn create_simple(world: &mut crate::World, class: u64, [x, y]: [i32; 
     super::eu_body::begin_move(world, unit, (i64::from(x), i64::from(y)), false);
     unit
 }
-pub(super) fn load_media(h: &mut impl Lifecycle, unit: u64, foundation: bool) {
-    h.media(unit, true, foundation)
-}
-
 #[cfg(not(test))]
 pub(super) fn regrow_forest(h: &mut OwnedGame<'_>, unit: u64, by: u64) {
     use crate::astar::cm_world::Regrowth;
@@ -402,7 +396,6 @@ impl UnitRecords for Game {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::host_fwd;
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
@@ -415,14 +408,21 @@ pub mod game {
         fn retire(&mut self, id: crate::ids::UnitId) {
             self.retire_unit(id)
         }
-        fn removal_media(&mut self, unit: u64, complex: bool) -> bool {
-            self.records(|world| {
+        fn removal_media(&mut self, unit: u64, complex: bool) {
+            let deferred = self.records(|world| {
                 let now = world.shared.clock.presentation_ms() as i32;
                 removal_media(world, unit, complex, now)
-            })
-        }
-        fn media(&mut self, unit: u64, load: bool, background: bool) {
-            host_fwd::unit_media(self.owner, unit, load, background)
+                    .then(|| crate::units::tech_cases::UnitPreload::class(world, unit, false))
+            });
+            if let Some(post) = deferred {
+                post.post();
+            } else {
+                crate::units::upgrade_media::game::unit_class_media(
+                    self.owner,
+                    unit,
+                    crate::units::upgrade_media::Request::Unload,
+                );
+            }
         }
         fn invalidate(&mut self, unit: u64) {
             crate::units::player_roster::invalidate(self.owner, unit);

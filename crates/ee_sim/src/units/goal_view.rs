@@ -98,7 +98,7 @@ pub(super) fn cancel_foundation(owner: &dyn GameWorld, (outer, worker): (u64, u6
     }
 }
 
-fn load_media(owner: &dyn GameWorld, unit: u64, target: u64) {
+fn load_media(owner: &dyn GameWorld, unit: u64, target: u64, child: bool) {
     UnitStep::for_owner(owner, unit, |step| {
         let world = step.world;
         let kind = rec::unit_and_class_in(world, target).and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType as i32);
@@ -106,7 +106,17 @@ fn load_media(owner: &dyn GameWorld, unit: u64, target: u64) {
         super::player_rest::media_check(world, player, kind, false);
     });
     super::unit_calls::game::load_media(owner, unit, false);
-    super::host_fwd::unit_media(owner, unit, false, true);
+    // Model callbacks may have replaced the class. The preload only posts
+    // a message, so a child can prepare its sight from this same record.
+    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let (unload, sight) = source.inspect_target_for(owner, |t| {
+        let sight = if child { super::sight_host::PreparedSight::complex(t.world, unit, None) } else { None };
+        (super::tech_cases::UnitPreload::class(t.world, unit, false), sight)
+    });
+    unload.post();
+    if let Some((prepared, point)) = sight {
+        prepared.run(owner, point, true);
+    }
 }
 
 pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
@@ -132,7 +142,7 @@ pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u
             Cue::new(world, clock).queue_once(world, [1., 0., 1.]);
         }
     });
-    load_media(owner, outer, target);
+    load_media(owner, outer, target, false);
     let mut part = outer;
     let mut game = super::cu_body::game::Game::for_owner(owner);
     while let Some(next) =
@@ -140,8 +150,8 @@ pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u
             .filter(|&h| h != 0)
     {
         super::eu_body::game::set_hit_points_in(owner, next, 2);
-        load_media(owner, next, next);
-        super::cu_small::part_finished(&mut game, next);
+        load_media(owner, next, next, true);
+        super::cu_small::show_finished_part(&mut game, next);
         part = next;
     }
     super::cu_small::part_finished(&mut game, outer);

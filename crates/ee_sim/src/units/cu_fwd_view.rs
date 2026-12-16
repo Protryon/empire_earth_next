@@ -249,9 +249,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn unit_remove(&mut self, unit: u64) {
         eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, true);
     }
-    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        eu_more::load_media(&mut Simple::for_owner(self.world_owner()), unit, foundation);
-    }
     fn remove_cloak_effect(&mut self, unit: u64) {
         crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Cloak(self.world_owner()), unit);
     }

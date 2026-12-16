@@ -322,13 +322,18 @@ use crate::world::preload::MediaPost;
 
 /// Player and message are fixed before leaving a unit edit. Delivery
 /// can then wake the preloader without holding the simulation borrow.
-pub(super) struct UnitPreload {
+pub struct UnitPreload {
     assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     kind: MediaPost,
     player: i32,
     value: i32,
 }
 impl UnitPreload {
+    pub fn class(world: &crate::World, unit: u64, load: bool) -> Self {
+        let class = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+        Self::read(world, unit, MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
+    }
+
     pub(super) fn read(world: &crate::World, unit: u64, kind: MediaPost, value: i32) -> Self {
         let player = world
             .units()
@@ -338,7 +343,7 @@ impl UnitPreload {
             .map_or(0, |p| p.player().raw_id() as i32);
         Self { assets: world.shared.clone(), kind, player, value }
     }
-    pub(super) fn post(self) {
+    pub fn post(self) {
         self.assets.preload.post_media(self.kind, self.player, self.value);
     }
 }

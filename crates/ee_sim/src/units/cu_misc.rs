@@ -186,10 +186,8 @@ pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i
     }
 }
 
-/// `LoadMedia(foundation)`: the unit's media, its class's buttons (not a land building's), the foundation's model
-/// or the animation's with fresh turret angles, orbitals and wheels copied from the model.
-pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
-    h.unit_load_media(unit, foundation);
+/// After loading unit media, populate buttons, the model and its moving parts.
+pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     if !h.is_land_building(unit) {
         h.load_buttons(unit);
     }
