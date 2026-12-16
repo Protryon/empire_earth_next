@@ -35,44 +35,57 @@ pub(super) enum Section {
     Events,
 }
 
-pub(super) enum External {
-    Rts,
-    Active,
-    Group(u32),
-}
-
-/// Unit and group transfers may re-enter the simulation.
-pub(super) fn transfer_external(
+/// The original ignores the base record status, including short reads.
+pub(super) fn transfer_rts(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
+    player: u64,
     file: SaveFile,
-    section: External,
     save: bool,
 ) -> i32 {
-    let f = ee_base::fs::FileHandle::from_raw(file.file);
-    if p == 0 || f.is_null() {
-        return 0;
+    if player != 0 && !ee_base::fs::FileHandle::from_raw(file.file).is_null() {
+        if save {
+            ee_units_rts_player_save(owner, player, file);
+        } else {
+            ee_units_rts_player_load(owner, player, file);
+        }
     }
-    match section {
-        External::Rts => {
-            if save {
-                ee_units_rts_player_save(owner, p, file);
-            } else {
-                ee_units_rts_player_load(owner, p, file);
-            }
-            0
+    0
+}
+
+pub(super) enum SavedGroup {
+    Active,
+    Hotkey(u32),
+}
+
+impl super::player::PlayerQuery for SavedGroup {
+    type Output = *mut super::group_obj::EeUnitsGroup;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let objects = &world.player_by_handle(player).expect("group owner").objects;
+        match self {
+            Self::Active => objects.mActiveGroup.cast(),
+            Self::Hotkey(index) => objects.mGroups[index as usize].cast(),
         }
-        External::Active | External::Group(_) => {
-            let g = owner.inspect(|w| {
-                let pl = w.player_by_handle(p).expect("group owner");
-                if let External::Group(i) = section {
-                    pl.objects.mGroups[i as usize].cast()
-                } else {
-                    pl.objects.mActiveGroup.cast()
-                }
-            });
-            crate::units::group_host::ee_units_group_file(owner, g, save, f)
+    }
+}
+
+impl SavedGroup {
+    /// A group transfer can reenter and replace the next hotkey group.
+    pub(super) fn transfer(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        file: SaveFile,
+        save: bool,
+    ) -> i32 {
+        let f = ee_base::fs::FileHandle::from_raw(file.file);
+        if f.is_null() {
+            return 0;
         }
+        let Some(source) = super::player::refs_of(owner, player) else {
+            return 0;
+        };
+        let group = source.read(self);
+        super::group_host::ee_units_group_file(owner, group, save, f)
     }
 }
 

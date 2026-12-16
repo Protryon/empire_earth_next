@@ -227,9 +227,6 @@ pub(super) trait Loader: Restore {
     fn fire_effect(&mut self) -> i32;
     fn path(&mut self) -> i32;
     fn last_map_position(&mut self) -> i32;
-    fn contact_x(&mut self) -> i32;
-    fn contact_y(&mut self) -> i32;
-    fn contact_z(&mut self) -> i32;
 }
 /// `kUnsetHeading` (0x446db0): `mInitialContactHeading` before its read.
 pub const EE_UNITS_UNSET_HEADING: f32 = -10000.0;
@@ -310,10 +307,10 @@ macro_rules! rd_ushort {
     };
 }
 macro_rules! rd_float {
-    ($r:expr, $p:expr, $f:ident) => {{
-        let old = $p.get_with(|rec| rec.$f);
+    ($r:expr, $p:expr, $($f:ident).+) => {{
+        let old = $p.get_with(|rec| rec.$($f).+);
         let (res, v) = $r.read_f(old);
-        $p.set_with(|rec| rec.$f = v);
+        $p.set_with(|rec| rec.$($f).+ = v);
         res
     }};
 }
@@ -739,9 +736,9 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R
     r = chain!(
         rd_long!(rd, cx, mPowerRegenTimer),
         rd_bool!(rd, cx, mIsCloakable),
-        rd.host.contact_x(),
-        rd.host.contact_y(),
-        rd.host.contact_z(),
+        rd_float!(rd, cx, mInitialContactLocation.x),
+        rd_float!(rd, cx, mInitialContactLocation.y),
+        rd_float!(rd, cx, mInitialContactLocation.z),
         rd_float!(rd, cx, mInitialContactHeading),
     );
     if r != 0 {

@@ -74,22 +74,22 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         })
     }
     fn load_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, false)
+        members::transfer_rts(self.owner, self.player, self.file, false)
     }
     fn save_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, true)
+        members::transfer_rts(self.owner, self.player, self.file, true)
     }
     fn load_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, false)
+        members::SavedGroup::Active.transfer(self.owner, self.player, self.file, false)
     }
     fn save_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, true)
+        members::SavedGroup::Active.transfer(self.owner, self.player, self.file, true)
     }
     fn load_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), false)
+        members::SavedGroup::Hotkey(index).transfer(self.owner, self.player, self.file, false)
     }
     fn save_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), true)
+        members::SavedGroup::Hotkey(index).transfer(self.owner, self.player, self.file, true)
     }
     type HerdSnapshot = crate::astar::objects::HerdSnapshot;
     fn new_herd(&mut self) -> u64 {
