@@ -83,9 +83,7 @@ pub trait StorageRecords: CitizenRecords {
 
 pub trait CzHost {
     type Records<'w>: CitizenRecords;
-    type Storage<'w>: StorageRecords;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R;
     #[cfg(test)]
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
     #[cfg(test)]
@@ -98,7 +96,6 @@ pub trait CzHost {
     #[cfg(test)]
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
     fn can_reach(&mut self, u: u64, target: CzTile) -> bool;
-    fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64>;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
@@ -214,15 +211,17 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
                     if !h.can_reach(u, [o.tile_x, o.tile_y]) {
                         continue;
                     }
-                    let distance = if land {
-                        let location =
-                            find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
-                        if ee_base::math::um::floor(location[0]) == o.tile_x
-                            && ee_base::math::um::floor(location[1]) == o.tile_y
-                        {
-                            continue;
-                        }
-                        h.read(|h| {
+                    // Reachability can reenter. Once it returns, resolve the gather
+                    // point and rank this candidate from a single map generation.
+                    let distance = h.read(|h| {
+                        if land {
+                            let location =
+                                find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
+                            if ee_base::math::um::floor(location[0]) == o.tile_x
+                                && ee_base::math::um::floor(location[1]) == o.tile_y
+                            {
+                                return None;
+                            }
                             let mut d = if o.on_map != 0 {
                                 ee_base::math::um::floor(h.distance_2d(other, center_x, center_y))
                             } else {
@@ -240,20 +239,18 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
                             if o.family == FAMILY_ANIMAL && o.hit_points == 0 {
                                 d = 0;
                             }
-                            d
-                        })
-                    } else {
-                        if !has_gather_point(h, u, other) {
-                            continue;
-                        }
-                        h.read(|h| {
-                            if o.on_map == 0 {
+                            Some(d)
+                        } else if has_gather_point(h, u, other) {
+                            Some(if o.on_map == 0 {
                                 ee_base::math::um::floor(h.tile_distance(other, center))
                             } else {
                                 ee_base::math::um::floor(h.distance_2d(other, center_x, center_y))
-                            }
-                        })
-                    };
+                            })
+                        } else {
+                            None
+                        }
+                    });
+                    let Some(distance) = distance else { continue };
                     if distance < best {
                         result = other;
                         best = distance;
@@ -271,36 +268,46 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
 
 /// `FindStorage`: where the citizen drops its load: its goal's storage, else a farm's nearest drop site within
 /// 20, else the owner's nearest built drop site that takes the load (docks and navy yards for a boat).
-pub fn find_storage<H: CzHost + ?Sized>(h: &mut H, u: u64, any_storage: bool) -> u64 {
-    let farm = h.read(|r| {
-        let s = r.unit(u);
-        let mut search =
-            StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: 0, best: 0 };
-        if s.goal_state != 0 && s.goal_kind == GOAL_GATHER {
-            let (resource, storage) = r.gather_units(s.goal_state);
-            if !any_storage && storage != 0 {
-                search.own = storage;
-                let own = r.unit(storage);
-                if own.hit_points > 0 && own.disabled == 0 {
-                    search.best = storage;
-                }
-            }
-            if resource != 0 {
-                let source = r.unit(resource);
-                if source.unit_type == UNIT_TYPE_FARM {
-                    return StoragePhase::Farm(search, resource, source.complex);
-                }
+pub(super) fn storage_search(r: &mut impl CitizenRecords, u: u64, any_storage: bool) -> StoragePhase {
+    let s = r.unit(u);
+    let mut search =
+        StorageSearch { worker: u, player: s.player, land: s.category == CATEGORY_LAND_CITIZEN, own: 0, best: 0 };
+    if s.goal_state != 0 && s.goal_kind == GOAL_GATHER {
+        let (resource, storage) = r.gather_units(s.goal_state);
+        if !any_storage && storage != 0 {
+            search.own = storage;
+            let own = r.unit(storage);
+            if own.hit_points > 0 && own.disabled == 0 {
+                search.best = storage;
             }
         }
-        StoragePhase::Found(search.nearest(r))
-    });
-    let (mut search, resource, farm) = match farm {
-        StoragePhase::Farm(search, resource, farm) => (search, resource, farm),
-        StoragePhase::Found(result) => return result,
-    };
-    // The utility issues a UUTL record. Its callbacks run outside both borrows.
-    let sites = h.farm_drop_sites(farm);
-    h.store(|r| {
+        if resource != 0 {
+            let source = r.unit(resource);
+            if source.unit_type == UNIT_TYPE_FARM {
+                return StoragePhase::Farm(FarmSearch { search, resource, farm: source.complex });
+            }
+        }
+    }
+    StoragePhase::Found(search.nearest(r))
+}
+
+pub(super) enum StoragePhase {
+    Found(u64),
+    Farm(FarmSearch),
+}
+
+/// The farm utility publishes its note before the worker can unload.
+/// Only the search state survives that boundary, never borrowed units.
+pub(super) struct FarmSearch {
+    search: StorageSearch,
+    resource: u64,
+    pub(super) farm: u64,
+}
+
+impl FarmSearch {
+    pub(super) fn finish(self, r: &mut impl StorageRecords, sites: Vec<u64>) -> u64 {
+        let Self { mut search, resource, .. } = self;
+        let u = search.worker;
         let mut found = false;
         for site in sites {
             let st = r.unit(site);
@@ -326,12 +333,7 @@ pub fn find_storage<H: CzHost + ?Sized>(h: &mut H, u: u64, any_storage: bool) ->
         } else {
             search.nearest(r)
         }
-    })
-}
-
-enum StoragePhase {
-    Found(u64),
-    Farm(StorageSearch, u64, u64),
+    }
 }
 
 struct StorageSearch {
@@ -402,36 +404,34 @@ fn is_water(terrain: i32) -> bool {
 /// `FindGatherPoint`: where the citizen gathers or builds at a footprint: the free tile nearest it (a farm's own
 /// tiles when farming, the corners when needed, not on a wall piece of the type being built), else the footprint's
 /// corner; z from the map.
-pub fn find_gather_point<H: CzHost + ?Sized>(h: &mut H, u: u64, x: u32, y: u32, size_x: i32, size_y: i32) -> [f32; 3] {
-    h.read(|r| {
-        let s = r.unit(u);
-        let farm = if s.goal_kind == GOAL_GATHER && s.goal_state != 0 { r.active_resource(s.goal_state) } else { 0 };
-        let f = (farm != 0).then(|| r.unit(farm));
-        let mut tiles: Vec<CzTile> = Vec::new();
-        match f {
-            Some(f) if f.unit_type == UNIT_TYPE_FARM => {
-                let mut fx = f.tile_x;
-                while fx < f.tile_size.wrapping_add(f.tile_x) {
-                    let mut fy = f.tile_y;
-                    while fy < f.tile_size.wrapping_add(f.tile_y) {
-                        tiles.push([fx, fy]);
-                        fy += 1;
-                    }
-                    fx += 1;
+pub fn find_gather_point(r: &mut impl CitizenRecords, u: u64, x: u32, y: u32, size_x: i32, size_y: i32) -> [f32; 3] {
+    let s = r.unit(u);
+    let farm = if s.goal_kind == GOAL_GATHER && s.goal_state != 0 { r.active_resource(s.goal_state) } else { 0 };
+    let f = (farm != 0).then(|| r.unit(farm));
+    let mut tiles: Vec<CzTile> = Vec::new();
+    match f {
+        Some(f) if f.unit_type == UNIT_TYPE_FARM => {
+            let mut fx = f.tile_x;
+            while fx < f.tile_size.wrapping_add(f.tile_x) {
+                let mut fy = f.tile_y;
+                while fy < f.tile_size.wrapping_add(f.tile_y) {
+                    tiles.push([fx, fy]);
+                    fy += 1;
                 }
+                fx += 1;
             }
-            _ => r.square_ring(x as i32, y as i32, size_x, size_y, &mut tiles),
         }
-        let origin = [x as i32, y as i32];
-        filter_tiles(r, &mut tiles, false);
-        let center = r.tile(origin[0], origin[1]);
-        let water = center != 0 && is_water(r.tile_terrain(center));
-        if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && (water || tiles.is_empty()) {
-            r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
-            filter_tiles(r, &mut tiles, water);
-        }
-        nearest_point(r, &s, origin, &mut tiles)
-    })
+        _ => r.square_ring(x as i32, y as i32, size_x, size_y, &mut tiles),
+    }
+    let origin = [x as i32, y as i32];
+    filter_tiles(r, &mut tiles, false);
+    let center = r.tile(origin[0], origin[1]);
+    let water = center != 0 && is_water(r.tile_terrain(center));
+    if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && (water || tiles.is_empty()) {
+        r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
+        filter_tiles(r, &mut tiles, water);
+    }
+    nearest_point(r, &s, origin, &mut tiles)
 }
 
 fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_water: bool) {
@@ -469,8 +469,8 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
 }
 
 /// `HasGatherPoint`: a gather point beside the resource (not just its own corner tile).
-pub fn has_gather_point<H: CzHost + ?Sized>(h: &mut H, u: u64, resource: u64) -> bool {
-    let r = h.read(|r| r.unit(resource));
+pub fn has_gather_point(h: &mut impl CitizenRecords, u: u64, resource: u64) -> bool {
+    let r = h.unit(resource);
     let location = find_gather_point(h, u, r.tile_x as u32, r.tile_y as u32, r.tile_size, r.tile_size);
     !(ee_base::math::um::floor(location[0]) == r.tile_x && ee_base::math::um::floor(location[1]) == r.tile_y)
 }
