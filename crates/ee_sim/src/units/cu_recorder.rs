@@ -101,15 +101,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_start_action(&mut self, other: u64, action: i64) {
         self.record(Trace::UnitStartAction, 0, other, action, 0, &mut [0.0; 4]);
     }
-    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
-        let (unit, part) = parts;
-        use crate::units::cu_records::{ClassField, Query};
-        let traffic = self.read_peer(unit, part, Query::Class(ClassField::AirTrafficType));
-        if traffic == 0 {
-            return;
-        }
-        self.record(Trace::PartAtcAddAirport, 0, part, player as i64, traffic, &mut [0.0; 4]);
-    }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
         self.record(Trace::CargoAdded, unit, cargo, i64::from(flag), 0, &mut [0.0; 4]);
     }
@@ -347,9 +338,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4]);
     }
-    fn part_unit_completed(&mut self, part: u64, player: u64) {
-        self.record(Trace::PartUnitCompleted, 0, part, player as i64, 0, &mut [0.0; 4]);
-    }
     fn player_update_selection(&mut self, part: u64, player: i64) {
         self.record(Trace::PlayerUpdateSelection, 0, part, player, 0, &mut [0.0; 4]);
     }
@@ -484,9 +472,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn hero_count(&mut self, unit: u64) -> i32 {
         self.record(Trace::HeroCount, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
-    fn part_owner(&mut self, unit: u64, part: u64) -> u64 {
-        self.record(Trace::PartOwner, unit, part, 0, 0, &mut [0.0; 4]) as u64
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         self.record(Trace::Deselect, unit, part, 0, 0, &mut [0.0; 4]);
     }
@@ -515,12 +500,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn sight_on_here(&mut self, unit: u64) {
         self.record(Trace::SightOnHere, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn part_sight_off(&mut self, unit: u64, part: u64) {
-        self.record(Trace::PartSightOff, unit, part, 0, 0, &mut [0.0; 4]);
-    }
-    fn part_sight_on(&mut self, unit: u64, part: u64) {
-        self.record(Trace::PartSightOn, unit, part, 0, 0, &mut [0.0; 4]);
     }
     fn record_death(&mut self, unit: u64, count: super::DeathCount) {
         use super::DeathCount;
@@ -671,9 +650,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn load_buttons(&mut self, unit: u64) {
         self.record(Trace::LoadButtons, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn part_load_buttons(&mut self, part: u64) {
-        self.record(Trace::PartLoadButtons, 0, part, 0, 0, &mut [0.0; 4]);
     }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4]);
