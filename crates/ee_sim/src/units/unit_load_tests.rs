@@ -153,7 +153,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn save_goal_queues(&mut self, _count: usize) -> i32 {
         0
     }
     fn save_held_units(&mut self) -> i32 {
@@ -464,17 +464,34 @@ fn path_marker_partial_reads_and_early_failure() {
 fn queue_load_stops_before_overflow_after_failure() {
     let mut f = File::default();
     f.data.push_back((3, 0, 0));
-    let mut ids = Vec::new();
-    let status = load_queues(&mut f, |_, index| {
-        ids.push(index);
-        if index == 1 {
-            5
-        } else {
-            0
-        }
-    });
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    for id in [0, 1] {
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![id], ..Default::default() }));
+    }
+    let mut steps = Vec::new();
+    let status = load_queues(
+        &mut f,
+        |_, step| {
+            steps.push(step.next);
+            step.apply(&mut world, unit)
+        },
+        |_, queue| {
+            let q = queue.expect("no overflow reads after failure");
+            q.goals.push(9);
+            if q.goals[0] == 1 {
+                5
+            } else {
+                0
+            }
+        },
+    );
     assert_eq!(status, 5);
-    assert_eq!(ids, [0, 1]);
+    assert_eq!(steps, [Some(0), Some(1), None]);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!(u.owned_goal_queue(0).unwrap().goals, [0, 9]);
+    assert_eq!(u.owned_goal_queue(1).unwrap().goals, [1, 9]);
 }
 #[test]
 fn scenario_scale_and_action_resolution() {
@@ -504,7 +521,6 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
 
 #[test]
 fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
-    use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();

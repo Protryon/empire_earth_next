@@ -158,14 +158,6 @@ pub trait GoalHost {
     fn path_attempts(&mut self, goal: u64) -> i32 {
         read_goal(self.session(), goal, |record| record.attempts)
     }
-    fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_direct::attack_part(self.session(), unit, target)
-        }
-        #[cfg(test)]
-        panic!("unexpected attack part {unit} {target}")
-    }
     fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
         #[cfg(not(test))]
         crate::combat::cg_query::attack_position_for(self.session(), firing, (attacker, target), point);
@@ -484,7 +476,7 @@ impl GoalMutation for GoalBody {
 /// Refresh the source after any reference or allocation callbacks and
 /// publish the resulting body before releasing the same world borrow.
 pub(super) enum GoalPatch {
-    CopyGround { source: u64, destination: u64 },
+    Copy { source: u64, destination: u64, ground: bool },
     Attacker { goal: u64, attacker: u64 },
     Healee { goal: u64, target: u64 },
 }
@@ -494,7 +486,11 @@ impl GoalMutation for GoalPatch {
 
     fn prepare_in(self, world: &mut crate::World) {
         let (destination, state) = match self {
-            Self::CopyGround { source, destination } => {
+            Self::Copy { source, destination, ground: false } => {
+                let state = GoalRecord::in_world(world, source).attack();
+                return super::goal_attack::clone_in(world, destination, state);
+            }
+            Self::Copy { source, destination, ground: true } => {
                 (destination, GoalKind::AttackGround(GoalRecord::in_world(world, source).ground()))
             }
             Self::Attacker { goal, attacker } => {

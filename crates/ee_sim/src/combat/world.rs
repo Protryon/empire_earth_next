@@ -118,24 +118,10 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected retarget_nearby")
         }
     }
+    #[cfg(test)]
     fn firing_ring(&mut self, unit: u64, target: u64, range: i32, point: &mut Ge3DPoint) -> bool {
-        #[cfg(not(test))]
-        {
-            let origin = self.location(unit);
-            crate::combat::cg_world::firing_ring(
-                self.action_session(),
-                [origin.x(), origin.y(), origin.z()],
-                unit,
-                target,
-                range,
-                point,
-            )
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, range, point);
-            panic!("unexpected firing_ring")
-        }
+        let _ = (unit, target, range, point);
+        panic!("unexpected firing_ring")
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         #[cfg(not(test))]
@@ -584,19 +570,44 @@ impl Approach {
     }
 }
 
+#[cfg(not(test))]
+pub(super) enum PathTarget {
+    Unit(u64),
+    ComplexOf(u64),
+}
+
+pub(super) struct AttackRoute {
+    pub target: u64,
+    pub reachable: bool,
+    pub tile: Option<(i32, i32)>,
+}
+
+impl AttackRoute {
+    /// StillReachable always starts the in/out tile at the origin.
+    pub(super) fn capture_from_zero(&self) -> (u64, [u32; 3]) {
+        let (x, y) = self.tile.unwrap_or_default();
+        (self.target, [x as u32, y as u32, 0])
+    }
+}
+
 /// `EEIsAttackReachable(unit, target, &tile)`: the target is in reach from where the unit stands (a unit that does not
 /// move on land or sea always), or a path's first tile (the search bounded by the two tiles grown by twice the
 /// unit's sight or range, at most 35 steps) is. `None`: the tile left as it was (the target off the map or on
 /// another continent); else the tile written (0, 0 without a search's tile).
-pub fn attack_reachable<H: WorldHost>(
-    #[cfg(not(test))] h: &mut Stored<'_, H>,
-    #[cfg(test)] h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> (bool, Option<(i32, i32)>) {
-    #[cfg(not(test))]
-    let approach = match h.read_records(|w| Destination::read(w, unit, target)) {
-        Destination::Unavailable => return (false, None),
+#[cfg(not(test))]
+pub(super) fn attack_reachable(h: &mut Stored<'_, impl WorldHost>, unit: u64, requested: PathTarget) -> AttackRoute {
+    let (target, destination) = h.read_records(|w| {
+        let target = match requested {
+            PathTarget::Unit(t) => t,
+            PathTarget::ComplexOf(t) => {
+                super::reads::stored_complex(w, t).unwrap_or_else(|| crate::units::rec::complex_handle_in(w, t))
+            }
+        };
+        (target, Destination::read(w, unit, target))
+    });
+    let unavailable = AttackRoute { target, reachable: false, tile: None };
+    let approach = match destination {
+        Destination::Unavailable => return unavailable,
         Destination::Ready(approach) => approach,
         Destination::Flight(tile) => {
             use crate::units::cu_body::UnitActions;
@@ -607,18 +618,25 @@ pub fn attack_reachable<H: WorldHost>(
                 (reachable || !crate::units::cu_world::different_planet(w, unit, target))
                     .then(|| Approach::read(w, unit, target))
             }) else {
-                return (false, None);
+                return unavailable;
             };
             approach
         }
     };
-    #[cfg(test)]
-    let approach = {
-        if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
-            return (false, None);
-        }
-        Approach::recorded(h, unit, target)
-    };
+    let (reachable, tile) = resolve_approach(h, unit, target, approach);
+    AttackRoute { target, reachable, tile }
+}
+
+#[cfg(test)]
+pub fn attack_reachable(h: &mut impl WorldHost, unit: u64, target: u64) -> (bool, Option<(i32, i32)>) {
+    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
+        return (false, None);
+    }
+    let approach = Approach::recorded(h, unit, target);
+    resolve_approach(h, unit, target, approach)
+}
+
+fn resolve_approach(h: &mut impl WorldHost, unit: u64, target: u64, approach: Approach) -> (bool, Option<(i32, i32)>) {
     match approach {
         Approach::InRange => (true, Some((0, 0))),
         Approach::Contained => (false, Some((0, 0))),
@@ -954,6 +972,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         self.query.world_owner()
     }
+    #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.query.complex_unit(object)
     }
@@ -976,6 +995,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.query.set_weapon_tag(object, tag)
     }
+    #[cfg(test)]
     fn ignore_target(&mut self, object: u64) {
         self.query.ignore_target(object)
     }

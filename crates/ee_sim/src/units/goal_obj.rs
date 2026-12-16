@@ -434,18 +434,35 @@ impl GoalFile for ee_base::fs::FileHandle {
     }
 }
 
+/// Choose the actor from the same world that receives the new goal.
+struct GoalAllocation<U> {
+    kind: u8,
+    arg: bool,
+    actor: U,
+}
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for GoalAllocation<U> {
+    type Pending = (u64, u64);
+
+    fn prepare_in(self, world: &mut World) -> Self::Pending {
+        let actor = self.actor.handle(world);
+        let goal = GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("a resolved goal needs no targets");
+        (goal, actor)
+    }
+}
+
 /// No callback separates allocation from initialization. Dispatch with the
 /// allocated kind, leaving all world borrows behind before the constructor.
 pub(super) fn construct_goal_for_owner(
     owner: &dyn crate::world::game_hooks::GameWorld,
     spec: (u8, bool),
     action: GoalAction,
-    targets: (u64, u64),
+    (actor, target): (impl super::unit_queries::UnitAddress, u64),
     io: &mut EeUnitsGoalIo,
 ) -> u64 {
     let (kind, arg) = spec;
-    let goal = GoalSeed::Bare(kind).allocate_for(owner, arg).expect("a resolved goal needs no targets");
-    initialize_for_owner(owner, goal, kind, action, targets, io);
+    let (goal, actor) = GoalAllocation { kind, arg, actor }.commit_for(owner);
+    initialize_for_owner(owner, goal, kind, action, (actor, target), io);
     goal
 }
 
@@ -1025,6 +1042,22 @@ pub(super) fn ee_units_goal_counter() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_allocation_distinguishes_saved_and_live_targets() {
+        use crate::units::unit_queries::{SavedComplex, UnitQueries};
+        let mut world = World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.unit_ids.register(7, unit as usize);
+        let kind = crate::units::rust_goal::GOAL_HEAL_UNIT;
+        let (first, saved) = GoalAllocation { kind, arg: true, actor: SavedComplex(7) }.prepare_in(&mut world);
+        let (second, live) =
+            GoalAllocation { kind, arg: true, actor: UnitQueries::order(7).unit }.prepare_in(&mut world);
+        assert_eq!((saved, live), (0, unit));
+        assert_ne!(first, second);
+        assert_eq!(world.goals().get_raw(first).unwrap().kind, kind);
+        assert_eq!(world.goals().get_raw(second).unwrap().kind, kind);
+    }
 
     #[test]
     fn prepared_locations_follow_the_arena_even_for_equal_goal_ids() {

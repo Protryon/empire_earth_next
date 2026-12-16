@@ -100,6 +100,26 @@ fn repair_build_queue(
     queue
 }
 
+/// The saved resource slots contain no live holders to release. Restore
+/// gathering before resolving the attacker, which may need a ghost constructor.
+struct AfterGoals {
+    status: i32,
+    allow_ghosts: bool,
+}
+
+impl RecordUpdate for AfterGoals {
+    type Output = (bool, std::ops::ControlFlow<super::world_save::GhostInit, bool>);
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        super::dop_records::RestorePatrol(self.status).apply(world, unit);
+        let missing_transport = links::Parts.apply(world, unit);
+        RepairResearch.apply(world, unit);
+        links::Resource::Gathered.apply(world, unit);
+        let references = links::References { allow_ghosts: self.allow_ghosts }.apply(world, unit);
+        (missing_transport, references)
+    }
+}
+
 /// The current task, its class and the queue refer to one player's
 /// technology tree. No media or action callback runs until repair ends.
 struct RepairResearch;

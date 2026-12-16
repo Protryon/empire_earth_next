@@ -49,6 +49,10 @@ pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> u64
     h.read_placement(|reader| attack_piece(reader, unit, target))
 }
 
+pub(crate) fn attack_part_in(world: &crate::World, unit: u64, target: u64) -> u64 {
+    attack_piece(&mut super::uu_cases::View(world), unit, target)
+}
+
 fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> u64 {
     let me = reader.record(unit);
     let at = reader.record(me.0.complex).0.location;

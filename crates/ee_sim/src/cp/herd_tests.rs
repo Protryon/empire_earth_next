@@ -96,9 +96,6 @@ impl World {
             mBottom: ys.max().unwrap_or(0),
         }
     }
-    fn map_tile(&mut self, _: i32, _: i32) -> bool {
-        !self.off_map
-    }
 }
 impl HerdHost for World {
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
@@ -156,7 +153,7 @@ impl HerdHost for World {
         let area = if self.graze_checks.is_some() { 77 } else { 0 };
         (u.holder == 0).then_some((area, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
     }
-    fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
+    fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
         None
     }
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
@@ -179,9 +176,6 @@ impl HerdHost for World {
             return Vec::new();
         }
         self.prey.iter().map(|&id| self.lookup(id)).collect()
-    }
-    fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
-        vec![]
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -219,9 +213,6 @@ impl HerdHost for World {
     fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
         0.
     }
-    fn movement(&mut self, _: [i32; 2], _: u16) -> (f32, bool) {
-        (if self.off_map { 0. } else { self.height }, false)
-    }
     fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
         None
     }
@@ -231,15 +222,13 @@ impl HerdHost for World {
         }
         vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
-    fn exit_state(&mut self, _: u64) -> ExitState<Option<EeHerdPoint>> {
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
-            ExitState::Outside
-        } else {
-            ExitState::NeedsGoal(None)
+            return None;
         }
-    }
-    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
-        exit_tile(point, |x, y| self.map_tile(x, y))
+        let id = *walk.members.next()?;
+        walk.all_outside = false;
+        Some((self.lookup(id), EeHerdPoint::new(OFF_MAP, OFF_MAP)))
     }
     fn flags(&mut self) -> (bool, bool) {
         (self.loading, false)
@@ -275,10 +264,9 @@ impl HerdTickHost for World {
         }
     }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
-        let units =
-            if matches!(plan, Formation::MoveTo { place: false, .. }) { Vec::new() } else { self.resolve_members(ids) };
+        let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
         let center = match plan {
-            Formation::MoveTo { center, .. } => center,
+            Formation::MoveTo { tile, .. } => movement_center(tile, if self.off_map { 0. } else { self.height }),
             Formation::Chase { target_id } => self.position(self.lookup(target_id)),
             Formation::Surround { target } => self.position(target),
         };
@@ -342,6 +330,21 @@ fn herd_of(w: &mut World, units: &[u64]) -> EeHerdFields {
         h.add_unit(u);
     }
     f
+}
+
+#[test]
+fn chase_keeps_only_a_live_moving_ship_while_hunt_releases_it() {
+    let mut ship = EeHerdUnit { tile_x: 0, waypoints: 2, hit_points: 10, ..Default::default() };
+    assert!(ShipSearch::Chase.keep_target(&ship));
+    assert!(!ShipSearch::Hunt.keep_target(&ship));
+    ship.waypoints = 1;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.waypoints = 2;
+    ship.tile_x = OFF_MAP;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
+    ship.tile_x = 1;
+    ship.hit_points = 0;
+    assert!(!ShipSearch::Chase.keep_target(&ship));
 }
 
 #[test]

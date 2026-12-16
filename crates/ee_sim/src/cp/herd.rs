@@ -279,10 +279,22 @@ pub struct EeHerdUnit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitState<T = ()> {
+pub(super) enum ExitState {
     Outside,
     HeadingOut,
-    NeedsGoal(T),
+    NeedsGoal,
+}
+
+/// The original list is stable, but each goal may move later members.
+pub struct ExitWalk<'a> {
+    pub(super) members: std::iter::Rev<std::slice::Iter<'a, u32>>,
+    pub(super) all_outside: bool,
+}
+
+impl<'a> ExitWalk<'a> {
+    pub(super) fn new(members: &'a [u32]) -> Self {
+        Self { members: members.iter().rev(), all_outside: true }
+    }
 }
 
 /// An edge sample is expanded by ten tiles without clamping. Pick the
@@ -317,8 +329,12 @@ pub(super) fn within_radius(
 
 pub enum Formation {
     Chase { target_id: u32 },
-    MoveTo { center: Ge3DPoint, radius: f32, place: bool },
+    MoveTo { tile: [i32; 2], continent: u16, radius: f32 },
     Surround { target: u64 },
+}
+
+pub(super) fn movement_center([x, y]: [i32; 2], height: f32) -> Ge3DPoint {
+    Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if height < 0.0 { height * 0.5 } else { 0.0 } }
 }
 
 pub struct MoveGoal {
@@ -331,12 +347,23 @@ pub struct MoveGoal {
 /// `kActionIdle`, `kActionCircle` (ee/EEUnitAction.h).
 const ACTION_IDLE: i32 = 5000;
 const ACTION_CIRCLE: i32 = 1008;
-/// `kContinentCategoryWater`.
-const CONTINENT_WATER: i64 = 2;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipSearch {
+    Hunt,
+    Chase,
+}
+
+impl ShipSearch {
+    /// Chase keeps a moving target and its original search rectangle.
+    /// Hunt refreshes the rectangle after dropping the old target.
+    pub(super) fn keep_target(self, unit: &EeHerdUnit) -> bool {
+        self == Self::Chase && unit.tile_x != OFF_MAP && unit.waypoints > 1 && unit.hit_points > 0
+    }
+}
 /// `kHeightEpsilon`.
 const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
-const OFF_MAP: i32 = -10000;
+pub(super) const OFF_MAP: i32 = -10000;
 
 /// Visit in reverse order. A zero distance resets the best comparison,
 /// and ties replace the previous choice.
@@ -386,10 +413,10 @@ pub trait HerdHost {
     fn game_time(&mut self) -> i32;
     /// A nonzero area includes its first candidate. Retries need fresh terrain.
     fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)>;
-    fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
+    /// None keeps the target. Some releases it before scanning the region.
+    fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
-    fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -401,12 +428,10 @@ pub trait HerdHost {
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
-    fn movement(&mut self, tile: [i32; 2], continent: u16) -> (f32, bool);
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
-    fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>>;
-    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint;
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool;
@@ -658,7 +683,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             return false;
         }
         let u = self.h.unit(t);
-        u.tile_x != OFF_MAP && u.waypoints > 1 && u.hit_points > 0
+        ShipSearch::Chase.keep_target(&u)
     }
 
     /// `Chase`: on a water continent, a random moving ship when the target is lost; the herd circles it or heads for
@@ -668,19 +693,16 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let continent = self.f().mContinent;
-        if let Some((category, hull)) = self.h.continent(continent) {
-            if category == CONTINENT_WATER && !self.target_moving() {
-                self.release_target();
-                let targets = self.h.units_in_rect(hull, continent, false, true);
-                if !targets.is_empty() {
-                    let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
-                    let t = targets[i as usize];
-                    let handle = self.h.unit(t).handle;
-                    self.f().mTarget = handle;
-                    self.h.reference(t);
-                    let u = self.h.unit(t);
-                    self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
-                }
+        if let Some(targets) = self.h.ship_targets(ShipSearch::Chase, continent, self.f.mTarget) {
+            self.f.mTarget = NO_UNIT;
+            if !targets.is_empty() {
+                let i = self.h.random_long(0, (targets.len() as i32).wrapping_sub(1));
+                let t = targets[i as usize];
+                let handle = self.h.unit(t).handle;
+                self.f().mTarget = handle;
+                self.h.reference(t);
+                let u = self.h.unit(t);
+                self.f().mCenter = EeHerdPoint::new(u.tile_x, u.tile_y);
             }
         }
         if self.target_moving() {
@@ -729,28 +751,21 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let mut result = false;
-        let mut center = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
-        let (z, place) = self.h.movement([x, y], self.f.mContinent);
-        if z < 0.0 {
-            center.z = z * 0.5;
-        }
-        let plan = Formation::MoveTo { center, radius: radius as f32, place };
+        let plan = Formation::MoveTo { tile: [x, y], continent: self.f.mContinent, radius: radius as f32 };
         let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
-        if place {
-            while let Some(&u) = units.last() {
-                let info = self.h.unit(u);
-                if info.tile_x != OFF_MAP && !info.disabled {
-                    result = true;
-                    for slot in slots.iter().rev() {
-                        self.h.goal_move(
-                            u,
-                            slot.position,
-                            MoveGoal { forced: false, face: true, heading: slot.heading, keep: true },
-                        );
-                    }
+        while let Some(&u) = units.last() {
+            let info = self.h.unit(u);
+            if info.tile_x != OFF_MAP && !info.disabled {
+                result = true;
+                for slot in slots.iter().rev() {
+                    self.h.goal_move(
+                        u,
+                        slot.position,
+                        MoveGoal { forced: false, face: true, heading: slot.heading, keep: true },
+                    );
                 }
-                units.pop();
             }
+            units.pop();
         }
         result
     }
@@ -761,12 +776,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let continent = self.f().mContinent;
-        match self.h.continent(continent) {
-            Some((category, _)) if category == CONTINENT_WATER => {}
-            _ => return false,
-        }
-        self.release_target();
-        let units = self.prey(continent);
+        let Some(units) = self.h.ship_targets(ShipSearch::Hunt, continent, self.f.mTarget) else { return false };
+        self.f.mTarget = NO_UNIT;
         if units.is_empty() {
             return false;
         }
@@ -779,15 +790,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mCenter = EeHerdPoint::new(info.tile_x, info.tile_y);
         let radius = self.h.random_long(2, 5);
         self.move_to(info.tile_x, info.tile_y, radius as u32)
-    }
-
-    /// `GetPrey`: the living fishing boats in the bounds of the herd's continent (on `continent` unless 0).
-    fn prey(&mut self, continent: u16) -> Vec<u64> {
-        let own = self.f().mContinent;
-        match self.h.continent(own) {
-            Some((_, hull)) => self.h.units_in_rect(hull, continent, true, false),
-            None => Vec::new(),
-        }
     }
 
     /// `PickLeader`: the unit with the most hit points leads, with the leader's look (the old one's back).
@@ -1426,24 +1428,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let mut off_map: usize = 0;
-        for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
-            match self.h.exit_state(u) {
-                ExitState::Outside => off_map += 1,
-                ExitState::HeadingOut => {}
-                ExitState::NeedsGoal(edge) => {
-                    let exit = if let Some(point) = edge {
-                        self.h.exit_corner(point)
-                    } else {
-                        EeHerdPoint::new(OFF_MAP, OFF_MAP)
-                    };
-                    let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
-                    self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
-                }
-            }
+        let mut walk = ExitWalk::new(&self.f.mLists.units);
+        while let Some((u, exit)) = self.h.next_exit(&mut walk) {
+            let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
+            self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
         }
-        if off_map == self.unit_count() {
+        if walk.all_outside {
             self.f().mState = 0xb;
         }
         1000

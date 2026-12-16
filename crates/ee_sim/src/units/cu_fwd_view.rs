@@ -282,10 +282,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn unit_checksum(&mut self, _flags: i64) -> i32 {
         0
     }
-    fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let params = super::uck_dispatch::SoundClass(None, sound).live_in(self.world_owner(), unit);
-        parameters[..3].copy_from_slice(&params);
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }
@@ -452,11 +448,11 @@ fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<cr
 }
 
 impl UnitLife for OwnedLiveUnit<'_> {
-    fn begin_death(&mut self) -> bool {
+    fn mark_dead(&mut self, killed: bool) -> Option<bool> {
         use crate::units::dm_body;
         let unit = self.unit;
         use super::player_lists::{move_off_map, OffMapOp};
-        let Some((tile, removal, origin)) = UnitStep::for_owner(self.owner, unit, |step| {
+        let (tile, removal, origin) = UnitStep::for_owner(self.owner, unit, |step| {
             let w = step.world;
             let start = DeathStart::read(w, rec::unit_in(w, unit)?)?;
             let origin = match (start.off_map_owner, start.sight) {
@@ -465,9 +461,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
             };
             let removal = start.off_map_owner.map(|player| move_off_map(w, player, OffMapOp::Remove { unit }));
             Some((start.tile, removal, origin))
-        }) else {
-            return false;
-        };
+        })?;
         if let Some(release) = removal {
             if let Some(release) = release {
                 release.finish(self.owner);
@@ -479,8 +473,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
-        let mut manager = dm_body::game::Game::for_owner(self.owner);
-        let reveal = self.owner.inspect(|world| {
+        let reveal = |world: &crate::World| {
             let u = rec::unit_in(world, unit)?;
             if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
                 return None;
@@ -490,55 +483,60 @@ impl UnitLife for OwnedLiveUnit<'_> {
             dm_body::get_doppelganger(world, tile, unit, id)?;
             let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
             dm_body::ShownTile::prepare(world, tile, owner.map_or(0, |p| p.handle()), origin)
-        });
-        if let Some(shown) = reveal {
-            shown.apply(&mut manager);
-        }
-        true
-    }
-    fn mark_dead(&mut self, killed: bool) -> bool {
-        let unit = self.unit;
-        // Prepare sight in whichever phase actually completes the death.
-        // A queued effect or sound must run before that phase reads the unit.
-        let ready = |world: &mut crate::World, phase: DeathPhase| match phase {
-            DeathPhase::Effect(effect) => DeathPhase::Effect(effect),
-            DeathPhase::Sound { link, class } => {
-                let params = super::uck_dispatch::SoundClass(Some(class), link).resolve(world, unit);
-                super::audio::Cue::new(world, link).queue(world, super::audio::Playback::Spatial(params));
-                DeathPhase::Sound { link, class }
-            }
-            DeathPhase::Ready { complex, sight } => {
-                DeathPhase::Ready { complex, sight: sight.map(|(x, y)| (PreparedSight::read(world, unit), [x, y])) }
-            }
         };
-        let mut phase = UnitStep::for_owner(self.owner, unit, |mut step| {
-            let phase = step.mark_dead(killed);
-            if let DeathPhase::Effect(effect) = &phase {
-                step.world.emit_effect(crate::units::host_fwd::unit_request(unit, *effect, false));
-            }
-            ready(step.world, phase)
-        });
+
+        // The next edit must observe any changes made by image, effect or sound delivery.
+        enum Stage {
+            Reveal,
+            Mark,
+            Sound,
+            Finish,
+        }
+        let mut stage = Stage::Reveal;
         let (complex, sight) = loop {
-            match phase {
-                DeathPhase::Effect(_) => {
-                    phase = UnitStep::for_owner(self.owner, unit, |mut step| {
-                        let phase = step.death_sound();
-                        ready(step.world, phase)
-                    })
+            let mut image = None;
+            let completed = UnitStep::for_owner(self.owner, unit, |mut step| {
+                let phase = match stage {
+                    Stage::Reveal => {
+                        image = reveal(step.world);
+                        if image.is_some() {
+                            stage = Stage::Mark;
+                            return None;
+                        }
+                        step.mark_dead(killed)
+                    }
+                    Stage::Mark => step.mark_dead(killed),
+                    Stage::Sound => step.death_sound(),
+                    Stage::Finish => DeathPhase::Ready { complex: false, sight: step.finish_death() },
+                };
+                let world = step.world;
+                match phase {
+                    DeathPhase::Effect(effect) => {
+                        world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
+                        stage = Stage::Sound;
+                    }
+                    DeathPhase::Sound { link, class } => {
+                        let params = super::uck_dispatch::SoundClass(Some(class), link).resolve(world, unit);
+                        super::audio::Cue::new(world, link).queue(world, super::audio::Playback::Spatial(params));
+                        stage = Stage::Finish;
+                    }
+                    DeathPhase::Ready { complex, sight } => {
+                        return Some((complex, sight.map(|(x, y)| (PreparedSight::read(world, unit), [x, y]))));
+                    }
                 }
-                DeathPhase::Sound { .. } => {
-                    phase = UnitStep::for_owner(self.owner, unit, |mut step| {
-                        let sight = step.finish_death();
-                        ready(step.world, DeathPhase::Ready { complex: false, sight })
-                    });
-                }
-                DeathPhase::Ready { complex, sight } => break (complex, sight),
+                None
+            });
+            if let Some(result) = completed {
+                break result;
+            }
+            if let Some(shown) = image {
+                shown.apply(&mut dm_body::game::Game::for_owner(self.owner));
             }
         };
         if let Some((prepared, at)) = sight {
             prepared.run(self.owner, at, true);
         }
-        complex
+        Some(complex)
     }
     fn take_and_hide(&mut self, amount: i32) -> bool {
         use crate::app::minimap::live::Movement;

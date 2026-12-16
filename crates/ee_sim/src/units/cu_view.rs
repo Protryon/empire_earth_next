@@ -109,7 +109,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64 {
-        crate::units::goal_calls::build_in(self.owner, true, LocalOwnership.live_in(self.owner, unit).owner, site)
+        crate::units::goal_calls::build_by_worker(self.owner, unit, site)
     }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::cu_body::start_action(
@@ -161,10 +161,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             step.change(Change::Field(Field::ReplaceAffecting(kept)))
         });
     }
-    fn release_container(&mut self, unit: u64) {
-        let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
-        crate::units::cu_cargo::release_cargo(self, target, unit);
-    }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
@@ -199,7 +195,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
         let (container, other) = replacement;
-        super::cu_cargo::CargoTransfer::Replace { old: other, new: unit }.run(self.owner, container);
+        super::cu_cargo::CargoTransfer::Replace { old: other, new: unit }
+            .run(super::cu_body::CuHost::world_owner(self), container);
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
@@ -244,13 +241,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn release_conversion_effect(&mut self, unit: u64) {
         crate::units::cu_world::release_conversion_effect(self, unit);
-    }
-    fn update_camouflage(&mut self, unit: u64, action: i64) {
-        crate::units::cu_misc::update_camouflage(
-            self,
-            unit,
-            crate::units::cu_misc::CamouflageCommand::Requested(action as u32),
-        );
     }
     fn update_camouflage_command(&mut self, unit: u64) {
         crate::units::cu_misc::update_camouflage(self, unit, crate::units::cu_misc::CamouflageCommand::Current);
@@ -346,13 +336,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
 
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
-    }
-    fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::CloakedFromViewer.live_in(self.world_owner(), unit)
-    }
-    fn not_current_player(&mut self, unit: u64) -> bool {
-        let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);
-        viewer.is_some_and(|player| player != owner)
     }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::drop_path(self.world_owner(), unit);

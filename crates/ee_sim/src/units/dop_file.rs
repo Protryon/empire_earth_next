@@ -140,11 +140,59 @@ impl RecordUpdate for ObserveUnit {
     }
 }
 
+/// A simple image delivers its source media before retaining and setting the
+/// tile. Complex images have no such callback before the observation.
+pub(super) struct CreateImage {
+    pub player: u64,
+}
+
+pub(super) struct LiveImage {
+    id: u64,
+    prepared: PreparedImage,
+}
+
+impl RecordUpdate for CreateImage {
+    type Output = LiveImage;
+    fn apply(self, world: &mut crate::World, unit: u64) -> LiveImage {
+        let image = super::dop_records::NewImage::Live.apply(world, unit);
+        LiveImage { id: image.id, prepared: image.initialize(world, unit, self.player) }
+    }
+}
+
+struct PlaceImage {
+    unit: u64,
+    tile: u64,
+}
+
+impl RecordUpdate for PlaceImage {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, image: u64) {
+        let _ = super::step::UnitStep::for_tick(world, self.unit).retain();
+        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, image);
+    }
+}
+
+enum PreparedImage {
+    Simple(super::dm_dop::ImageMedia, PlaceImage),
+    Complex(<ObserveUnit as RecordUpdate>::Output),
+}
+
+impl super::dop_records::CreatedImage {
+    fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
+        let image = self.id;
+        let bound = super::dm_dop::Links { unit: Some(unit), player: Some(player), tile: None }.apply(world, image);
+        let place = PlaceImage { unit, tile: self.tile };
+        if bound.complex.is_none() {
+            return PreparedImage::Simple(super::dm_dop::ImageMedia::read(world, bound.unit, false), place);
+        }
+        place.apply(world, image);
+        PreparedImage::Complex(ObserveUnit { unit, complex: self.complex }.apply(world, image))
+    }
+}
+
 pub(crate) mod game {
     use super::*;
-    #[cfg(not(test))]
-    use crate::units::dop_records::ModelView;
-    use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
+    use crate::units::{dm_body::game::Game, dm_dop};
     use crate::world::game_hooks::GameWorld;
     #[cfg(not(test))]
     use ee_base::fs::{field_io::FileFieldIo, FileHandle};
@@ -179,33 +227,28 @@ pub(crate) mod game {
     #[cfg(not(test))]
     pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
         use dm_dop::ImageRecord;
-        let mut game = Game::for_owner(owner);
-        let (complex, unit) = (dm_dop::BeginCopy { other, player }).commit_in(owner, dop);
-        game.reference(unit);
-        let (linked_complex, media) = dm_dop::CopyLinks(other).commit_in(owner, dop);
-        if !linked_complex {
-            game.media(media, true);
-        }
-        if complex {
-            RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
+        if let Some(media) = (dm_dop::CopyImage { other, player }).commit_in(owner, dop) {
+            Game::for_owner(owner).media(media, true);
         }
     }
 
-    pub(crate) fn initialize_in(
-        owner: &dyn GameWorld,
-        dop: u64,
-        ImageSource { unit, player }: ImageSource,
-        (view_tile, complex): (u64, u64),
-    ) {
-        if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
-            return;
-        }
-        let (assets, graphic) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
-        if let Some(graphic) = graphic {
-            #[cfg(not(test))]
-            assets.object_media(owner, graphic.raw(), true);
-            #[cfg(test)]
-            let _ = (assets, graphic);
+    impl LiveImage {
+        pub(in crate::units) fn finish(self, owner: &dyn GameWorld) -> u64 {
+            use dm_dop::ImageRecord;
+            match self.prepared {
+                PreparedImage::Simple(media, place) => {
+                    Game::for_owner(owner).media(media, true);
+                    place.commit_in(owner, self.id);
+                }
+                PreparedImage::Complex((assets, Some(graphic))) => {
+                    #[cfg(not(test))]
+                    assets.object_media(owner, graphic.raw(), true);
+                    #[cfg(test)]
+                    let _ = (assets, graphic);
+                }
+                PreparedImage::Complex((_, None)) => {}
+            }
+            self.id
         }
     }
 }

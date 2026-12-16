@@ -4,6 +4,7 @@ use crate::combat::decide::{can_heal, EeCombatCanHealIn};
 use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, EE_COMBAT_LAUNCH_KIND_ATTACH};
 use crate::combat::{ballistic, EeCombatBallisticIn, EeCombatBallisticOut};
 use crate::units::rec::{player_handle_in, unit_in};
+use crate::units::unit_queries::UnitAddress;
 use crate::units::uu_line::*;
 
 pub(crate) const TAG_CBBP: u32 = u32::from_le_bytes(*b"CBBP");
@@ -124,8 +125,10 @@ pub(super) fn resolve_ballistic<H: LfHost + ?Sized>(
 
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
-pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
+pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: impl UnitAddress, target: impl UnitAddress) -> bool {
     let (i, recording) = h.read_line(|w| {
+        let unit = unit.handle(w);
+        let target = target.handle(w);
         let healer = unit_in(w, unit);
         let other = unit_in(w, target);
         let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
@@ -211,7 +214,11 @@ pub mod game {
     use crate::units::uu_line::game::Game;
 
     /// `EECanHeal`
-    pub fn ee_units_lf_can_heal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> u8 {
+    pub fn ee_units_lf_can_heal(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: impl UnitAddress,
+        target: impl UnitAddress,
+    ) -> u8 {
         u8::from(can_heal_target(&mut Game::for_owner(owner), unit, target))
     }
 }

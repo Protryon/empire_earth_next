@@ -849,6 +849,31 @@ mod slot_tests {
     }
 
     #[test]
+    fn foundation_preload_keeps_the_class_and_player_from_admission() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let class = crate::ids::ClassId::new(2);
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 7;
+        world.set_player(player, owner);
+        let mut row = crate::world::UnitClass::new();
+        row.fields.mUnitType = 39;
+        world.unit_classes_mut().insert(class, row);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(player);
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let unload = UnitPreload::class(&world, handle, false);
+        world.player_mut(player).unwrap().rts.mPlayerID = 12;
+        world.class_mut(class).unwrap().fields.mUnitType = 42;
+        let load = UnitPreload::class(&world, handle, true);
+        assert!(matches!(unload.kind, MediaPost::UnloadClass));
+        assert!(matches!(load.kind, MediaPost::LoadClass));
+        assert_eq!((unload.player, unload.value), (7, 39));
+        assert_eq!((load.player, load.value), (12, 42));
+    }
+
+    #[test]
     fn missing_slots_do_not_trigger_the_negative_gate_fallback() {
         let mut w = crate::World::new();
         let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), crate::world::UnitClass::new());

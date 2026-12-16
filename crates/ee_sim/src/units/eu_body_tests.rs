@@ -9,14 +9,11 @@ struct Mock {
     log: Vec<&'static str>,
 }
 impl UnitLife for Mock {
-    fn begin_death(&mut self) -> bool {
+    fn mark_dead(&mut self, killed: bool) -> Option<bool> {
         if self.hp == 0 {
-            return false;
+            return None;
         }
         self.log.push("sight off");
-        true
-    }
-    fn mark_dead(&mut self, killed: bool) -> bool {
         self.hp = 0;
         self.log.push("write");
         if killed && !self.complex {
@@ -28,7 +25,7 @@ impl UnitLife for Mock {
             self.log.push("clear");
         }
         self.log.push("sight on");
-        self.complex
+        Some(self.complex)
     }
     fn take_and_hide(&mut self, v: i32) -> bool {
         self.amount -= v;
