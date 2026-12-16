@@ -47991,3 +47991,24 @@ check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before commi
 - Resolve a diff3 conflict completely. A merge-base marker (`||||||| <sha>`) left at the end of an appended
   section compiles and passes every gate, and two of r4-ge's round-1 merges carried such markers into
   `PORT_LEARNINGS.md` and the plan.
+
+## R4 gfx lane round 2: the raster tables passed, the graphic objects read from their rows (r4-gfx, 2026-12-16)
+
+`raster_direct`'s operations read the renderer's tables through `with_renderer` one by one, and the tests used three
+thread-locals in their place. They are now methods of a `RasterTables<'a>` that borrows the renderer's fields
+together. A draw list asks for the tables per call (`DrawList::tables`) and per replayed item, never across a whole
+replay: the table's own callbacks (`model_draw`, the effect batches) reach the renderer too, and a second
+`with_renderer` inside a held borrow panics on the `RefCell`. The same rule moved a cross-lane line: `ro_views`'s
+sky pass read `sky_textures()` inside its `with_renderer` closure, harmless while the media were statics and a panic
+once they were the renderer's; the read now comes before the borrow. A test `LogRaster` owns its tables in an
+`Rc<RefCell<..>>` cloned into its lists, so a test's models are its own and the per-file test locks over shared
+statics go.
+
+The graphic-object "handle" the render lists carry is the exposed address of an `EeGameGraphicObject` inside its
+`GraphicLibrary` row, and the layout the readers used was Rust's own `offset_of!`. Reading the row instead
+(`lookup(handle)`, the row's lock) needs no layout and no `unsafe`, and a missing row reads as a record as constructed.
+The library is the session's (`sim_world::shared().graphics`), lent through the lists' view.
+
+The mouse had two owners: ge_direct's `MouseOwner` (behind `gMouse`) and a registry static in ee_render holding a clone
+of its `Arc<MouseSignals>`. Nothing in ee_render read the registry, so the owner's `live_mouse()` serves every
+reader and the registry went.
