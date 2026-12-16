@@ -315,8 +315,8 @@ impl Presenter {
     }
 
     /// The window (its platform handle, [`NativeWindow::window`]) is gone: its swap chain goes with it.
-    pub fn forget(&mut self, window: *mut core::ffi::c_void) {
-        self.swaps.remove(&window.addr());
+    pub fn forget(&mut self, window: &NativeWindow) {
+        self.swaps.remove(&window.window.addr());
     }
 
     /// Shows `present.frame` in its window; false when nothing was shown (no surface for the window, or no image
