@@ -44,7 +44,7 @@ pub(crate) fn construct(
     player: u64,
     no_media: bool,
 ) -> u64 {
-    use super::{ghost_body::Placement, player_rest, upgrade_media};
+    use super::upgrade_media;
     use crate::app::ghosts::{GhostMedia, MediaStep};
     if class.handle == 0 {
         return 0;
@@ -55,8 +55,7 @@ pub(crate) fn construct(
     let g = id.to_raw();
     match Media::load(initial.free_camera, no_media) {
         Media::Immediate => {
-            world.update(|w| player_rest::media_check(w, player, class.kind as i32, false));
-            if let Some(upgrade) = Placement::get(world, g).and_then(|p| p.upgrade) {
+            if let Some(upgrade) = initial.upgrade {
                 upgrade_media::game::player_media(world, upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             }
         }

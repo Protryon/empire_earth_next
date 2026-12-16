@@ -53,6 +53,7 @@ pub(super) struct ModelPlacement {
 pub(super) enum ModelChange {
     Placement,
     Scaled,
+    Farm(Option<crate::world::unit::ModelVolumes>),
     Frame(u32),
     Animation { frame: u32, paused: bool },
 }
@@ -61,7 +62,7 @@ impl ModelChange {
         if step.key != Some(id) {
             return;
         }
-        let scale = if matches!(self, Self::Scaled) {
+        let scale = if matches!(self, Self::Scaled | Self::Farm(_)) {
             step.world
                 .units()
                 .get(id)
@@ -75,6 +76,10 @@ impl ModelChange {
         match self {
             Self::Placement => (),
             Self::Scaled => unit.physical_model.scale = scale,
+            Self::Farm(volumes) => {
+                unit.physical_model.scale = scale;
+                unit.physical_model.built_volumes = volumes;
+            }
             Self::Frame(frame) => unit.physical_model.frame = frame,
             Self::Animation { frame, paused } => {
                 unit.physical_model.frame = frame;
@@ -421,6 +426,17 @@ mod tests {
         publish(&mut world, id, ModelChange::Placement);
         publish(&mut world, id, ModelChange::Scaled);
         assert_eq!(world.units().get(id).unwrap().physical_model.scale, 0.);
+        let volumes = crate::world::unit::ModelVolumes {
+            collision_model: CollisionModelId::NULL,
+            center: Default::default(),
+            radius: 3.0,
+            bbox: Default::default(),
+        };
+        publish(&mut world, id, ModelChange::Farm(Some(volumes)));
+        publish(&mut world, other, ModelChange::Farm(None));
+        assert_eq!(world.units().get(id).unwrap().physical_model.built_volumes, Some(volumes));
+        publish(&mut world, id, ModelChange::Farm(None));
+        assert!(world.units().get(id).unwrap().physical_model.built_volumes.is_none());
         publish(&mut world, other, ModelChange::Animation { frame: 2, paused: true });
         let u = world.units().get(id).unwrap();
         assert_eq!((u.physical_model.frame, u.complex.mAnimationTime), (9, 42));

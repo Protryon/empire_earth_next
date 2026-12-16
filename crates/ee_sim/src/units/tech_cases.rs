@@ -461,7 +461,11 @@ impl PlayerQuery for TechnologyCalamity {
 }
 
 pub(crate) fn wall_class(owner: &dyn GameWorld, player: u64, tech: i64) -> u64 {
-    owner.inspect(|w| TechnologyClass(tech as i32).query_in(w, player).class.unwrap_or(0))
+    owner.inspect(|w| wall_class_in(w, player, tech))
+}
+
+pub(super) fn wall_class_in(world: &crate::World, player: u64, tech: i64) -> u64 {
+    TechnologyClass(tech as i32).query_in(world, player).class.unwrap_or(0)
 }
 
 #[cfg(not(test))]
