@@ -276,8 +276,8 @@ pub fn load_wave_data(spec: usize, sample: usize) -> i32 {
 }
 
 /// The real mixer's safe function table.
-pub fn real_spim() -> crate::sound::mixerobj::EeSoundSpim {
-    crate::sound::mixerobj::EeSoundSpim {
+pub fn real_spim() -> crate::sound::mixerobj::Spim {
+    crate::sound::mixerobj::Spim {
         activate_mixer: Some(activate_mixer),
         create_channels: Some(create_channels),
         deactivate_mixer: Some(deactivate_mixer),

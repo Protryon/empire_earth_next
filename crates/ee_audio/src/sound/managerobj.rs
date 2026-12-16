@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::sound::manager::{FileSpec, Host, Node, NodeFields, Sample, SoundManager, NONE};
-use crate::sound::mixerobj::{self, spim};
+use crate::sound::mixerobj::{self, spim, MixerId};
 use crate::sound::objects;
 use crate::sound::sys;
 
@@ -27,7 +27,7 @@ pub struct EeSoundManager {
     state: Mutex<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
     path: Mutex<SoundPath>,
-    mixer: usize,
+    mixer: Option<MixerId>,
     thread: AtomicUsize,
     finished: AtomicUsize,
     exit: AtomicUsize,
@@ -92,12 +92,12 @@ pub(super) fn with_menu_music(m: usize, f: impl FnOnce(&mut super::menu_music::S
 
 /// The objects as the decisions see them: the nodes and samples (Rust's), the manager's mixer and sound path.
 struct Objects {
-    mixer: usize,
+    mixer: Option<MixerId>,
     path: SoundPath,
 }
 
 impl Objects {
-    fn spim(&self) -> mixerobj::EeSoundSpim {
+    fn spim(&self) -> mixerobj::Spim {
         spim(self.mixer)
     }
 }
@@ -244,7 +244,7 @@ impl EeSoundManager {
 
 /// The host for the node-only calls (they touch the node and its sample, not the manager's mixer or path).
 fn node_objects() -> Objects {
-    Objects { mixer: 0, path: SoundPath::default() }
+    Objects { mixer: None, path: SoundPath::default() }
 }
 
 fn node_handle(n: Option<Node>) -> usize {
@@ -253,8 +253,8 @@ fn node_handle(n: Option<Node>) -> usize {
 
 /// `SESoundManager::Create(path, mixer, categoryCount, channelCount)`: the pool lock, the path reference, the
 /// channel count (from the mixer when 0), the manager's lock, its two events and the scavenger thread.
-pub fn ee_sound_manager_new(path: SoundPath, mixer: usize, category_count: u32, channel_count: u32) -> usize {
-    sys::verify(mixer != 0, b"inMixer != NULL\0", 204);
+pub fn ee_sound_manager_new(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_count: u32) -> usize {
+    sys::verify(mixer.is_some(), b"inMixer != NULL\0", 204);
     sys::verify(category_count > 0, b"inCategoryCount > 0\0", 205);
     objects::create_pool_lock();
     #[cfg(test)]
