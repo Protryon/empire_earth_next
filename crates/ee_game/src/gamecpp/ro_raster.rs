@@ -93,7 +93,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     frame_view,
     draw_text,
     load_texture: ro_models::load_texture,
-    screen_line: super::gfxops_direct::draw_screen_line,
+    screen_line: ro_models::record_effect_line,
     texture_32bit,
     bar_set: ro_models::bar_set,
     bar_draw: ro_models::bar_draw,
@@ -107,7 +107,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
 };
 
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
-pub fn ee_gamecpp_ro_raster() -> &'static EeGfxRaster {
+pub fn raster_table() -> &'static EeGfxRaster {
     &RASTER
 }
 
@@ -164,6 +164,6 @@ mod tests {
 
     #[test]
     fn the_table_is_one_static() {
-        assert!(std::ptr::eq(ee_gamecpp_ro_raster(), &RASTER));
+        assert!(std::ptr::eq(raster_table(), &RASTER));
     }
 }

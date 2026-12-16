@@ -347,8 +347,7 @@ mod imp {
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::status::NOT_FOUND as i64;
                     };
-                    ee_render::dx7::rastobj::ee_dx7r_activate_screen(
-                        dx7,
+                    (*dx7).activate_screen(
                         sid,
                         manager.address(),
                         win,

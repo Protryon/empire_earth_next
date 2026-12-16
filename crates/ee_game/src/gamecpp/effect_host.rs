@@ -326,7 +326,7 @@ pub fn ee_gamecpp_fx_volcano_build(
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     super::release_counted(surface);
-    let table = super::ro_raster::ee_gamecpp_ro_raster();
+    let table = super::ro_raster::raster_table();
     let mut x = table.list(false);
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(

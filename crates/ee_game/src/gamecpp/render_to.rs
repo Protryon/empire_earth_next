@@ -196,7 +196,7 @@ fn height_of(r: &GeRectangle) -> f32 {
 }
 
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
+pub fn post_queue_barrier_and_wait(g: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
         let Some(state) = crate::rts::graphics::signals(g as usize) else { return ee_base::ts::EE_TS_NOT_FOUND };
@@ -224,7 +224,7 @@ fn render_frame(g: P) {
 
 /// EEGraphics::RenderTo (its member forwards here).
 #[cfg_attr(test, allow(unused_assignments))]
-pub(crate) fn ee_gamecpp_gfx_render_to(
+pub(crate) fn render_to(
     owner: &crate::sim_world::WorldCell,
     g: P,
     capture: &mut ScreenCapture,

@@ -28,7 +28,7 @@ use super::rast::{
     COMPARE_LESS_EQUAL, CULL_NONE, Z_BUFFER_TEST_ONLY,
 };
 use super::render_object::apply_lighting;
-use super::ro_raster::ee_gamecpp_ro_raster as raster;
+use super::ro_raster::raster_table as raster;
 use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use super::P;
 
@@ -46,7 +46,7 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub fn ee_gamecpp_gu_frame_starting() {
+pub fn ui_frame_starting() {
     crate::screens::ui_objects::copy_forms();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
@@ -59,7 +59,7 @@ pub fn ee_gamecpp_gu_frame_starting() {
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-pub fn ee_gamecpp_gu_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ui_scene_starting(camera: &ee_sim::world::camera_targets::CameraTargets) {
     let zero = frame_viewport().view_rectangle;
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
@@ -88,7 +88,7 @@ pub fn ee_gamecpp_gu_scene_starting(camera: &ee_sim::world::camera_targets::Came
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
 /// reference restored.
-pub fn ee_gamecpp_wa_render_scene(owner: &crate::sim_world::WorldCell) {
+pub fn water_render_scene(owner: &crate::sim_world::WorldCell) {
     let alpha_ref = scene(|s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
@@ -206,7 +206,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on), then the
 /// effects' ground pass, by ee_gfx shadows.rs over the frame's lists.
-pub fn ee_gamecpp_gs_render_scene() {
+pub fn ground_shadows_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
@@ -241,12 +241,9 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn ee_gamecpp_te_frame_starting(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+pub fn terrain_frame_starting(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let camera = &session.camera;
-    super::render_object::ee_gamecpp_ro_fn10c036(owner, camera);
+    super::render_object::frame_clocks_and_camera(owner, camera);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let dimensions = crate::gamecpp::records::world_map_rts();
     let frame = EeGfxTerrainFrame {
@@ -263,7 +260,7 @@ pub fn ee_gamecpp_te_frame_starting(
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
-        super::render_object::ee_gamecpp_ro_fn10e8d1(owner, camera);
+        super::render_object::terrain_setup(owner, camera);
         let all_seen = super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || camera.free();
         world_render_terrain_mut(owner).update_fog_of_war(world_terrain(), all_seen);
         crate::rts::map::map(super::map::world_map())
@@ -552,15 +549,14 @@ pub fn te_place_sky() {
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
-pub fn ee_gamecpp_te_create_sky_model() {
+pub fn create_sky_model() {
     let media = te_media();
-    // SAFETY: the raster table and the media live through the call
     let textures = raster().drawn(false, |l| ro_terrain::create_sky_model(l, &media));
     *area_textures() = Some(textures);
 }
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
-pub fn ee_gamecpp_te_release_sky_models() {
+pub fn release_sky_models() {
     ro_terrain::release_sky_models();
     *area_textures() = None;
 }
@@ -594,16 +590,15 @@ fn te_effects() {
 
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
-pub fn ee_gamecpp_te_render_scene(_ro: *mut c_void) {
+pub fn terrain_render_scene() {
     let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
-    // SAFETY: the raster table and the scene live through the call
     ro_terrain::render_scene(&scene, |draws, f| raster().drawn(draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
 
 /// The render phase's view of the world: plain data taken under the world's lock at the start of every frame (the
-/// world-wide part by `ee_gamecpp_sn_take` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
+/// world-wide part by `take_render_snapshot` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
 /// FrameStarting) and read after the lock is released, while the physics tick runs.
 #[derive(Default)]
 pub(crate) struct Snapshot {
@@ -650,7 +645,7 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn ee_gamecpp_sn_take() {
+pub fn take_render_snapshot() {
     // the world's camera, read under the world's lock
     let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
@@ -684,26 +679,6 @@ fn sn_take_terrain() {
     s.brush_shown = brush.is_some();
     if let Some(tiles) = brush {
         s.brush_tiles = tiles;
-    }
-}
-
-enum RvCmd<'a> {
-    RfilWrite(&'a rfil::ClassNames, &'a rfil::EeGfxRfilFrame<'a>),
-    StormMove(*mut c_void, i32, i32, &'a mut [i32; 4]),
-}
-
-fn exec_rv(cmd: RvCmd<'_>) -> i32 {
-    // SAFETY: live rfil record and storm effect handles
-    unsafe {
-        match cmd {
-            RvCmd::RfilWrite(classes, f) => {
-                rfil::write(classes, f);
-                0
-            }
-            RvCmd::StormMove(effect, x, y, b) => {
-                ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) as i32
-            }
-        }
     }
 }
 
@@ -767,7 +742,7 @@ pub(super) fn rc_fill(
             unit_count,
             ..lists
         };
-        exec_rv(RvCmd::RfilWrite(&classes, &f));
+        rfil::write(&classes, &f);
     });
 }
 
@@ -787,15 +762,16 @@ fn fx_put_bounds(out: &mut StormRect, b: &[i32; 4]) {
 ///
 /// # Safety
 /// `effect` is a live effect, `bounds` its caller's rectangle.
-pub fn ee_gamecpp_fx_storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
+pub fn storm_move(effect: *mut c_void, x: i32, y: i32, out: &mut StormRect) {
     let mut b = [out.left as i32, out.top as i32, out.right as i32, out.bottom as i32];
-    if exec_rv(RvCmd::StormMove(effect, x as i32, y as i32, &mut b)) != 0 {
+    // SAFETY: `effect` is the caller's live storm effect; `b` holds the four bounds
+    if unsafe { ee_gfx_effect_storm_move(effect as *mut EeGfxEffectHead, x, y, b.as_mut_ptr()) } {
         fx_put_bounds(out, &b);
     }
 }
 
 /// EEEffect::GetBounds: the storm's tiles' bounds, written when it has tiles.
-pub fn ee_gamecpp_fx_storm_bounds(record: *const c_void, bounds: &mut StormRect) {
+pub fn storm_bounds(record: *const c_void, bounds: &mut StormRect) {
     let mut b = [0i32; 4];
     if ee_gfx_storm_bounds(super::records::ref_of(record.cast::<EeGfxEffectRecord>()), &mut b) {
         fx_put_bounds(bounds, &b);

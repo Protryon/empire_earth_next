@@ -222,31 +222,16 @@ fn screen() -> i64 {
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
 /// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
-/// above 0, the water ripple: on the rasterizer (the old UI's 2D) and in the 3D scene's draw state.
+/// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
+/// fog type, the projection mode and the vsync.
 fn render_states(screen: i64, projection: bool) {
     use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings();
-    r.set_fog(0);
-    r.set_fog_color(&[0.0, 0.0, 0.0]);
     r.set_fog_type(0);
-    r.set_ambient_color(&[1.0, 1.0, 1.0]);
-    r.set_ambient_intensity(0.0);
-    r.set_color_keying(1);
-    r.set_culling(GECullMode::kCullCW as u32);
-    r.set_lighting(1);
     if projection {
         r.set_projection_mode(1);
     }
-    r.set_shading(1);
-    r.set_specular(0);
-    r.set_z_buffer(GEZBufferMode::kZBufferDisabled as u32);
-    r.set_z_compare(GECompareFunction::kCompareLessEqual as u32);
-    r.set_dithering(1);
-    r.set_anti_aliasing(settings.mAntiAliasing as u32);
-    r.set_alpha_testing(1);
-    r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
-    r.set_alpha_ref(0.0);
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(|s| {
@@ -467,7 +452,7 @@ fn shutdown_persistents(_: bool) {
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
     // SAFETY: the render objects' rasterizer
-    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -477,9 +462,9 @@ pub fn ee_gamecpp_startup_load_media() {
     crate::iced_ui::minimap_flare::load();
     create_plane_models();
     super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::ee_gamecpp_te_create_sky_model();
+    super::ro_views::create_sky_model();
     // SAFETY: the render objects' rasterizer
-    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, |l| {
+    super::ro_raster::raster_table().drawn(false, |l| {
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -489,11 +474,11 @@ pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     // SAFETY: the render objects' rasterizer
-    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::effect_batch::release_planes);
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::release_planes);
     super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::ee_gamecpp_te_release_sky_models();
+    super::ro_views::release_sky_models();
     // SAFETY: the same
-    super::ro_raster::ee_gamecpp_ro_raster().drawn(false, ee_render::gfx::shadows::release_shadow_model);
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::shadows::release_shadow_model);
 }
 
 // Searches can touch an archive's file cursor. Serialize these lookups with
@@ -709,7 +694,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
-    super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    super::render_to::post_queue_barrier_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);

@@ -11,7 +11,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 
-use super::ro_raster::ee_gamecpp_ro_raster as raster;
+use super::ro_raster::raster_table as raster;
 use super::P;
 
 /// `gUnitPanelActive` (0x5297a0): the current player has a selection or a viewed unit (EEROUserInterface's

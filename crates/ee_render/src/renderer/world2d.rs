@@ -62,6 +62,8 @@ pub struct World2dLine {
     pub texture: Option<TextureId>,
     /// When true, drawn at depth 0.0 with `CompareFunction::Less` (no depth write), matching classic `draw_placement`.
     pub depth_test_zero: bool,
+    /// When true, blended by the vertices' alpha over the frame (the effects' fading screen lines); else opaque.
+    pub blended: bool,
 }
 
 /// Which of the two bar rhombus slots (`0` fill, `1` background) is being updated or drawn.
@@ -152,6 +154,7 @@ impl World2dDraws {
             uv_end: [end_u, 1.0],
             texture,
             depth_test_zero: true,
+            blended: false,
         });
     }
 
@@ -168,8 +171,27 @@ impl World2dDraws {
                 uv_end: [1.0, 1.0],
                 texture: None,
                 depth_test_zero: false,
+                blended: false,
             });
         }
+    }
+
+    /// Records an effect's screen line (the marching order's line between its projected ends): white, fading from
+    /// `opacity.0` at `start` to `opacity.1` at `end`, untextured, alpha-blended and depth-tested against z = 0.0
+    /// with no depth write, as the classic `Draw(GELine*)` drew it in the effect's states (fog off, z test only,
+    /// `kCompareLess`, source-alpha blending).
+    pub fn push_effect_line(&mut self, start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
+        self.lines.push(World2dLine {
+            start,
+            end,
+            start_color: Rgba::new(1.0, 1.0, 1.0, opacity.0),
+            end_color: Rgba::new(1.0, 1.0, 1.0, opacity.1),
+            uv_start: [0.0, 0.0],
+            uv_end: [1.0, 1.0],
+            texture: None,
+            depth_test_zero: true,
+            blended: true,
+        });
     }
 
     /// Records a floating in-world label.

@@ -155,7 +155,7 @@ const ADDRESSING_CLAMP: u32 = 0;
 
 pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_reference(model);
         x.replay(table);
@@ -163,7 +163,7 @@ pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
 }
 pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
-        let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+        let table = crate::gamecpp::ro_raster::raster_table();
         let mut x = table.list(false);
         x.model_dereference(model);
         x.replay(table);
