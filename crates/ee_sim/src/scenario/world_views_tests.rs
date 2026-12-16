@@ -515,7 +515,7 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     let scene = owner.scene();
     let id = owner.update(|world| world.scenario_mut().new_element(Objects));
     assert!(scene.edit(|edit| edit.current().is_none()));
-    assert!(scene.edit(|edit| edit.player(-1).is_none()));
+    assert!(scene.edit(|mut edit| edit.player(-1).is_none()));
     scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
     owner.update(|world| {
         let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
@@ -536,4 +536,34 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     owner.inspect(|world| {
         assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
     });
+}
+
+#[test]
+fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
+    use crate::scenario::{
+        lists::ScenarioElementKind,
+        player::{Plan, SetAttribute},
+    };
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut p = Box::new(crate::world::Player::new());
+    p.rts.mPlayerID = 2;
+    p.fields.mShareBonus = 4;
+    world.set_player(slot, p);
+    header.rts.mPlayers[2] = std::ptr::from_ref(world.player(slot).unwrap()).cast_mut().cast();
+    header.rts.mPlayerPopulationLimit = 200;
+    let manager = world.scenario_mut().new_manager();
+    header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    let view = WorldView::fixture(&header);
+    crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
+    let request = SetAttribute { attribute: 8, mode: 1, amount: 5 };
+    assert!(matches!(request.plan(Some(view), -1), Plan::Skip));
+    let Plan::Apply(change) = request.plan(Some(view), 2) else { panic!("expected population change") };
+    ScenarioEdit::new(&mut world, Some(view)).attribute(2, None, change);
+    assert_eq!(world.player(slot).unwrap().fields.mShareBonus, 9);
+    let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
+    assert_eq!(pending.len(), 1);
+    let fields = &world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields;
+    assert_eq!((fields.mPlayer, fields.mPlayerAttributeMode, fields.mPlayerAttributeAmount), (8, 0, 209));
 }

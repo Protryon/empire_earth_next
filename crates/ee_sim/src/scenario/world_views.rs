@@ -150,7 +150,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
 
     /// Resolve a staged player through the published slot before validating
     /// its handle in the installed player arena.
-    fn player(self, index: i64) -> Option<&'a mut crate::world::Player> {
+    pub(super) fn player(&mut self, index: i64) -> Option<&mut crate::world::Player> {
         let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
         let id = self.world.player_id_of_addr(handle as usize)?;
         self.world.player_mut(id)
@@ -633,6 +633,60 @@ impl ScenarioEdit<'_, '_> {
             .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
     }
 
+    /// Statistic entries target the retained player handle. Saved fields
+    /// follow the installed slot, which can differ while loading a scenario.
+    pub(super) fn attribute(
+        mut self,
+        slot: i32,
+        source: Option<crate::ids::ScenarioElementId>,
+        change: super::player::Change,
+    ) {
+        use super::player::Change;
+        use crate::units::player_stats::{series, Tribute};
+        let handle = self.recipient(slot).map_or(0, |p| p.handle());
+        let slot = i64::from(slot);
+        match change {
+            Change::Population { bonus, pending_player, amount } => {
+                if let Some(p) = self.player(slot) {
+                    p.fields.mShareBonus = bonus;
+                }
+                let (store, manager) = self.current().expect("live manager");
+                super::read_compose::pending_population(store, manager, source, pending_player, amount);
+            }
+            Change::AddTribute { received, resource, amount } => {
+                Tribute { resource, amount }.record_in(self.world, handle, received)
+            }
+            Change::StatisticAdd(index, value) => series(handle, index).raise_in(self.world, value),
+            Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
+            Change::Tribute { index, series: stat, delta, value } => {
+                series(handle, stat).raise_in(self.world, delta);
+                if let Some(p) = self.player(slot) {
+                    p.saved.mTributes[index] = value;
+                }
+            }
+            Change::Resource(index, value) => {
+                if let Some(p) = self.player(slot) {
+                    p.saved.mResourceCaps[index] = value;
+                }
+            }
+            Change::Variable(index, value) => {
+                if let Some(p) = self.player(slot) {
+                    p.saved.mScenarioVariables[index] = value;
+                }
+            }
+            Change::MiningLimit(value) => {
+                if let Some(p) = self.player(slot) {
+                    p.fields.mMiningLimit = value;
+                }
+            }
+            Change::Difficulty(value) => {
+                if let Some(cp) = self.player(slot).and_then(|p| p.computer.as_deref_mut()) {
+                    cp.fields.mDifficulty = value;
+                }
+            }
+        }
+    }
+
     pub(super) fn change_technology(
         self,
         slot: i32,
@@ -742,7 +796,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
     let fl = |v: bool| Some(v as i64);
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::WorldPopulationLimit => Some(w.player_population_limit()),
         ScenarioRead::NumPlayers => Some(w.num_players() as i64),
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
@@ -755,7 +808,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
         ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
         ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mMiningLimit as i64),
-        ScenarioRead::ShareBonus(a) => Some(slot(a)?.player().fields.mShareBonus as i64),
         ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.mPlayerID as i64),
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
@@ -849,25 +901,6 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
         self.owner().update(|world| apply(ScenarioEdit::new(world, self.view)))
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn update_player(self, index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-        self.edit(|edit| {
-            if let Some(player) = edit.player(index) {
-                update(player);
-            }
-        });
-    }
-
-    /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
-    #[cfg(not(test))]
-    pub(super) fn edit_computer(self, player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
-        self.update_player(player_index, |p| {
-            if let Some(cp) = p.computer.as_deref_mut() {
-                f(&mut cp.fields);
-            }
-        });
     }
 
     #[cfg(not(test))]

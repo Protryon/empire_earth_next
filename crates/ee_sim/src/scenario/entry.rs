@@ -531,18 +531,26 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the effect
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
-    pub(crate) fn ee_scenario_en_effect_set_player_attribute<G: ScenarioGame>(
+    pub(crate) fn set_player_attribute<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        e: *mut c_void,
+        source: Option<crate::ids::ScenarioElementId>,
         player: i32,
-        attribute: u32,
-        mode: i32,
-        amount: i32,
+        request: crate::scenario::player::SetAttribute,
     ) {
-        let mut run = || {
-            let mut ctx = EeScenarioHostContext { effect: e, ..Default::default() };
-            let mut h = host::<G>(&mut ctx, scene);
-            crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
+        use crate::scenario::player::{Plan, SetAttribute};
+        let SetAttribute { attribute, mode, amount } = request;
+        let mut run = || match request.plan(scene.view, player) {
+            Plan::Skip => {}
+            Plan::RandomResource => {
+                let attribute = scene.draw(2, 6) as u32;
+                set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+            }
+            Plan::AllResources => {
+                for attribute in 2..=6 {
+                    set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+                }
+            }
+            Plan::Apply(change) => scene.edit(|edit| edit.attribute(player, source, change)),
         };
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_player_attribute::<G>(
