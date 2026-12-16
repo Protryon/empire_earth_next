@@ -357,6 +357,29 @@ mod tests {
     }
 
     #[test]
+    fn personality_names_and_difficulty_masks_are_resolved_in_their_world() {
+        use ee_data::generated::rules_gen::DifficultyRule;
+        let make = |name: &str, cheats| {
+            let mut data = ee_data::tables::SimulationData::default();
+            data.rules.ai_personalities = rules(2, vec![0]);
+            data.rules.ai_personalities.personalities[1].id = name.as_bytes().to_vec();
+            data.rules.game_options.difficulties = vec![DifficultyRule { ai_cheats: cheats, ..Default::default() }];
+            let mut world = crate::World::new();
+            world.install_data(data.into());
+            world.ai_session().configure(crate::ai::Inputs { personalities: Some(name.into()), ..Default::default() });
+            world
+        };
+        let first = make("first", 1);
+        let other = make("other", 4);
+        let a = first.ai_session().switches();
+        let b = other.ai_session().switches();
+        assert_eq!(a.rule(1).id, b"first");
+        assert_eq!(b.rule(1).id, b"other");
+        assert_eq!(a.cheats(1, 0), 1);
+        assert_eq!(b.cheats(1, 0), 4);
+    }
+
+    #[test]
     fn override_lists_are_local_to_the_player_session() {
         let configured = crate::ai::Session::default();
         configured.configure(crate::ai::Inputs {
