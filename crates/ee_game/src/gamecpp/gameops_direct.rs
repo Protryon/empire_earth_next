@@ -30,10 +30,6 @@ mod stubs {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
-    pub(crate) fn unit_position(_: P) -> ee_base::math::types::Ge3DPoint {
-        unreachable!("unit position requires a running world")
-    }
-
     pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
