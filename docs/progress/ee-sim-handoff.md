@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 77, 2026-12-16. Code checkpoint `10fd42681d`. Fetch `origin/rust`
+Round 78, 2026-12-16. Code checkpoint `8e5f7e7b3f`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -39,6 +39,7 @@ git status -sb
 git worktree list
 python3 -I tools/port/unsafe_census.py --world-sites ee_sim
 python3 -I tools/port/unsafe_census.py --world-sites ee_game
+python3 -I tools/port/unsafe_census.py --owner-sites ee_sim | wc -l
 python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
@@ -74,6 +75,7 @@ removed from the count before measuring round 65.
 | 75 (`e54369481e`) | 0 | 0 | 0 | 0 | 0 |
 | 76 (`63af4e8a6d`) | 0 | 0 | 0 | 0 | 0 |
 | 77 (`10fd42681d`) | 0 | 0 | 0 | 0 | 0 |
+| 78 (`8e5f7e7b3f`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -410,9 +412,38 @@ driver for game setup, commands, AI scripts, scenarios and effect execution.
 
 The save/load comparison rejects gaps in checksum tick numbers before
 comparing state or updating expectations. On incomplete traces, check
-available disk space and rerun with a fresh name. The recording writers
-can still silently drop writes. Check the unreferenced TSGT digests as
+available disk space and rerun with a fresh name. Before round 78 the recording writers
+could silently drop writes. Check the unreferenced TSGT digests as
 well as the golden streams when changing notification delivery.
+
+## Round 78 explicit owners and standalone player updates
+
+The new `--owner-sites` listing counts explicit `dyn GameWorld` type
+mentions outside recognized tests. It includes declarations, fields and
+casts. Aliases and inferred types can escape this count. The global
+access metrics above count a different set of sites. Applying this scan
+to both revisions gives 1,766 at round 77 and 1,714 at round 78. AI
+dropped from 116 to 92, combat from 112 to 88 and placement from 141 to
+139. Units still account for 1,076 mentions.
+
+The game commits edits directly through WorldStore. The store owns the
+team flag and publishes it before delivery. AI resource, danger and forest
+queries and several combat operations now work from borrowed World data.
+Player alerts update terrain reference counts in the simulation before
+the next sight read. No host tile notification remains.
+
+The simulation now computes tracer, particle, plume and timed effect
+transitions. The renderer supplies inputs and still applies events.
+PhysicsTick advances daylight and wind and can run installed player slots
+without a published game roster. Initialize the player's selection and
+hotkey groups with `World::initialize_player_groups` before ticking a
+fresh standalone player. The replay compares healing, weather, random
+draws, resources and fire handles across reload. It still uses fixture
+data for players and units and does not run a full AI or storm manager.
+
+Binary capture and driver trace writers now retain write failures until
+flush. The driver returns a failure on incomplete writes even when the
+storage recovers before exit. Continue checking available space.
 
 ## Remaining inputs to audit
 
@@ -474,6 +505,25 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 78 evidence.** The Rust gate passed with 8,695 tests and eight
+ignored. The standalone suite passed all 19 cases, the expanded physics
+replay and four contagion tests passed, and the unsafe ratchet, globals
+scan, guard tests and WON coverage passed. The Linux release and test
+builds passed. Windows x64 MSVC cross-target Clippy used MinGW headers
+for native dependencies. Native Windows execution and embedded resource
+packaging remain unverified.
+
+The tour, two-AI and LAN games passed. The editor matched 9,358 lines
+and 28 scenarios passed. The 11 capture profiles matched 1,684 golden
+digests and all 1,094 unreferenced digests from round 77. All 16 matrix
+reloads matched to the end, as did the 686 ticks after the 2,100-second
+reload. No references changed.
+
+After changing the driver's report timing, oracle seed 2 passed again.
+A short Linux run with either the capture or checksum stream directed
+to `/dev/full` returned status 2 in both the process and the JSON report.
+A normal run returned 0 in both.
 
 **Round 77 evidence.** The Rust gate passed with 8,678 tests and eight
 ignored. All 19 standalone World tests and the physics replay passed.

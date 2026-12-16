@@ -2,11 +2,11 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 77. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 78. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
-Given the same initial state and ordered inputs, two independent `ee_sim` worlds should produce the same gameplay state and ordered events after each tick. A standalone runner should be able to drive either world without installing `ee_game`, a renderer or a process-wide service. This is the target. The current game still depends on registration.
+Given the same initial state and ordered inputs, two independent `ee_sim` worlds should produce the same gameplay state and ordered events after each tick. A standalone runner should be able to drive either world without installing `ee_game`, a renderer or a process-wide service. This is the target. The current game still supplies published records, an output sink and the outer simulation loop.
 
 | Concern | Game or standalone runner | Simulation |
 | --- | --- | --- |
@@ -45,19 +45,23 @@ Match submissions by request ID and keep credentials out of traces.
 
 Record activation and cancellation order and remap session-local handles.
 Presentation still consumes effect IDs, and the game still schedules steps.
+The simulation computes several effect transitions and needs the same
+terrain, timing and random inputs when rendering is absent. The shared
+physics step takes daylight, wind yaw and the next enabled storm deadline.
+The game still advances the storm manager when the deadline is due.
 Trace both when comparing a standalone run. Asset loading, frame access and
 the backing records used by contagion sessions are further inputs to audit.
 
 ## Changes in round 53
 
 - The game loads Lua modules when setting up the session. The configured override directory takes priority over stock modules. The module root can be a link. Nested links and Windows junctions are skipped. Restart the session to pick up edits.
-- Live orders and capture sweeps carry the simulation owner. Their unit views preserve the legacy saved-ID fallback. Scenario effects also receive the owner for placement and active-unit updates. Other operations inside these paths still use global lookups.
+- Live orders and capture sweeps carry the simulation owner. Their unit views preserve the legacy saved-ID fallback. Scenario effects also receive the owner for placement and active-unit updates. Some operations still use the owner to resolve the session and its published records.
 - The game handles log files, stderr and media wait policy. Standalone media waits yield to the scheduler.
 
 ## Changes in round 52
 
 - `ee_game` resolves random-map scripts by name, including nested includes, and reads Age of AI options. A generation caches each first lookup, including missing files, across retries. The parser accepts supplied bytes. Replays must pin the contents of all requested names.
-- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy.
+- The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy. Check the result of `Recording::flush` for an earlier failed write. EE-SIM reports exit status 2 on trace or capture write failure when gameplay otherwise succeeded.
 - Two fatal aborts remain for unprotected Lua errors and corrupted placement chains. These require separate recovery analysis. The exit-call counter only covers `process::exit`.
 - The next boundaries to separate include renderer answers that influence later updates, synchronous game dispatch, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
 
