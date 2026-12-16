@@ -6,10 +6,9 @@
 
 use super::*;
 
-/// `kFleeRange`, `kDangerRange`, `kDangerMs`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
+/// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
 const FLEE_RANGE: i32 = 8;
 pub(super) const DANGER_RANGE: i32 = 10;
-const DANGER_MS: u32 = 30000;
 const HOME_RANGE: i32 = 12;
 const MAX_RAIDERS: i32 = 2;
 const DEFEND_RANGE: i32 = 30;
@@ -454,44 +453,45 @@ pub(crate) fn ee_ai_next_naval_flee(
     });
 }
 
-/// `EECPRMFleeRaids`: every tick: the zones expire; the gatherers in one go home.
-pub(super) fn flee_raids(g: &G<'_>) {
-    let owner = g.world_owner();
-    let me = g.me_ptr;
-    let now = g.world.game_time() as u32;
-    // No order runs until the entire list has been gathered. Resolve every
-    // member against the zones left by this tick, then release the World.
-    let Some(((hx, hy), n, run)) = owner.update(|world| {
-        let n = me.expire_zones(world, now, DANGER_MS);
-        let home = g.town_tile()?;
-        if n == 0 {
-            return None;
-        }
-        let mut cursor = Scan::new(g.t, &g.me);
-        let mut run = Vec::new();
-        for u in (&mut cursor).select_in(world)? {
-            let Some(c) = u.complex_unit_in(world) else { continue };
-            if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
-                || disabled(&c)
-                || hp(&u) <= 0
-                || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
-                || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
-            {
-                continue;
-            }
-            let (ux, uy) = xy(&c);
-            if me.in_danger_range(world, [ux, uy], FLEE_RANGE) {
-                run.push(c);
-            }
-        }
-        Some((home, n, run))
-    }) else {
-        return;
-    };
-    for c in &run {
-        order_move(g.world_owner(), c, hx, hy);
+/// Gather the whole response before issuing the first movement order.
+pub(super) struct Flight<'t> {
+    home: (i32, i32),
+    zones: usize,
+    run: Vec<UnitView<'t>>,
+}
+
+pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Option<Flight<'t>> {
+    if zones == 0 {
+        return None;
     }
-    if !run.is_empty() {
-        trace(me, None, "flee", &format!("n={} zones={n}", run.len()));
+    let me = g.me_ptr;
+    let home = g.town_tile()?;
+    let mut cursor = Scan::new(g.t, &g.me);
+    let mut run = Vec::new();
+    for u in (&mut cursor).select_in(world)? {
+        let Some(c) = u.complex_unit_in(world) else { continue };
+        if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
+            || disabled(&c)
+            || hp(&u) <= 0
+            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+            || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
+        {
+            continue;
+        }
+        let (ux, uy) = xy(&c);
+        if me.in_danger_range(world, [ux, uy], FLEE_RANGE) {
+            run.push(c);
+        }
+    }
+    (!run.is_empty()).then_some(Flight { home, zones, run })
+}
+
+impl Flight<'_> {
+    pub(super) fn issue(self, g: &G<'_>) {
+        let Self { home: (hx, hy), zones, run } = self;
+        for c in &run {
+            order_move(g.world_owner(), c, hx, hy);
+        }
+        trace(g.me_ptr, None, "flee", &format!("n={} zones={zones}", run.len()));
     }
 }
