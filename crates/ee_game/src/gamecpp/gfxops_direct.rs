@@ -95,7 +95,6 @@ mod imp {
     use ee_render::ge::cppobj::plain;
     use ee_render::ge::light::EeGeLight;
     use ee_render::ge::prim::ScreenLine;
-    use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
@@ -188,7 +187,7 @@ mod imp {
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_sim::world::camera_targets::CameraTargets, rect: &GeRectangle) {
         let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
-        ee_ge_viewport_set_orthographic_rectangle(vp, rect);
+        vp.set_orthographic_rectangle(rect);
         rast::publish_projection(camera, vp);
     }
 

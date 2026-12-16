@@ -104,7 +104,7 @@ fn set_world_camera(
     w.mLine.direction = direction;
     w.mCameraYaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     w.mCameraPitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera(vp, view);
+    vp.set_camera(view);
 }
 
 /// `Update`: the camera's frame (ee_game app camera.rs over the host, camera_io.rs); when it moved, the view to the
@@ -124,10 +124,10 @@ pub(crate) fn update(owner: &dyn ee_sim::world::game_hooks::GameWorld, session: 
         if action == EE_APP_CAMERA_UPDATE_ORTHO {
             // GERectangle(-size, -size, size, size): left, top, right, bottom
             let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
-            ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle(vp, &r);
+            vp.set_orthographic_rectangle(&r);
         }
         set_world_camera(owner, &view, vp);
-        ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(vp, CAMERA_FIELD_OF_VIEW);
+        vp.set_field_of_view(CAMERA_FIELD_OF_VIEW);
         targets.set_projection(*vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h));
         if crate::rts::minimap::installed() {

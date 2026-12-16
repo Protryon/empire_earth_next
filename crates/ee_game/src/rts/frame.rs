@@ -181,5 +181,5 @@ fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let name_no_ext = name.strip_suffix(".png").or_else(|| name.strip_suffix(".PNG")).unwrap_or(name);
     [name_no_ext, no_ext]
         .into_iter()
-        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).1)
+        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).ok())
 }

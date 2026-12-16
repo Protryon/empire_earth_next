@@ -47802,6 +47802,33 @@ changes the panel height.
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
 
+## geval, openformats and the surface files made plain Rust (lane r4-geval, 2026-12-16)
+
+- **Wrappers that only forward.** `geval/viewport_ffi.rs` and `geval/values.rs` were one-line `ee_ge_*` functions
+  over `GeViewport`'s methods and `ee_data::value_codecs`. Deleting them made several `records::at_head_mut(..)`
+  callers lose the type they had inferred from the wrapper's parameter; a method call does not drive inference.
+  Fix: borrow through `records::ref_mut(game_viewport())` (typed pointer) or give the turbofish.
+- **Reachability first.** `surface_file.rs` carried the JPEG readers and the JPG2 format with their C stream calls
+  (16 unsafe blocks), but only the PNG load, the BMP/JPEG screenshot and the PNG size had callers. Checking the
+  public entry points before converting removed most of the unsafe instead of wrapping it. What is left writes
+  through the file's own `write_bytes`; the screenshot file is created closed (`FSFileSpec::Create` does not open),
+  so `open(write)`, write, close gives the same bytes as the original's `fopen("wb")`.
+- **A locked surface as a slice.** `SurfTarget::with_pixels(&mut dyn FnMut(&mut [u8], u32))` locks, lends the
+  memory and its pitch and unlocks: one `unsafe` in the DX7 impl instead of a raw pointer in every reader. The
+  first version read `bytes_per_row` before the lock, where a DX7 surface has none yet (the original's "arguments
+  right to left" comment marked that they were read after it): the terrain palette PNG stored nothing and
+  render_compare `core` showed black terrain and minimap while the oracle stayed identical. The pitch now comes
+  with the locked memory, so a reader cannot ask for it outside the lock.
+- **Status pairs to Result.** `find_model`/`find_texture` returned `(status, Option<T>)` and asked the host to
+  `ESVerify`; they now return `Result<T, FindError>` and only the game's path forms report an invalid file. The host
+  is one `read(name)`. The C-shaped GE op dispatch that still wants a status number gets `FindError::status()`.
+- **Baselines need a clean tree.** Editing `crates/` while a baseline `cargo build` is still queued behind other jobs
+  compiles the edits into the baseline. Commit a WIP, check out the base revision detached, build, copy the exes out
+  (`build/base-exe`), then go back and soft-reset.
+- **Backslashes through the shell.** A quoted heredoc written through this environment's Bash tool turned a doubled
+  backslash in Rust byte literals into a single one (`b'\'`). Write Rust sources with the file tools or check `git diff` for single
+  backslashes before building.
+
 ## GX's typed ids and its owner (r4-gx, 2026-12-16)
 
 GX's tables handed out 1-based slot indices cast to `*mut c_void`, so a display, a device, a vertex buffer and a
