@@ -219,8 +219,6 @@ pub struct EeGfxEffect3DHost<'a> {
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         opacity: f32,
     ) -> f32,
-    /// `SetScaledModel(model)` of the farm unit using its generated ground and crops.
-    pub set_farm_model: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, ground: EeGfxModel),
     /// the point on the ground under `point` (`gWorld.mMap->GetGroundPoint`; the earthquake's)
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     /// the weather storms' map (`effect_weather.rs`; its own context)
@@ -416,7 +414,16 @@ pub trait Effect3DHost {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         opacity
     }
-    fn set_farm_model(&mut self, _ground: EeGfxModel) {}
+    fn with_farm<R>(
+        &mut self,
+        _f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+    ) -> R
+    where
+        Self: Sized,
+    {
+        unreachable!("farm operation requires a farm host")
+    }
+    fn install_farm(&mut self, _volumes: Option<ee_sim::world::unit::ModelVolumes>) {}
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
@@ -688,8 +695,14 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         (self.farm_opacity)(self.unit.token, self.call, opacity)
     }
-    fn set_farm_model(&mut self, ground: EeGfxModel) {
-        (self.set_farm_model)(self.call, ground)
+    fn with_farm<R>(
+        &mut self,
+        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+    ) -> R {
+        crate::gfx::effect_obj::with_farm(self.call.effect, |farm| f(farm, self.unit.token.session))
+    }
+    fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
+        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, volumes);
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(self.context, point)

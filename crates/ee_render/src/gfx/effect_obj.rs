@@ -146,6 +146,7 @@ pub(crate) struct Effect {
     pub head: EeGfxEffectHead,
     pub parts: Vec<Part>,
     media: Option<EffectMedia>,
+    farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
     units: &'static dyn EffectUnits,
     pub regions: Vec<(i64, i64)>,
 }
@@ -265,7 +266,6 @@ pub struct EeGfxEffectAnswers3D {
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
         opacity: f32,
     ) -> f32,
-    pub set_farm_model: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, ground: EeGfxModel),
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     pub rain_sounds: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, start: bool, rumble: i32),
     pub emitter_sound: fn(
@@ -327,6 +327,10 @@ fn obj<'a>(e: EffectPtr) -> &'a mut Effect {
     unsafe { &mut *(e as *mut Effect) }
 }
 
+pub(super) fn with_farm<R>(e: EffectPtr, f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>) -> R) -> R {
+    f(&mut obj(e).farm)
+}
+
 pub(super) fn effect_units(e: EffectPtr) -> &'static dyn EffectUnits {
     obj(e).units
 }
@@ -367,6 +371,7 @@ pub fn ee_gfx_effect_new(units: &'static dyn EffectUnits) -> EffectPtr {
         },
         parts: Vec::new(),
         media: None,
+        farm: None,
         regions: Vec::new(),
     });
     Box::into_raw(e) as EffectPtr
@@ -481,6 +486,7 @@ unsafe fn destroy(e: EffectPtr) {
         models[0] = rec(e).storm.model;
     }
     if k == kind::FARM {
+        drop(obj(e).farm.take());
         models[1] = rec(e).farm.ground;
         models[2] = rec(e).farm.ground_copy;
         models[3] = rec(e).farm.crops_copy;
@@ -1669,7 +1675,6 @@ fn host3d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> Ee
         farm_doppelganger_any: c.farm_doppelganger_any,
         farm_doppelganger: c.farm_doppelganger,
         farm_opacity: c.farm_opacity,
-        set_farm_model: c.set_farm_model,
         ground_point: c.ground_point,
         storm: w.storm,
         rain_media: a_rain_media,

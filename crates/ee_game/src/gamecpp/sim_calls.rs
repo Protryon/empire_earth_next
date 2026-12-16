@@ -24,14 +24,6 @@ pub fn create_unit_classes(owner: &crate::sim_world::WorldCell) {
     }
 }
 
-pub fn cu_set_scaled_model(owner: &dyn ee_sim::world::game_hooks::GameWorld, complex: P, model: P) {
-    ee_sim::units::u12a_small::set_scaled_model(
-        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-        complex as u64,
-        model as u64,
-    );
-}
-
 /// `ee_units_group_len(group)`
 pub fn group_len(group: P) -> u64 {
     // SAFETY: a live group (an EEGroup is its record)

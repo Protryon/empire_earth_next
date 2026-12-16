@@ -10,8 +10,8 @@
 //!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
 //!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
 //! - **Procedural models:** The farm attaches its ground with a crop sub-model for shot
-//!   intersections. The renderer refreshes these entries when the geometry changes and
-//!   removes them when it releases the generated models. Other generated meshes are visual only.
+//!   intersections. The simulation refreshes these entries when geometry changes and
+//!   removes them when it releases the field. Other generated meshes are visual only.
 //! - **No runtime mutation propagation:** Runtime mutations to a renderer `GEModel` (such as
 //!   `set_transform(Internal)` or direct vertex writes) do **not** propagate to `CollisionStore`.
 

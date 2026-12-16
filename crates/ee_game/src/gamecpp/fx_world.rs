@@ -27,7 +27,6 @@ use ee_render::gfx::ffi_manager::{
     EeGfxEffectManager, EeGfxManagerWorld,
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
-use ee_render::gfx::raster::EeGfxModel;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick, ee_gamecpp_fx_doppelganger,
@@ -203,23 +202,6 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
     })
     .unwrap_or(false)
 }
-/// Fetch the collision registry alongside the farm's complex unit. Both the
-/// renderer lookup and SetScaledModel run after releasing the World borrow.
-fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
-    use super::records::{read_unit_in, UnitKey};
-    let owner = ask.owner;
-    let unit = ask_effect_unit(ask);
-    let Some((complex, store)) = read_unit_in(owner, UnitKey::Handle(unit as P), |w, u| {
-        Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
-    }) else {
-        return;
-    };
-    let volumes = ee_render::gfx::raster_direct::farm_volumes(ground, &store);
-    crate::gamecpp::sim_calls::cu_set_scaled_model(owner, complex, 0);
-    if volumes.is_some() {
-        super::records::with_unit_mut_in(owner, complex, |u| u.physical_model.built_volumes = volumes);
-    }
-}
 fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
     super::global_objects::with_pref(|p| ee_render::gfx::effect_obj::EffectVisibility {
         blood: p.mShowBlood,
@@ -279,7 +261,6 @@ fn world() -> EeGfxEffectWorld {
             farm_doppelganger_any,
             farm_doppelganger: ee_gamecpp_fx_farm_doppelganger,
             farm_opacity: ee_gamecpp_fx_farm_opacity,
-            set_farm_model,
             ground_point: ee_gamecpp_fx_ground_point,
             rain_sounds: ee_gamecpp_fx_rain_sounds,
             emitter_sound: ee_gamecpp_fx_emitter_sound,
