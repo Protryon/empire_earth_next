@@ -17,13 +17,12 @@ use ee_sim::world::outputs::Output;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 use std::collections::VecDeque;
-use std::sync::{atomic::AtomicBool, Mutex};
+use std::sync::Mutex;
 
 const TICKS: u32 = 66;
 
 struct Driver {
     store: WorldStore,
-    teams: AtomicBool,
     delivered: Mutex<Vec<Output>>,
     player: u64,
     passengers: [u64; 2],
@@ -33,7 +32,7 @@ struct Driver {
 
 impl GameWorld for Driver {
     fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-        Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        Access::Connected { store: &self.store, sink: self }
     }
 }
 
@@ -116,15 +115,7 @@ impl Driver {
             s.mResourceTimerPending = true;
         });
         shared.clock.publish();
-        Self {
-            store: WorldStore::new(world),
-            teams: AtomicBool::default(),
-            delivered: Mutex::default(),
-            player,
-            passengers,
-            technology,
-            effects,
-        }
+        Self { store: WorldStore::new(world), delivered: Mutex::default(), player, passengers, technology, effects }
     }
 
     fn step(&self, connected: bool) -> Frame {

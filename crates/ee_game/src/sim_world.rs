@@ -153,7 +153,6 @@ pub struct WorldCell {
     shared: Option<std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>>,
     lock_ready: AtomicBool,
     enforce_guard: AtomicBool,
-    has_teams: AtomicBool,
 }
 
 impl std::fmt::Debug for WorldCell {
@@ -186,7 +185,12 @@ impl WorldCell {
 
     #[cfg(not(test))]
     pub(super) fn publish(&self) -> ee_sim::world::game_hooks::GameSession {
-        self.session.get_or_init(|| ee_sim::world::game_hooks::GameSession::publish(self, self.publication())).clone()
+        self.session
+            .get_or_init(|| {
+                let records = self.publication();
+                self.update(Location::caller(), |world| ee_sim::world::game_hooks::GameSession::publish(world, records))
+            })
+            .clone()
     }
 
     fn new() -> Self {
@@ -215,7 +219,6 @@ impl WorldCell {
             world: None,
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
-            has_teams: AtomicBool::new(false),
         }
     }
 
@@ -231,7 +234,6 @@ impl WorldCell {
             terrain_views: Default::default(),
             session: OnceLock::new(),
             world: Some(access),
-            has_teams: AtomicBool::new(false),
             shared: Some(shared),
             lock_ready: AtomicBool::new(false),
             enforce_guard: AtomicBool::new(false),
@@ -345,7 +347,7 @@ pub fn try_read_lock() -> bool {
 /// [`WorldCell`] while holding `send_ct_lock`.
 #[cfg(not(test))]
 pub fn has_teams() -> bool {
-    cell().has_teams.load(Ordering::Acquire)
+    cell().world.has_teams()
 }
 
 /// Test-build [`has_teams`] reading the thread-local fallback [`World`].
@@ -540,9 +542,20 @@ impl WorldCell {
         }
     }
 
-    #[cfg(not(test))]
     pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-        (self as &dyn ee_sim::world::game_hooks::GameWorld).update_at(caller, f)
+        self.check_access(caller);
+        #[cfg(not(test))]
+        let store = &self.world;
+        #[cfg(test)]
+        let Some(store) = &self.world
+        else {
+            return self.update_fixture(caller, f);
+        };
+        let (result, batch) = store.commit_at(caller, f);
+        if let Some(batch) = batch {
+            ee_sim::world::game_hooks::OutputSink::deliver(self, batch);
+        }
+        result
     }
 }
 
@@ -576,12 +589,8 @@ impl WorldCell {
 
     /// Only the thread-local fixture needs a separate dispatch path.
     #[cfg(test)]
-    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
-        if self.world.is_some() {
-            return (self as &dyn ee_sim::world::game_hooks::GameWorld).update_at(caller, f);
-        }
+    fn update_fixture<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         let mut pending = None;
-        self.check_access(caller);
         let result = ee_sim::world::game_hooks::with_world_mut_at(caller, |world| {
             let result = f(world);
             if let Some(outputs) = world.take_outputs() {
@@ -620,7 +629,8 @@ impl WorldCell {
                     use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
                     // A renderer setup may re-enter the game. Use this cell even
                     // when another session has a matching unit ID.
-                    let world = ee_sim::world::WorldRead::from_publication(self, &self.publication());
+                    self.check_access(Location::caller());
+                    let world = ee_sim::world::WorldRead::from_store(&self.world, &self.publication());
                     RenderEffects::create(EffectScope { world: &world, session: &self.shared }, &request, reserved);
                 }
                 Output::Contagion(event) => {
@@ -709,7 +719,7 @@ impl ee_sim::world::game_hooks::OutputSink for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        ee_sim::world::game_hooks::Access::Connected { store: &self.world, has_teams: &self.has_teams, sink: self }
+        ee_sim::world::game_hooks::Access::Connected { store: &self.world, sink: self }
     }
 }
 
@@ -718,7 +728,7 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
         let Some(store) = &self.world else { return ee_sim::world::game_hooks::Access::Fixture };
-        ee_sim::world::game_hooks::Access::Connected { store, has_teams: &self.has_teams, sink: self }
+        ee_sim::world::game_hooks::Access::Connected { store, sink: self }
     }
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);

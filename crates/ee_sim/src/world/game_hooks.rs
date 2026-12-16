@@ -137,7 +137,6 @@ pub enum Access<'a> {
     Standalone(&'a WorldStore),
     Connected {
         store: &'a WorldStore,
-        has_teams: &'a std::sync::atomic::AtomicBool,
         sink: &'a dyn OutputSink,
     },
     #[cfg(any(test, feature = "test-world"))]
@@ -184,10 +183,7 @@ impl GameWorld for TestOwner {
 impl dyn GameWorld + '_ {
     #[track_caller]
     pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        self.inspect_at(Location::caller(), f)
-    }
-
-    fn inspect_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
             #[cfg(any(test, feature = "test-world"))]
@@ -202,21 +198,13 @@ impl dyn GameWorld + '_ {
 
     #[track_caller]
     pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.update_at(Location::caller(), f)
-    }
-
-    pub fn update_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        let caller = Location::caller();
         match self.access(caller) {
             Access::Standalone(store) => store.write_at(caller, f),
-            Access::Connected { store, has_teams, sink } => {
-                let guard = store.0.lock();
-                let (result, outputs) = guard.write(caller, |world| {
-                    let result = f(world);
-                    has_teams.store(world.has_teams(), std::sync::atomic::Ordering::Release);
-                    (result, world.take_outputs())
-                });
-                if let Some(records) = outputs.and_then(|batch| guard.ready_outputs(batch)) {
-                    sink.deliver(OutputBatch { _guard: guard, records });
+            Access::Connected { store, sink } => {
+                let (result, batch) = store.commit_at(caller, f);
+                if let Some(batch) = batch {
+                    sink.deliver(batch);
                 }
                 result
             }
@@ -287,22 +275,34 @@ thread_local! {
 ///
 /// Standalone drivers should consume [`crate::World::take_outputs`] between
 /// operations. No renderer answers are supplied by this store.
-pub struct WorldStore(parking_lot::ReentrantMutex<WorldAccess>);
+pub struct WorldStore {
+    arena: parking_lot::ReentrantMutex<WorldAccess>,
+    has_teams: std::sync::atomic::AtomicBool,
+}
 
 impl WorldStore {
     pub fn new(world: crate::World) -> Self {
-        Self(parking_lot::ReentrantMutex::new(WorldAccess::new(world)))
+        Self {
+            has_teams: std::sync::atomic::AtomicBool::new(world.has_teams()),
+            arena: parking_lot::ReentrantMutex::new(WorldAccess::new(world)),
+        }
+    }
+
+    /// The server can test the last committed team state while it holds its
+    /// send lock, without blocking behind an edit that needs the same lock.
+    pub fn has_teams(&self) -> bool {
+        self.has_teams.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn shared(&self) -> Arc<SharedWorld> {
-        self.0.lock().shared()
+        self.arena.lock().shared()
     }
 
     /// Collect owned notifications from connected edits until the host
     /// drains this phase. Nested operations join the current phase. The
     /// guard holds neither the store lock nor a World borrow while running.
     pub fn defer_outputs(&self) -> Option<OutputPhase<'_>> {
-        let guard = self.0.lock();
+        let guard = self.arena.lock();
         let mut phases = guard.phases.borrow_mut();
         let thread = std::thread::current().id();
         if phases.iter().any(|phase| phase.thread == thread) {
@@ -323,11 +323,38 @@ impl WorldStore {
     }
 
     pub fn read_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-        self.0.lock().read(caller, f)
+        self.arena.lock().read(caller, f)
     }
 
     pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.0.lock().write(caller, f)
+        self.edit(&self.arena.lock(), caller, f)
+    }
+
+    fn edit<R>(
+        &self,
+        access: &WorldAccess,
+        caller: &'static Location<'static>,
+        f: impl FnOnce(&mut crate::World) -> R,
+    ) -> R {
+        access.write(caller, |world| {
+            let result = f(world);
+            self.has_teams.store(world.has_teams(), std::sync::atomic::Ordering::Release);
+            result
+        })
+    }
+
+    /// Commit a host edit and return any events ready for delivery. The World
+    /// borrow ends here. A returned batch keeps only the store lock until
+    /// the host binds any live network destination and consumes the batch.
+    pub fn commit_at<R>(
+        &self,
+        caller: &'static Location<'static>,
+        f: impl FnOnce(&mut crate::World) -> R,
+    ) -> (R, Option<OutputBatch<'_>>) {
+        let guard = self.arena.lock();
+        let (result, outputs) = self.edit(&guard, caller, |world| (f(world), world.take_outputs()));
+        let ready = outputs.and_then(|records| guard.ready_outputs(records));
+        (result, ready.map(|records| OutputBatch { _guard: guard, records }))
     }
 }
 
@@ -361,7 +388,7 @@ impl OutputPhase<'_> {
     /// Drain in waves. Notifications generated by delivery join the next
     /// wave after every record that was already pending.
     pub fn take_pending(&self) -> Option<Vec<Output>> {
-        let guard = self.store.0.lock();
+        let guard = self.store.arena.lock();
         let mut phases = guard.phases.borrow_mut();
         let phase = phases.iter_mut().find(|p| p.thread == self.thread)?;
         (!phase.records.is_empty()).then(|| std::mem::take(&mut phase.records))
@@ -370,7 +397,7 @@ impl OutputPhase<'_> {
 
 impl Drop for OutputPhase<'_> {
     fn drop(&mut self) {
-        let guard = self.store.0.lock();
+        let guard = self.store.arena.lock();
         let mut phases = guard.phases.borrow_mut();
         if let Some(i) = phases.iter().position(|phase| phase.thread == self.thread) {
             phases.swap_remove(i);
@@ -530,12 +557,40 @@ impl Default for GameSession {
 impl GameSession {
     /// Publish this session's stable RTS records before host initialization.
     /// Release the arena before database compilation or network callbacks.
-    pub fn publish(owner: &dyn GameWorld, records: super::view::PublishedWorld) -> Self {
-        owner.update(|world| {
-            world.published_rts = Some(records);
-            Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
-        })
+    pub fn publish(world: &mut crate::World, records: super::view::PublishedWorld) -> Self {
+        world.published_rts = Some(records);
+        Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
     }
+}
+
+#[test]
+fn commit_publishes_team_presence_before_delivery_and_retains_the_store_lock() {
+    let mut world = crate::World::new();
+    world.teams = Arc::new(vec![vec![1, 2]]);
+    let first = WorldStore::new(world);
+    let other = WorldStore::default();
+    assert!(first.has_teams());
+    assert!(!other.has_teams());
+    let (tick, batch) = first.commit_at(Location::caller(), |w| {
+        w.teams = Arc::default();
+        assert!(first.has_teams());
+        w.request_replant(17);
+        w.note_tick();
+        w.tick_count()
+    });
+    let batch = batch.unwrap();
+    assert_eq!(tick, 1);
+    assert_eq!(first.inspect(crate::World::tick_count), tick);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            assert!(first.arena.try_lock().is_none());
+            assert!(!first.has_teams());
+        });
+    });
+    assert_eq!(batch.into_records(), [Output::Replant { unit_id: 17 }]);
+    first.update(|w| w.teams = Arc::new(vec![vec![3]]));
+    assert!(first.has_teams());
+    assert!(!other.has_teams());
 }
 
 #[test]
@@ -546,27 +601,26 @@ fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
     first.write_at(caller, |_| {
         second.read_at(caller, |_| ());
         std::thread::scope(|scope| {
-            scope.spawn(|| assert!(first.0.try_lock().is_none()));
+            scope.spawn(|| assert!(first.arena.try_lock().is_none()));
         });
     });
-    assert!(first.0.try_lock().is_some());
+    assert!(first.arena.try_lock().is_some());
 }
 
 #[cfg(test)]
 mod phase_tests {
     use super::*;
-    use std::sync::{atomic::AtomicBool, Mutex};
+    use std::sync::Mutex;
 
     #[derive(Default)]
     struct Session {
         store: WorldStore,
-        teams: AtomicBool,
         delivered: Mutex<Vec<Vec<Output>>>,
     }
 
     impl GameWorld for Session {
         fn access(&self, _: &'static Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
 
