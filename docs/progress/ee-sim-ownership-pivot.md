@@ -1,0 +1,107 @@
+# Borrow the World at simulation phase boundaries
+
+Decision adopted after round 80 on `rust`, 2026-12-16. This supersedes
+the migration strategy in [World threading](world-threading-plan.md).
+The [handoff](ee-sim-handoff.md) tracks checkpoints and verification.
+
+## Why change direction
+
+Production `ee_sim` has zero detected implicit World accesses and zero
+detected mutable globals. It still asks an explicit owner for access
+throughout gameplay. On Linux the round 80 library has 1,113 calls to
+`dyn GameWorld::inspect` and 473 to `update`. Of those 1,586 sites, 906
+are in units, 223 in scenarios and 115 in pathfinding.
+
+Removing a helper can spread the same acquisition across its callers.
+In round 79, 45 trait-object mentions disappeared but direct access fell
+by only two sites. In round 80, moving related work under one borrow
+removed 81 sites. The next step is to change who can acquire the World.
+
+## Ownership contract
+
+The game or standalone driver owns the simulation session. At a phase
+boundary it obtains exclusive access, supplies ordered inputs and runs
+simulation code against an ordinary mutable borrow. Read-only code gets
+a shared borrow. Prefer narrower fields when possible. A phase cannot
+reach a store, sink or function that reacquires the World through its
+arguments or through hidden state.
+
+The target interface below is a sketch. Existing unconverted phases
+still have an owner and can deliver outputs during a tick.
+
+```rust
+fn step(world: &mut World, inputs: &TickInputs, outputs: &mut SimOutputs) {
+    update_players(world, inputs, outputs);
+    update_units(world, inputs, outputs);
+    update_scenarios(world, inputs, outputs);
+}
+```
+
+Preserve the actual phase order in the driver, including timers, paths,
+weather, pending lists and capture points. Do not take a tick-wide lock
+around the current call graph. A nested access would panic or deadlock.
+Keep the nested-access guard enabled.
+
+* The driver samples time and supplies commands, network role, content
+  and external AI replies with their delivery ticks. Replay supplies
+  the same values. See the [input audit](sim-inputs.md).
+* The simulation owns decisions, random draw order, timers, collision,
+  unit lifetimes and all other state affecting later gameplay. Apply
+  gameplay consequences before the next dependent read.
+* The host consumes ordered presentation and network outputs outside
+  the borrow. Bind destinations and retain live resources for as long
+  as required. A callback that changes the next decision requires an
+  explicit phase break until its gameplay work has moved inside.
+* Only publish immutable render data for the subset the renderer needs.
+  Introduce snapshots when a longer exclusive phase would block a live
+  reader. Keep pointers into the arena out of snapshots. Measure lock
+  waits before deciding how much data to publish.
+
+## Migration sequence
+
+1. Start with the physics driver. Separate the tick's timing and
+   scheduling state from the capability to acquire a World. Place
+   remaining owner calls at visible driver boundaries. Convert one
+   complete phase and exercise it directly with a borrowed World.
+2. Move player and unit operations down their full call chains.
+   Replace host getters and setters with functions over borrowed
+   records. Preserve activation order, retained generations, scripted
+   actions and capture timing. Delete obsolete trait methods and mocks.
+3. Migrate scenario rounds and paths using the same rule. Split at
+   reentrant calls. Carry IDs and owned values across the split and
+   resolve them again after the callback. For example, a timed effect
+   may rearm another entry before scanning resumes.
+4. Move the remaining gameplay portions of AI, storms and effect
+   scheduling under simulation control. Prove connected and headless
+   drivers agree without requiring live game records. Retire internal
+   owner adapters as their last callers disappear.
+
+## Acceptance and measurement
+
+A converted phase runs on an isolated World with no game registration,
+no owner or arbitrary host callback in the phase, and no implicit
+reacquisition down its call chain. Its inputs and outputs have defined
+order. Test interleaved worlds, reloads and reentry at the surrounding
+boundary as appropriate. Preserve capture values and save semantics.
+
+Use the same target and compiler for both committed revisions.
+
+```sh
+mkdir -p build
+python3 -I tools/port/sim_owner_calls.py HEAD > build/owner-calls.txt
+python3 -I tools/port/unsafe_census.py --world-sites ee_sim
+python3 -I tools/port/sim_globals.py
+```
+
+Report direct static sites and which phases no longer need an owner.
+Track remaining boundary acquisitions separately. The compiler probe
+counts uses of two methods. Concrete store access, shared session state
+and wrapper call chains require review. Replacing an owner with another
+lock, callback registry or global would defeat the migration. Keep
+type mentions and runtime frequency separate from the primary count.
+
+Run the [port checks](../PORTING.md#the-checks), the standalone and
+physics replay suites, relevant capture profiles and the save/load
+matrix before pushing gameplay checkpoints. Compare streams without
+goldens against the preceding verified build. Never update references
+to conceal a behavioral change.

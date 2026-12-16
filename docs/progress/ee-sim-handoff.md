@@ -3,6 +3,8 @@
 Round 80, 2026-12-16. Code checkpoint `a453541d29`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
+Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
+
 ## What the owner wants
 
 Keep working autonomously toward **zero implicit access to mutable state in
@@ -19,8 +21,8 @@ The game owns the session. A standalone runner should also be able to drive
 the simulation without registering a game. Move code across the crate
 boundary when necessary. Keep gameplay decisions in the simulation. Supply
 external answers as ordered inputs and consume presentation events outside
-it. The owner plans immutable render snapshots of a subset of World later.
-Keep reads short and defer that redesign.
+it. Plan immutable render snapshots where exclusive phases would otherwise
+block live readers. Measure contention before expanding their scope.
 
 Read [CLAUDE.md](../../CLAUDE.md) for repository conventions and
 [PORTING.md](../PORTING.md#the-checks) for the current Cargo builds and
