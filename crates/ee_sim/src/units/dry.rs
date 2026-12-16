@@ -161,8 +161,6 @@ const CTOR_GOAL_STATE: u32 = 0x101;
 const CTOR_GARRISON_LOAD: u32 = 0x102;
 const CTOR_OLD_LOAD: u32 = 0x103;
 const CTOR_NEW_LOAD: u32 = 0x104;
-/// `kGoalLoadGarrison`
-const GOAL_LOAD_GARRISON: u8 = 12;
 /// The dry building (`EEMakeBuilding` makes none) and the two dry farms (ids no unit has).
 const DRY_BUILDING: u32 = 0x7e00_0002;
 const DRY_FARMS: [u32; 2] = [0x7e00_0004, 0x7e00_0003];
@@ -170,7 +168,6 @@ const DRY_FARMS: [u32; 2] = [0x7e00_0004, 0x7e00_0003];
 #[derive(Clone, Copy)]
 struct DryGoal {
     ctor: u32,
-    kind: u8,
     /// a load goal's carrier
     unit: u32,
     /// a carrier's real load goal (its reads are made on it; null: none)
@@ -337,10 +334,6 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<G: SweepReads> DryHost<G> {
-    #[cfg(test)]
-    fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-        self.goal_of(goal.as_ptr()).kind
-    }
     pub(super) fn new(game: G, units: &[u32]) -> Self {
         Self { game, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
     }
@@ -429,7 +422,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         }
         self.log_route(trace.route);
         self.log(&[u32::from(made)]);
-        made.then(|| self.handle(DryGoal { ctor: trace.tag, kind: trace.kind, unit: 0, real: std::ptr::null_mut() }))
+        made.then(|| self.handle(DryGoal { ctor: trace.tag, unit: 0, real: std::ptr::null_mut() }))
     }
     fn goal_release(&mut self, goal: GoalHandle) {
         self.log(&[LOG_GOAL_RELEASE, self.goal_of(goal.as_ptr()).ctor]);
@@ -824,18 +817,13 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
     fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
         let kind = self.game.goal_state_kind(unit);
-        let h = self.handle(DryGoal { ctor: CTOR_GOAL_STATE, kind, unit: 0, real: std::ptr::null_mut() });
+        let h = self.handle(DryGoal { ctor: CTOR_GOAL_STATE, unit: 0, real: std::ptr::null_mut() });
         self.log(&[LOG_GOAL_STATE_CLONE, unit, u32::from(kind)]);
         Some(h)
     }
     fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
         // valid (the load goal is not made: a goal is a world change)
-        let h = self.handle(DryGoal {
-            ctor: CTOR_GARRISON_LOAD,
-            kind: GOAL_LOAD_GARRISON,
-            unit: 0,
-            real: std::ptr::null_mut(),
-        });
+        let h = self.handle(DryGoal { ctor: CTOR_GARRISON_LOAD, unit: 0, real: std::ptr::null_mut() });
         self.log(&[GARRISON_LOAD, garrison]);
         Some(h)
     }
@@ -874,7 +862,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         if real.0.is_null() {
             return HostRef(std::ptr::null_mut());
         }
-        HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, kind, unit, real: real.0 }))
+        HostRef(self.new_goal(DryGoal { ctor: CTOR_OLD_LOAD, unit, real: real.0 }))
     }
     fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
         self.log(&[ADD_LOAD_UNITS, self.goal_of(goal.0).ctor]);
@@ -883,7 +871,7 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
         self.log(&[NEW_LOAD, u32::from(kind), carrier, u32::from(flag)]);
         Self::log_ids(&mut self.log, units);
-        HostRef(self.new_goal(DryGoal { ctor: CTOR_NEW_LOAD, kind, unit: carrier, real: std::ptr::null_mut() }))
+        HostRef(self.new_goal(DryGoal { ctor: CTOR_NEW_LOAD, unit: carrier, real: std::ptr::null_mut() }))
     }
     fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
         // a load goal the dry host made is valid for an even carrier id and its tile is the carrier's

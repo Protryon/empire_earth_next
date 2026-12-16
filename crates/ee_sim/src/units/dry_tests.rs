@@ -94,7 +94,8 @@ fn goals_are_records_of_their_arguments() {
     let mut h = dry(&[]);
     let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec).expect("an explore goal is made");
-    assert_eq!(h.goal_kind(&goal), 10);
+    assert_eq!(goal_trace(spec).kind, 10);
+    assert_eq!(h.goal_of(goal.as_ptr()).ctor, goal_trace(spec).tag);
     let clone = h.goal_clone(&goal).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone);
