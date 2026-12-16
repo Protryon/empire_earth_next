@@ -665,8 +665,9 @@ mod tests {
         owner.update(|world| {
             assert!(world.groups().get_raw(split).unwrap().units.is_empty());
             world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
+            crate::units::step::UnitStep::for_tick(world, unit)
+                .change_membership(group_obj::Membership::Join(parent as u64));
         });
-        group_obj::unit_set_active_group(&mut GameGroups::for_owner(owner), unit, parent);
         assert_eq!(group_obj::join_split(owner, (parent as u64, split), unit), split);
         owner.inspect(|world| {
             assert_eq!(group_obj::references(world, parent), 1);

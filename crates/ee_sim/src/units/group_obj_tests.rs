@@ -181,6 +181,15 @@ impl GroupHost for World {
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         f(&mut self.arena.borrow_mut())
     }
+    fn finish_removal(&self, removal: RemoveMember) -> u64 {
+        self.update_world(|world| {
+            if removal.erase(world) {
+                let flags = removal.remaining_flags(world, self);
+                removal.publish_flags(world, flags);
+            }
+            removal.previous(self)
+        })
+    }
     fn add_from(&mut self, group: G, source: MemberSource) -> AddedMember {
         let add = match self.inspect(|world, records| source.prepare(world, records, group)) {
             Ok(add) => add,
@@ -1313,7 +1322,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
             if patrol == 0 {
                 continue;
             }
-            let tile = GroupHost::unit(self, unit);
+            let tile = self.snapshot(unit);
             self.log.push(format!("body patrol_nearest {:#x} {} {}", patrol, tile.tile_x, tile.tile_y));
             let point = self.answer("patrol_nearest") as u64;
             if point == 0 {
@@ -2040,4 +2049,21 @@ fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
     world.units_mut().get_mut(key).unwrap().rts.mTileX = -10000;
     assert!(matches!(source_at(1).prepare(&world, &world, another), Err(AddedMember::Done)));
     assert_eq!(world.units().holders(key), Some(before + 1));
+}
+
+#[test]
+fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
+    let mut w = World::default();
+    let old = w.unit(0x10, 1, 7, 1);
+    let added = w.unit(0x20, 2, 9, 4);
+    let g = new(&mut w, GroupKind::Saved, PLAYER, 0);
+    add(&mut w, g, old);
+    w.append_on_release = Some((g, added));
+    remove_unit(&mut w, g, old);
+    w.inspect(|world, _| {
+        assert_eq!(members(world, g), [added]);
+        assert_eq!(type_counts(world, g), [(9, 1)]);
+        assert_eq!(kind_flags_of(world, raw_of(g)), 4);
+    });
+    assert_eq!((w.refs(old), w.refs(added)), (0, 1));
 }
