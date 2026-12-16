@@ -526,7 +526,7 @@ mod game {
             let model = host_fwd::unit_model_state(self.0, unit);
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, anim);
-            let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
+            let pt = assets.models.frame(source, host_fwd::unit_frame(self.world_owner(), cxu)).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
         }
         fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {

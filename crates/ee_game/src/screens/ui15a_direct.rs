@@ -793,7 +793,7 @@ pub(crate) fn sh_tr_from_unit(unit: usize) {
 pub(crate) fn sh_tr_to_unit(unit: usize) {
     let cx = r::complex_ptr(unit);
     let m = PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()).m;
-    ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as usize as u64, &m, true);
+    ee_sim::units::u12a_small::game::set_transformation_of(crate::sim_world::cell(), cx as usize as u64, &m, true);
 }
 
 const SH_KEYS: [u32; 3] = [

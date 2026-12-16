@@ -139,20 +139,27 @@ pub mod game {
         create(&mut Game::for_owner(owner))
     }
 
-    /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
-    pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation(&mut Game::default(), unit, m, update_tiles);
-    }
-
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
-    pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation_of(unit, m, update_tiles);
+    pub fn set_transformation_of(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        m: &[[f32; 4]; 4],
+        update_tiles: bool,
+    ) {
+        set_transformation(&mut Game::for_owner(owner), unit, m, update_tiles);
     }
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
-    pub fn cu_set_location(unit: u64, x: f32, y: f32, z: f32, update_tiles: bool) {
-        set_location(&mut Game::default(), unit, [x, y, z], update_tiles);
+    pub fn cu_set_location(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        x: f32,
+        y: f32,
+        z: f32,
+        update_tiles: bool,
+    ) {
+        set_location(&mut Game::for_owner(owner), unit, [x, y, z], update_tiles);
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.

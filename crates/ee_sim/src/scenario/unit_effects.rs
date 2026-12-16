@@ -259,7 +259,8 @@ mod live {
                 state.mFace = transform;
             }
             state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
-            crate::units::u12a_small::game::ee_units_cu_set_transformation(
+            crate::units::u12a_small::game::set_transformation_of(
+                self.scene.owner(),
                 self.scene.complex_unit(id),
                 &state.mFace.m,
                 true,

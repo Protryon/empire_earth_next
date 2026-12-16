@@ -53,7 +53,7 @@ impl StatusHost for ClsGame<'_> {
         .unwrap_or_default()
     }
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(unit)
+        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
     }
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
         self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()

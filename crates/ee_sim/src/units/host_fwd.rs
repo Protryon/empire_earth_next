@@ -35,11 +35,15 @@ pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::
 }
 
 /// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
-pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-    crate::world::RecordRead::scope(|t| {
-        crate::units::rec::unit_view(t, unit)
-            .and_then(|u| u.stats())
-            .map_or_else(Default::default, |s| s.upgrade().fields)
+pub(crate) fn unit_stats_fields(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
+    owner.inspect(|world| {
+        crate::units::rec::unit_in(world, unit)
+            .and_then(|u| u.unit.mStats)
+            .and_then(|stats| world.upgrade(stats.raw() as u64))
+            .map_or_else(Default::default, |s| s.fields)
     })
 }
 
@@ -153,8 +157,8 @@ pub(crate) fn unit_scale(unit: u64) -> f32 {
     with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
 }
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
-pub(crate) fn unit_frame(unit: u64) -> u32 {
-    with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
+pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
+    crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
 pub(crate) struct UnitModel {

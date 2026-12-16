@@ -8,7 +8,6 @@
 use crate::combat::captured::FormulaTrace;
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::uc_rest::base_sound;
-use crate::world::view::ClassView;
 
 pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
     let goal = crate::units::goal_calls::attack_ground_in(owner, false, position);
@@ -27,14 +26,6 @@ pub(super) fn new_unload(transport: u64, [x, y]: [i32; 2]) -> u64 {
         f: [0.0; 4],
         group_movement: None,
     })
-}
-
-/// Runs `f` on a live `ClassView` (None when `class == 0`).
-fn read_class<R>(class: u64, f: impl FnOnce(&ClassView<'_>) -> R) -> Option<R> {
-    if class == 0 {
-        return None;
-    }
-    crate::units::uu_host::class_read(class, |k| Some(f(&k)))
 }
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
@@ -75,11 +66,6 @@ impl crate::units::player::PlayerQuery for TechnologyClass {
 pub(super) fn technology_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: i32) -> u64 {
     use crate::units::player::PlayerQuery;
     owner.inspect(|w| TechnologyClass(tech).read(w, player)).unwrap_or(0)
-}
-
-/// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
-pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassLinks> {
-    read_class(class, |k| *k.links())
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
