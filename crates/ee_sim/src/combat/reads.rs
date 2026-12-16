@@ -781,7 +781,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
         if let Some(ctx) = self.ctx {
             let unit = ctx.borrow().unit;
             crate::units::cu_small::ignore_target(
-                &mut crate::units::cu_body::game::Game { owner: self.owner },
+                &mut self.owner.map(crate::units::cu_body::game::Game::for_owner).unwrap_or_default(),
                 unit,
                 object,
             );

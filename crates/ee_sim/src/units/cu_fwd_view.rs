@@ -433,7 +433,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(self.world_owner(), node, kind, 1))
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(owner_in(self.world_owner(),unit)).map_or(0, |r| r.hero_count(self.world_owner(), true, true))
+        crate::units::player::refs_of(owner_in(self.world_owner(), unit))
+            .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
     }
     fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
         owner_in(self.world_owner(), part)

@@ -84,7 +84,6 @@ impl<'a> FormCallHead<'a> {
         Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
     /// Status buttons can query the current player before opening a placement form.
-    #[cfg(not(test))]
     pub(super) fn tech_owner(&self) -> &'static crate::sim_world::WorldCell {
         self.owner.or(self.scope.owner).expect("live HUD technology query")
     }

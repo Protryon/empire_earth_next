@@ -402,20 +402,6 @@ impl MapWrite<'_> {
     }
 }
 
-/// Runs `f` mutably on the tile for `tile` in the active map.
-/// Never call any host function or `with_world*` inside `f`.
-pub(crate) fn with_tile_mut<R>(tile: u64, f: impl FnOnce(&mut crate::world::map::Tile) -> R) -> Option<R> {
-    if tile == 0 {
-        return None;
-    }
-    MapSource::Active(0)
-        .edit(|m| {
-            let idx = m.array_index_of_handle(tile)?;
-            m.tile_by_array_index_mut(idx as usize).map(f)
-        })
-        .flatten()
-}
-
 /// Update fixtures supply equivalent clock fields without a live session.
 #[cfg(test)]
 #[derive(Default)]
