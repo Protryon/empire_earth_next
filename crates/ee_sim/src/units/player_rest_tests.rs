@@ -867,6 +867,7 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);
+    assert_eq!(TownRefresh::Assigned.next(&mut world, player, &mut None), Some(towns[1]));
     let repair = TownRefresh::Repair { adopt: false };
     let mut remaining = None;
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[1]));

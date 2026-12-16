@@ -117,6 +117,17 @@ impl AreaRoster for World {
     fn group(&self, town: u64) -> u64 {
         self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
     }
+    fn missing_patrol(&mut self, _mode: TownRefresh, remaining: &mut Option<usize>) -> Option<u64> {
+        let cursor = remaining.get_or_insert(self.towns.len());
+        while *cursor != 0 {
+            *cursor -= 1;
+            let town = self.towns.get(*cursor).copied().unwrap_or(0);
+            if town != 0 && self.group(town) == 0 {
+                return Some(town);
+            }
+        }
+        None
+    }
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
         self.patrols.iter().find(|u| u.0 > previous).map(|u| (u.0, u.1))
     }
@@ -368,7 +379,8 @@ fn patrol_goals_move_before_releasing_both_old_groups() {
     w.repatrol(10, &[61, 62]);
     assert!(w.log.is_empty());
     w.groups.push((10, 70));
-    w.ensure_patrol(10);
+    w.towns.push(10);
+    w.refresh_towns(TownRefresh::Assigned);
     w.repatrol(10, &[61, 62]);
     assert_eq!(w.log, ["set 100 70", "set 102 70", "release 61", "release 62"]);
 }

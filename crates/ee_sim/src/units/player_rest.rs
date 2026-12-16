@@ -346,13 +346,14 @@ pub(super) fn town_needing_refresh(world: &mut crate::World, player: u64, index:
 /// Normal refresh skips computer players, but save repair must visit their
 /// towns too. Both use the initial length and reread each slot after callbacks.
 #[derive(Clone, Copy)]
-pub(super) enum TownRefresh {
+pub enum TownRefresh {
     Normal,
+    Assigned,
     Repair { adopt: bool },
 }
 
 impl TownRefresh {
-    fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
+    pub(super) fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
             if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
@@ -369,14 +370,6 @@ impl TownRefresh {
             }
         }
         None
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let mut remaining = None;
-        while let Some(town) = owner.update(|world| self.next(world, player, &mut remaining)) {
-            super::player_native::refresh_town_in(owner, town);
-        }
     }
 }
 
