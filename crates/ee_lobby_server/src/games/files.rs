@@ -3,8 +3,9 @@
 //!
 //! A file is stored on disk as `<files_dir>/<sha256>` (written to a temporary file, checked, then renamed) with a
 //! row in `files`; `file_games` records the games it was uploaded for. A file lives as long as a game uploaded it
-//! for or a live game names it ([`release_game`]). Downloading the file a player's game names marks that player's
-//! slot `hasFiles`.
+//! for or a live game names it, then for the retention period ([`release_game`], [`crate::maintenance`]); each use
+//! (an upload, a download, a game's end) stamps `files.last_used_at`. Downloading the file a player's game names
+//! marks that player's slot `hasFiles`.
 
 use std::path::PathBuf;
 
@@ -119,6 +120,8 @@ async fn upload_file(
             .bind(caller.account.as_str())
             .execute(&state.db)
             .await?;
+    } else {
+        crate::maintenance::touch_files(&state, &[hash.as_str().to_owned()]).await?;
     }
     sqlx::query("INSERT INTO file_games (sha256, game_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
         .bind(hash.as_str())
@@ -174,6 +177,7 @@ async fn download_file(
         .await
         .map_err(|error| ApiError::Internal(format!("files: {error}")))?;
     if response.status().is_success() {
+        crate::maintenance::touch_files(&state, &[hash.as_str().to_owned()]).await?;
         mark_has_files(&state, &caller.account, &hash);
     }
     Ok(response.map(Body::new))
@@ -195,21 +199,14 @@ fn mark_has_files(state: &AppState, account: &Id, hash: &Sha256) {
     });
 }
 
-/// A game ended: forgets which files it uploaded and deletes every file no game uploaded for and no live game names.
+/// A game ended: forgets which files it uploaded (their last use is now) and deletes the files whose retention is
+/// over ([`crate::maintenance::sweep_files`]; with a zero retention, every file no game uses any more).
 pub async fn release_game(state: &AppState, game: &Id) -> ApiResult<()> {
-    sqlx::query("DELETE FROM file_games WHERE game_id = $1").bind(game.as_str()).execute(&state.db).await?;
-    let named = state.games.read(super::store::Games::named_files);
-    let removed: Vec<String> = sqlx::query_scalar(
-        "DELETE FROM files f WHERE NOT EXISTS (SELECT 1 FROM file_games g WHERE g.sha256 = f.sha256) \
-         AND NOT (f.sha256 = ANY($1)) RETURNING f.sha256",
-    )
-    .bind(&named)
-    .fetch_all(&state.db)
-    .await?;
-    for hash in removed {
-        if let Err(error) = tokio::fs::remove_file(state.config.files_dir.join(&hash)).await {
-            tracing::warn!(%hash, %error, "removing a released file");
-        }
-    }
+    let released: Vec<String> = sqlx::query_scalar("DELETE FROM file_games WHERE game_id = $1 RETURNING sha256")
+        .bind(game.as_str())
+        .fetch_all(&state.db)
+        .await?;
+    crate::maintenance::touch_files(state, &released).await?;
+    crate::maintenance::sweep_files(state).await?;
     Ok(())
 }

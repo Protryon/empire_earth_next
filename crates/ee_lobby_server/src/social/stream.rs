@@ -13,6 +13,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use axum::extract::State;
+use axum::http::header::{self, HeaderName};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use ee_lobby_api::{Event, Id};
@@ -22,21 +23,24 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use super::social;
 use crate::auth::Caller;
 use crate::events::Envelope;
+use crate::metrics::StreamGauge;
 use crate::state::AppState;
 
 /// The SSE `event` of the message that tells a resuming client its state is stale.
 pub const RESET_EVENT: &str = "reset";
 
-/// Marks the account's stream as open while it lives (presence).
+/// Marks the account's stream as open while it lives (presence, the stream gauge).
 struct StreamGuard {
     state: AppState,
     account: Id,
+    _gauge: StreamGauge,
 }
 
 impl StreamGuard {
     fn open(state: AppState, caller: &Caller) -> Self {
         social(&state).stream_opened(&caller.account, &caller.name);
-        Self { state, account: caller.account.clone() }
+        let gauge = state.metrics.stream_opened();
+        Self { state, account: caller.account.clone(), _gauge: gauge }
     }
 }
 
@@ -87,12 +91,16 @@ impl Feed {
     }
 }
 
+/// The headers that keep proxies from caching or buffering the stream (Cloudflare, nginx's `X-Accel-Buffering`).
+pub const UNBUFFERED: [(HeaderName, &str); 2] =
+    [(header::CACHE_CONTROL, "no-cache"), (HeaderName::from_static("x-accel-buffering"), "no")];
+
 /// `GET /v1/events`.
 pub async fn events(
     State(state): State<AppState>,
     caller: Caller,
     headers: HeaderMap,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+) -> ([(HeaderName, &'static str); 2], Sse<impl Stream<Item = Result<SseEvent, Infallible>>>) {
     let last_seen = headers
         .get("last-event-id")
         .and_then(|value| value.to_str().ok())
@@ -111,7 +119,7 @@ pub async fn events(
         let message = feed.next().await?;
         Some((Ok(message), feed))
     });
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(keep_alive))
+    (UNBUFFERED, Sse::new(stream).keep_alive(KeepAlive::new().interval(keep_alive)))
 }
 
 #[cfg(test)]

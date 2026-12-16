@@ -56,7 +56,8 @@ impl TestServer {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let base = format!("http://{}", listener.local_addr().expect("address"));
         let router = app(state.clone());
-        tokio::spawn(async move { axum::serve(listener, router).await.expect("serve") });
+        let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await.expect("serve") });
         Some(Self { base, http: reqwest::Client::new(), state })
     }
 
