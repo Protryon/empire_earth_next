@@ -16,10 +16,8 @@ use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::fill::{
-    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
-    EeGfxFillUnit, FillHost,
-};
+use crate::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost};
+use crate::gfx::rfil::EeGfxListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -522,8 +520,6 @@ fn map_z(x: f32, y: f32) -> f32 {
 
 #[derive(Default)]
 struct Out {
-    bars: Vec<f32>,
-    name: String,
     selected: bool,
     pointed: bool,
     label: Option<String>,
@@ -588,42 +584,27 @@ impl FillHost for Host<'_> {
         let id = self.unit_of(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: *mut EeGfxFillUnit, unit: u64) {
+    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: u64) {
         self.out.parts = Some(unit);
     }
-    fn bars_resize(&mut self, _out: *mut EeGfxFillUnit, count: usize) {
-        self.out.bars.resize(count, 0.0);
-    }
-    fn bars_set(&mut self, _out: *mut EeGfxFillUnit, index: usize, value: f32) {
-        self.out.bars[index] = value;
-    }
-    fn bars_clear(&mut self, _out: *mut EeGfxFillUnit) {
-        self.out.bars.clear();
-    }
-    fn name_clear(&mut self, _out: *mut EeGfxFillUnit) {
-        self.out.name.clear();
-    }
-    fn name_from_stats(&mut self, _out: *mut EeGfxFillUnit, unit: u64) {
+    fn stats_name(&mut self, unit: u64) -> Vec<u8> {
         let stats = self.unit_of(unit).stats;
-        self.out.name = self.g.stats[stats].name.clone();
+        self.g.stats[stats].name.clone().into_bytes()
     }
-    fn select(&mut self, _out: *mut EeGfxFillUnit) {
+    fn select(&mut self, _out: &EeGfxListUnit) {
         self.out.selected = true;
     }
-    fn point_at(&mut self, _out: *mut EeGfxFillUnit) {
+    fn point_at(&mut self, _out: &EeGfxListUnit) {
         self.out.pointed = true;
     }
-    fn label(&mut self, _out: *mut EeGfxFillUnit, player: u64) {
+    fn label(&mut self, _out: &EeGfxListUnit, player: u64) {
         let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
-    fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
+    fn morale(&mut self, unit: u64) -> Option<u32> {
         let effects = &self.unit_of(unit).complex.as_ref().unwrap().effects;
-        match effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6) {
-            Some(&(_, s)) => EeGfxFillMorale { found: true, strength: s },
-            None => EeGfxFillMorale::default(),
-        }
+        effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         let s = self.class_of(class).scaffolding;
@@ -635,14 +616,11 @@ impl FillHost for Host<'_> {
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
         self.g.stats[player as usize * 24 + last].model + 1
     }
-    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> u64 {
-        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map_or(0, |&i| self.w.unit_handles[i])
+    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> Option<u64> {
+        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map(|&i| self.w.unit_handles[i])
     }
-    fn waypoint(&mut self, _world: &ee_sim::World, carrier: u64, _x: i32, _y: i32) -> EeGfxFillPoint {
-        match self.unit_of(carrier).complex.as_ref().unwrap().waypoint {
-            Some(p) => EeGfxFillPoint { found: true, point: p },
-            None => EeGfxFillPoint::default(),
-        }
+    fn waypoint(&mut self, _world: &ee_sim::World, carrier: u64, _x: i32, _y: i32) -> Option<[f32; 3]> {
+        self.unit_of(carrier).complex.as_ref().unwrap().waypoint
     }
 }
 
@@ -786,8 +764,7 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         player: w.players[f.current],
         world_player: w.players[0],
         map: w.map,
-        picked: f.rect.as_ptr(),
-        picked_count: f.rect.len(),
+        picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,
         collision_spheres: f.spheres,
@@ -840,16 +817,17 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         b.resize(1, 0.0);
                         b
                     });
-                    let mut host = Host { g: &g, f, w: &w, out: Out { bars, ..Out::default() } };
-                    // SAFETY: the head is a local; the fake world lives through the frame
-                    unsafe { fill_unit_fields(sw, unit, &mut head, &frame, &mut host) };
+                    let mut host = Host { g: &g, f, w: &w, out: Out::default() };
+                    let mut list_unit = EeGfxListUnit { head, health_bars: bars, ..EeGfxListUnit::default() };
+                    fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
+                    let head = list_unit.head;
                     assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");
                     assert_eq!(
-                        host.out.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
+                        list_unit.health_bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
                         want.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
                         "frame {k} unit {i}'s bars"
                     );
-                    assert_eq!(host.out.name, want.name, "frame {k} unit {i}'s name");
+                    assert_eq!(list_unit.name_bytes(), want.name.as_bytes(), "frame {k} unit {i}'s name");
                     assert_eq!(host.out.selected, f.selected_units.contains(&i), "frame {k} unit {i} selected");
                     assert_eq!(host.out.pointed, f.selected_unit == i as i64, "frame {k} unit {i} pointed at");
                     assert_eq!(host.out.label.is_some(), f.debug_unit == i as i64, "frame {k} unit {i} labelled");
