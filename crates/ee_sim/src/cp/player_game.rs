@@ -464,6 +464,14 @@ pub fn can_produce_in(
 // ---------------------------------------------------------------------------------------------------------------
 // The units' events
 
+impl Cp<'_> {
+    /// Finish the notification and collect any reaction inputs before live
+    /// placement, tracing or reflexes can reenter the player.
+    fn notify<N: PlayerMutation>(&self, notice: N) -> N::Output {
+        self.owner.update(|world| notice.apply_in(world))
+    }
+}
+
 enum UnitArrival {
     Placed,
     Completed,
@@ -532,7 +540,7 @@ pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     s.u(unit).i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
     if unit != 0 && !swapped {
-        crate::ai::units_bind::on_taken_in(owner, cp.cp_handle(), unit);
+        cp.notify(crate::ai::units_bind::taken_notice(cp.cp_handle(), unit));
     }
     let trace = cp.trace_on();
     if trace && !swapped {
@@ -562,7 +570,7 @@ pub fn units_swapped_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
-    crate::ai::units_bind::on_swaps_in(owner, cp.cp_handle(), swaps);
+    cp.notify(crate::ai::units_bind::swaps_notice(cp.cp_handle(), swaps));
     for &(_, new) in swaps {
         if cp
             .read_unit(new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
@@ -603,19 +611,13 @@ pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
     pk::own_damage_taken(owner, player, attacker, amount);
-    crate::ai::units_bind::on_damage_in(
-        owner,
-        cp.cp_handle(),
-        crate::ai::units_bind::DamageNotice { attacker_player: attacker, amount, unit },
-    );
-    let (building, complex) = uid
-        .and_then(|id| {
-            cp.read_unit(id, |w, u| (u.class_in(w).is_some_and(|c| c.land_building()), u.complex_unit_handle_in(w)))
-        })
-        .unwrap_or_default();
-    if building {
-        cp.edit_fields(|f| f.mBuildingDamaged = true);
-    }
+    let (building, complex) = cp.notify(crate::ai::units_bind::DamageNotice {
+        me: cp.cp_handle(),
+        attacker_player: attacker,
+        amount,
+        unit,
+        uid,
+    });
     if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
         let last = cp
             .enemy_damage(attacker, |world, _| {
