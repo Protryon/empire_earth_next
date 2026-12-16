@@ -305,19 +305,6 @@ pub(crate) fn read_file(path: &[u8], mode: &std::ffi::CStr) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A file written whole through `PlatFOpen(path, "wb")` and `fwrite` (false: it did not open). For the other WON
-/// objects that write their files in Rust (smartroute.rs's ignore list).
-pub(crate) fn write_file(path: &[u8], data: &[u8]) -> bool {
-    let Ok(p) = std::ffi::CString::new(path.to_vec()) else {
-        return false;
-    };
-    let Some(mut file) = CFile::open(&p, c"wb") else {
-        return false;
-    };
-    file.write(data);
-    true
-}
-
 /// The login data (opaque): `AuthContext::mLogin`, its own lock.
 pub struct EeWonAuthLogin(Mutex<Login>);
 

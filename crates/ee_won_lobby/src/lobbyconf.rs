@@ -88,15 +88,6 @@ impl EeWonLobbyConf {
         }
     }
 
-    /// A server list.
-    pub fn list(&self, which: EeWonLobbyConfList) -> &Vec<Vec<u8>> {
-        match which {
-            EeWonLobbyConfList::DirServers => &self.dir_servers,
-            EeWonLobbyConfList::RoomDirServers => &self.room_dir_servers,
-            EeWonLobbyConfList::AuthServers => &self.auth_servers,
-        }
-    }
-
     /// A scalar value.
     pub fn num(&self, which: EeWonLobbyConfNum) -> i32 {
         use EeWonLobbyConfNum as N;
@@ -166,16 +157,6 @@ pub enum EeWonLobbyConfNum {
     AppendNumberToDefaultLanName,
     AllowJoinGameWithoutPing,
     FileTransferPort,
-}
-
-/// The server lists.
-#[allow(clippy::enum_variant_names)]
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeWonLobbyConfList {
-    DirServers = 1,
-    RoomDirServers,
-    AuthServers,
 }
 
 /// `LobbyTestPortOffset()` (TEST ONLY): the harness slot's port offset (`gPlatSimPortOffset` when 1..4095, else 0),

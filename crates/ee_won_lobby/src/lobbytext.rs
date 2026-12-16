@@ -145,17 +145,6 @@ pub(crate) unsafe fn append_text(slot: *mut *mut TextHandle, text: isize) {
     unsafe { append(slot, text) }
 }
 
-/// `slot->append(GUIString(s))` of a narrow literal.
-///
-/// # Safety
-/// As [`append`].
-unsafe fn append_str(slot: *mut *mut TextHandle, s: &str) {
-    let n = held(narrow_new(s.as_ptr() as isize, s.len()));
-    // SAFETY: the contract
-    unsafe { append(slot, n) };
-    release(n);
-}
-
 /// A `GUIString` read in place: one text pointer with its reference (a C++ static's stand-in).
 pub(crate) struct Slot(AtomicPtr<TextHandle>);
 
@@ -181,23 +170,6 @@ impl Slot {
             self.0.store(new, Ordering::Release);
             release(old as isize);
         }
-    }
-}
-
-/// `new GUIString(p)` (NULL: the empty text): a heap `GUIString`, one pointer holding its reference.
-pub(crate) fn gstring_new(p: isize) -> isize {
-    let text = t(p);
-    // SAFETY: a live text
-    unsafe { gstr_ref(text) };
-    Box::into_raw(Box::new(text)) as isize
-}
-
-/// `delete (GUIString*)g` of one [`gstring_new`] made.
-pub(crate) fn gstring_free(g: isize) {
-    if g != 0 {
-        // SAFETY: the contract: a Box this module made
-        let b = unsafe { Box::from_raw(g as *mut *mut TextHandle) };
-        release(*b as isize);
     }
 }
 
@@ -254,63 +226,6 @@ pub(crate) fn status_string(status: i32) -> isize {
     let r = format(text, desc);
     release(desc);
     r
-}
-
-/// The logics' text ops (InitLogic's: logics.rs, in the game). Its texts are heap `GUIString`s.
-pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> Option<isize> {
-    use crate::logics::EeWonLogicOp as L;
-    if !is_game() {
-        return None;
-    }
-    let slot = a as *mut *mut TextHandle;
-    let r = match op {
-        L::TextNew => gstring_new(if a >= 0 { res(a) } else { 0 }),
-        L::MusicSetLooping => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::SetLooping, 1),
-        L::MusicPlay => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::Play, 0),
-        L::MusicStop => snd(R::LobbyGlobal_LobbyMusic_Sound, SC::Stop, 0),
-        L::TextAppendRes => {
-            // SAFETY: a GUIString TextNew made
-            unsafe { append(slot, res(b)) };
-            0
-        }
-        L::TextAppendComma => {
-            // SAFETY: as above
-            unsafe { append_str(slot, ", ") };
-            0
-        }
-        L::TextAppendText => {
-            // SAFETY: as above
-            unsafe { append(slot, of(b)) };
-            0
-        }
-        L::TextLength => len(of(a)),
-        L::TextFree => {
-            gstring_free(a);
-            0
-        }
-        // AccountLogic's saved users of a lobby event's name (and password): `LobbyAddUser(name, password, false)`,
-        // `LobbyFindUser(name)`
-        L::AddUserNamed | L::AddUserNoPassword | L::AddUserWithPassword | L::FindUserOfEvent => {
-            use crate::persistobj::EeWonPersistCall as P;
-            let (name, password) = crate::account_data::with_fields(a, |e| {
-                let pw = if op == L::AddUserWithPassword { e.password.clone() } else { Vec::new() };
-                (e.username.clone(), pw)
-            })?;
-            let call = if op == L::FindUserOfEvent { P::FindUser } else { P::AddUser };
-            crate::persistobj::game_text_call(call, &name, &password, 0)?
-        }
-        // `new GUIString(LobbyFormatString(LOBBY_STRING(a), GetWONStatusString(b)))`
-        L::TextStatus => {
-            let s = status_string(b as i32);
-            let f = format(res(a), s);
-            release(s);
-            let g = gstring_new(f);
-            release(f);
-            g
-        }
-        _ => return None,
-    };
-    Some(r)
 }
 
 /// The EE game's text comparison (eegame.rs, in the game).

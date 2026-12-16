@@ -10,7 +10,7 @@
 //! The calls are primitives of the original's statements (`new RecvBytesFromOp(n)`, `socket->QueueOp(op, t)`,
 //! `Track(op, id)`, `op->RunAsync(t)`, `Finish(status)`, `TimeLeft()`, a blocking `SendBytesTo`, ...), made in the
 //! original's order, so a driver logging them over stand-ins compares the Rust op with the original's statements
-//! call for call (`tests/won/won_hostop_test.cpp`, golden `golden_hostop.txt`).
+//! call for call (`tests/won/won_hostop_test.cpp`; its golden went with the Internet request and document ops).
 //!
 //! Objects are C++ `RefCount*`. A call that makes one returns it with a reference the op owns, released with
 //! [`Host::release`]. A call can re-enter the op (a queued op completing at once, `Finish` delivering, a socket's
@@ -231,22 +231,17 @@ pub const EE_WON_HOST_CERT_SET_PASSWORD: i32 = 127;
 pub const EE_WON_HOST_CERT_SET_PEER: i32 = 128;
 /// ctx obj0's `ClearOneTimeData()`
 pub const EE_WON_HOST_CERT_CLEAR_ONE_TIME: i32 = 129;
-// HTTPGetOp's (httpget.rs):
-/// `new HTTPGetOp(host, path)` (data: the host's num0 bytes, then the path) -> out_obj (a `RustServerOp`)
-pub const EE_WON_HOST_NEW_HTTP_GET: i32 = 144;
+// 144 was HTTPGetOp's constructor
 /// a `RustServerOp` obj0's result num0 (element num1) -> out_num
 pub const EE_WON_HOST_HOSTOP_NUM: i32 = 145;
 /// a `RustServerOp` obj0's result bytes num0 (element num1) -> the bytes (none: NULL)
 pub const EE_WON_HOST_HOSTOP_BYTES: i32 = 146;
 /// a `RustServerOp` obj0's setter num0 (the number num1, data, the object obj1)
 pub const EE_WON_HOST_HOSTOP_SET: i32 = 147;
-// GetHTTPDocumentOp's (httpdoc.rs):
-/// an HTTP get obj0's `GetLastModifiedTime()` (the C++ side's, over its local file) -> out_num
-pub const EE_WON_HOST_HTTP_MODIFIED: i32 = 148;
+// 148 was an HTTP get's `GetLastModifiedTime()`
 /// `PlatFOpen(data, "r")` and its `fgetc` -> out_num (-2: no file, -1: EOF)
 pub const EE_WON_HOST_FILE_FIRST_CHAR: i32 = 149;
-/// an HTTP session obj0's `AddOp(obj1)`
-pub const EE_WON_HOST_SESSION_ADD: i32 = 150;
+// 150 was an HTTP session's `AddOp`
 /// the op's `mTracker.IsEmpty()` -> out_num
 pub const EE_WON_HOST_TRACKER_EMPTY: i32 = 151;
 // PeerAuthOp's and PeerAuthServerOp's (peerop.rs):
@@ -393,10 +388,6 @@ pub(crate) trait Plan: Send + Sized + 'static {
     fn describe(&self) -> String;
     /// every object reference held, taken (the destructor releases them)
     fn take_objects(&mut self) -> Vec<Obj>;
-    /// a result list of directory entities by number (the directory ops, reqdir.rs)
-    fn entities(&self, _which: i32, _index: i64) -> Vec<crate::dir::Entity> {
-        Vec::new()
-    }
 }
 
 /// A setter's value.
@@ -547,9 +538,6 @@ impl<P: Plan> Host<P> {
     pub(crate) fn time_left(&self) -> u32 {
         self.num_of(EE_WON_HOST_TIME_LEFT, Obj::none(), [0, 0]) as u32
     }
-    pub(crate) fn tick(&self) -> u32 {
-        self.num_of(EE_WON_HOST_TICK, Obj::none(), [0, 0]) as u32
-    }
     pub(crate) fn lfs(&self) -> u8 {
         self.num_of(EE_WON_HOST_LFS, Obj::none(), [0, 0]) as u8
     }
@@ -594,9 +582,6 @@ impl<P: Plan> Host<P> {
     pub(crate) fn op_bytes(&self, op: Obj) -> Option<Vec<u8>> {
         self.invoke(EE_WON_HOST_OP_BYTES, [op, Obj::none()], [0, 0], &[], [0; 6]).bytes
     }
-    pub(crate) fn op_addr(&self, op: Obj) -> [u8; 6] {
-        self.invoke(EE_WON_HOST_OP_ADDR, [op, Obj::none()], [0, 0], &[], [0; 6]).addr
-    }
     pub(crate) fn op_killed(&self, op: Obj) -> bool {
         self.num_of(EE_WON_HOST_OP_KILLED, op, [0, 0]) != 0
     }
@@ -605,9 +590,6 @@ impl<P: Plan> Host<P> {
     }
 
     // ---- sockets
-    pub(crate) fn bind(&self, socket: Obj, port: u16, reuse: bool) -> i32 {
-        self.num_of(EE_WON_HOST_SOCKET_BIND, socket, [i64::from(port), i64::from(reuse)]) as i32
-    }
     pub(crate) fn set_lfs(&self, socket: Obj, size: u8) {
         self.num_of(EE_WON_HOST_SOCKET_SET_LFS, socket, [i64::from(size), 0]);
     }
@@ -653,9 +635,6 @@ impl<P: Plan> Host<P> {
     }
     pub(crate) fn timeout(&self) -> u32 {
         self.num_of(EE_WON_HOST_TIMEOUT, Obj::none(), [0, 0]) as u32
-    }
-    pub(crate) fn cert_user_id(&self) -> u32 {
-        self.num_of(EE_WON_HOST_CERT_USER_ID, Obj::none(), [0, 0]) as u32
     }
     pub(crate) fn ctx_addrs(&self, context: Obj) -> Vec<[u8; 6]> {
         let b =
@@ -740,7 +719,6 @@ trait HostDyn: Send + Sync {
     fn set(&self, which: i32, value: &SetValue);
     fn describe(&self) -> String;
     fn release_all(&self);
-    fn entities(&self, which: i32, index: i64) -> Vec<crate::dir::Entity>;
 }
 
 impl<P: Plan> HostDyn for Host<P> {
@@ -782,9 +760,6 @@ impl<P: Plan> HostDyn for Host<P> {
     fn describe(&self) -> String {
         self.st().describe()
     }
-    fn entities(&self, which: i32, index: i64) -> Vec<crate::dir::Entity> {
-        self.st().entities(which, index)
-    }
     fn release_all(&self) {
         let objs = self.st().take_objects();
         for o in objs {
@@ -800,10 +775,6 @@ pub struct EeWonHostOp {
 }
 
 impl EeWonHostOp {
-    /// The op's directory listing (`GetEntities(which, index)`, R6 WON round 34's DirList).
-    pub(crate) fn entities(&self, which: i32, index: i64) -> Vec<crate::dir::Entity> {
-        self.op.entities(which, index)
-    }
     pub(crate) fn boxed<P: Plan>(plan: P) -> *mut EeWonHostOp {
         Box::into_raw(Box::new(EeWonHostOp { op: Box::new(Host::new(plan)) }))
     }
@@ -950,27 +921,6 @@ pub unsafe fn ee_won_hostop_bytes(
     }
 }
 
-/// A result list of directory entities by number (`EE_WON_REQOP_DIR_*`), each to `sink` in order, outside the op's
-/// locks (the sink makes the C++ `DirEntity` objects); returns how many.
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-pub unsafe fn ee_won_hostop_entities(
-    op: *const EeWonHostOp,
-    which: i32,
-    index: i64,
-    sink: crate::dir::EeWonDirEntitySink,
-    context: *mut c_void,
-) -> usize {
-    // SAFETY: as above
-    let list = unsafe { (*op).op.entities(which, index) };
-    for e in &list {
-        // SAFETY: the sink's contract
-        unsafe { crate::dir::give(e, sink, context) };
-    }
-    list.len()
-}
-
 /// A setter by number: the value as a number, bytes (`data`, `len`), an address's six bytes (`addr`, NULL: none) or
 /// an object (the op takes its own reference).
 ///
@@ -1041,7 +991,3 @@ pub(crate) fn hex(d: &[u8]) -> String {
     }
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
-
-#[cfg(test)]
-#[path = "hostop_tests.rs"]
-mod tests;

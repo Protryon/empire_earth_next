@@ -8,10 +8,7 @@
 mod account;
 pub mod server;
 pub use crate::account_validation::is_valid_birth_date;
-pub use account::{
-    account_profile, login_names, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest,
-    LoginNames, ProfileUpdate,
-};
+pub use account::{AccountHelp, AccountProfile, LoginNames, ProfileUpdate};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
@@ -1205,16 +1202,10 @@ pub fn change_lan_broadcast_port_dialog() {
     }
 }
 
-/// Opens the lobby's `Choose Network Adapter...` dialog (`InitLogic` control 3).
+/// Opens the lobby's `Choose Network Adapter...` dialog (its OK sets the adapter).
 pub fn choose_network_adapter_dialog() {
     if is_open() {
-        let _ = crate::lobbyprv::logic_call(
-            crate::lobbyprv::Logic::Init,
-            crate::logics::EeWonLogicCall::InitControl,
-            3,
-            0,
-            0,
-        );
+        ask_adapter();
     }
 }
 
@@ -1269,10 +1260,20 @@ fn help_page() -> String {
     document(home_location(&cfg))
 }
 
+/// Whether `location` names a web page (an `http`, `https` or `ftp` address; the scheme ends at a NUL, as the
+/// original URL reader read it). A location without a scheme, or a `file` one, is a local page.
+fn is_web_address(location: &[u8]) -> bool {
+    let Some(end) = location.windows(3).position(|w| w == b"://") else {
+        return false;
+    };
+    let prefix = &location[..end];
+    let scheme = &prefix[..prefix.iter().position(|&c| c == 0).unwrap_or(end)];
+    [&b"http"[..], b"https", b"ftp"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
+}
+
 fn document(location: &str) -> String {
     use crate::lobby_data::resource_file;
-    use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
-    if matches!(url_kind(location.as_bytes()), EE_WON_URL_HTTP | EE_WON_URL_FTP) {
+    if is_web_address(location.as_bytes()) {
         return format!("{location}\n\n(a web page: the lobby shows no web pages)");
     }
     let path = resource_file(location.as_bytes());
@@ -1508,13 +1509,6 @@ pub(crate) fn read_local(path: Vec<u8>) -> Option<Vec<u8>> {
 
 fn local_page(path: Vec<u8>) -> Option<String> {
     read_local(path).map(|bytes| ee_won_net::plaintext::page_text(&bytes, false))
-}
-
-/// Load both documents once per request. A missing document leaves the other readable.
-pub(crate) fn ask_terms(paths: [Vec<u8>; 2], then: impl FnOnce(bool) + Send + 'static) {
-    let pages = paths.into_iter().filter_map(local_page).filter(|page| !page.is_empty()).collect::<Vec<_>>();
-    let dialog = LobbyDialog { kind: LobbyDialogKind::TermsOfUse, title: String::new(), details: pages.join("\n\n") };
-    ask_prompt(dialog, move |answer| then(answer.accepted));
 }
 
 /// The driver must route prompt input to the model before the underlying screen.
@@ -1780,6 +1774,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn web_addresses_are_told_from_local_pages() {
+        for web in
+            [&b"http://example.com/a"[..], b"HTTPS://example.com/a", b"ftp://host/file", b"http\0extra://host/path"]
+        {
+            assert!(is_web_address(web));
+        }
+        for local in [&b"file:///tmp/a.html"[..], b"local/path.html", b"", b"gopher://old/"] {
+            assert!(!is_web_address(local));
+        }
+    }
+
+    #[test]
     fn discovery_respects_show_games_in_progress() {
         let open = LanGame::default();
         let running = LanGame { in_progress: true, ..Default::default() };
@@ -1850,41 +1856,6 @@ mod tests {
         }
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
-    }
-
-    #[test]
-    fn init_logic_error_state_and_retry_restart() {
-        use crate::logics::{EeWonLogic, EeWonLogicCall as C, EeWonLogicKind, EeWonLogicOp as Op};
-        use std::cell::Cell;
-
-        thread_local! {
-            static DNS_STARTS: Cell<u32> = const { Cell::new(0) };
-        }
-
-        DNS_STARTS.with(|n| n.set(0));
-        let init = EeWonLogic::new(
-            EeWonLogicKind::Init,
-            std::ptr::null_mut(),
-            Some(|_, op, _, _, _, _| match op {
-                Op::DnsReady | Op::DnsTestReady => 1,
-                Op::OpStatus => -1, // failed DNS lookup
-                Op::RunDnsTest => {
-                    DNS_STARTS.with(|n| n.set(n.get() + 1));
-                    0
-                }
-                _ => 0,
-            }),
-        );
-        assert_eq!(init.call(C::InitField, 0, 0, 0), 0, "no init errors initially");
-
-        // Failing DNS test sets InitLogic's error bitmask.
-        init.call(C::InitDns, 1, 0, 0);
-        assert_ne!(init.call(C::InitField, 0, 0, 0), 0, "failed DNS sets InitLogic errors");
-
-        // Retry (`InitStart` with retry=1) clears errors and restarts the DNS test.
-        init.call(C::InitStart, 1, 0, 0);
-        assert_eq!(init.call(C::InitField, 0, 0, 0), 0, "retry clears InitLogic errors");
-        assert_eq!(DNS_STARTS.with(Cell::get), 1, "retry restarts DNS test");
     }
 
     #[test]
@@ -2063,31 +2034,6 @@ mod tests {
         ask_input(LobbyDialogKind::Credits, |_| {});
         assert!(active_credits().is_empty());
         end_dialog(false);
-    }
-
-    #[test]
-    fn terms_prompt_reads_and_keeps_both_pages_until_accept_or_decline() {
-        let dir = std::env::temp_dir().join(format!("ee_won_lobby_terms_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (sys, game) = (dir.join("system.txt"), dir.join("game.txt"));
-        std::fs::write(&sys, b"System\r\nterms").unwrap();
-        std::fs::write(&game, b"Game terms").unwrap();
-        let paths = [sys.to_str().unwrap().as_bytes().to_vec(), game.to_str().unwrap().as_bytes().to_vec()];
-        let (tx, rx) = std::sync::mpsc::channel();
-        let accept = tx.clone();
-        ask_terms(paths.clone(), move |yes| accept.send(yes).unwrap());
-        std::fs::remove_file(sys).unwrap();
-        assert_eq!(active_dialog_kind(), Some(LobbyDialogKind::TermsOfUse));
-        assert_eq!(active_dialog_details(LobbyDialogKind::TermsOfUse), "System\nterms\n\nGame terms");
-        assert_eq!(active_dialog_details(LobbyDialogKind::Credits), "");
-        end_dialog(true);
-        assert!(rx.try_recv().unwrap());
-        ask_terms(paths, move |yes| tx.send(yes).unwrap());
-        assert_eq!(active_dialog_details(LobbyDialogKind::TermsOfUse), "Game terms");
-        end_dialog(false);
-        assert!(!rx.try_recv().unwrap());
-        std::fs::remove_file(game).unwrap();
-        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

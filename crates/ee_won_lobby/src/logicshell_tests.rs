@@ -7,7 +7,7 @@ use EeWonLogicShellDone as D;
 use EeWonLogicShellKind as K;
 use EeWonLogicShellV as V;
 
-const KINDS: [K; 5] = [K::Account, K::Dialog, K::Init, K::Staging, K::Lan];
+const KINDS: [K; 3] = [K::Dialog, K::Staging, K::Lan];
 const VIRTUALS: [V; 17] = [
     V::KillHook,
     V::InitComponent,
@@ -27,14 +27,7 @@ const VIRTUALS: [V; 17] = [
     V::Resume,
     V::Logout,
 ];
-const DONES: [D; 15] = [
-    D::InitDns,
-    D::InitDocument,
-    D::InitPromotionImage,
-    D::InitDirectory,
-    D::InitVersion,
-    D::InitAccept,
-    D::InitFirewall,
+const DONES: [D; 8] = [
     D::LanSocketClosed,
     D::LanNetworkTimer,
     D::LanRecvMsg,
@@ -47,15 +40,6 @@ const DONES: [D; 15] = [
 
 fn r(kind: K, v: V) -> Route {
     route(kind, v, 11, 22, 33, 44)
-}
-
-#[test]
-fn the_account_and_init_logics_virtuals() {
-    for v in VIRTUALS {
-        assert_eq!(r(K::Account, v), Route::Answer(0));
-        let init = if v == V::KillHook { Route::Logic(Lc::InitKillHook, 0, 0) } else { Route::Answer(0) };
-        assert_eq!(r(K::Init, v), init);
-    }
 }
 
 #[test]
@@ -118,13 +102,6 @@ fn only_lan_resume_asks_for_the_leave() {
 #[test]
 fn the_completions() {
     let want = [
-        (K::Init, D::InitDns, Route::Logic(Lc::InitDns, 9, 0), true),
-        (K::Init, D::InitDocument, Route::Logic(Lc::InitDocument, 9, 0), true),
-        (K::Init, D::InitPromotionImage, Route::Logic(Lc::InitPromotionImage, 9, 0), true),
-        (K::Init, D::InitDirectory, Route::Logic(Lc::InitDirectory, 9, 0), true),
-        (K::Init, D::InitVersion, Route::Logic(Lc::InitVersion, 9, 0), true),
-        (K::Init, D::InitAccept, Route::Logic(Lc::InitAccept, 9, 0), true),
-        (K::Init, D::InitFirewall, Route::Logic(Lc::InitFirewall, 9, 0), true),
         (K::Lan, D::LanSocketClosed, Route::Lan(Nc::SocketClosed, 9, 0, 0, 0), true),
         (K::Lan, D::LanNetworkTimer, Route::Lan(Nc::NetworkTimer, 9, 0, 0, 0), true),
         (K::Lan, D::LanRecvMsg, Route::Lan(Nc::RecvMsg, 9, 0, 0, 0), true),
@@ -162,7 +139,7 @@ fn a_completion_of_another_kind_does_nothing() {
         ee_won_logicshell_done(
             K::Staging,
             None,
-            D::InitDns,
+            D::LanRecvMsg,
             0,
             std::ptr::null_mut(),
             false,
@@ -177,4 +154,11 @@ fn a_completion_of_another_kind_does_nothing() {
 fn the_routes_as_numbers() {
     assert_eq!(route(K::Lan, V::SendToClient, 1, 2, 3, 4), Route::Lan(Nc::SendToClient, 1, 2, 3, 4));
     assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
+}
+
+#[test]
+fn the_kinds_and_completions_keep_their_numbers() {
+    // AccountLogic's and InitLogic's numbers (1, 3; completions 1..7) stay free
+    assert_eq!((K::Dialog as u32, K::Staging as u32, K::Lan as u32, K::Ping as u32), (2, 4, 5, 6));
+    assert_eq!((D::LanSocketClosed as u32, D::DlgStatusOp as u32, D::PingDone as u32), (8, 15, 17));
 }

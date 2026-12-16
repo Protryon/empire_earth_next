@@ -205,9 +205,6 @@ const WON_CORE_HOOKS: ee_won_net::cppcore::EeWonCoreHooks = ee_won_net::cppcore:
     transform: None,
     socket_duplicate: Some(ee_won_net::netmade::ee_won_netmade_duplicate),
     socket_hook: Some(ee_won_net::virt::ee_won_virt_socket_hook),
-    new_route_op: Some(ee_won_net::netmade::ee_won_netmade_route_op),
-    route_virtual: Some(ee_won_net::virt::ee_won_virt_route),
-    new_http_conn: Some(ee_won_net::rustref::ee_won_rustref_new_conn),
 };
 
 /// Ensures WON lobby glue is registered once (pure Rust; replaces `EEWonFrontHost.inl` static init).

@@ -15,7 +15,7 @@ options), `chatobj`, `model*`, `eegame`, `eexfer`, `eeglue`, `gluesplit`, `gamep
 PingLogic). From `ee_won_net`: the socket layer (`socket`, `sockobj`, `sockop`, `sockops`, `qsock`, `udpmgr`,
 `udpops`, `ipaddr`, `ipobj`, `asyncop`, `opobj`, `thread`, `sockthread`, `apicore`, `runtime`), the buffers and
 texts (`buffer`, `wire`, `text`, `chat`, `plaintext`, `strcase`, `parser`), the core tables (`cppcore`, `cppnet`,
-`netmade`, `virt`, `objreg`, `rc`, `rckind`, `rustref`), `dnstest` (the direct-connect address lookup), the peer
+`netmade`, `virt`, `objreg`, `rc`, `rckind`), `dnstest` (the direct-connect address lookup), the peer
 authentication the LAN host runs on a join (`peerauth`, `peerobj`, `peerop`, `hostauth`, hence `auth`, `elgamal`,
 `bigint`, `der`, `blowfish`, `md5`, `random`), the lobby config (`cfgobject`, `cfgparser`, `cfgval`, `config`,
 `configobj`, `titleobj`, `titlecfg`, `regkey`) and the files (`file`, `wonfile`, `cfile`, `path`, `crc16`).
@@ -23,7 +23,7 @@ authentication the LAN host runs on a join (`peerauth`, `peerobj`, `peerop`, `ho
 (b) **Direct-IP games** (`ee_game` `screens/es_direct.rs`, `str_direct.rs`, `gamecpp/server_direct.rs`,
 `won_glue.rs`): only `eeglue` (`local_address`, `post_connect_status`), `records::EeWonNetInfoFields`,
 `gameprv::set_message_of_the_day` and, through `won_glue`, the core hooks (`cppcore::EeWonCoreHooks`, `netmade`,
-`virt`, `buffer`, `opobj`, `rustref`) and `apicore`/`sockthread`/`runtime`. The game's own direct connection is
+`virt`, `buffer`, `opobj`) and `apicore`/`sockthread`/`runtime`. The game's own direct connection is
 `ee_net`, not WON.
 
 (c) **`ee_game` outside the Internet screens and `ee_won_core`**: `lobbystrings`, `lobbyrun`, `eesound`,
@@ -41,24 +41,35 @@ routing (`routeconn`, `routecpp`, `routemsg`, `routeop`, `smartroute`, `servconn
 ## Removed
 
 - `ee_won_net`: GameSpy, the FTP and file-push host ops, MultiPing, registry auth, the directory change op, the
-  routing request shims, the debug and perf-timer leaves (no caller).
+  routing request shims, the debug and perf-timer leaves (no caller). Then the Internet half: routing
+  (`routeconn`, `routecpp`, `routemsg`, `routeop`, `smartroute`, `servconn`, `userstatus`, `rustref`), the
+  directory (`dir`, `dirlist`, `dirops`, `reqdir`), the request servers' ops (`admin`, `adminop`, `db`, `reqops`,
+  `reqlast`, `reqmake`, `patch`, `verop`, `miscops`; `reqop` keeps only `Checked` and `hex`), the firewall test
+  (`fwhost`, `fwop`), the documents and HTTP (`httpdoc`, `httpget`, `ftp`, the web proxy file), with their
+  `cppcore`/`cppnet`/`netmade`/`virt`/`hostcore` arms and the core hooks `new_route_op`, `route_virtual` and
+  `new_http_conn` (`won_glue`). The numbered host codes, core objects and rc kinds keep their numbers (the
+  removed ones leave gaps).
+  Goldens gone with their ops: `adminop`, `fwop`, `miscops`, `reqdir`, `reqlast`, `reqops`, `verop`, `routeops`,
+  `servconn`, `smartroute`, `hostop`.
 - `ee_won_lobby`: RoutingLogic (`routelogic`, `routing`, `dlgsplit`) and the directory read (`dirread`), with every
   dispatcher arm that served them (`modelobj`, `persistobj`, `netops`, `netlogicops`, `lobbytext`, `logicshell`,
-  `gamelogic`). The lobby no longer makes a routing logic (slot 3 of its logics stays empty).
-- `lanview`'s Internet functions that read the routing logic are shims for the old Internet screens in
-  `ee_game/src/iced_ui` (lane K replaces them): each returns nothing and is marked
-  "Shim: removed with the WON Internet stack". Delete them with those screens.
+  `gamelogic`). InitLogic and AccountLogic (`logics` keeps PingLogic; `account_data`, `gamelogic`'s init and
+  account hosts, `flow`'s TOU), and `lanview/account` down to the profile and help checks the Internet screens
+  still read. The lobby's start is `Open` (saved settings, network adapter, UDP port, music); the network adapter
+  dialog calls `lanview::ask_adapter()`. `lobbyprv`'s logics are Dialog, Staging, Lan and Ping (`golden_logics.txt`
+  filtered to PingLogic's calls).
+- `ee_game`: the old Internet paths of the iced lobby screens and `lanview`'s Internet shims.
 
-## Left (in dependency order)
+## Left
 
-1. InitLogic and AccountLogic (`logics`, `netlogicops`, `gamelogic::game_init_host`/`game_account_host`,
-   `account_data`, `lanview/account`), then the Internet entry in `gameprv` (show the Internet/login screens).
-2. With them: auth and login, CD keys, certificates, the directory, the request servers, the firewall test, the
-   documents (`httpdoc`, `httpget`: also the promotion banner) and routing in `ee_won_net` (list (d)). `cppcore`,
-   `cppnet` and `netmade` dispatch to all of them and lose those arms; `won_glue`'s core hooks lose
-   `new_route_op`, `route_virtual` and `new_http_conn`.
-3. Keep the peer authentication only if the LAN join still needs it; else `peerauth`/`peerobj`/`peerop`/`hostauth`
+1. Auth and login, CD keys and certificates (`authcpp`, `authctx`, `authflow`, `authlogin`, `authobj`, `cdkey`,
+   `cdkeystore`, `cert`, `certhost`, `getcert`, `reqhost`, `server`, `servctx`) and `lobbyprv`'s server and auth
+   construct ops: the LAN host's peer authentication on a join reaches them. They go with the peer authentication.
+2. Keep the peer authentication only if the LAN join still needs it; else `peerauth`/`peerobj`/`peerop`/`hostauth`
    and the crypto (`auth`, `elgamal`, `bigint`, `der`, `blowfish`) can go too.
-4. The calls kept only for their numbers (`EeWonPersistCall`'s friends, last room and reconnect id,
+3. The calls kept only for their numbers (`EeWonPersistCall`'s friends, last room and reconnect id,
    `EeWonStagingCall::HostGame`/`HandleKicked`): drop them when their goldens are regenerated.
-5. After lane K: the shims in `lanview` and the old Internet screens.
+4. The old Internet view modules in `ee_game/src/iced_ui/won_internet` (`quick_play`, `documents`, `credits`,
+   `options`, `usernames`) and the admin, bad-user and account panels of `won_internet.rs`: they are woven through
+   `won_internet.rs`'s texts, snapshot, messages and actions (and their tests), not just `won/protocol.rs`'s
+   no-op arms, so they go with the Internet screen's rework.
