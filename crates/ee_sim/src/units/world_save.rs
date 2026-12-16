@@ -1009,6 +1009,21 @@ fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) ->
     request_ghost(world, id)
 }
 
+/// Attack goals own their link separately from gather goals. Resolve the
+/// live bucket and the saved fallback before any constructor can reenter.
+#[cfg(not(test))]
+pub(crate) fn restore_attack_target(owner: &dyn crate::world::game_hooks::GameWorld, id: u32) -> u64 {
+    use super::step::{StepUnit, UnitStep};
+    match UnitStep::for_owner(owner, StepUnit::Saved(id), |step| saved_goal_target(step.world, id, step.handle, false))
+    {
+        GhostRequest::Ready(ghost) => ghost.unit,
+        GhostRequest::Create(init) => {
+            let unit = init.create(owner);
+            init.record.commit_in(owner, unit).unit
+        }
+    }
+}
+
 /// Install just the selected gather link. A ghost constructor can reenter
 /// the goal, so the other link and motion state must remain untouched.
 #[derive(Clone, Copy)]
