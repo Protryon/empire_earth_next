@@ -1681,6 +1681,13 @@ struct Published<'a> {
     caller: &'a mut PathManager,
 }
 
+impl<'a> Published<'a> {
+    fn new(slot: &'a ManagerSlot, caller: &'a mut PathManager) -> Self {
+        *slot.lock().unwrap() = Some(std::mem::take(caller));
+        Self { slot, caller }
+    }
+}
+
 impl Drop for Published<'_> {
     fn drop(&mut self) {
         *self.caller = self.slot.lock().unwrap().take().expect("nested path call returned its manager");
@@ -1692,8 +1699,7 @@ impl PathManager {
     /// No world borrow, lock or reference to a queue crosses the callback.
     fn during_callback<R>(&mut self, body: impl FnOnce() -> R) -> R {
         let Some(slot) = self.owner.upgrade() else { return body() };
-        *slot.lock().unwrap() = Some(std::mem::take(self));
-        let _published = Published { slot: &slot, caller: self };
+        let _published = Published::new(&slot, self);
         body()
     }
 }
@@ -1793,8 +1799,9 @@ impl Work {
         (m.updating_regions && m.auto_paths.is_empty() && m.next_region_time <= time).then_some(Self::Rebuild(time))
     }
 
-    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> Option<Resume> {
-        match self {
+    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<u32, Option<Resume>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        Continue(match self {
             Self::Graphs => {
                 m.update_queue(host, Queue::Graph);
                 (!m.paths.is_empty() || m.updating_regions).then_some(Resume::AfterGraphs)
@@ -1809,14 +1816,17 @@ impl Work {
                 m.during_callback(|| host.unit_stranded(unit));
                 (!remaining.as_slice().is_empty() || m.updating_regions).then_some(Resume::AfterStranded(remaining))
             }
-            Self::Rebuild(time) => {
-                if m.during_callback(|| host.rebuild_regions()) {
-                    m.updating_regions = false;
-                } else {
-                    m.next_region_time = time.wrapping_add(100);
-                }
-                None
-            }
+            Self::Rebuild(time) => return Break(time),
+        })
+    }
+}
+
+impl PathManager {
+    fn finish_repair(&mut self, time: u32, done: bool) {
+        if done {
+            self.updating_regions = false;
+        } else {
+            self.next_region_time = time.wrapping_add(100);
         }
     }
 }
@@ -1849,14 +1859,61 @@ impl Resume {
 /// The driver supplies a fresh borrow here after each callback boundary.
 /// No session or capture writer is available to the scheduling phase.
 #[must_use]
-pub struct PathPhase<'a, 'owner> {
+pub enum PathPhase<'a, 'owner> {
+    Read(PathSchedule<'a, 'owner>),
+    Repair(SectorRepair<'a>),
+}
+
+/// Queues stay published across every ASRN, CNTQ and CNTR writer, even when
+/// nested path calls run. Dropping the guard restores them on unwind.
+#[must_use]
+pub struct SectorRepair<'a> {
+    published: Published<'a>,
+    time: u32,
+    repair: super::cm_passes::Repair,
+}
+
+#[must_use]
+pub struct SectorOutput<'a> {
+    published: Published<'a>,
+    time: u32,
+    output: super::cm_passes::RepairOutput,
+}
+
+impl<'a> SectorRepair<'a> {
+    pub fn advance(self, world: &mut crate::World) -> SectorOutput<'a> {
+        SectorOutput { published: self.published, time: self.time, output: self.repair.advance(world) }
+    }
+}
+
+impl<'a> SectorOutput<'a> {
+    pub fn commit(self) -> Option<SectorRepair<'a>> {
+        let Self { published, time, output } = self;
+        match output.commit() {
+            std::ops::ControlFlow::Continue(repair) => Some(SectorRepair { published, time, repair }),
+            std::ops::ControlFlow::Break(done) => {
+                published
+                    .slot
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .expect("nested path call returned its manager")
+                    .finish_repair(time, done);
+                None
+            }
+        }
+    }
+}
+
+#[must_use]
+pub struct PathSchedule<'a, 'owner> {
     manager: &'a mut PathManager,
     work: &'a mut Option<Work>,
     scope: Option<&'a mut super::pm_capture::Scope<'owner>>,
     resume: Option<Resume>,
 }
 
-impl PathPhase<'_, '_> {
+impl PathSchedule<'_, '_> {
     pub fn prepare(self, world: &crate::World) {
         *self.work = self.resume.and_then(|resume| resume.read(world, self.manager, PathClock::read(world)));
         if self.work.is_none() {
@@ -1891,14 +1948,27 @@ impl<'a> PathUpdate<'a> {
     /// Execute callbacks outside the borrow. A final PMRQ snapshot and
     /// writer run before the guard returns the queues to the manager slot.
     pub fn run(&mut self) -> Option<PathPhase<'_, 'a>> {
-        let resume = self.work.take().and_then(|work| work.run(&mut self.running.manager, &mut self.host));
+        let resume = if let Some(work) = self.work.take() {
+            match work.run(&mut self.running.manager, &mut self.host) {
+                std::ops::ControlFlow::Continue(resume) => resume,
+                std::ops::ControlFlow::Break(time) => {
+                    return Some(PathPhase::Repair(SectorRepair {
+                        published: Published::new(&self.running.slot, &mut self.running.manager),
+                        time,
+                        repair: Default::default(),
+                    }));
+                }
+            }
+        } else {
+            None
+        };
         if resume.is_some() || self.scope.as_ref().is_some_and(|s| s.active()) {
-            return Some(PathPhase {
+            return Some(PathPhase::Read(PathSchedule {
                 manager: &mut self.running.manager,
                 work: &mut self.work,
                 scope: self.scope.as_mut(),
                 resume,
-            });
+            }));
         }
         if let Some(scope) = self.scope.take() {
             scope.commit();

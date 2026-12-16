@@ -75,7 +75,16 @@ impl Fake {
 
     fn update_at(&mut self, manager: &mut PathManager, time: u32) {
         let mut work = Work::first(manager, time);
-        while let Some(resume) = work.and_then(|w| w.run(manager, self)) {
+        while let Some(current) = work {
+            let resume = match current.run(manager, self) {
+                std::ops::ControlFlow::Break(time) => {
+                    self.calls += 1;
+                    manager.finish_repair(time, false);
+                    return;
+                }
+                std::ops::ControlFlow::Continue(Some(resume)) => resume,
+                std::ops::ControlFlow::Continue(None) => return,
+            };
             let clock = PathClock { time: self.time as u32, ..Default::default() };
             work = self.session().inspect(|world| resume.read(world, manager, clock));
         }
@@ -338,7 +347,7 @@ fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
     let loading = PathClock { time: 50, loading: true, ..Default::default() };
     assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
     assert_eq!(manager.record.regions.len(), 1);
-    PathPhase {
+    PathSchedule {
         manager: &mut manager,
         work: &mut pending,
         scope: None,
@@ -362,6 +371,32 @@ fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
     assert!(tick.run().is_none());
     drop(tick);
     assert!(PathUpdate::begin(first.as_ref()).is_some());
+}
+
+#[test]
+fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    with_manager(owner, |m, _| {
+        m.updating_regions = true;
+        m.next_region_time = 0;
+    })
+    .unwrap();
+    let mut tick = PathUpdate::begin(owner).unwrap();
+    let Some(PathPhase::Repair(repair)) = tick.run() else { panic!("region repair due") };
+    let output = owner.update(|world| repair.advance(world));
+    with_manager(owner, |m, _| {
+        assert!(m.updating_regions);
+        m.next_region_time = 777;
+    })
+    .expect("nested manager during repair");
+    assert!(output.commit().is_none());
+    assert!(with_manager(owner, |_, _| ()).is_none());
+    assert!(!tick.running.manager.updating_regions);
+    assert_eq!(tick.running.manager.next_region_time, 777);
+    assert!(tick.run().is_none());
+    drop(tick);
+    assert_eq!(with_manager(owner, |m, _| m.next_region_time), Some(777));
 }
 
 /// The dump's lines.
@@ -1033,10 +1068,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
-    }
-    fn rebuild_regions(&mut self) -> bool {
-        self.calls += 1;
-        false
     }
     fn current_map(&mut self) -> u64 {
         self.calls += 1;

@@ -1105,7 +1105,19 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     update_weather(p, &step);
     if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(frame.owner) {
         while let Some(phase) = paths.run() {
-            frame.owner.inspect(std::panic::Location::caller(), |world| phase.prepare(world));
+            use ee_sim::astar::pm::PathPhase;
+            match phase {
+                PathPhase::Read(schedule) => {
+                    frame.owner.inspect(std::panic::Location::caller(), |world| schedule.prepare(world))
+                }
+                PathPhase::Repair(mut repair) => {
+                    while let Some(next) =
+                        frame.owner.update(std::panic::Location::caller(), |world| repair.advance(world)).commit()
+                    {
+                        repair = next;
+                    }
+                }
+            }
         }
     }
     if step.area_check_due() {
