@@ -134,7 +134,12 @@ pub mod game {
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
-        fn camera() -> Option<crate::scenario::world_views::ScenarioCamera>;
+        fn save_camera(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId);
+        fn restore_camera(owner: &dyn crate::world::game_hooks::GameWorld, manager: crate::ids::ScenarioManagerId);
+        fn camera_path_progress() -> (u32, u32);
+        fn reset_camera_path();
+        fn reset_camera_turn();
+        fn cinematic_camera_mode(zoom: Option<f32>);
         fn latency(value: u32);
         fn hide_messages();
         fn stop_sounds();
@@ -205,9 +210,7 @@ pub mod game {
             G::letterbox_out()
         }
         fn restore_camera(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.restore_camera(self.scene, self.manager)
-            }
+            G::restore_camera(self.scene.owner(), self.manager);
         }
         fn restore_game_speed(&mut self) {
             G::restore_game_speed()
@@ -237,9 +240,7 @@ pub mod game {
             G::close_main_form()
         }
         fn save_camera(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.save_camera(self.scene, self.manager)
-            }
+            G::save_camera(self.scene.owner(), self.manager);
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(

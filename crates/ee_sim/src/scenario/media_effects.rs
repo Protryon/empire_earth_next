@@ -286,7 +286,6 @@ mod live {
         cinematic,
         entry::{self, ScenarioGame},
         host::EeScenarioHost,
-        world_views::ScenarioCameraCommand as Camera,
     };
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, tile: (i32, i32)) {
@@ -375,22 +374,15 @@ mod live {
         }
 
         fn camera_reset(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.apply(Camera::ResetPath);
-            }
+            G::reset_camera_path();
         }
 
         fn camera_turn_reset(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.apply(Camera::TurnReset);
-            }
+            G::reset_camera_turn();
         }
 
         fn camera_zoom(&mut self, level: f32) {
-            if let Some(camera) = G::camera() {
-                camera.apply(Camera::SetMode(3));
-                camera.apply(Camera::SetZoom(level));
-            }
+            G::cinematic_camera_mode(Some(level));
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
@@ -406,9 +398,7 @@ mod live {
         }
 
         fn camera_mode(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.apply(Camera::SetMode(3));
-            }
+            G::cinematic_camera_mode(None);
         }
 
         fn camera_move(

@@ -87,8 +87,33 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum = value;
         value
     }
-    fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
-        camera_io::scenario_controls()
+    fn save_camera(owner: &dyn ee_sim::world::game_hooks::GameWorld, manager: ee_sim::ids::ScenarioManagerId) {
+        if let Some(camera) = camera_io::scenario_controls() {
+            camera.save_camera(owner, manager);
+        }
+    }
+    fn restore_camera(owner: &dyn ee_sim::world::game_hooks::GameWorld, manager: ee_sim::ids::ScenarioManagerId) {
+        if let Some(camera) = camera_io::scenario_controls() {
+            camera.restore_camera(owner, manager);
+        }
+    }
+    fn camera_path_progress() -> (u32, u32) {
+        camera_io::scenario_controls().map_or((0, 0), |camera| camera.path_progress())
+    }
+    fn reset_camera_path() {
+        if let Some(camera) = camera_io::scenario_controls() {
+            camera.reset_path();
+        }
+    }
+    fn reset_camera_turn() {
+        if let Some(camera) = camera_io::scenario_controls() {
+            camera.reset_turn();
+        }
+    }
+    fn cinematic_camera_mode(zoom: Option<f32>) {
+        if let Some(camera) = camera_io::scenario_controls() {
+            camera.cinematic_mode(zoom);
+        }
     }
     fn latency(value: u32) {
         if let Some(m) = g::sound_manager() {
@@ -198,7 +223,7 @@ fn present_dialog(
 
 fn move_camera_to_start(owner: &crate::sim_world::WorldCell, manager: ee_sim::ids::ScenarioManagerId) {
     let start = g_rts().mLine.start;
-    let zoom = camera_io::scenario_controls().map_or(0., |camera| camera.session.camera.zoom());
+    let zoom = camera_io::scenario_controls().map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = owner.update(std::panic::Location::caller(), |world| {
         let m = world.scenario_mut().manager_mut(manager).expect("live manager");

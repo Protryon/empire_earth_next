@@ -495,11 +495,6 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::current(self.world)
     }
 
-    #[cfg(not(test))]
-    fn camera_manager(&self, id: crate::ids::ScenarioManagerId) -> &'a super::store::ScenarioManager {
-        self.world.scenario().manager(id).expect("live manager")
-    }
-
     /// The manager is sampled before checksums and other callbacks. Those
     /// callbacks may publish a different manager before this read.
     pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
@@ -989,10 +984,7 @@ pub(crate) fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(
-    world: Option<WorldView<'_>>,
-    progress: impl FnOnce() -> (u32, u32),
-) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     let Some(w) = world else { return CaptureClock::default() };
     let fields = w.fields().get();
@@ -1004,7 +996,6 @@ pub(super) fn capture_clock(
         ..Default::default()
     };
     state.weather = w.weather_enabled();
-    (state.keys, state.path) = progress();
     state
 }
 
@@ -1171,97 +1162,6 @@ fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
         -1
     } else {
         crate::units::goal_obj::goal_kind_at_in(world, goal as usize) as i32
-    }
-}
-
-/// Cinematic key operations borrow the actual source or destination field for one call.
-pub enum ScenarioCameraCommand<'a> {
-    ResetPath,
-    ClearA,
-    ClearB,
-    TurnReset,
-    SetMode(i32),
-    SetChanged,
-    Update,
-    SetZoom(f32),
-    SetOffset(&'a ee_base::math::types::Ge3DPoint),
-    SetLocation(&'a ee_base::math::types::Ge3DPoint),
-    SetViewTurn(&'a ee_base::math::types::GeTransformation),
-    SetOffsetTurn(&'a ee_base::math::types::GeTransformation),
-    GetOffset(&'a mut ee_base::math::types::Ge3DPoint),
-    GetLocation(&'a mut ee_base::math::types::Ge3DPoint),
-    GetViewTurn(&'a mut ee_base::math::types::GeTransformation),
-    GetOffsetTurn(&'a mut ee_base::math::types::GeTransformation),
-}
-
-fn save_key(key: &mut crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
-    use ScenarioCameraCommand::*;
-    call(GetOffset(&mut key.offset));
-    call(GetLocation(&mut key.focus));
-    call(GetViewTurn(&mut key.view_turn));
-    call(GetOffsetTurn(&mut key.offset_turn));
-}
-fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
-    use ScenarioCameraCommand::*;
-    call(SetOffset(&key.offset));
-    call(SetLocation(&key.focus));
-    call(SetViewTurn(&key.view_turn));
-    call(SetOffsetTurn(&key.offset_turn));
-}
-
-/// Camera operations supplied by the caller for this scenario step.
-pub struct ScenarioCamera {
-    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    pub command: fn(&crate::world::game_hooks::SharedWorld, ScenarioCameraCommand<'_>),
-    pub mode: fn(&crate::world::camera_targets::CameraTargets) -> i32,
-    pub path_progress: fn(&crate::world::camera_targets::CameraTargets) -> (u32, u32),
-}
-
-impl ScenarioCamera {
-    pub fn apply(&self, command: ScenarioCameraCommand<'_>) {
-        (self.command)(&self.session, command);
-    }
-}
-
-#[cfg(not(test))]
-impl ScenarioCamera {
-    pub(super) fn save_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
-        // Keep the path metadata that the camera getters do not write.
-        let mut key = scene.records(|records| records.camera_manager(mid).camera_key);
-        save_key(&mut key, |cmd| self.apply(cmd));
-        let mode = (self.mode)(&self.session.camera);
-        let zoom = self.session.camera.zoom();
-        scene.edit(|edit| {
-            let Some(manager) = edit.manager(mid) else { return };
-            manager.camera_key = key;
-            manager.fields.mSavedCameraMode = mode;
-            manager.fields.mSavedZoom = zoom;
-        });
-        self.reset_camera();
-    }
-    fn reset_camera(&self) {
-        self.apply(ScenarioCameraCommand::ResetPath);
-        self.apply(ScenarioCameraCommand::ClearB);
-        self.apply(ScenarioCameraCommand::ClearA);
-    }
-    pub(super) fn restore_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
-        self.reset_camera();
-        self.apply(ScenarioCameraCommand::TurnReset);
-        // Mode and zoom commands can run camera follow logic. Resolve the next
-        // field after each command, without holding the manager across it.
-        let mode = scene.records(|records| records.camera_manager(mid).fields.mSavedCameraMode);
-        self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = scene.records(|records| records.camera_manager(mid).fields.mSavedZoom);
-        self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = scene.records(|records| records.camera_manager(mid).camera_key);
-        restore_key(&key, |cmd| self.apply(cmd));
-        self.apply(ScenarioCameraCommand::SetChanged);
-        self.apply(ScenarioCameraCommand::Update);
-    }
-    pub fn clear_dialog_camera(&self) {
-        self.apply(ScenarioCameraCommand::ClearA);
-        self.apply(ScenarioCameraCommand::ClearB);
-        self.apply(ScenarioCameraCommand::SetMode(0));
     }
 }
 
