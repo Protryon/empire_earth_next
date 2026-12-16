@@ -287,8 +287,9 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
-        let class = if kind != 0 { kind } else { class_for(self.world_owner(), unit) };
-        eu_more::init_complex(&mut Simple::for_owner(self.world_owner()), unit, class, player as u64);
+        UnitStep::for_owner(self.world_owner(), unit, |step| {
+            eu_more::init_complex(step.world, unit, kind, player as u64)
+        });
     }
     // The base EEUnit contributes zero for all checksum flags.
     fn unit_checksum(&mut self, _flags: i64) -> i32 {
@@ -306,22 +307,12 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn reset_complex(&mut self, unit: u64) {
         crate::units::cu_life::reset(self, unit, 1, false);
     }
-    fn reset_rts(&mut self, unit: u64) {
-        eu_more::Lifecycle::rts_reset(&mut Simple::for_owner(self.world_owner()), unit);
-    }
-    fn reset_unit(&mut self, unit: u64) {
-        eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
-    }
     fn action_changed(&mut self, unit: u64) {
         crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
         crate::units::uck_kinds::game::current_action(self.world_owner(), other, false);
     }
-    fn unit_copy_from(&mut self, unit: u64, other: u64) {
-        eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);
-    }
-
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
         OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress);
     }

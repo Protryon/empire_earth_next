@@ -53,8 +53,15 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
     let unit = crate::units::eu_more::allocate_unit(h.world_owner(), true);
     #[cfg(test)]
     let unit = crate::units::eu_more::allocate_unit(true);
-    h.reset_rts(unit);
-    h.reset_unit(unit);
+    #[cfg(test)]
+    {
+        h.reset_rts(unit);
+        h.reset_unit(unit);
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        super::eu_more::reset_base(super::rec::unit_mut_in(step.world, unit).expect("published unit"));
+    });
     h.reset_complex(unit);
     unit
 }
