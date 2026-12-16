@@ -99,7 +99,6 @@ pub trait GraphWorld: SearchSession {
     /// Resolve the endpoints and take a reference on the new unit.
     /// The previous unit has already been released and may have changed the graph.
     fn bind_target(&mut self, unit: u64, tiles: [(i32, i32); 2]) -> [GraphEnd; 2];
-    fn apply_path(&mut self, unit: u64, ids: &[i32]);
 }
 
 /// One graph search.
@@ -786,18 +785,35 @@ impl<T: GraphWorld> GraphMachines for T {
         });
     }
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool {
-        let Some((search, path)) = take_search(self.session(), h, |_, s| s.path()) else { return false };
-        if target.unit != 0 {
-            self.apply_path(target.unit, &path);
+        // Return the machine in the edit that consumes its path unless a
+        // unit callback must run first. The callback sees a detached search.
+        let mut detached = None;
+        let mut route = None;
+        loop {
+            let result = GraphSearch::phase(
+                self.session(),
+                |world| detached.take().or_else(|| world.graph_searches.take(h)),
+                |world, handle, mut search| {
+                    if route.is_none() {
+                        let path = search.path();
+                        if target.unit != 0 {
+                            route = super::pm_apply::UnitRoute::begin(world, target.unit, path);
+                        } else if target.request != 0 {
+                            super::pm_apply::finish_request_in(world, target.request, &path, search.goal.from as u64);
+                        }
+                    }
+                    if let Some(action) = route.as_mut().and_then(|r| r.next(world)) {
+                        return (None, (false, Some(((handle, search), action))));
+                    }
+                    let reached = i32::from(sector(world, search.goal.to).id as u16) == search.m.sector;
+                    (Some(search), (reached, None))
+                },
+            );
+            let Some((reached, pending)) = result else { return false };
+            let Some((machine, action)) = pending else { return reached };
+            detached = Some(machine);
+            action.deliver(self.session(), target.unit);
         }
-        search
-            .publish(self.session(), Some(h), |world, s| {
-                if target.unit == 0 && target.request != 0 {
-                    super::pm_apply::finish_request_in(world, target.request, &path, s.goal.from as u64);
-                }
-                i32::from(sector(world, s.goal.to).id as u16) == s.m.sector
-            })
-            .1
     }
     fn save_graph(&mut self, node: &Node) -> Option<SavedGraph> {
         // Resolve the held unit and copy the request from the same generation
@@ -895,9 +911,6 @@ mod tests {
                 self.reference(unit, true);
             }
             ends
-        }
-        fn apply_path(&mut self, _: u64, _: &[i32]) {
-            unreachable!()
         }
     }
     #[test]
@@ -1039,6 +1052,44 @@ mod tests {
             world.areas_mut().sub_mut(b).unwrap().rec.lists.neighbors.push(a);
         }
         row
+    }
+
+    #[test]
+    fn unit_route_keeps_the_forced_order_but_reads_each_sector_after_the_previous_goal() {
+        use crate::astar::pm_apply::{RouteAction, UnitRoute};
+        use crate::units::goals::EeUnitsGoalQueue;
+        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        use crate::world::goal::GoalKind;
+
+        let mut world = crate::World::new();
+        let sectors = install_row(&mut world, 4);
+        let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let mut order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
+        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+        unit.complex.mGoalState = Some(original);
+        let (id, handle) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+            unit: handle,
+            goals: vec![original.to_raw()],
+            ..Default::default()
+        }));
+        let mut route = UnitRoute::begin(&mut world, handle, vec![1, 2, 3, 4]).unwrap();
+        let point = |world: &mut crate::World, route: &mut UnitRoute| {
+            let Some(RouteAction::Set(entry)) = route.next(world) else { panic!("expected a waypoint") };
+            let Some(GoalKind::Location(goal)) = world.goals().kind_state(entry.goal) else { panic!("location") };
+            assert!(goal.auto_waypoint && goal.forced_move);
+            goal.location
+        };
+        assert_eq!(point(&mut world, &mut route), [10.5, 0.5, 0.]);
+        order.forced_move = false;
+        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
+        world.areas_mut().sub_mut(sectors[1] as u64).unwrap().rec.location =
+            crate::astar::hull::EeHullPoint::new(31, 9);
+        assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
+        assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
+        assert!(route.next(&mut world).is_none());
     }
 
     #[test]
