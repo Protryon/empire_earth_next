@@ -391,6 +391,7 @@ fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// The Calamity game action: a global calamity, one at a random tile of the place area or at the place object's
 /// units (location kinds), or on the place object's units or every unit in the place area (unit kinds).
 fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    use super::calamity_effects::ImmediateCast;
     let mut kind = e.mPlacedEffect;
     if kind == 0 {
         kind = h.read(ScenarioRead::Random(1, 0x21)) as u32;
@@ -401,9 +402,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         EE_CALAMITY_TARGET_GLOBAL => {
-            if h.can_cast_calamity([0, 0], None) {
-                h.cast_calamity(kind, CastTarget::Global);
-            }
+            h.try_cast(kind, ImmediateCast::At { tile: [0, 0], target: None, destination: CastTarget::Global });
         }
         EE_CALAMITY_TARGET_LOCATION => {
             let area = area_state(h, e.mPlaceArea);
@@ -412,20 +411,26 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        if h.can_cast_calamity([x, y], None) {
-                            h.cast_calamity(kind, CastTarget::Location(x, y));
-                        }
+                        h.try_cast(
+                            kind,
+                            ImmediateCast::At { tile: [x, y], target: None, destination: CastTarget::Location(x, y) },
+                        );
                     }
                 }
             } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
                 let mut i = 0;
                 while i < count(h, object) {
                     let id = unit_at(h, object, i);
-                    if exists(h, id) {
-                        let (x, y) = tile(h, id);
-                        if h.can_cast_calamity([x as i32, y as i32], u32::try_from(id).ok()) {
-                            h.cast_calamity(kind, CastTarget::Location(x as i32, y as i32));
-                        }
+                    if let Some(unit) = h.effect_unit(id as u32) {
+                        let (x, y) = unit.tile;
+                        h.try_cast(
+                            kind,
+                            ImmediateCast::At {
+                                tile: [x, y],
+                                target: u32::try_from(id).ok(),
+                                destination: CastTarget::Location(x, y),
+                            },
+                        );
                     }
                     i += 1;
                 }
@@ -436,12 +441,16 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 let mut i = 0;
                 while i < count(h, object) {
                     let id = unit_at(h, object, i);
-                    if exists(h, id) {
-                        let (x, y) = tile(h, id);
-                        if h.can_cast_calamity([x as i32, y as i32], u32::try_from(id).ok()) {
-                            let target = unit_at(h, object, i);
-                            h.cast_calamity(kind, CastTarget::Unit(target as u32));
-                        }
+                    if let Some(unit) = h.effect_unit(id as u32) {
+                        let (x, y) = unit.tile;
+                        h.try_cast(
+                            kind,
+                            ImmediateCast::At {
+                                tile: [x, y],
+                                target: u32::try_from(id).ok(),
+                                destination: CastTarget::Unit(id as u32),
+                            },
+                        );
                     }
                     i += 1;
                 }
@@ -451,7 +460,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 let mut seen = std::collections::BTreeSet::new();
                 for (x, y) in tiles {
                     for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.try_unit_calamity(kind, unit) {
+                        if unit != 0 && !seen.contains(&unit) && h.try_cast(kind, ImmediateCast::Handle(unit)) {
                             seen.insert(unit);
                         }
                     }
