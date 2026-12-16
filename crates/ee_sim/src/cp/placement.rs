@@ -229,12 +229,11 @@ pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32, t: Tile, 
 
 /// `HasAntiAirNear`: an anti-air building covers the tile (within its range).
 pub fn has_anti_air_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let class = anti_air_class(epoch);
-    let first = h.range(class);
-    let second = h.range(class);
+    let range = h.building(class).range;
     let units = of_type(h, class);
-    any_within(h, &units, t, second * first)
+    any_within(h, &units, t, range * range)
 }
 
 /// `HasTownCenterNear`: a settlement, town centre or capitol within the distance.
@@ -248,21 +247,21 @@ pub fn has_town_center_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, distance:
 /// `HasGateNear`: a gate within the radius.
 pub fn has_gate_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, radius: f32) -> bool {
     let squared = radius * radius;
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let units = of_type(h, gate_class(epoch));
     any_within(h, &units, t, squared)
 }
 
 /// `HasTowerNear`: a tower within the squared distance (the argument is already squared).
 pub fn has_tower_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) -> bool {
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let units = of_type(h, tower_class(epoch));
     any_within(h, &units, t, squared)
 }
 
 /// `HasWallNear`: a wall within the squared distance.
 pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) -> bool {
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let units = of_type(h, wall_class(epoch));
     any_within(h, &units, t, squared)
 }
@@ -277,8 +276,9 @@ pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
 /// `CollectSiteTiles`: the dock tiles (kind 2: water) or space dock tiles (4: space) on the largest such area next to
 /// the town centre's continent, nearest the town first; then the tiles are marked collected.
 pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, kind: i32) {
-    let center = h.town();
-    if !h.has_map() || center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
+    let layout = h.layout();
+    let center = layout.town();
+    if layout.map_flags.is_none() || center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return;
     }
     let shore = h.site_shore(center, kind);
@@ -473,7 +473,7 @@ pub(super) fn border_passes(tiles: &[Tile], site: bool, mut walkable: impl FnMut
 pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32, distance: f32) -> bool {
     let center = [t[0] + size / 2, size / 2 + t[1]];
     let mut gate: Tile = [0, 0];
-    let gate_size = h.class_tile_size(CP_TYPE_AIRPORT_RUNWAY);
+    let gate_size = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
     let half = float_to_long(gate_size as f32 * 0.5);
     let mut result = false;
     let range = (half as f32 + distance) * (half as f32 + distance);
@@ -505,7 +505,8 @@ pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32,
 /// area, or for the site classes and towers a shore of its continent touching the footprint).
 pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) -> bool {
     let area = h.path_area_at(t);
-    let edge = h.has_map() && h.is_edge(t);
+    let layout = h.layout();
+    let edge = layout.map_flags.is_some() && h.is_edge(t);
     for u in h.own_units() {
         let i = h.unit(u);
         if i.complex == 0
@@ -518,9 +519,8 @@ pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) ->
         if edge || h.unit_path_area(i.complex) == area {
             return true;
         }
-        let epoch = h.epoch();
-        if is_site_class(class) || class == tower_class(epoch) {
-            let size = h.class_tile_size(class);
+        if is_site_class(class) || class == tower_class(layout.epoch) {
+            let size = h.building(class).size.unwrap_or_default();
             let shore = h.shore_at(i.complex_tile);
             for x in t[0]..t[0] + size {
                 for y in t[1]..t[1] + size {
@@ -540,12 +540,12 @@ pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) ->
 /// reachable and with no enemies near.
 pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
     let mut result = false;
-    let center = h.town();
+    let center = h.layout().town();
     if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return false;
     }
-    let size = h.class_tile_size(CP_TYPE_AIRPORT);
-    let wall = h.class_tile_size(CP_TYPE_AIRPORT_RUNWAY);
+    let size = h.building(CP_TYPE_AIRPORT).size.unwrap_or_default();
+    let wall = h.building(CP_TYPE_AIRPORT_RUNWAY).size.unwrap_or_default();
     let mut length = size + wall * 4 + 2;
     let offset = -2 - size;
     let mut k = 4;
@@ -593,12 +593,13 @@ pub fn find_anti_air_site_near<H: PlaceHost + ?Sized>(h: &mut H, unit: u64, out:
 /// `FindAntiAirSiteAround`: square rings growing out from a tile up to the anti-air range, on the tile's continent.
 pub fn find_anti_air_site_around<H: PlaceHost + ?Sized>(h: &mut H, tile: Tile, size: i32, out: &mut Tile) -> bool {
     let continent = h.tile_continent(tile);
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let class = anti_air_class(epoch);
     let mut result = false;
-    let range = float_to_long(h.range(class));
+    let building = h.building(class);
+    let range = float_to_long(building.range);
     let (mut x, mut y) = (tile[0], tile[1]);
-    let class_size = h.class_tile_size(class);
+    let class_size = building.size.unwrap_or_default();
     let mut ring = size;
     let mut tiles: Vec<Tile> = Vec::new();
     let mut i = 0;
@@ -623,7 +624,7 @@ pub fn find_anti_air_site_around<H: PlaceHost + ?Sized>(h: &mut H, tile: Tile, s
 
 /// `FindAntiAirSite`: by a capitol not yet covered, then by a wonder, then in the biggest clusters of buildings.
 pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let class = anti_air_class(epoch);
     let mut result = false;
     let units = of_type(h, CP_TYPE_CAPITOL);
@@ -654,7 +655,7 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     if result {
         return true;
     }
-    let radius = float_to_long(h.range(class) * 0.5);
+    let radius = float_to_long(h.building(class).range * 0.5);
     let mut clusters: Vec<(Rect, u32)> = Vec::new();
     for i in h.owned_placements() {
         if !i.land_building || i.unit_type == CP_TYPE_AA_GUN_88MM || i.unit_type == CP_TYPE_AA_MISSILE_TOWER || i.wall {
@@ -694,7 +695,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: u64) -> i64 {
             None => 0,
         };
     }
-    let town = h.town();
+    let town = h.layout().town();
     if unit == 0 || town[0] == CP_NO_TILE {
         return 1 << 40;
     }
@@ -706,7 +707,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: u64) -> i64 {
 
 /// `EECPBMNearestHomeFirst`: the centres by their distance from the town centre (stable; none: unchanged).
 pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<u64>) {
-    if h.town()[0] == CP_NO_TILE {
+    if h.layout().town()[0] == CP_NO_TILE {
         return;
     }
     let mut order: Vec<(i64, usize)> = Vec::with_capacity(centers.len());
@@ -811,9 +812,10 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
 pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
     let mut result = false;
     let mut center: Tile = [0, 0];
-    let radius = h.drop_off_distance();
-    let size = h.class_tile_size(CP_TYPE_GRANARY);
-    let claim = h.claim_range_on() && h.town()[0] != CP_NO_TILE;
+    let layout = h.layout();
+    let radius = layout.drop_off_distance;
+    let size = h.building(CP_TYPE_GRANARY).size.unwrap_or_default();
+    let claim = h.claim_range_on() && layout.town()[0] != CP_NO_TILE;
     let mut centers = Vec::new();
     for c in h.centers() {
         if !claim || {
@@ -846,7 +848,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                 }
                 let site = [t[0] + size, t[1] + size];
                 if claim {
-                    let town = h.town();
+                    let town = h.layout().town();
                     let (dx, dy) = (site[0] - town[0], site[1] - town[1]);
                     let range = h.claim_range();
                     if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) > range.wrapping_mul(h.claim_range()) {
@@ -890,7 +892,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
     size: i32,
     out: &mut Tile,
 ) -> bool {
-    let town = h.town();
+    let town = h.layout().town();
     let continent = h.tile_continent(town);
     let mut result = false;
     let sites = s.water_sites.clone();
@@ -930,10 +932,11 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
     if s.space_sites.is_empty() {
         return false;
     }
-    let town = h.town();
+    let layout = h.layout();
+    let town = layout.town();
     let mut sites: Vec<Tile> = Vec::new();
     if class == CP_TYPE_SPACE_TURRET {
-        if h.map_flags().is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
+        if layout.map_flags.is_some_and(|f| f & CP_MAP_PLANETS == CP_MAP_PLANETS) {
             for (c, center) in h.town_continents(town) {
                 let mut tiles = h.shore_tiles(c);
                 sort_by_key(h, &mut tiles, |t| distance_squared(center, *t));
@@ -964,7 +967,12 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         return false;
     }
     let continent = h.tile_continent(town);
-    let distance = if class == CP_TYPE_SPACE_DOCK { 75.0 } else { h.range(class) * h.range(class) };
+    let distance = if class == CP_TYPE_SPACE_DOCK {
+        75.0
+    } else {
+        let range = h.building(class).range;
+        range * range
+    };
     let units = of_type(h, class);
     let mut i = 0;
     while i < sites.len() && !result {
@@ -1005,19 +1013,19 @@ fn near_tower_or_priest<H: PlaceHost + ?Sized>(h: &mut H, class: i32, t: Tile, r
 /// first, nearest the town centre first), then near an open gate, then at a choke point near a town not yet guarded
 /// by that class.
 pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, out: &mut Tile) -> bool {
-    let flags = h.map_flags();
-    let class_exists = h.class_exists(class);
-    let epoch = h.epoch();
-    let gate_type = gate_class(epoch);
+    let layout = h.layout();
+    let flags = layout.map_flags;
+    let building = h.building(class);
+    let class_exists = building.size.is_some();
+    let gate_type = gate_class(layout.epoch);
     let player = h.player_id();
     let mut result = false;
-    let town = h.town();
+    let town = layout.town();
     if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return false;
     }
-    let r = h.range(class);
-    let r2 = h.range(class);
-    let range = (r * 1.5) * (r2 * 1.5);
+    let radius = building.range * 1.5;
+    let range = radius * radius;
     if flags.is_some_and(|f| f & CP_MAP_ISLANDS == CP_MAP_ISLANDS) {
         for (c, hull) in h.town_continents(town) {
             if result {
@@ -1146,9 +1154,9 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
 /// `FindWonderSite`: a site with a margin of `size` in rings round the town centre (every ring is listed, as the
 /// original's loop did after a find).
 pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32, out: &mut Tile) -> bool {
-    let class_size = h.class_tile_size(class);
+    let class_size = h.building(class).size.unwrap_or_default();
     let mut result = false;
-    let center = h.town();
+    let center = h.layout().town();
     if center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
         return false;
     }
@@ -1174,7 +1182,9 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
 pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
-    let Some((class_size, kind)) = h.site_class(class) else { return false };
+    let building = h.building(class);
+    let Some(class_size) = building.size else { return false };
+    let kind = building.kind;
     let mut result = false;
     if kind == Some(CP_NODE_WONDER) {
         let mut size: u32 = 10;
@@ -1241,7 +1251,7 @@ fn next_ring_site<H: PlaceHost + ?Sized>(
     last: i32,
     out: &mut Tile,
 ) -> bool {
-    let size = h.class_tile_size(class);
+    let size = h.building(class).size.unwrap_or_default();
     let continent = h.tile_continent(at);
     for ring in first..=last {
         if ring == 0 {
@@ -1271,9 +1281,10 @@ fn next_tower_ring_site<H: PlaceHost + ?Sized>(
     last: i32,
     out: &mut Tile,
 ) -> bool {
-    let size = h.class_tile_size(class);
+    let building = h.building(class);
+    let size = building.size.unwrap_or_default();
     let continent = h.tile_continent(at);
-    let spacing = h.range(class);
+    let spacing = building.range;
     for ring in first..=last {
         let tiles = h.square_ring_tiles(at, ring);
         for &t in &tiles {
@@ -1306,9 +1317,9 @@ fn next_adjacent_site<H: PlaceHost + ?Sized>(
     out: &mut Tile,
     out_gap: &mut i32,
 ) -> bool {
-    let class_size = h.class_tile_size(class);
+    let class_size = h.building(class).size.unwrap_or_default();
     let size = if class_size > 0 { class_size } else { 1 };
-    let town = h.town();
+    let town = h.layout().town();
     let continent = h.tile_continent(town);
     let (x, y) = (at[0], at[1]);
     let mut found = false;
@@ -1354,7 +1365,7 @@ fn next_adjacent_site<H: PlaceHost + ?Sized>(
 /// `EECPNextDockFishSite`: the dock's tile by the nearest fish within `kNextDockReach` of the town centre with none of
 /// the player's docks within `kNextDockSpacing` of it; the fish's tile out.
 fn next_dock_fish_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile, fish: &mut Tile) -> bool {
-    let town = h.town();
+    let town = h.layout().town();
     if town[0] == CP_NO_TILE {
         return false;
     }
@@ -1498,7 +1509,15 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
     site: i32,
 ) -> EeCpPlaceResult {
     let mut r = EeCpPlaceResult { found: 0, x: -1, y: -1, gap: -1 };
-    if class < 0 || class as u32 >= h.class_count() || !h.class_exists(class) || s.is_none() || !h.has_map() {
+    if class < 0 {
+        return r;
+    }
+    let layout = h.layout();
+    if class as u32 >= layout.class_count
+        || h.building(class).size.is_none()
+        || s.is_none()
+        || layout.map_flags.is_none()
+    {
         return r;
     }
     let s = s.unwrap();
