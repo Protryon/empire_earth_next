@@ -712,7 +712,8 @@ impl Scheduler {
         thread.start(host, stack)
     }
 
-    fn create_closure_thread(
+    /// Starts a registered closure and unregisters it immediately if startup fails.
+    pub fn create_closure_thread(
         &self,
         host: &impl Host,
         f: Box<dyn FnOnce() + Send + 'static>,

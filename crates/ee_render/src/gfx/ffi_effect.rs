@@ -211,12 +211,13 @@ impl ParticleGround for Ground<'_> {
 
 /// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
 pub fn ee_gfx_effect_ambient_new(
+    rng: &effect_state::EffectRandom,
     r: &mut EeGfxEffectRecord,
     at: Ge3DPoint,
     n: &EeGfxAmbientNew,
     ground: &EeGfxParticleGround,
 ) {
-    effect_state::ambient_new(r, at, n, &mut Ground(ground));
+    effect_state::ambient_new(rng, r, at, n, &mut Ground(ground));
 }
 
 /// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
@@ -284,6 +285,7 @@ pub struct EeGfxEmitterHost {
 // ---- the weather storms (effect_storm.rs)
 
 /// The world a storm reads and calls into (`context`: the effect).
+#[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
     pub context: *mut c_void,
     /// the map has the tile
@@ -293,12 +295,10 @@ pub struct EeGfxStormHost {
     /// the terrain mesh's `GetZ(x, y)`
     pub ground_z: fn(context: *mut c_void, x: i32, y: i32) -> f32,
     /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out` (x, y)
-    pub step_toward: fn(context: *mut c_void, from_x: i32, from_y: i32, to_x: i32, to_y: i32, out: *mut i32),
-    /// the land ripple where a drop hit the water
-    pub ripple: fn(context: *mut c_void, x: f32, y: f32),
+    pub step_toward: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2],
 }
 
-pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost);
+pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl StormHost for Storm<'_> {
     fn on_map(&mut self, x: i32, y: i32) -> bool {
@@ -311,12 +311,7 @@ impl StormHost for Storm<'_> {
         (self.0.ground_z)(self.0.context, x, y)
     }
     fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        let mut out = from;
-        (self.0.step_toward)(self.0.context, from[0], from[1], to[0], to[1], out.as_mut_ptr());
-        out
-    }
-    fn ripple(&mut self, x: f32, y: f32) {
-        (self.0.ripple)(self.0.context, x, y)
+        (self.0.step_toward)(self.1, from, to)
     }
 }
 
@@ -382,8 +377,8 @@ pub fn ee_gfx_storm_new(r: &mut EeGfxEffectRecord, tiles: &[[i32; 2]]) {
 }
 
 /// `EEE3DRain`'s constructor: the first thunder's delay.
-pub fn ee_gfx_rain_new(r: &mut EeGfxEffectRecord) {
-    effect_storm::rain_new(r);
+pub fn ee_gfx_rain_new(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord) {
+    effect_storm::rain_new(rng, r);
 }
 
 /// `EEE3DStorm::Move` towards (`to_x`, `to_y`): whether it has tiles; `bounds` (left, top, right, bottom) and `out`
@@ -396,12 +391,13 @@ pub unsafe fn ee_gfx_storm_move(
     to_x: i32,
     to_y: i32,
     bounds: &mut [i32; 4],
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     host: &EeGfxStormHost,
     out: &mut Ge3DPoint,
 ) -> bool {
     // SAFETY: the function's contract
     unsafe {
-        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host))) {
+        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host, owner))) {
             Some(p) => {
                 *out = p;
                 true
@@ -439,8 +435,8 @@ pub fn ee_gfx_storm_draws(r: &EeGfxEffectRecord, out: &mut [EeGfxStormDraw]) {
 }
 
 /// The rain's thunder timer: 0, or the rumble sound (1 or 2) to play.
-pub fn ee_gfx_rain_rumble(r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
-    effect_storm::rain_rumble(r, tick_time)
+pub fn ee_gfx_rain_rumble(rng: &effect_state::EffectRandom, r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
+    effect_storm::rain_rumble(rng, r, tick_time)
 }
 
 #[cfg(test)]
@@ -456,18 +452,14 @@ mod tests {
     fn ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
         (x * 10 + y) as f32
     }
-    fn step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
-        // SAFETY: two values
-        unsafe {
-            *out = fx + (tx - fx).signum();
-            *out.add(1) = fy + (ty - fy).signum();
-        }
+    fn step_toward(_: &dyn ee_sim::world::game_hooks::GameWorld, [fx, fy]: [i32; 2], [tx, ty]: [i32; 2]) -> [i32; 2] {
+        [fx + (tx - fx).signum(), fy + (ty - fy).signum()]
     }
-    fn ripple(_: *mut c_void, _: f32, _: f32) {}
 
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
-        let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward, ripple };
+        let owner = crate::gfx::effect_reads::tests::TestArena::new();
+        let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward };
         let r = ee_gfx_effect_record_new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
         // SAFETY: a live record
         unsafe {
@@ -477,13 +469,13 @@ mod tests {
             let tiles = [[1, 2], [3, 4]];
             ee_gfx_storm_new(&mut *r, &tiles);
             assert_eq!(ee_gfx_storm_tile_count(&*r), 2);
-            let center = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host)));
+            let center = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host, &owner)));
             assert_eq!(center, Some(Ge3DPoint { x: 2.0, y: 3.0, z: 23.0 }));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (2, 3));
             let mut p = Ge3DPoint::default();
             assert!(ee_gfx_storm_bounds(&*r, &mut b));
             assert_eq!(b, [1, 2, 3, 4]);
-            assert!(ee_gfx_storm_move(r, 5, 3, &mut b, &host, &mut p));
+            assert!(ee_gfx_storm_move(r, 5, 3, &mut b, &owner, &host, &mut p));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (3, 3));
             assert_eq!(ee_gfx_storm_drop_count(&*r), 0);
             ee_gfx_storm_draws(&*r, &mut []);

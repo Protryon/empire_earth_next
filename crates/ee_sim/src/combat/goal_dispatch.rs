@@ -1,10 +1,10 @@
 //! Unit and combat goals share a single set of typed requests.
 
-use crate::combat::goal_attack::{self as attack, attack_of};
-use crate::combat::goal_heal::{self as heal, heal_of, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
+use crate::combat::goal_attack::{self as attack, attack_of_for};
+use crate::combat::goal_heal::{self as heal, heal_of_for, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
-    goal_drop, ground_checksum, ground_create, ground_destination, ground_load, ground_save, ground_target_bits,
-    EeCombatGoalIo, EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    goal_drop, ground_checksum, ground_destination, ground_load, ground_save, ground_target_bits, EeCombatGoalIo,
+    EeCombatGoalTable, GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
 use crate::units::rust_goal::GoalAction;
 
@@ -48,7 +48,7 @@ impl<H: GoalHost + ?Sized> TextHost<'_, H> {
 
 /// The ground goal's texts: the out-of-synch dump, the debug line and text.
 fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let t = floats(ground_target_bits(goal));
+    let t = floats(ground_target_bits(h.host.session(), goal));
     let text = match op {
         GoalAction::Dump => format!(
             "OUT OF SYNCH DUMP:  Attack Ground Location({:6.6}, {:6.6}, {:6.6})\n",
@@ -64,7 +64,7 @@ fn ground_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost
 
 /// The attack goal's texts.
 fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let a = attack_of(goal);
+    let a = attack_of_for(h.host.session(), goal);
     match op {
         GoalAction::Dump => {
             let l = floats(a.location);
@@ -124,7 +124,7 @@ fn attack_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost
 /// The heal goal's texts: the out-of-synch dump (the base goal's that followed is empty), the debug line (the
 /// location goal's: `EEUGLocation::GetDebugLine`, its auto-waypoint flag false) and text.
 fn heal_text<H: GoalHost + ?Sized>(op: GoalAction, goal: u64, h: &mut TextHost<'_, H>) {
-    let x = heal_of(goal);
+    let x = heal_of_for(h.host.session(), goal);
     match op {
         GoalAction::Dump => {
             let id = if x.target != 0 { h.id(x.target) } else { 0xffff_ffff };
@@ -187,19 +187,19 @@ fn heal_body<H: GoalHost>(
     h: &mut H,
     text: &mut dyn FnMut(&str),
 ) -> i64 {
-    let target = heal_of(goal).target;
+    let target = heal::heal_target_for(h.session(), goal);
     match op {
         GoalAction::NewHeal => {
             heal::create(h, goal, a);
             0
         }
         GoalAction::HealNewEmpty => {
-            heal::create_empty(goal);
+            heal::create_empty(h.session(), goal);
             0
         }
         GoalAction::Destroy => {
             heal::destroy(h, goal);
-            goal_drop(goal);
+            goal_drop(h.session(), goal);
             0
         }
         GoalAction::Clone => {
@@ -268,7 +268,13 @@ pub fn body<H: GoalHost>(
     let combat_kind = if ground { CombatGoal::AttackGround } else { CombatGoal::AttackUnit };
     match op {
         GoalAction::NewGround => {
-            ground_create(goal, *point);
+            crate::combat::goal_objects::set_goal_kind_for(
+                h.session(),
+                goal,
+                crate::world::goal::GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
+                    target: bits_of(*point),
+                }),
+            );
             0
         }
         GoalAction::NewAttack { convert } => {
@@ -276,7 +282,7 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::AttackNewEmpty => {
-            attack::create_empty(goal);
+            attack::create_empty(h.session(), goal);
             0
         }
         GoalAction::SetTarget => {
@@ -295,15 +301,20 @@ pub fn body<H: GoalHost>(
             if !ground {
                 attack::destroy(h, goal);
             }
-            goal_drop(goal);
+            goal_drop(h.session(), goal);
             0
         }
         GoalAction::Clone => {
             let copy = h.allocate_goal(kind, b != 0);
             if ground {
-                ground_create(copy, floats(ground_target_bits(goal)));
+                let record = crate::combat::goal_objects::ground_of_for(h.session(), goal);
+                crate::combat::goal_objects::set_goal_kind_for(
+                    h.session(),
+                    copy,
+                    crate::world::goal::GoalKind::AttackGround(record),
+                );
             } else {
-                let x = attack_of(goal);
+                let x = attack::attack_of_for(h.session(), goal);
                 attack::create(h, copy, x.attacker, x.target, x.convert != 0);
             }
             copy as i64
@@ -318,16 +329,26 @@ pub fn body<H: GoalHost>(
             }
             0
         }
-        GoalAction::Checksum => i64::from(if ground { ground_checksum(goal) } else { attack::checksum(h, goal) }),
+        GoalAction::Checksum => {
+            i64::from(if ground { ground_checksum(h.session(), goal) } else { attack::checksum(h, goal) })
+        }
         GoalAction::Location => {
-            *point = floats(if ground { ground_target_bits(goal) } else { attack_of(goal).location });
+            *point = floats(if ground {
+                ground_target_bits(h.session(), goal)
+            } else {
+                attack_of_for(h.session(), goal).location
+            });
             0
         }
         GoalAction::Destination => {
             let out =
                 if ground { ground_destination(h, goal, a) } else { attack::destination(h, goal, a, bits_of(*point)) };
             *point = floats(out);
-            let (target, tile) = if ground { (0, [0, 0]) } else { (attack_of(goal).target, attack_of(goal).tile) };
+            let (target, tile) = if ground {
+                (0, [0, 0])
+            } else {
+                (attack_of_for(h.session(), goal).target, attack_of_for(h.session(), goal).tile)
+            };
             let grouped = h.has_group(a);
             h.capture(a, target, GoalCapture::Destination { kind, grouped, point: out, tile });
             0
@@ -335,19 +356,19 @@ pub fn body<H: GoalHost>(
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
         GoalAction::SetOwner => {
             if !ground {
-                let mut x = attack_of(goal);
+                let mut x = attack_of_for(h.session(), goal);
                 x.attacker = a;
-                crate::combat::goal_attack::put(goal, x);
+                crate::combat::goal_attack::put(h.session(), goal, x);
             }
             0
         }
         GoalAction::Step => {
-            let target = if ground { 0 } else { attack_of(goal).target };
+            let target = if ground { 0 } else { attack_of_for(h.session(), goal).target };
             h.step(combat_kind, a, goal, target);
             0
         }
         GoalAction::Evaluate => {
-            let target = if ground { 0 } else { attack_of(goal).target };
+            let target = if ground { 0 } else { attack_of_for(h.session(), goal).target };
             i64::from(h.evaluate(combat_kind, a, b as u32, target, goal))
         }
         GoalAction::Load => {
@@ -395,18 +416,18 @@ pub fn body<H: GoalHost>(
         GoalAction::Suits => {
             let (result, target, point) = if ground {
                 let r = h.has_projectile(a);
-                (r, 0, ground_target_bits(goal))
+                (r, 0, ground_target_bits(h.session(), goal))
             } else {
-                (attack::suits(h, goal, a), attack_of(goal).target, [0; 3])
+                (attack::suits(h, goal, a), attack_of_for(h.session(), goal).target, [0; 3])
             };
             h.capture(a, target, GoalCapture::Suits { kind, result, point });
             i64::from(result)
         }
         GoalAction::SetPathAttempts => {
             if !ground && a == 0 {
-                let mut x = attack_of(goal);
+                let mut x = attack_of_for(h.session(), goal);
                 x.sidestep = 0;
-                crate::combat::goal_attack::put(goal, x);
+                crate::combat::goal_attack::put(h.session(), goal, x);
             }
             0
         }
@@ -416,6 +437,7 @@ pub fn body<H: GoalHost>(
 
 /// Safe internal dispatch for combat goal kinds.
 pub(crate) fn run_combat_goal(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     dispatch: (GoalAction, u8),
     goal: u64,
     targets: (u64, u64),
@@ -424,7 +446,7 @@ pub(crate) fn run_combat_goal(
 ) -> i64 {
     let (op, kind) = dispatch;
     let (a, b) = targets;
-    let mut h = TableHost(table);
+    let mut h = TableHost(table, owner);
     let mut point = [io.f[0], io.f[1], io.f[2]];
     let mut texts: Vec<String> = Vec::new();
     let result = body(op, kind, goal, a, b, &mut point, &mut h, &mut |t: &str| texts.push(t.to_string()));

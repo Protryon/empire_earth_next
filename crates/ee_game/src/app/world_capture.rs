@@ -15,13 +15,13 @@ use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
 
 /// MAPK: `EEMap::GetChecksum`'s cursor before, its result and the cursor after.
-pub fn ee_app_capture_map_checksum(before: u32, result: i32, after: u32) {
-    if !capture::ee_app_capture_active() {
+pub fn ee_app_capture_map_checksum(recording: &capture::Recording, before: u32, result: i32, after: u32) {
+    if !recording.active() {
         return;
     }
     let mut r = Payload::default();
     r.u32(before as u32).i32(result as i32).u32(after as u32);
-    capture::commit(tag(b"MAPK"), &r.0);
+    recording.commit(tag(b"MAPK"), &r.0);
 }
 
 fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) -> Payload {
@@ -39,9 +39,14 @@ fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitc
 }
 
 /// MMPX: the rectangle and its pixels, rows bottom to top, excluding padding.
-pub fn ee_app_capture_minimap_pixels(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
+pub fn ee_app_capture_minimap_pixels(
+    recording: &capture::Recording,
+    [left, right, bottom, top]: [i32; 4],
+    bits: &[u16],
+    pitch: usize,
+) {
+    if recording.active() {
+        recording.commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
     }
 }
 
@@ -78,16 +83,16 @@ fn snapshot_record(map: &EeAppMiniMap) -> Payload {
 }
 
 /// MMSN: the 4096 cells in the same column order as the minimap cells.
-pub fn ee_app_capture_minimap_snapshot(map: &EeAppMiniMap) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMSN"), &snapshot_record(map).0);
+pub fn ee_app_capture_minimap_snapshot(recording: &capture::Recording, map: &EeAppMiniMap) {
+    if recording.active() {
+        recording.commit(tag(b"MMSN"), &snapshot_record(map).0);
     }
 }
 
 /// CHLS: one cheat list line, without its terminator.
-pub fn ee_app_capture_cheat_list(line: &std::ffi::CStr) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"CHLS"), line.to_bytes());
+pub fn ee_app_capture_cheat_list(recording: &capture::Recording, line: &std::ffi::CStr) {
+    if recording.active() {
+        recording.commit(tag(b"CHLS"), line.to_bytes());
     }
 }
 
@@ -131,8 +136,9 @@ mod tests {
 
     #[test]
     fn nothing_without_a_capture() {
-        ee_app_capture_map_checksum(1, 2, 3);
-        ee_app_capture_minimap_pixels(0, 4, 0, 4, &[], 4);
-        ee_app_capture_cheat_list(c"");
+        let recording = capture::Recording::default();
+        ee_app_capture_map_checksum(&recording, 1, 2, 3);
+        ee_app_capture_minimap_pixels(&recording, [0, 4, 0, 4], &[], 4);
+        ee_app_capture_cheat_list(&recording, c"");
     }
 }

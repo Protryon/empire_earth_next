@@ -35,7 +35,7 @@ impl CuHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.cancelled = Some(self.log.len());
     }
-    fn post_jit(&mut self) {
+    fn post_jit(&mut self, _: ProductionNotice) {
         self.jit_count += 1;
     }
 
@@ -116,6 +116,22 @@ fn kill_releases_the_world_in_order() {
     assert!(at(Trace::StartAction) < at(Trace::ActionChanged));
     assert_eq!(ops.last(), Some(&Trace::UnitKill));
     assert_eq!(h.log.last().unwrap().2, 1);
+}
+
+#[test]
+fn death_spawn_and_remains_sample_the_camera_on_opposite_sides_of_the_callback() {
+    let mut h = Mock::default()
+        .answer(Trace::Read(Query::HitPoints), 0, 10)
+        .answer(Trace::Read(Query::Class(ClassField::HasDeathSpawn)), 0, 1)
+        .answer(Trace::Read(Query::Class(ClassField::HasRemains)), 0, 1)
+        .sequence(Trace::FreeCamera, 0, &[0, 1]);
+    kill(&mut h, 1, true, false, false);
+    let seen: Vec<_> = h
+        .ops()
+        .into_iter()
+        .filter(|op| matches!(op, Trace::FreeCamera | Trace::CreateDeathUnit | Trace::CreateRemainsUnit))
+        .collect();
+    assert_eq!(seen, [Trace::FreeCamera, Trace::CreateDeathUnit, Trace::FreeCamera]);
 }
 
 #[test]
@@ -247,7 +263,7 @@ fn completed_granaries_replant_with_the_part_id() {
 }
 
 #[test]
-fn explicit_input_submits_each_completed_part_before_buttons_and_payment() {
+fn completion_emits_each_replant_before_buttons_and_payment() {
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::NextPart), 1, 2)
         .answer(Trace::PartOwner, 1, 60)
@@ -324,11 +340,30 @@ fn insurance_notices_pass_the_thresholds() {
         .sequence(Trace::UnitPlayer, 0, &[60, 60])
         .answer(Trace::ClassTechNode, 60, 40)
         .answer(Trace::CurrentPlayerHandle, 0, 60)
+        .sequence(Trace::InsuranceSound, 0, &[120, 0])
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(Trace::RefundTotal, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
     // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
     assert_eq!(h.count(Trace::SInsuranceChatLine), 2);
+    let cues: Vec<_> = h
+        .log
+        .iter()
+        .filter_map(|&(op, handle, _, _)| {
+            matches!(op, Trace::SInsuranceChatLine | Trace::InsuranceSound | Trace::PlayAtVolume)
+                .then_some((op, handle))
+        })
+        .collect();
+    assert_eq!(
+        cues,
+        [
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0),
+            (Trace::PlayAtVolume, 120),
+            (Trace::SInsuranceChatLine, 60),
+            (Trace::InsuranceSound, 0)
+        ]
+    );
     assert!(h.log.contains(&(Trace::RefundTechnology, 40, bits(0.5), 0)));
     assert_eq!(h.count(Trace::DisbandEffect), 1);
 }
@@ -384,4 +419,52 @@ fn animation_and_command_use_the_live_unit_and_preserve_repeated_swim() {
     assert!(UnitStep::new(&mut world, handle, false).advance_animation(-1));
     assert_eq!(world.units().get(id).unwrap().complex.mNextFrame, -1);
     assert_eq!(UnitStep::new(&mut world, 0, false).switch_part(2, false), Some(false));
+}
+
+#[test]
+fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
+    fn data(bonus: i32) -> std::sync::Arc<ee_data::tables::SimulationData> {
+        let mut data = ee_data::tables::SimulationData::default();
+        data.variants.push(ee_data::tables::EeDataGameVariantFields { mMoraleBonus: bonus, ..Default::default() });
+        std::sync::Arc::new(data)
+    }
+
+    let mut world = crate::World::new();
+    world.install_data(data(2));
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [-1, 0, 2, 3];
+    let key = world.register_upgrade(stats);
+    assert!(AreaTemplate::read(&world, key, 0).is_none());
+    assert!(AreaTemplate::read(&world, key, 1).is_none());
+    let first = AreaTemplate::read(&world, key, 2).unwrap();
+    world.install_data(data(5));
+    world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates[3] = 9;
+    let second = AreaTemplate::read(&world, key, 3).unwrap();
+    assert_eq!((first.index, second.index), (2, 9));
+    assert_eq!((first.variant.morale_bonus(), second.variant.morale_bonus()), (2, 5));
+    assert!(std::sync::Arc::ptr_eq(&first.records, &world.shared.areas));
+    assert!(std::sync::Arc::ptr_eq(&first.records, &second.records));
+    world.remove_upgrade(key);
+    assert!(AreaTemplate::read(&world, key, 3).is_none());
+}
+
+#[test]
+fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
+    let mut world = crate::World::new();
+    let mut expected = ee_base::random::URandom::new(17);
+    world.shared.random.set_seed(expected.seed);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = UNIT_TYPE_CITIZEN as u32;
+    let id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = crate::world::Unit::new(true);
+    unit.unit.mUnitClass = Some(id);
+    let handle = world.units_mut().insert(Box::new(unit), true).1;
+    assert!(CitizenChoice(4).resolve(&world, 0).is_none());
+    let selected = CitizenChoice(3).resolve(&world, handle).unwrap();
+    let fallback = CitizenChoice(4).resolve(&world, handle).unwrap();
+    assert_eq!(world.shared.random.seed(), expected.seed);
+    assert_eq!(selected.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(fallback.generate().to_bits(), expected.generate().to_bits());
+    assert_eq!(world.shared.random.seed(), expected.seed);
 }

@@ -67,7 +67,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 enum ScCmd<'a> {
     WinSize(usize, bool),
     #[cfg(not(test))]
-    PostDialog(&'a ee_sim::scenario::elements::EESMDialogMessage),
+    PostDialog(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a ee_sim::scenario::elements::EESMDialogMessage),
 }
 
 fn exec_sc(cmd: ScCmd<'_>) -> i64 {
@@ -76,9 +76,9 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
         match cmd {
             ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
             #[cfg(not(test))]
-            ScCmd::PostDialog(msg) => {
+            ScCmd::PostDialog(owner, msg) => {
                 crate::screens::ui_objects::ui_post_with(0x422, || {
-                    core::ptr::without_provenance_mut(ee_scenario_message_clone(msg) as usize)
+                    core::ptr::without_provenance_mut(ee_scenario_message_clone(owner, msg) as usize)
                 });
                 0
             }
@@ -88,13 +88,6 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
 
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
-    fn seed() -> u32 {
-        let physics = g::get!(gPhysics);
-        if physics.is_null() {
-            return 0;
-        }
-        crate::gamecpp::records::physics_obj(physics as P).random.seed
-    }
     fn last_checksum() -> u32 {
         let physics = g::get!(gPhysics);
         if physics.is_null() {
@@ -126,6 +119,9 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     }
     fn side_scroll_speed() -> f32 {
         gobj::with_pref(|p| p.mSideScrollSpeed)
+    }
+    fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
+        camera_io::scenario_controls()
     }
     fn camera_set_start(x: f32, y: f32) {
         let mut s = g_rts().mLine.start;
@@ -180,18 +176,26 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
         ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
     }
-    fn post_dialog(msg: &ee_sim::scenario::elements::EESMDialogMessage) {
-        exec_sc(ScCmd::PostDialog(msg));
+    fn post_dialog(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        msg: &ee_sim::scenario::elements::EESMDialogMessage,
+    ) {
+        exec_sc(ScCmd::PostDialog(owner, msg));
     }
-    fn message_move(msg: &ee_sim::scenario::elements::EESMDialogMessage, facing: bool) {
-        let u = ee_sim::world::game_hooks::world_unit(msg.mFields.mUnitID as u32) as usize;
+    fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
+        let u = unit as usize;
         let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
         let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
-        camera_move_to(u, off, true, msg.mFields.mScrollSpeed as f32, ub, off, false, 0.1, yaw, 0.0);
+        camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
     }
-    fn unload_media(player: u32, unit_class: i32) {
+    fn unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32, unit_class: i32) {
         let pl = g_player(player as usize);
-        crate::gamecpp::player_class_media(pl, unit_class, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+        crate::gamecpp::player_class_media(
+            owner,
+            pl,
+            unit_class,
+            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+        );
     }
 }
 
@@ -207,14 +211,8 @@ fn sme_sound_path() -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn unit_action(action: ee_sim::units::uu_body::UnitAction) {
-        super::unit_ai_host::apply_unit_action(action);
-    }
-    fn acknowledge(player: u64, sound: u64) {
-        super::utilities::ee_gamecpp_play_for_local(player as *mut c_void, sound as *mut c_void);
-    }
     fn play_creation_sound(sound: u64) {
-        crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);
+        crate::preload_media::play_default(sound as usize);
     }
     fn scenario_sound(index: u32) -> usize {
         crate::preload_media::sound_get(index) as usize
@@ -229,16 +227,13 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
         super::startup::load_sound(path, false)
     }
     fn chat_log(text: &[u8], color: u32) {
-        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, color, 1);
+        wstr::add_chat_line([0.0, 0.0, 0.0], b"", text, crate::screens::chat_log_ffi::ChatDuration::Fixed(color), 1);
     }
     fn display(text: &[u8]) {
         super::server_direct::display_message(text, false, true);
     }
-    fn graphic(index: u32) -> usize {
-        ee_render::gfx::geffect_table::ee_gfx_geffect_get(index) as usize
-    }
-    fn load_graphic(graphic: usize) {
-        crate::preload_media::effect_load(graphic, false);
+    fn load_graphic(index: u32) -> Option<(usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>)> {
+        crate::preload_media::load_graphic_effect(index)
     }
     fn unload_graphic(graphic: usize) {
         crate::preload_media::effect_unload(graphic);
@@ -268,8 +263,5 @@ impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
             0,
             0,
         );
-    }
-    fn needs_media(node: ee_sim::ids::TechNodeId) -> bool {
-        crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
     }
 }

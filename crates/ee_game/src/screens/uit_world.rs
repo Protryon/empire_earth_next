@@ -16,7 +16,10 @@ pub(crate) fn mg_current_player() -> usize {
 }
 /// `gWorld.GetCurrentPlayer()->mSelectedGroup`'s group record.
 fn selected_group() -> usize {
-    crate::gamecpp::message::selected_group(es_direct::current_player())
+    crate::gamecpp::message::selected_group(
+        crate::gamecpp::records::user_interface().owner,
+        es_direct::current_player(),
+    )
 }
 pub(crate) fn selected_count() -> u32 {
     // SAFETY: the local player's live selected group
@@ -41,14 +44,6 @@ pub(crate) fn uh_player_skipped(player: i32) -> bool {
     let p = records::g_player(player as usize);
     p == 0 || p == es_direct::current_player()
 }
-pub(crate) fn player_refresh_town_groups(player: u32) {
-    // SAFETY: the world's live player
-    {
-        ee_sim::units::player_kind::ee_units_player_refresh_town_groups(
-            records::g_player(player as usize) as *mut c_void
-        )
-    }
-}
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64) -> i64 {
     records::world(records::g_world()).mUnitImprovementsAllowed as i64
@@ -58,7 +53,10 @@ pub(crate) fn mf_lag_status() -> i64 {
 }
 /// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
 pub(crate) fn ug_options_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(records::lobby_options_ptr() as *mut c_void)
+    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
+        records::user_interface().owner,
+        records::lobby_options_ptr() as *mut c_void,
+    )
 }
 /// `ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions)`.
 pub(crate) fn ug_can_buy_civ() -> bool {
@@ -69,10 +67,10 @@ pub(crate) fn ug_can_buy_civ() -> bool {
 /// `ee_units_group_len((EEGroup*)group)` (an `EEGroup`'s only base is its record).
 pub(crate) fn group_count(group: usize) -> u32 {
     // SAFETY: a live group
-    ee_sim::units::group_host::ee_units_group_len(group as *mut EeUnitsGroup) as u32
+    ee_sim::units::group_host::ee_units_group_len(crate::sim_world::cell(), group as *mut EeUnitsGroup) as u32
 }
 /// The group's first unit (its `EEComplexUnit*`).
 pub(crate) fn group_first_unit(group: usize) -> usize {
     // SAFETY: a live group
-    ee_sim::units::group_host::ee_units_group_unit(group as *mut EeUnitsGroup, 0) as usize
+    ee_sim::units::group_host::ee_units_group_unit(crate::sim_world::cell(), group as *mut EeUnitsGroup, 0) as usize
 }

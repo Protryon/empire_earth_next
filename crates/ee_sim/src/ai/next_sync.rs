@@ -28,6 +28,13 @@ impl TraceHash {
     }
 }
 
+/// Sample the published player slots and their AI state in the same arena.
+/// Staged players do not participate before the roster is published.
+pub fn checksum(world: &crate::World) -> u32 {
+    let Some(view) = crate::world::WorldView::from_world(world) else { return 0 };
+    sync_state_in(world, view.published_players().map(|p| p.handle()), None)
+}
+
 pub(super) fn sync_state_in(
     w: &crate::World,
     players: impl Iterator<Item = u64>,
@@ -115,6 +122,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
     assert_eq!(slots, [a, b]);
     let expected = ((-31i32 + 12) * 31 * 4 + 5 * 2) as u32;
+    assert_eq!(checksum(&world), 0);
     assert_eq!(sync_state_in(&world, slots.iter().copied(), Some(&mut dump)), expected);
     assert_eq!(sync_state_in(&world, slots.into_iter(), None), expected);
     assert_eq!(dump, b"AI 3 res=0,0,0,0,-1 popcap=12 danger=0 rc=0:1:0 started=1\nAI 1 res=0,0,0,0,5\n");

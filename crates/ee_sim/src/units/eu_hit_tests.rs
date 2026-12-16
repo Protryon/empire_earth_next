@@ -32,15 +32,18 @@ struct Mock {
 }
 
 impl Combatant for Mock {
-    fn defense(&self) -> Defense {
-        self.state
+    type Panel = ();
+    fn defense(&mut self, hit: Hit) -> (Defense, i32) {
+        let damage = if self.state.uses_modifiers(hit) {
+            self.events.push(Adjusted);
+            hit.damage - 2
+        } else {
+            hit.damage
+        };
+        (self.state, damage)
     }
     fn forward(&mut self, previous: u64, hit: Hit) {
         self.events.push(Forward(previous, hit))
-    }
-    fn adjust_damage(&mut self, damage: i32) -> i32 {
-        self.events.push(Adjusted);
-        damage - 2
     }
     fn enemy_target(&self, attacker: u64) -> Option<u64> {
         (attacker == 8).then_some(51)
@@ -58,10 +61,10 @@ impl Combatant for Mock {
     fn damage_taken(&mut self, player: u32, damage: i32) {
         self.events.push(Taken(player, damage))
     }
-    fn dealt(&mut self, player: u32, damage: i32) {
-        self.events.push(Dealt(player, damage))
-    }
-    fn attack_event(&mut self, attacker: u64) {
+    fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>) {
+        if let Some((player, damage)) = credit {
+            self.events.push(Dealt(player, damage));
+        }
         let (x, y) = event_origin((10, 11), (attacker != 0).then_some((3, 4)));
         self.events.push(From(x, y))
     }
@@ -71,11 +74,11 @@ impl Combatant for Mock {
     fn impact(&mut self, sparks: bool) {
         self.events.push(if sparks { Sparks } else { Blood })
     }
-    fn store_points(&mut self, points: i32) {
-        self.events.push(Points(points))
-    }
-    fn update_timers(&mut self, _: i32) {
-        self.events.push(Timers)
+    fn store_points(&mut self, points: i32, reset_timers: bool) {
+        self.events.push(Points(points));
+        if reset_timers {
+            self.events.push(Timers);
+        }
     }
     fn loss(&self, attacker: u32) -> super::Loss {
         super::Loss { credited_player: u64::from(attacker), ..self.loss }
@@ -86,21 +89,18 @@ impl Combatant for Mock {
     fn kill(&mut self) {
         self.events.push(Kill)
     }
-    fn kind(&self) -> u32 {
-        if self.icbm {
-            CP_ICBM
-        } else {
-            0
-        }
+    type Explosion = ();
+    fn kind(&self) -> (u32, Self::Explosion) {
+        (if self.icbm { CP_ICBM } else { 0 }, ())
     }
-    fn explode(&mut self) {
+    fn explode(&mut self, _: Self::Explosion) {
         self.events.push(Explosion)
     }
     fn current(&self) -> bool {
         self.local
     }
-    fn selected(&self) -> bool {
-        self.local
+    fn selected_panel(&self) -> Option<Self::Panel> {
+        self.local.then_some(())
     }
     fn resource(&self) -> bool {
         self.loss.category == RESOURCE
@@ -108,7 +108,7 @@ impl Combatant for Mock {
     fn ping(&mut self) {
         self.events.push(Ping)
     }
-    fn refresh_selection(&mut self) {
+    fn refresh_selection(&mut self, _: Self::Panel) {
         self.events.push(Refresh)
     }
 }

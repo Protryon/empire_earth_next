@@ -263,8 +263,8 @@ impl Tribute {
 
     /// Update the lifetime total even when gameplay statistics are suppressed.
     #[cfg(not(test))]
-    pub fn record(self, player: u64, received: bool) {
-        series(player, 0x11 + i32::from(received)).write(SeriesChange::Tribute(self, received));
+    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, received: bool) {
+        series(player, 0x11 + i32::from(received)).write(owner, SeriesChange::Tribute(self, received));
     }
 }
 
@@ -292,35 +292,39 @@ impl SeriesChange {
 
 #[cfg(not(test))]
 pub struct PlayerSeries {
-    player: u64,
+    player: super::player_units::Roster,
     index: usize,
 }
 
 #[cfg(not(test))]
-pub fn series(player: u64, index: i32) -> PlayerSeries {
-    PlayerSeries { player, index: index as usize }
+pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> PlayerSeries {
+    PlayerSeries { player: player.into(), index: index as usize }
 }
 
 #[cfg(not(test))]
 impl PlayerSeries {
-    pub fn set(self, value: i32) {
-        self.write(SeriesChange::Set(value as u32));
+    pub fn set(self, owner: &dyn crate::world::game_hooks::GameWorld, value: i32) {
+        self.write(owner, SeriesChange::Set(value as u32));
     }
-    pub fn raise(self, amount: i32) {
-        self.write(SeriesChange::Raise(amount as u32));
-    }
-    pub fn lower(self, amount: i32) {
-        self.write(SeriesChange::Lower(amount as u32));
+    pub fn raise(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
+        self.write(owner, SeriesChange::Raise(amount as u32));
     }
 
-    fn write(self, change: SeriesChange) {
+    pub(super) fn raise_in(self, world: &mut crate::World, amount: i32) {
         use super::player_native::PlayerMutation;
-        if self.player == 0 {
+        Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
+    }
+    pub fn lower(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
+        self.write(owner, SeriesChange::Lower(amount as u32));
+    }
+
+    fn write(self, owner: &dyn crate::world::game_hooks::GameWorld, change: SeriesChange) {
+        use super::player_native::PlayerMutation;
+        use super::player_units::Roster;
+        if matches!(self.player, Roster::Player(0) | Roster::OwnerOf(0)) {
             return;
         }
-        // Access the independent UI registration before taking the world guard.
-        let editor = crate::world::game_hooks::shared().editor.in_editor();
-        Record { series: self, change, editor }.apply();
+        owner.update(|w| Record { series: self, change }.apply_in(w));
     }
 }
 
@@ -328,25 +332,31 @@ impl PlayerSeries {
 struct Record {
     series: PlayerSeries,
     change: SeriesChange,
-    editor: bool,
 }
 
 #[cfg(not(test))]
 impl super::player_native::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
+        let player = self.series.player.resolve(world);
+        if player == 0 {
+            return;
+        }
+        // Endpoint::current releases its registration lock before the atomic read.
+        // No UI callback runs inside the player mutation.
+        let editor = world.shared.editor.in_editor();
         let state = crate::world::WorldView::from_world(world);
-        let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+        let flags = if world.shared.shutting_down() {
             EE_UNITS_STATS_SHUTDOWN
         } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
             EE_UNITS_STATS_LOADING
-        } else if self.editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
+        } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
             EE_UNITS_STATS_EDITOR
         } else {
             0
         };
         let time = state.map_or(0, |v| v.game_time() as u32);
-        if let Some(pl) = world.player_by_handle_mut(self.series.player) {
+        if let Some(pl) = world.player_by_handle_mut(player) {
             self.change.record(pl, self.series.index, time, flags);
         }
     }

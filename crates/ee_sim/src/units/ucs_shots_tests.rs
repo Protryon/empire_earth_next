@@ -124,3 +124,14 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
     let after = LaunchSnapshot::read(&world, handle);
     assert_eq!(after.transform, GeTransformation::IDENTITY);
 }
+
+#[test]
+fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
+    let mut h = Mock::default().with_life(&[true]);
+    h.velocity = -1.;
+    h.shots.trail = 7;
+    projectile_effects(&mut h, 1, 2);
+    assert_eq!(h.velocity_reads, [2]);
+    assert_eq!(h.shots.events, [Event::Detail]);
+    assert_eq!(h.trail_emissions, [(1, 2, 0)]);
+}

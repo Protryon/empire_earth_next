@@ -11,7 +11,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{load_point, random_long, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect3DEnergyWall`
@@ -313,16 +313,16 @@ pub fn wall<H: Effect3DHost>(
                 }
             }
             let color = h.player_color();
-            let w = &mut r.wall;
-            w.color = color;
+            r.wall.color = color;
             let frame = if g.free_camera {
-                random_long(0, 0x20)
-            } else if w.seen {
-                w.seen = false;
+                h.effect_random().random_long(0, 0x20)
+            } else if r.wall.seen {
+                r.wall.seen = false;
                 0
             } else {
                 g.game_time_bits as i32
             };
+            let w = &mut r.wall;
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
             h.queue(4);

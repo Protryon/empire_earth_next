@@ -26,6 +26,23 @@ const HALF_PI: f32 = 1.570_796_4;
 
 // ---- the site test ----
 
+pub(super) struct PlacementSite {
+    pub(super) position: Tile,
+    pub(super) unit_type: i32,
+    pub(super) class: crate::units::uu::EeUnitsUuClass,
+    pub(super) map: u64,
+    pub(super) tile: u64,
+}
+
+impl PlacementSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
+        let map = reader.map_handle();
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        let tile = reader.tile_handle(map, position);
+        Self { position, unit_type, class, map, tile }
+    }
+}
+
 /// `EECanPlaceUnitOnTile` (0x24f264): whether a unit of `unit_type` may be placed at (`x`, `y`): on the map; for a
 /// land class, reachable from `unit`'s continent, or (unless `skip_player_checks`) the player's selection's; seen by
 /// a player that keeps a visibility map; four neighbours on the map; a terrain the class takes, flat unless it builds
@@ -43,12 +60,21 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     ignore_owner: bool,
     flag: &mut Option<bool>,
 ) -> bool {
-    let (map, tile, cls) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let tile = reader.tile_handle(map, [x, y]);
-        let class = reader.class_at(unit_type as usize).unwrap_or_default();
-        (map, tile, UuClassView(class.fields, 0))
-    });
+    let site = h.read_placement(|reader| PlacementSite::read(reader, unit_type, [x, y]));
+    check_site(h, player, unit, site, skip_player_checks, ignore_owner, flag)
+}
+
+pub(super) fn check_site<H: UuHost + ?Sized>(
+    h: &mut H,
+    player: u64,
+    unit: u64,
+    site: PlacementSite,
+    skip_player_checks: bool,
+    ignore_owner: bool,
+    flag: &mut Option<bool>,
+) -> bool {
+    let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
+    let cls = UuClassView(class.fields, 0);
     let mut result = tile != 0;
     if tile == 0 {
         return result;
@@ -64,9 +90,7 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
             result = h.are_connected_for_unit(unit, from, to);
         } else if !skip_player_checks && player != 0 && h.group_units(player) != 0 {
             let id = h.group_continent(player);
-            let other = h.continent_by_id(id);
-            if other != 0 {
-                let category = h.continent_category(other);
+            if let Some(category) = h.continent_category_by_id(id) {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
                 {
@@ -173,14 +197,16 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
             point = [x, y];
-            if h.naval_occupied(x, y) {
+            let (occupied, capture) = h.naval_occupied(x, y);
+            if occupied {
                 break 'test true;
             }
             let mut blocked = false;
             if !skipping && (x == start_x || y == start_y) {
                 break 'test false;
             }
-            let line = if skipping { h.tile_line(start_x, start_y, x, y, false, true) } else { Vec::new() };
+            let line =
+                if skipping { h.tile_line(&capture, [start_x, start_y], [x, y], false, true) } else { Vec::new() };
             let current = [start_x, start_y];
             for &step in line.iter().skip(1) {
                 if blocked {
@@ -233,6 +259,7 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
 /// to `to` (a line only when both ends moved on), sorted (`U2DPoint`'s order: lower y, then higher x) and unique.
 pub fn fan_tiles<H: UuHost + ?Sized>(
     h: &mut H,
+    capture: &crate::units::uu_line::CombatCapture,
     center: [f32; 2],
     radius: f32,
     mut from: f32,
@@ -250,7 +277,7 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
         let end_x = floor(um_cos(from) * radius + x as f32);
         let end_y = floor(um_cos(HALF_PI - from) * radius + y as f32);
         if end_x != last_x && end_y != last_y {
-            out.extend(h.tile_line(x, y, end_x, end_y, true, false));
+            out.extend(h.tile_line(capture, [x, y], [end_x, end_y], true, false));
             last_x = end_x;
             last_y = end_y;
         }
@@ -263,25 +290,42 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
     out
 }
 
+/// The producer's complex body may be distinct from the original unit that
+/// receives the launch yaw. Read both from one generation of the arena.
+pub(super) struct DockSite {
+    unit: u64,
+    pub actor: UuView,
+    pub class: UuClassView,
+    producer: UuView,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl DockSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, class: u64, unit: u64) -> Self {
+        let class = UuClassView(reader.class_record_for(class).fields, class);
+        let actor = reader.record(unit);
+        let capture = reader.capture();
+        let producer = if actor.0.complex == unit { actor } else { reader.record(actor.0.complex) };
+        Self { unit, actor, class, producer, capture }
+    }
+}
+
 /// `EEGetDockShipPlacement` (0x24286a): the launch place and facing of a unit of the class leaving the unit (a dock or
 /// carrier): unless `facing_only`, first a free space tile off shore within six rings around its exit point, in
 /// fifteen-degree steps both ways off its facing; then from the facing toward `point` (`face_point`) or past its last
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
 /// most, each a degree further on). `m` gets the place and yaw; the unit's next launch yaw is written.
-#[allow(clippy::too_many_arguments)]
-pub fn dock_ship_placement<H: UuHost + ?Sized>(
+pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     h: &mut H,
     point: [f32; 3],
-    class_obj: u64,
-    unit: u64,
+    site: DockSite,
     face_point: bool,
     facing_only: bool,
     m: &mut GeTransformation,
 ) -> bool {
-    let cls = UuClassView(h.class(class_obj).fields, class_obj);
-    let complex = UuView(h.unit(unit)).0.complex;
-    let me = UuView(h.unit(complex));
+    let DockSite { unit, actor, class: cls, producer: me, capture } = site;
+    let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
     let kind = if facing_only { 1 } else { 3 };
@@ -348,11 +392,11 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
             let end_x = lrintf(reach * cos + x);
             let end_y = lrintf(reach * sin + y);
             let here = h.continent_of(floor(m.m[0][3]), floor(m.m[1][3]), kind);
-            let mut line = h.tile_line(floor(x), floor(y), end_x, end_y, true, true);
+            let mut line = h.tile_line(&capture, [floor(x), floor(y)], [end_x, end_y], true, true);
             crate::units::uu::footprint_tiles(h, complex, &mut own);
             line.retain(|t| !own.contains(t));
             if here == continent && continent != 0 && h.in_same_area(&line, kind) && !h.has_shore_tile(&line) {
-                let fan = fan_tiles(h, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
+                let fan = fan_tiles(h, &capture, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
                 let mut units = Vec::new();
                 units_on_tiles(h, &fan, &mut units);
                 let mut more = Vec::new();
@@ -371,7 +415,13 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 let width = Ge3DLine { start: Ge3DPoint { x: m.m[0][3], y: m.m[1][3], z: m.m[2][3] }, direction };
                 let front = width.point_at(0.5);
                 let back = width.point_at(-0.5);
-                let across = h.tile_line(floor(front.x), floor(front.y), floor(back.x), floor(back.y), true, false);
+                let across = h.tile_line(
+                    &capture,
+                    [floor(front.x), floor(front.y)],
+                    [floor(back.x), floor(back.y)],
+                    true,
+                    false,
+                );
                 let mut more = Vec::new();
                 units_on(h, &across, &mut more);
                 units.extend_from_slice(&more);

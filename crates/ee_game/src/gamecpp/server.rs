@@ -391,8 +391,11 @@ impl SessHost for session_objs::Frame {
         crate::lle::nemsg::release(m as P);
     }
     fn execute(&mut self, m: u64) {
-        let _world = super::WorldReadGuard::acquire();
-        crate::lle::nemsg::execute(m as P);
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(owner) = scope.owner else { return };
+        if let Some(shared) = self.message_world(&owner.shared()) {
+            crate::lle::nemsg::execute(owner, m as P, &shared);
+        }
     }
     fn queue(&mut self, m: u64) {
         crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
@@ -430,7 +433,7 @@ impl SessHost for session_objs::Frame {
     }
     fn human(&mut self, player: u64) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        crate::gamecpp::records::player_is_human(player as P)
+        crate::gamecpp::records::player_is_human(crate::sim_world::cell(), player as P)
     }
     fn player_slot(&mut self, player: u64) -> u8 {
         prts(player as P).mSlot
@@ -462,15 +465,21 @@ impl SessHost for session_objs::Frame {
     }
     fn remove_player(&mut self, index: u32) {
         let _world = super::WorldReadGuard::acquire();
-        super::world::ee_gamecpp_world_remove_disconnected(super::records::g_world() as *mut c_void, index);
+        super::world::ee_gamecpp_world_remove_disconnected(
+            crate::sim_world::cell(),
+            super::records::g_world() as *mut c_void,
+            index,
+        );
     }
     fn execute_selection(&mut self, m: u64) {
-        let _world = super::WorldReadGuard::acquire();
+        let scope = crate::sim_world::WorldScope::read();
+        let Some(owner) = scope.owner else { return };
+        let Some(shared) = self.message_world(&owner.shared()) else { return };
         let cur = super::records::world_current_player(super::records::g_world());
         ee_sim::units::player_body::execute_selection_message(
-            &mut ee_sim::units::group_host::GameGroups,
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             cur as u64,
-            |_| crate::lle::nemsg::execute(m as usize),
+            |_| crate::lle::nemsg::execute(owner, m as usize, &shared),
         );
     }
 
@@ -558,13 +567,7 @@ impl SessHost for session_objs::Frame {
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
         crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
-        // gPhysics->GetRandom(0L, 0x7fffffffL) (a draw)
-        #[cfg(not(test))]
-        {
-            let physics = super::globals::get!(gPhysics);
-            // SAFETY: the live physics
-            crate::rts::physics::physics_random_range(physics as usize, (0, 0x7fff_ffff));
-        }
+        self.start_draw();
         protocol_0(&mut protocol);
         ee_net::net::ffi_protocol::ee_net_pr_status(protocol);
     }

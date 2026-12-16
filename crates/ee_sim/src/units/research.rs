@@ -84,7 +84,7 @@ pub fn research_technology(
             continue;
         }
         for _ in 0..count {
-            if all || (node.hero && !host.scenario_game()) {
+            if all || (node.hero && !host.scenario_game(player)) {
                 let (queue, current, _) = host.unit_research_state(complex);
                 let queue = queue + usize::from(current != TECH_NONE);
                 if queue < best_queue {
@@ -99,7 +99,7 @@ pub fn research_technology(
             }
         }
     }
-    if all || (node.hero && !host.scenario_game()) {
+    if all || (node.hero && !host.scenario_game(player)) {
         if let Some((other, complex)) = best {
             if power2 {
                 interrupt(host, player, other, complex);

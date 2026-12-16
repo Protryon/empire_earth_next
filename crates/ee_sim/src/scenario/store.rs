@@ -5,8 +5,7 @@
 //! message (`EESMDialogMessage`) is owned by [`ScenarioStore`] in generational [`Arena`]s and named by typed ids
 //! ([`ScenarioElementId`], [`ScenarioCondEntryId`], [`ScenarioEffEntryId`], [`ScenarioMessageId`]).
 //!
-//! Callers access the store in short [`with`] / [`with_mut`] windows (no host call back into `ee_game` while the
-//! store is borrowed).
+//! Read the manager and its entries together using [`ScenarioLists`]. Never call the game while the store is borrowed.
 
 use crate::wide_text::WideText;
 
@@ -281,6 +280,20 @@ impl ScenarioStore {
         self.managers.insert(ScenarioManager::new())
     }
 
+    /// Update every occurrence of the saved unit ID in this manager's objects.
+    /// No callbacks occur during this pass.
+    pub(crate) fn replace_unit(&mut self, manager: ScenarioManagerId, old: u32, new: u32) {
+        let Some(manager) = self.managers.get(manager) else { return };
+        for &id in manager.lists.list(ScenarioElementKind::Objects) {
+            let object = self.elements.get_mut(id).and_then(ScenarioElement::as_object_mut).expect("live object");
+            for unit in &mut object.mUnits.items {
+                if *unit == old {
+                    *unit = new;
+                }
+            }
+        }
+    }
+
     pub fn remove_manager(&mut self, id: ScenarioManagerId) {
         if let Some(mut m) = self.managers.remove(id) {
             for list in &mut m.lists.lists {
@@ -374,6 +387,34 @@ impl ScenarioStore {
         self.elements.get2_mut(a, b)
     }
 
+    /// Remap all references in list order without detaching the wrappers from their arena.
+    pub(super) fn edit_references(&mut self, id: ScenarioManagerId, effects: bool, edit: &mut dyn FnMut(&mut u32)) {
+        let Some(manager) = self.managers.get(id) else { return };
+        for &trigger in manager.lists.list(ScenarioElementKind::Triggers) {
+            let Some(t) = self.elements.get(trigger).and_then(ScenarioElement::as_trigger) else { continue };
+            if effects {
+                for &key in &t.mEffects.items {
+                    if let Some(e) = self.eff_entries.get_mut(key) {
+                        edit(&mut e.mEffectIndex);
+                    }
+                }
+            } else {
+                for &key in &t.mConditions.items {
+                    if let Some(c) = self.cond_entries.get_mut(key) {
+                        edit(&mut c.mValue);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resolve the trigger once. Edits may grow either wrapper arena, but
+    /// cannot invalidate the trigger itself or a different element.
+    pub fn trigger_entries(&mut self, id: ScenarioElementId) -> TriggerEntries<'_> {
+        let trigger = self.elements.get_mut(id).and_then(ScenarioElement::as_trigger_mut).expect("live trigger");
+        TriggerEntries { trigger, conditions: &mut self.cond_entries, effects: &mut self.eff_entries }
+    }
+
     pub fn new_cond_entry(&mut self) -> ScenarioCondEntryId {
         self.cond_entries.insert(EeScenarioTConditionWrapper::default())
     }
@@ -444,107 +485,245 @@ impl ScenarioStore {
     }
 }
 
-/// Runs `f` with shared access to [`World::scenario`](crate::world::World::scenario).
-#[track_caller]
-pub fn with<R>(f: impl FnOnce(&ScenarioStore) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| f(w.scenario()))
+pub struct TriggerEntries<'a> {
+    pub(super) trigger: &'a mut EESMTrigger,
+    pub(super) conditions: &'a mut Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
+    pub(super) effects: &'a mut Arena<ScenarioEffEntryId, EeScenarioTEffectWrapper>,
 }
 
-/// Runs `f` with mutable access to [`World::scenario_mut`](crate::world::World::scenario_mut).
-#[track_caller]
-pub fn with_mut<R>(f: impl FnOnce(&mut ScenarioStore) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(w.scenario_mut()))
+/// Finish the edit before running any trigger or game callbacks.
+pub fn edit_trigger(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    edit: impl FnOnce(TriggerEntries<'_>),
+) {
+    owner.update(|world| edit(world.scenario_mut().trigger_entries(id)));
 }
 
-/// Run a loading operation without holding a world borrow across any
-/// file I/O or nested host calls. Restore the previous mode on every exit.
-pub fn during_load<R>(scenario: bool, load: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
+/// The published manager, its lists and the element arenas from a single
+/// world borrow. Missing managers have empty lists, and stale links resolve
+/// to no record even after their arena slots have been reused.
+pub struct ScenarioLists<'a> {
+    store: &'a ScenarioStore,
+    manager: Option<&'a ScenarioManager>,
+}
+
+impl<'a> ScenarioLists<'a> {
+    pub(super) fn new(store: &'a ScenarioStore, id: Option<ScenarioManagerId>) -> Self {
+        Self { store, manager: id.and_then(|id| store.manager(id)) }
+    }
+
+    pub fn manager(&self) -> Option<&'a ScenarioManager> {
+        self.manager
+    }
+
+    pub fn list(&self, kind: ScenarioElementKind) -> &'a [ScenarioElementId] {
+        self.manager.map_or(&[], |m| m.lists.list(kind).as_slice())
+    }
+
+    pub fn element(&self, kind: ScenarioElementKind, index: usize) -> Option<&'a ScenarioElement> {
+        self.store.element(*self.list(kind).get(index)?)
+    }
+
+    pub fn area(&self, index: usize) -> Option<&'a EESMArea> {
+        self.element(ScenarioElementKind::Areas, index)?.as_area()
+    }
+
+    pub fn object(&self, index: usize) -> Option<&'a EESMObject> {
+        self.element(ScenarioElementKind::Objects, index)?.as_object()
+    }
+
+    pub fn object_by_id(&self, id: ScenarioElementId) -> Option<&'a EESMObject> {
+        self.store.element(id)?.as_object()
+    }
+
+    pub fn trigger(&self, index: usize) -> Option<&'a EESMTrigger> {
+        self.element(ScenarioElementKind::Triggers, index)?.as_trigger()
+    }
+
+    pub fn condition_entry(&self, id: ScenarioCondEntryId) -> Option<&'a EeScenarioTConditionWrapper> {
+        self.store.cond_entry(id)
+    }
+
+    pub fn effect_entry(&self, id: ScenarioEffEntryId) -> Option<&'a EeScenarioTEffectWrapper> {
+        self.store.eff_entry(id)
+    }
+
+    pub fn trigger_condition(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTConditionWrapper> {
+        self.condition_entry(*self.trigger(index)?.mConditions.items.get(entry)?)
+    }
+
+    pub fn trigger_effect(&self, index: usize, entry: usize) -> Option<&'a EeScenarioTEffectWrapper> {
+        self.effect_entry(*self.trigger(index)?.mEffects.items.get(entry)?)
+    }
+}
+
+/// Finish reading before dispatching effects or calling the game.
+#[cfg(not(test))]
+pub fn current_lists_in<R>(world: &crate::World, read: impl FnOnce(ScenarioLists<'_>) -> R) -> R {
+    read(ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
+}
+
+/// Finish reading before dispatching effects or calling the game.
+#[cfg(not(test))]
+pub fn current_lists<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    read: impl FnOnce(ScenarioLists<'_>) -> R,
+) -> R {
+    owner.inspect(|world| current_lists_in(world, read))
+}
+
+/// Run a loading operation on `owner` without holding a world borrow across
+/// any file I/O or nested host calls. Restore the previous mode on every exit.
+pub fn during_load_for<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    scenario: bool,
+    load: impl FnOnce() -> R,
+) -> R {
+    struct Restore<'a>(&'a dyn crate::world::game_hooks::GameWorld, bool);
+    impl Drop for Restore<'_> {
         fn drop(&mut self) {
-            with_mut(|s| s.loading_scenario = self.0);
+            self.0.update(|world| world.scenario_mut().loading_scenario = self.1);
         }
     }
-    let _restore = Restore(with_mut(|s| std::mem::replace(&mut s.loading_scenario, scenario)));
+    let _restore =
+        Restore(owner, owner.update(|world| std::mem::replace(&mut world.scenario_mut().loading_scenario, scenario)));
     load()
 }
 
-pub fn new_manager() -> ScenarioManagerId {
-    with_mut(ScenarioStore::new_manager)
+pub fn new_manager(owner: &dyn crate::world::game_hooks::GameWorld) -> ScenarioManagerId {
+    owner.update(|world| world.scenario_mut().new_manager())
 }
 
-pub fn remove_manager(id: ScenarioManagerId) {
-    with_mut(|s| s.remove_manager(id));
+pub fn remove_manager(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioManagerId) {
+    owner.update(|world| world.scenario_mut().remove_manager(id));
 }
 
-pub fn with_manager<R>(id: ScenarioManagerId, f: impl FnOnce(&ScenarioManager) -> R) -> Option<R> {
-    with(|s| s.manager(id).map(f))
+pub fn with_manager<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioManagerId,
+    f: impl FnOnce(&ScenarioManager) -> R,
+) -> Option<R> {
+    owner.inspect(|world| world.scenario().manager(id).map(f))
 }
 
-pub fn with_manager_mut<R>(id: ScenarioManagerId, f: impl FnOnce(&mut ScenarioManager) -> R) -> Option<R> {
-    with_mut(|s| s.manager_mut(id).map(f))
+pub fn with_manager_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioManagerId,
+    f: impl FnOnce(&mut ScenarioManager) -> R,
+) -> Option<R> {
+    owner.update(|world| world.scenario_mut().manager_mut(id).map(f))
 }
 
 /// Allocates a new scenario element of list `kind` (`ScenarioElementKind`).
-pub fn new_element(kind: ScenarioElementKind) -> ScenarioElementId {
-    with_mut(|s| s.new_element(kind))
+pub fn new_element(owner: &dyn crate::world::game_hooks::GameWorld, kind: ScenarioElementKind) -> ScenarioElementId {
+    owner.update(|world| world.scenario_mut().new_element(kind))
 }
 
 /// Removes and destroys element `id`.
-pub fn remove_element(id: ScenarioElementId) {
-    with_mut(|s| s.remove_element(id));
+pub fn remove_element(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) {
+    owner.update(|world| world.scenario_mut().remove_element(id));
 }
 
-pub fn with_element<R>(id: ScenarioElementId, f: impl FnOnce(&ScenarioElement) -> R) -> Option<R> {
-    with(|s| s.element(id).map(f))
+pub fn with_element<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&ScenarioElement) -> R,
+) -> Option<R> {
+    owner.inspect(|world| world.scenario().element(id).map(f))
 }
 
-pub fn with_element_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut ScenarioElement) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).map(f))
+pub fn with_element_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut ScenarioElement) -> R,
+) -> Option<R> {
+    owner.update(|world| world.scenario_mut().element_mut(id).map(f))
 }
 
-pub fn with_trigger<R>(id: ScenarioElementId, f: impl FnOnce(&EESMTrigger) -> R) -> Option<R> {
-    with(|s| s.element(id).and_then(ScenarioElement::as_trigger).map(f))
+pub fn with_trigger<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&EESMTrigger) -> R,
+) -> Option<R> {
+    with_element(owner, id, |e| e.as_trigger().map(f))?
 }
 
-pub fn with_trigger_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut EESMTrigger) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).and_then(ScenarioElement::as_trigger_mut).map(f))
+pub fn with_trigger_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut EESMTrigger) -> R,
+) -> Option<R> {
+    with_element_mut(owner, id, |e| e.as_trigger_mut().map(f))?
 }
 
-pub fn with_condition<R>(id: ScenarioElementId, f: impl FnOnce(&EESMCondition) -> R) -> Option<R> {
-    with(|s| s.element(id).and_then(ScenarioElement::as_condition).map(f))
+pub fn with_condition<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&EESMCondition) -> R,
+) -> Option<R> {
+    with_element(owner, id, |e| e.as_condition().map(f))?
 }
 
-pub fn with_condition_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut EESMCondition) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).and_then(ScenarioElement::as_condition_mut).map(f))
+pub fn with_condition_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut EESMCondition) -> R,
+) -> Option<R> {
+    with_element_mut(owner, id, |e| e.as_condition_mut().map(f))?
 }
 
-pub fn with_area<R>(id: ScenarioElementId, f: impl FnOnce(&EESMArea) -> R) -> Option<R> {
-    with(|s| s.element(id).and_then(ScenarioElement::as_area).map(f))
+pub fn with_area<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&EESMArea) -> R,
+) -> Option<R> {
+    with_element(owner, id, |e| e.as_area().map(f))?
 }
 
-pub fn with_area_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut EESMArea) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).and_then(ScenarioElement::as_area_mut).map(f))
+pub fn with_area_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut EESMArea) -> R,
+) -> Option<R> {
+    with_element_mut(owner, id, |e| e.as_area_mut().map(f))?
 }
 
-pub fn with_object<R>(id: ScenarioElementId, f: impl FnOnce(&EESMObject) -> R) -> Option<R> {
-    with(|s| s.element(id).and_then(ScenarioElement::as_object).map(f))
+pub fn with_object<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&EESMObject) -> R,
+) -> Option<R> {
+    with_element(owner, id, |e| e.as_object().map(f))?
 }
 
-pub fn with_object_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut EESMObject) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).and_then(ScenarioElement::as_object_mut).map(f))
+pub fn with_object_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut EESMObject) -> R,
+) -> Option<R> {
+    with_element_mut(owner, id, |e| e.as_object_mut().map(f))?
 }
 
-pub fn with_effect<R>(id: ScenarioElementId, f: impl FnOnce(&EESMEffect) -> R) -> Option<R> {
-    with(|s| s.element(id).and_then(ScenarioElement::as_effect).map(f))
+pub fn with_effect<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&EESMEffect) -> R,
+) -> Option<R> {
+    with_element(owner, id, |e| e.as_effect().map(f))?
 }
 
-pub fn with_effect_mut<R>(id: ScenarioElementId, f: impl FnOnce(&mut EESMEffect) -> R) -> Option<R> {
-    with_mut(|s| s.element_mut(id).and_then(ScenarioElement::as_effect_mut).map(f))
+pub fn with_effect_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioElementId,
+    f: impl FnOnce(&mut EESMEffect) -> R,
+) -> Option<R> {
+    with_element_mut(owner, id, |e| e.as_effect_mut().map(f))?
 }
 
 /// Runs `f` on two distinct live elements `to` and `from` (no-op if equal or missing).
 pub fn with_two_elements(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     to: ScenarioElementId,
     from: ScenarioElementId,
     f: impl FnOnce(&mut ScenarioElement, &ScenarioElement),
@@ -552,108 +731,71 @@ pub fn with_two_elements(
     if to == from {
         return;
     }
-    with_mut(|s| {
-        if let Some((a, b)) = s.get2_mut(to, from) {
+    owner.update(|world| {
+        if let Some((a, b)) = world.scenario_mut().get2_mut(to, from) {
             f(a, b);
         }
     });
 }
 
 /// Copies an element's id (`mID` / `mL64`).
-pub fn element_id(id: ScenarioElementId) -> Option<u32> {
-    with_element(id, ScenarioElement::id)
+pub fn element_id(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) -> Option<u32> {
+    with_element(owner, id, ScenarioElement::id)
 }
 
 /// Sets an element's id (`mID` / `mL64`).
-pub fn set_element_id(id: ScenarioElementId, value: u32) {
-    with_element_mut(id, |e| *e.id_mut() = value);
+pub fn set_element_id(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId, value: u32) {
+    with_element_mut(owner, id, |e| *e.id_mut() = value);
 }
 
 /// Copies an element's name bytes (`mName`).
-pub fn element_name_bytes(id: ScenarioElementId) -> Vec<u8> {
-    with_element(id, |e| e.name().bytes_vec()).unwrap_or_default()
+pub fn element_name_bytes(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) -> Vec<u8> {
+    with_element(owner, id, |e| e.name().bytes_vec()).unwrap_or_default()
 }
 
 /// Sets an element's name from bytes (`mName`).
-pub fn set_element_name_bytes(id: ScenarioElementId, bytes: &[u8]) {
-    with_element_mut(id, |e| {
+pub fn set_element_name_bytes(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId, bytes: &[u8]) {
+    with_element_mut(owner, id, |e| {
         let mut s = WideText::from_bytes(bytes);
         e.name_mut().assign(&s);
         crate::scenario::elements::free_wide(&mut s);
     });
 }
 
-pub fn new_cond_entry() -> ScenarioCondEntryId {
-    with_mut(ScenarioStore::new_cond_entry)
-}
-
-pub fn insert_cond_entry(entry: EeScenarioTConditionWrapper) -> ScenarioCondEntryId {
-    with_mut(|s| s.insert_cond_entry(entry))
-}
-
-pub fn remove_cond_entry(id: ScenarioCondEntryId) -> Option<EeScenarioTConditionWrapper> {
-    with_mut(|s| s.remove_cond_entry(id))
-}
-
-pub fn cond_entry(id: ScenarioCondEntryId) -> Option<EeScenarioTConditionWrapper> {
-    with(|s| s.cond_entry(id).copied())
-}
-
-pub fn with_cond_entry_mut<R>(
-    id: ScenarioCondEntryId,
-    f: impl FnOnce(&mut EeScenarioTConditionWrapper) -> R,
-) -> Option<R> {
-    with_mut(|s| s.cond_entry_mut(id).map(f))
-}
-
-pub fn new_eff_entry() -> ScenarioEffEntryId {
-    with_mut(ScenarioStore::new_eff_entry)
-}
-
-pub fn insert_eff_entry(entry: EeScenarioTEffectWrapper) -> ScenarioEffEntryId {
-    with_mut(|s| s.insert_eff_entry(entry))
-}
-
-pub fn remove_eff_entry(id: ScenarioEffEntryId) -> Option<EeScenarioTEffectWrapper> {
-    with_mut(|s| s.remove_eff_entry(id))
-}
-
-pub fn eff_entry(id: ScenarioEffEntryId) -> Option<EeScenarioTEffectWrapper> {
-    with(|s| s.eff_entry(id).copied())
-}
-
-pub fn with_eff_entry_mut<R>(id: ScenarioEffEntryId, f: impl FnOnce(&mut EeScenarioTEffectWrapper) -> R) -> Option<R> {
-    with_mut(|s| s.eff_entry_mut(id).map(f))
-}
-
-pub fn new_message() -> ScenarioMessageId {
-    with_mut(ScenarioStore::new_message)
-}
-
-pub fn clone_message(m: &EESMDialogMessage) -> ScenarioMessageId {
+pub fn clone_message(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> ScenarioMessageId {
     let cloned = m.clone_of();
-    with_mut(|s| s.insert_message(cloned))
+    owner.update(|world| world.scenario_mut().insert_message(cloned))
 }
 
-pub fn remove_message(id: ScenarioMessageId) {
-    with_mut(|s| s.remove_message(id));
+pub fn remove_message(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioMessageId) {
+    owner.update(|world| world.scenario_mut().remove_message(id));
 }
 
-pub fn with_message<R>(id: ScenarioMessageId, f: impl FnOnce(&EESMDialogMessage) -> R) -> Option<R> {
-    with(|s| s.message(id).map(f))
-}
-
-pub fn with_message_mut<R>(id: ScenarioMessageId, f: impl FnOnce(&mut EESMDialogMessage) -> R) -> Option<R> {
-    with_mut(|s| s.message_mut(id).map(f))
+pub fn with_message<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: ScenarioMessageId,
+    f: impl FnOnce(&EESMDialogMessage) -> R,
+) -> Option<R> {
+    owner.inspect(|world| world.scenario().message(id).map(f))
 }
 
 /// Resolve the dialog's class and its current player's portrait together.
 /// Callers can fetch the button's art after releasing the simulation borrow.
-pub fn dialog_portrait(message: Option<ScenarioMessageId>) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    super::world_views::read_world(|world| {
-        let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-        dialog_portrait_for(world, message, player)
-    })
+pub fn dialog_portrait_in(
+    world: &crate::World,
+    message: Option<ScenarioMessageId>,
+) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+    let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    dialog_portrait_for(world, message, player)
+}
+
+/// Resolve the dialog's class and its current player's portrait together.
+/// Callers can fetch the button's art after releasing the simulation borrow.
+pub fn dialog_portrait(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    message: Option<ScenarioMessageId>,
+) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+    owner.inspect(|world| dialog_portrait_in(world, message))
 }
 
 fn dialog_portrait_for(
@@ -671,6 +813,47 @@ fn dialog_portrait_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_scenario_handles_stay_local_to_each_owners_arena() {
+        let first = crate::scenario::world_views::TestOwner::new();
+        let second = crate::scenario::world_views::TestOwner::new();
+        let manager = new_manager(&first);
+        let element = new_element(&first, ScenarioElementKind::Effects);
+        assert_eq!(manager, new_manager(&second));
+        assert_eq!(element, new_element(&second, ScenarioElementKind::Effects));
+        for (owner, number) in [(&first, 3), (&second, 7)] {
+            set_element_id(owner, element, number);
+            with_manager_mut(owner, manager, |mgr| mgr.fields.mTime = number as f32).unwrap();
+        }
+        remove_manager(&first, manager);
+        remove_element(&first, element);
+        assert_eq!(element_id(&first, element), None);
+        assert_eq!(element_id(&second, element), Some(7));
+        assert_eq!(with_manager(&second, manager, |mgr| mgr.fields.mTime), Some(7.0));
+    }
+
+    #[test]
+    fn placement_resolves_the_current_area_but_keeps_the_original_object_generation() {
+        use ScenarioElementKind::{Areas, Objects};
+        let mut store = ScenarioStore::default();
+        let manager = store.new_manager();
+        let object = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
+        let area = store.new_element(Areas);
+        store.manager_mut(manager).unwrap().lists.list_mut(Areas).push(area);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 0;
+        let lists = ScenarioLists::new(&store, Some(manager));
+        let row = lists.object(0).unwrap();
+        assert!(std::ptr::eq(row, lists.object_by_id(object).unwrap()));
+        assert!(lists.area(row.mFields.mArea as usize).is_some());
+        store.remove_element(area);
+        let _replacement = store.new_element(Areas);
+        let lists = ScenarioLists::new(&store, Some(manager));
+        assert!(lists.area(0).is_none());
+        assert!(lists.object_by_id(object).is_some());
+        assert!(lists.object_by_id(area).is_none());
+    }
 
     #[test]
     fn dialog_portrait_validates_class_slot_and_live_upgrade_in_its_world() {
@@ -723,18 +906,50 @@ mod tests {
     }
     #[test]
     fn nested_load_restores_the_outer_mode_after_failure() {
-        assert!(!with(ScenarioStore::loading_scenario));
-        let ok = during_load(true, || {
-            assert!(with(ScenarioStore::loading_scenario));
-            let nested = during_load(false, || {
-                assert!(!with(ScenarioStore::loading_scenario));
+        let owner = crate::scenario::world_views::TestOwner::new();
+        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
+        let ok = during_load_for(&owner, true, || {
+            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
+            let nested = during_load_for(&owner, false, || {
+                assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
                 false
             });
-            assert!(with(ScenarioStore::loading_scenario));
+            assert!(owner.inspect(|world| world.scenario().loading_scenario()));
             nested
         });
         assert!(!ok);
-        assert!(!with(ScenarioStore::loading_scenario));
+        assert!(!owner.inspect(|world| world.scenario().loading_scenario()));
+    }
+
+    #[test]
+    fn scoped_lists_resolve_trigger_links_only_in_the_selected_generation() {
+        use ScenarioElementKind::Triggers;
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let trigger = store.new_element(Triggers);
+        let condition = store.element(trigger).unwrap().as_trigger().unwrap().mConditions.items[0];
+        store.trigger_entries(trigger).set_condition(0, true, 77);
+        store.trigger_entries(trigger).set_effect(0, 4, 88);
+        store.manager_mut(manager).unwrap().lists.list_mut(Triggers).push(trigger);
+        let view = ScenarioLists::new(&store, Some(manager));
+        assert_eq!(view.trigger_condition(0, 0).unwrap().mValue, 77);
+        assert_eq!(view.trigger_effect(0, 0).unwrap().mEffectIndex, 88);
+        assert!(view.trigger_effect(0, 1).is_none());
+        assert!(ScenarioLists::new(&store, None).trigger(0).is_none());
+        store.remove_cond_entry(condition);
+        let replacement = store.new_cond_entry();
+        assert!(ScenarioLists::new(&store, Some(manager)).trigger_condition(0, 0).is_none());
+        store.edit_references(manager, false, &mut |n| *n += 1);
+        store.edit_references(manager, true, &mut |n| *n += 1);
+        assert_eq!(store.cond_entry(replacement).unwrap().mValue, EeScenarioTConditionWrapper::default().mValue);
+        assert_eq!(ScenarioLists::new(&store, Some(manager)).trigger_effect(0, 0).unwrap().mEffectIndex, 89);
+        store.remove_cond_entry(replacement);
+        store.delete_list(manager, Triggers);
+        store.remove_manager(manager);
+        let next = store.new_manager();
+        assert!(ScenarioLists::new(&store, Some(manager)).manager.is_none());
+        assert!(ScenarioLists::new(&store, Some(next)).list(Triggers).is_empty());
+        store.remove_manager(next);
     }
 
     #[test]
