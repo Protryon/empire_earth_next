@@ -89,8 +89,8 @@ mod imp {
     use super::super::records as rec;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
-    use ee_base::math::types::GeRectangle;
     use ee_base::math::types::Ge3DPoint;
+    use ee_base::math::types::GeRectangle;
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::ge::cppobj::plain;
     use ee_render::ge::light::{
