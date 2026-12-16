@@ -175,12 +175,6 @@ pub trait GoalHost {
         #[cfg(test)]
         panic!("unexpected reach {unit} {tile:?}")
     }
-    fn can_heal(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        return crate::units::uu_fill::game::ee_units_lf_can_heal(self.session(), unit, target) != 0;
-        #[cfg(test)]
-        panic!("unexpected heal {unit} {target}")
-    }
     fn release_heal_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
         crate::units::cu_small::release_heal_effect(

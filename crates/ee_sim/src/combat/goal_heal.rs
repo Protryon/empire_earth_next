@@ -201,8 +201,18 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 
 /// `Suits(inUnit)`: whether the unit can heal the target (`EECanHeal`); CBGO records it.
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let target = heal_of_for(h.session(), goal).target;
-    h.can_heal(unit, target)
+    let (result, check, capture) = read_goal(h.session(), goal, |record| {
+        let target = record.heal().target;
+        let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
+        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
+        let capture = record.observe(unit, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] });
+        (result, check, capture)
+    });
+    if let Some(check) = check {
+        check.commit();
+    }
+    capture.commit(h);
+    result
 }
 
 struct HealTick {
