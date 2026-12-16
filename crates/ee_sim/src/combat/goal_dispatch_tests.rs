@@ -7,6 +7,7 @@ use crate::units::rust_goal::GoalAction;
 /// A host that logs every operation and answers from a small table.
 #[derive(Default)]
 struct Log {
+    session: crate::world::game_hooks::TestOwner,
     file: File<3>,
     capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
@@ -20,6 +21,9 @@ struct Log {
 }
 
 impl GoalHost for Log {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        &self.session
+    }
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
@@ -100,21 +104,21 @@ fn the_attack_goal_through_the_dispatch() {
     let mut h = Log::default();
     let mut p = [0.0f32; 3];
     body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, 0, 0, &mut p, &mut h, &mut |_| {});
-    let mut x = attack_of(goal);
+    let mut x = attack_of_for(&h.session, goal);
     x.sidestep = 4;
     x.target = 0x77;
-    crate::combat::goal_attack::put(goal, x);
+    crate::combat::goal_attack::put(&h.session, goal, x);
     // SetPathAttempts(0) clears the sidestep count; another value keeps it
     run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 5, 0, &mut h, &mut p);
-    assert_eq!(attack_of(goal).sidestep, 4);
+    assert_eq!(attack_of_for(&h.session, goal).sidestep, 4);
     run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p);
-    assert_eq!(attack_of(goal).sidestep, 0);
+    assert_eq!(attack_of_for(&h.session, goal).sidestep, 0);
     // the path attempts plus one
     h.attempts = 6;
     assert_eq!(run(GoalAction::MaxPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).0, 7);
     // the owner
     run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
-    assert_eq!(attack_of(goal).attacker, 0x66);
+    assert_eq!(attack_of_for(&h.session, goal).attacker, 0x66);
     // the step and the trigger test preserve the kind, the target and the goal
     run(GoalAction::Step, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p);
     assert_eq!(h.step, Some((CombatGoal::AttackUnit, 0x66, goal, 0x77)));
@@ -127,14 +131,26 @@ fn the_attack_goal_through_the_dispatch() {
         run(GoalAction::DebugLine, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p).1,
         "attack unit (uid 66, hp 25):"
     );
-    crate::combat::goal_objects::goal_drop(goal);
+    crate::combat::goal_objects::goal_drop(&h.session, goal);
 }
 
 #[test]
 fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
-    let table = EeCombatGoalTable { context: Default::default(), op: |_| panic!("unexpected diagnostic service") };
-    let mut host = TableHost(&table);
+    let table = EeCombatGoalTable::default();
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut host = TableHost(&table, &owner);
     assert_eq!(host.text_id(0x100), 0);
     assert_eq!(host.text_tile(0x100), (0, 0));
     assert_eq!(host.text_health(0x100), 0);
+}
+
+#[test]
+fn combat_callbacks_keep_the_unit_goal_session() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let table = EeCombatGoalTable::default();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let host = TableHost(&table, owner);
+    let unit_host = host.unit_host();
+    let nested = crate::units::rust_goal::GoalHost::world_owner(&unit_host);
+    assert!(std::ptr::eq(owner, nested));
 }

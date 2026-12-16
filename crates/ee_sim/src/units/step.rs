@@ -183,7 +183,7 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
 
 /// Unit identity, diagnostics and the mutable store belong to one transaction.
 /// A step must finish before any gameplay callbacks can run.
-pub(super) struct UnitStep<'w> {
+pub(crate) struct UnitStep<'w> {
     pub world: &'w mut crate::World,
     pub handle: u64,
     pub key: Option<crate::ids::UnitId>,
@@ -198,11 +198,22 @@ impl<'w> UnitStep<'w> {
         Self { world, handle, key, id, capture }
     }
 
+    pub(super) fn for_tick(world: &'w mut crate::World, handle: u64) -> Self {
+        let capture = world.shared.recording.active();
+        Self::new(world, handle, capture)
+    }
+
+    pub(crate) fn for_owner<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        handle: u64,
+        apply: impl FnOnce(UnitStep<'_>) -> R,
+    ) -> R {
+        owner.update(|world| apply(UnitStep::for_tick(world, handle)))
+    }
+
+    #[cfg(test)]
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let capture = world.recording.active();
-            apply(UnitStep::new(world, handle, capture))
-        })
+        crate::world::game_hooks::with_world_mut(|world| apply(UnitStep::for_tick(world, handle)))
     }
 }
 
@@ -520,8 +531,9 @@ mod round11_tests {
         assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
         assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
         let mut world = crate::World::new();
-        let events = world.with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.reads, 9, 0x90, 1000, 0, true, 125));
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        let events = world
+            .with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.unit_notes().reads, 9, 0x90, 1000, 0, true, 125));
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         assert_eq!(events.len(), 5);
     }
 }
@@ -655,5 +667,63 @@ mod tests {
         // a built land building regenerates
         let built = EeUnitRecord { land_building: 1, ..unit(40, 1000) };
         assert_eq!(regenerate_power(&built, &inp).write, 1);
+    }
+
+    #[test]
+    fn unit_step_for_owner_isolates_two_worlds_with_identical_unit_slots() {
+        use crate::world::game_hooks::{GameWorld, WorldAccess};
+        use std::panic::Location;
+        use std::sync::Mutex;
+
+        struct LocalOwner(Mutex<WorldAccess>);
+        impl GameWorld for LocalOwner {
+            fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                self.0.try_lock().expect("non-reentrant read").read(caller, f);
+            }
+            fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                self.0.try_lock().expect("non-reentrant write").write(caller, f);
+            }
+        }
+
+        let make_owner = |unit_id: u32, initial_power: i32| {
+            let mut world = crate::World::new();
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mUnitID = unit_id;
+            u.complex.mPower = initial_power;
+            let (uid, handle) = world.units_mut().insert(u, true);
+            (LocalOwner(Mutex::new(WorldAccess::new(world))), uid, handle)
+        };
+
+        let global_units_before = crate::world::game_hooks::with_world(|w| w.units().len());
+        let (owner_a, uid_a, handle_a) = make_owner(0x1001, 10);
+        let (owner_b, uid_b, handle_b) = make_owner(0x2002, 20);
+        assert_eq!(uid_a, uid_b);
+
+        let seen_a = UnitStep::for_owner(&owner_a, handle_a, |step| {
+            assert_eq!(step.key, Some(uid_a));
+            assert_eq!(step.id, 0x1001);
+            step.world.units_mut().get_mut(uid_a).unwrap().complex.mPower = 111;
+            step.id
+        });
+        let seen_b = UnitStep::for_owner(&owner_b, handle_b, |step| {
+            assert_eq!(step.key, Some(uid_b));
+            assert_eq!(step.id, 0x2002);
+            step.world.units_mut().get_mut(uid_b).unwrap().complex.mPower = 222;
+            step.id
+        });
+        assert_eq!((seen_a, seen_b), (0x1001, 0x2002));
+
+        let power_a = (&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mPower);
+        let power_b = (&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mPower);
+        assert_eq!(power_a, 111);
+        assert_eq!(power_b, 222);
+
+        let global_units_after = crate::world::game_hooks::with_world(|w| {
+            assert!(w.units().get_by_handle(handle_a).is_none());
+            assert!(w.units().get_by_handle(handle_b).is_none());
+            w.units().len()
+        });
+        assert_eq!(global_units_before, global_units_after);
     }
 }

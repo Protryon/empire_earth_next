@@ -391,7 +391,7 @@ pub fn ee_net_cl_new(
     ctx: usize,
     host: EeNetClHostFn,
     qhost: EeNetQHostFn,
-    io: &'static MessageIo,
+    io: MessageIo,
     comms: EeNetComms,
     tcp: bool,
 ) -> EeNetClient {

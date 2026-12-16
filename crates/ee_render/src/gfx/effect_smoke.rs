@@ -82,7 +82,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 return OK;
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
-            smoke_set_up(&*r, &s, &mut Smoke(h))
+            smoke_set_up(&h.effect_random(), &*r, &s, &mut Smoke(h))
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
         EeGfxEffect3DOp::Step => {
@@ -103,7 +103,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 has_tag_points: u.has_tag_points,
                 tag_point_count: u.tag_point_count,
             };
-            smoke_step(r, &t, &mut Smoke(h))
+            smoke_step(&h.effect_random(), r, &t, &mut Smoke(h))
         }
         // nothing to draw (ICF-folded into 0x1020dc)
         EeGfxEffect3DOp::Queue => 10,
@@ -116,15 +116,20 @@ mod tests {
     use super::*;
     use crate::gfx::effect_beam::EeGfxBeamUnit;
     use crate::gfx::effect_rising::effect3d;
+    use crate::gfx::effect_state::EffectRandom;
     use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
     #[derive(Default)]
     struct Host {
+        random: std::sync::Arc<EffectRandom>,
         calls: Vec<String>,
         unit: EeGfxSmokeUnit,
     }
 
     impl Effect3DHost for Host {
+        fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+            self.random.clone()
+        }
         fn unit_position(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }

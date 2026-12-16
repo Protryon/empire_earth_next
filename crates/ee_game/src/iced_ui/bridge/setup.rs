@@ -42,7 +42,7 @@ impl civ_builder::CivUiHost for CivBuilderForms {
     }
 
     fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::ee_tech_civ_is_power_level(level)
+        ee_sim::tech::civ::is_power_level(&ee_data::ffi::game_rules(), level)
     }
 
     fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>) {
@@ -132,7 +132,7 @@ impl civ_choice::CivChoiceUiHost for crate::screens::civ_choice::CivChoiceForm {
     }
 
     fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::ee_tech_civ_is_power_level(level)
+        ee_sim::tech::civ::is_power_level(&ee_data::ffi::game_rules(), level)
     }
 
     fn is_visible(&mut self, control: u32) -> bool {

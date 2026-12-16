@@ -172,13 +172,20 @@ impl DoppelgangerObj {
 /// Rust-owned `EEGhostUnit` (its record, then its transformation).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GhostObj {
+    /// Created by the placement preview. A fixture can lend an independent
+    /// ghost to the draw list without transferring its media or lifetime.
+    pub(crate) preview_owned: bool,
     pub fields: EeUnitsGhostFields,
     pub transformation: ee_base::math::types::GeTransformation,
 }
 
 impl Default for GhostObj {
     fn default() -> Self {
-        Self { fields: EeUnitsGhostFields::default(), transformation: ee_base::math::types::GeTransformation::IDENTITY }
+        Self {
+            preview_owned: false,
+            fields: EeUnitsGhostFields::default(),
+            transformation: ee_base::math::types::GeTransformation::IDENTITY,
+        }
     }
 }
 
@@ -236,12 +243,8 @@ impl GhostKey {
         Some(GhostView { world, ghost, class })
     }
 
-    pub(crate) fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
+    pub fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
         self.read(world).map(GhostView::snapshot)
-    }
-
-    pub fn snapshot(self) -> Option<GhostSnapshot> {
-        crate::app::ghosts::inspect(self, |list| list.snapshot())
     }
 }
 
@@ -266,20 +269,14 @@ impl GhostEdit {
             Self::Update(g) | Self::Publish(g) => g,
         }
     }
-    fn apply<R>(self, world: &mut crate::World, id: GhostId, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+    pub(crate) fn apply<R>(self, world: &mut crate::World, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+        let id = ghost_id(self.handle())?;
         let result = world.ghost_mut(id).map(edit);
         if matches!(self, Self::Publish(_)) {
             crate::app::ghosts::push_in(world, id);
         }
         result
     }
-}
-
-/// Mutable checked access to a live ghost, optionally publishing it in the same borrow.
-pub fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
-    let target = target.into();
-    let id = ghost_id(target.handle())?;
-    crate::world::game_hooks::with_world_mut(|w| target.apply(w, id, edit))
 }
 
 /// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).

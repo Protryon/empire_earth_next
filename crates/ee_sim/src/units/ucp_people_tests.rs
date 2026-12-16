@@ -20,9 +20,6 @@ impl UcHost for Citizen {
     fn living(&mut self, unit: u64) -> bool {
         self.base.living(unit)
     }
-    fn unit_number(&self, unit: u64) -> u32 {
-        self.base.unit_number(unit)
-    }
     fn instant_build(&self, unit: u64) -> bool {
         self.base.instant_build(unit)
     }
@@ -38,9 +35,6 @@ impl UcHost for Citizen {
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.base.tick_seconds()
     }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
@@ -75,29 +69,35 @@ impl CitizenHost for Citizen {
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
-    fn removal_media(&mut self, _: u64) -> ee_data::generated::rules_gen::EpochMedia {
-        ee_data::generated::rules_gen::EpochMedia {
-            removal_effects: vec![8, 9],
-            removal_pitch_offset: -3.,
-            removal_thunder_every: 2,
-            ..Default::default()
+    fn removal_media(&mut self, _: u64) -> RemovalMedia {
+        RemovalMedia {
+            media: ee_data::generated::rules_gen::EpochMedia {
+                removal_effects: vec![8, 9],
+                removal_pitch_offset: -3.,
+                removal_thunder_every: 2,
+                ..Default::default()
+            },
+            sound: crate::units::audio::Cue::mock(5),
+            effects: Default::default(),
         }
     }
-    fn epoch_sound(&self, _: u64, thunder: bool) -> u64 {
-        if thunder {
-            6
-        } else {
-            5
-        }
+    fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
+        thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
-    fn place_effect(&mut self, id: u32, _: [f32; 3]) {
+    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
         self.placed.push(id);
     }
     fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
         [0.5, 0., 1.]
     }
-    fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
-        self.sounds.push((sound, params));
+    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
+        self.sounds.push((sound.handle, params));
+    }
+    fn advance_work(&mut self, unit: u64) -> Option<i32> {
+        advance_work_timer(self.timer, self.base.clock.ms, |value| {
+            self.timer = value;
+            self.edit_unit(unit, UnitEdit::WorkTimer(value));
+        })
     }
     fn work_timer(&self, _: u64) -> i32 {
         self.timer
@@ -110,9 +110,10 @@ impl CitizenHost for Citizen {
     fn fanaticism(&mut self, _: u64) {
         self.fanaticism = true;
     }
-    fn current_research(&self, _: u64) -> i64 {
+    fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
         assert!(self.fanaticism);
-        self.research
+        (self.research != TECH_NONE)
+            .then(|| (self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit)))
     }
     fn due_research(&mut self, _: u64) -> Option<(i64, bool)> {
         self.due_reads += 1;
@@ -142,6 +143,21 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
+}
+
+#[test]
+fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
+    for (timer, tick, stored, due) in [
+        (-1, 10, None, None),
+        (0, 10, None, Some(0)),
+        (1, 0, Some(0), Some(0)),
+        (10, 2, Some(8), None),
+        (10, 12, Some(0), Some(-2)),
+    ] {
+        let mut update = None;
+        assert_eq!(advance_work_timer(timer, tick, |next| update = Some(next)), due);
+        assert_eq!(update, stored);
+    }
 }
 
 #[test]
@@ -195,6 +211,7 @@ struct Priest {
     temple: bool,
     swirl: u32,
     smoke: u32,
+    replace_smoke: Option<u32>,
     conversion_checks: Vec<u64>,
     events: Vec<Event>,
 }
@@ -222,9 +239,6 @@ impl UcHost for Priest {
 
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.base.tick_seconds()
     }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
@@ -258,10 +272,16 @@ impl UcHost for Priest {
         }
         self.base.edit_unit(unit, edit);
     }
-    fn capture_formula(&mut self, r: crate::combat::captured::UnitCapture<'_>) {
-        self.base.capture_formula(r);
+    fn capture_formula(&mut self, trace: FormulaTrace, r: crate::combat::captured::UnitCapture<'_>) {
+        self.base.capture_formula(trace, r);
     }
 }
+impl ConversionTick for Priest {
+    fn warn(&mut self, _: u64, target: u64) {
+        self.events.push(Warn(target))
+    }
+}
+
 impl ConversionHost for Priest {
     fn power(&self, _: u64) -> i32 {
         5
@@ -269,12 +289,8 @@ impl ConversionHost for Priest {
     fn cost(&mut self, _: u64) -> i32 {
         5
     }
-    fn target(&self, _: u64) -> u64 {
-        7
-    }
-    fn is_enemy(&self, _: u64, target: u64) -> bool {
-        assert_eq!(target, 7);
-        self.enemy
+    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
+        self.enemy.then(|| (7, self.conversion_effects(unit)))
     }
     fn release(&mut self, _: u64) {
         self.events.push(Release);
@@ -282,29 +298,26 @@ impl ConversionHost for Priest {
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
     }
-    fn indicator(&self, _: u64) -> u32 {
-        self.indicator
+    fn conversion_effects(&self, _: u64) -> ConversionEffects {
+        ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
     }
-    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
+    fn create_effect(&mut self, _: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
         self.events.push(Effect(unit, effect));
         *handle = effect + 1;
         true
     }
-    fn warn(&mut self, _: u64, target: u64) {
-        self.events.push(Warn(target))
-    }
-    fn too_soon(&self, _: u64, _: u64) -> bool {
-        !self.late
-    }
-    fn elapsed(&mut self, _: u64) -> i32 {
+    fn conversion_step(&mut self, _: u64, _: u64, _: u64) -> Option<ConversionStep> {
+        if self.cinematic() || !self.late {
+            return None;
+        }
         self.events.push(Timer);
-        60
-    }
-    fn attempt(&self, _: u64, _: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
-        EeCombatConversionIn { work_timer, tick_seconds, ..Default::default() }
-    }
-    fn random(&mut self) -> f32 {
-        panic!("conversion is not due")
+        let random = ee_base::random::RandomStream::default();
+        random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("conversion is not due"))));
+        Some(ConversionStep {
+            input: EeCombatConversionIn { work_timer: 60, tick_seconds: self.base.clock.seconds, ..Default::default() },
+            random: std::sync::Arc::new(random),
+            trace: Default::default(),
+        })
     }
     fn available(&self, _: u64) -> bool {
         unreachable!()
@@ -316,10 +329,11 @@ impl ConversionHost for Priest {
         assert_eq!(unit, 50);
         60
     }
-    fn area_conversion(&self, _: u64) -> bool {
-        self.area
+    fn area_conversion_radius(&self, _: u64) -> Option<f32> {
+        self.area.then_some(3.75)
     }
-    fn nearby(&self, _: [f32; 3]) -> Vec<u64> {
+    fn nearby(&self, _: [f32; 3], radius: f32) -> Vec<u64> {
+        assert_eq!(radius, 3.75);
         vec![11, 12]
     }
     fn seen(&self, _: u64, _: u64) -> bool {
@@ -328,41 +342,85 @@ impl ConversionHost for Priest {
     fn started(&self, _: u64) -> bool {
         false
     }
-    fn creation_sound(&self, stats: u64) -> u64 {
+    fn conversion_sound(
+        &self,
+        _: u64,
+        ConversionSource { stats, old_player }: ConversionSource,
+    ) -> Option<crate::units::audio::Cue> {
         assert_eq!(stats, 60);
-        70
-    }
-    fn involved(&self, _: u64, old_player: u64) -> bool {
         assert_eq!(old_player, 3);
-        true
+        Some(crate::units::audio::Cue::mock(70))
     }
-    fn play_full(&mut self, sound: u64) {
-        self.events.push(Play(sound))
+    fn play_full(&mut self, sound: crate::units::audio::Cue) {
+        self.events.push(Play(sound.handle))
     }
     fn temple(&self, _: u64) -> bool {
         self.temple
     }
-    fn swirl(&self, _: u64) -> u32 {
-        self.swirl
-    }
     fn smoke(&self, _: u64) -> u32 {
         self.smoke
     }
-    fn play_tower(&mut self, _: [f32; 3]) {
+    fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
+        (self.world_position(unit), Default::default())
+    }
+    fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
     fn destroy(&mut self, handle: u32) {
-        self.events.push(Destroy(handle))
+        self.events.push(Destroy(handle));
+        if let Some(replacement) = self.replace_smoke.take() {
+            self.smoke = replacement;
+        }
     }
-    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
+    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);
         self.conversion_checks.push(target);
-        EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }
+        (EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }, Default::default())
     }
 }
 fn convert(h: &mut Priest, target: u64) -> u64 {
     h.events.push(Converted(target));
     50
+}
+
+#[test]
+fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
+    use crate::ids::PlayerId;
+    use crate::world::{GoalKind, Player, Unit, World};
+    let mut world = World::new();
+    let mine = PlayerId::new(1).unwrap();
+    let theirs = PlayerId::new(2).unwrap();
+    let mut player = Box::new(Player::new());
+    player.saved.mEnemies.fill(0);
+    player.saved.mEnemies[5] = 1;
+    world.set_player(mine, player);
+    let mut enemy = Box::new(Player::new());
+    enemy.rts.mPlayerID = 5;
+    world.set_player(theirs, enemy);
+    let mut other = Box::new(Unit::new(true));
+    other.rts.mPlayer = Some(theirs);
+    let (_, target) = world.units_mut().insert(other, true);
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, true, 0);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    let mut priest = Box::new(Unit::new(true));
+    priest.rts.mPlayer = Some(mine);
+    priest.complex.mGoalState = Some(goal);
+    priest.complex.mConversionEffect.mValue = 77;
+    let (_, unit) = world.units_mut().insert(priest, true);
+    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let read = |world: &World| {
+        ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| {
+            assert!(Arc::ptr_eq(&fx.effects, &world.shared.graphic_effects));
+            (t, fx.indicator)
+        })
+    };
+    assert_eq!(read(&world), Some((target, 77)));
+    world.player_mut(mine).unwrap().saved.mEnemies[5] = 0;
+    assert_eq!(read(&world), None);
+    world.player_mut(mine).unwrap().saved.mEnemies[5] = 1;
+    world.goals_mut().remove(goal);
+    assert_eq!(read(&world), None);
 }
 
 #[test]
@@ -381,6 +439,37 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
     assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
     assert_eq!(h.indicator, effect + 1);
 }
+#[test]
+fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
+    use crate::ids::ClassId;
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::{Unit, UnitClass, World};
+
+    let mut world = World::new();
+    let mut dispatch = UnitClass::new();
+    dispatch.fields.mMinConversionTime = 5;
+    let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
+    let mut priest = Box::new(Unit::new(true));
+    priest.complex.mWorkTimer = 731;
+    priest.complex.mConversionStartTime = u32::MAX - 2;
+    let (id, unit) = world.units_mut().insert(priest, false);
+    let query = UnitQueries { unit, class };
+    world.shared.clock.update(|tick| {
+        tick.mGameTime = 1;
+        tick.mTickSeconds = 0.25;
+    });
+    world.shared.clock.publish();
+    assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
+    world.shared.clock.update(|tick| tick.mGameTime = 2);
+    let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
+    assert_eq!(step.input.work_timer, 731);
+    assert_eq!(step.input.tick_seconds, 0.25);
+    assert!(std::sync::Arc::ptr_eq(&step.random, &world.shared.random));
+    assert_eq!(step.input.adaptation, 0);
+    let _removed = world.units_mut().remove(id).unwrap();
+    assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
+}
+
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
@@ -441,6 +530,14 @@ fn only_a_temple_shows_and_hides_its_tower_effects() {
 }
 
 #[test]
+fn tower_cleanup_rereads_smoke_after_the_first_destroy_callback() {
+    let mut h = Priest { temple: true, swirl: 7, smoke: 8, replace_smoke: Some(11), ..Default::default() };
+    hide_conversion(&mut h, 1, 2);
+    assert_eq!(h.events, [Destroy(7), Destroy(11)]);
+    assert_eq!((h.swirl, h.smoke), (0, 0));
+}
+
+#[test]
 fn temple_handles_preserve_the_signed_swirl_sentinel() {
     let mut h = Priest { temple: true, swirl: u32::MAX, smoke: u32::MAX, ..Default::default() };
     hide_conversion(&mut h, 1, 2);
@@ -470,8 +567,8 @@ fn the_timers_step_and_note_while_capturing() {
     expected.step(6, 42, &[3950, 3, 100, 50, 2]);
     TimerStep::HealSearch(500.0).apply_in(&mut w, handle, true).unwrap();
     expected.step(3, 42, &[1.5f32.to_bits(), 500.0f32.to_bits(), 1, 1.0f32.to_bits()]);
-    assert_eq!(w.unit_diagnostics.notes.commit(2), expected.commit(2));
-    assert_eq!(w.unit_diagnostics.reads.unrecorded, 5);
+    assert_eq!(w.shared.recording.unit_notes().commit(2), expected.commit(2));
+    assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 5);
     let unit = w.units().get(id).unwrap();
     assert_eq!(unit.complex.mReloadTimer, 150);
     assert_eq!(unit.complex.mTargetSearchTimer, 0);
@@ -497,9 +594,9 @@ fn timers_respect_the_store_and_skip_notes_when_inactive() {
     });
     TimerStep::Combat(50).apply_in(&mut w, handle, false).unwrap();
     assert_eq!(w.units().get(id).unwrap().complex.mReloadTimer, 250);
-    assert_eq!(w.unit_diagnostics.reads.mismatches, 1);
-    assert_eq!(w.unit_diagnostics.reads.unrecorded, 0);
-    assert_eq!(w.unit_diagnostics.notes.commit(7), crate::units::notes::Notes::default().commit(7));
+    assert_eq!(w.shared.recording.unit_notes().reads.mismatches, 1);
+    assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 0);
+    assert_eq!(w.shared.recording.unit_notes().commit(7), crate::units::notes::Notes::default().commit(7));
     assert_eq!(TimerStep::Combat(50).apply_in(&mut w, 0, true), None);
 }
 
@@ -523,11 +620,11 @@ fn combat_timers_count_down_independent_recorded_values_and_capture_in_order() {
     TimerStep::Combat(50).apply_in(&mut w, handle, true).unwrap();
     let unit = w.units().get(id).unwrap();
     assert_eq!((unit.complex.mReloadTimer, unit.complex.mTargetSearchTimer), (0, 130));
-    assert_eq!(w.unit_diagnostics.reads.mismatches, 2);
+    assert_eq!(w.shared.recording.unit_notes().reads.mismatches, 2);
     let mut expected = crate::units::notes::Notes::default();
     expected.step(1, 21, &[500, 50, 1, 0]);
     expected.step(2, 21, &[0, 50, 1, 130]);
-    assert_eq!(w.unit_diagnostics.notes.commit(7), expected.commit(7));
+    assert_eq!(w.shared.recording.unit_notes().commit(7), expected.commit(7));
 }
 
 #[test]

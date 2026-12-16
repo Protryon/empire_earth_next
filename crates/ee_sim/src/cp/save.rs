@@ -54,6 +54,85 @@ pub struct EeCpLoaded {
     pub last_damaged_time: i32,
 }
 
+/// Apply the stream snapshot after file callbacks and capture the post-load
+/// slot, history and queue together. A partially read block still changes
+/// the live fields but need not register both first-tick edits.
+pub(super) struct LoadedPlayer {
+    pub player: u64,
+    pub snapshot: EeCpFields,
+    pub loaded: EeCpLoaded,
+    pub live: bool,
+}
+
+struct Favorites {
+    types: [u32; 4],
+    history: Vec<(u32, i32)>,
+}
+
+pub(super) struct Restore {
+    fixups: std::sync::Arc<crate::world::game_hooks::LoadQueue>,
+    player: u64,
+    slot: Option<crate::ids::PlayerId>,
+    favorites: Option<Favorites>,
+    running: Option<EeCpLoaded>,
+}
+
+impl super::Change for LoadedPlayer {
+    type Output = Restore;
+    fn apply_in(self, world: &mut crate::World) -> Restore {
+        let player = world.player_by_handle_mut(self.player).expect("registered player");
+        let slot = player.player_id();
+        let f = &mut player.computer_mut().expect("computer player").fields;
+        f.apply_load(self.snapshot);
+        let favorites = (self.live && self.loaded.favorites_ok).then(|| Favorites {
+            types: [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType],
+            history: f.lists().history.clone(),
+        });
+        Restore {
+            fixups: world.shared.fixups.clone(),
+            slot,
+            player: self.player,
+            favorites,
+            running: self.loaded.running.then_some(self.loaded),
+        }
+    }
+}
+
+impl Restore {
+    pub(super) fn enqueue(self) {
+        let Self { fixups, slot, player, favorites, running } = self;
+        if let Some(saved) = favorites {
+            fixups.after_load_world(Box::new(move |w| {
+                let Some(f) = restored_fields(w, slot, player) else { return };
+                [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType] = saved.types;
+                f.lists_mut().history = saved.history;
+            }));
+        }
+        if let Some(loaded) = running {
+            fixups.after_load_world(Box::new(move |w| {
+                let Some(f) = restored_fields(w, slot, player) else { return };
+                f.mPopulationCap = loaded.population_cap as _;
+                f.mIsEnableTimeSet = loaded.enable_time_set;
+                f.mRegroupPending = loaded.regroup_pending;
+                f.mNextPopulationTime = loaded.next_population_time as _;
+                f.mLastDamagedTime = loaded.last_damaged_time as _;
+            }));
+        }
+    }
+}
+
+fn restored_fields(
+    world: &mut crate::World,
+    slot: Option<crate::ids::PlayerId>,
+    player: u64,
+) -> Option<&mut EeCpFields> {
+    let p = world.player_mut(slot?)?;
+    if p.as_handle() != player {
+        return None;
+    }
+    Some(&mut p.computer_mut()?.fields)
+}
+
 /// The save versions' predicates (ee/EESaveGameFiles.h).
 pub fn has_live_state(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 254

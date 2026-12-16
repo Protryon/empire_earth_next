@@ -9,9 +9,7 @@ struct Mock {
     log: Vec<(Trace, u64, i64, i64, [f32; 4])>,
     answers: BTreeMap<(Trace, u64), i64>,
     floats: BTreeMap<Trace, [f32; 4]>,
-    active: bool,
     placed: Option<[[f32; 4]; 4]>,
-    records: Vec<Record>,
 }
 
 impl Mock {
@@ -96,12 +94,6 @@ impl CuMoreHost for Mock {
     fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
         self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4]);
     }
-    fn capture_active(&mut self) -> bool {
-        self.active
-    }
-    fn commit(&mut self, r: &Record) {
-        self.records.push(r.clone());
-    }
 }
 
 #[test]
@@ -112,18 +104,17 @@ fn the_tqrs_tag_is_the_capture_tags_order() {
 #[test]
 fn queue_research_records_tqrs_around_the_body() {
     let mut h = Mock::default();
-    queue_research(&mut h, 1, 7, true);
+    assert!(queue_research(&mut h, 1, 7, true, None).is_none());
     assert_eq!(h.ops(), vec![Trace::QueueUncaptured]);
-    assert!(h.records.is_empty());
-    let mut h = Mock { active: true, ..Default::default() }
+    let mut h = Mock::default()
         .answer(Trace::Read(Query::PlayerId), 0, 2)
         .answer(Trace::Read(Query::UnitId), 0, 30)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 40)
         .answer(Trace::Read(Query::QueueSize), 0, 1);
-    queue_research(&mut h, 1, 7, false);
+    let record = queue_research(&mut h, 1, 7, false, Some(Default::default())).unwrap();
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    assert_eq!(h.records[0].data, bytes);
+    assert_eq!(record.data, bytes);
     let at = h.ops().iter().position(|o| *o == Trace::QueueUncaptured).unwrap();
     assert_eq!(h.ops()[at - 1], Trace::Read(Query::QueueSize));
     assert_eq!(h.ops()[at + 1], Trace::Read(Query::QueueSize));

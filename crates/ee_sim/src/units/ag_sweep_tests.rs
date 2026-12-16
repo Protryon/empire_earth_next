@@ -8,7 +8,6 @@ enum Capture {
     Move([f32; 3], f32),
     Together(u64, bool),
     Location(u64),
-    Random,
 }
 #[derive(Default)]
 struct Calls(Vec<Capture>);
@@ -25,10 +24,6 @@ impl GroupCapture for Calls {
         self.0.push(Capture::Location(goal));
         (goal as u8, goal as u32, [3., 2., 1.])
     }
-    fn random(&mut self) -> i32 {
-        self.0.push(Capture::Random);
-        0
-    }
 }
 #[test]
 fn a_record_draws_once_after_the_pending_groups() {
@@ -40,24 +35,40 @@ fn a_record_draws_once_after_the_pending_groups() {
     player.group_lists =
         Some(crate::units::group_obj::EeUnitsPlayerGroups { pending: vec![1, 4, 9], ..Default::default() });
     world.set_player(id, player);
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, world.shared.recording.clone());
     r.i32(5);
     record_group(&mut r, &world, world.player_handle(id), 11, &[]);
     assert_eq!(&r.data[4..8], &2u32.to_le_bytes());
     assert_eq!(&r.data[r.data.len() - 4..], &3u32.to_le_bytes());
     let pending_end = r.data.len();
-    record_call(&mut h, &mut r, 11, &[]);
-    assert_eq!(h.0, [Capture::Random]);
-    assert_eq!(&r.data[pending_end..], &0i32.to_le_bytes());
+    let expected = ee_base::random::RandomStream::default();
+    world.shared.random.set_seed(37);
+    expected.set_seed(37);
+    let draw = expected.generate_int(0, 0x3fff_ffff);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    RecordRead::scope_for(&owner, |t| {
+        record_call(
+            t,
+            &crate::units::group_host::GameGroups::for_owner(&owner),
+            &mut h,
+            &mut r,
+            11,
+            &[],
+            &world.shared.random,
+        )
+    });
+    assert!(h.0.is_empty());
+    assert_eq!(&r.data[pending_end..], &draw.to_le_bytes());
+    assert_eq!(world.shared.random.seed(), expected.seed());
 }
 
 #[test]
 fn a_record_goal_is_its_kind_id_and_location() {
     let mut h = Calls::default();
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     record_goal(&mut h, &mut r, 0);
     assert_eq!(r.data, (-1i32).to_le_bytes());
-    let mut r = capture_record::Record::new(TAG);
+    let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     record_goal(&mut h, &mut r, 0x0102);
     assert_eq!(&r.data[8..], &[3.0f32, 2.0, 1.0].map(f32::to_le_bytes).concat());
     assert_eq!(r.data.len(), 4 * 5);

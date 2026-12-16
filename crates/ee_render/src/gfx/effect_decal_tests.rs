@@ -92,6 +92,10 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
             0
         );
+        // Fixed orientation consumes only the brightness draw.
+        let mut expected = ee_base::random::URandom::new(1);
+        expected.generate();
+        assert_eq!(h.random.random_seed(), expected.seed);
         assert_eq!((r.bounding_radius, r.particle.yaw, r.particle.brightness), (3.0, 0.0, 0.5));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),

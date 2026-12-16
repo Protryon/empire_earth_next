@@ -54,10 +54,14 @@ impl RuleNumber {
     /// `EERuleFloat` (ee/EERulesWorld.h): the constant, or the loaded dbworld value (an L value as the original's
     /// float reads of GetLongValue converted it).
     pub fn as_float(&self) -> f32 {
+        self.resolve_float(crate::tables::ee_data_world_entry)
+    }
+
+    pub(crate) fn resolve_float(&self, get: impl FnOnce(u32) -> crate::tables::EeDataWorldEntry) -> f32 {
         if self.world_row < 0 {
             return self.float;
         }
-        let e = crate::tables::ee_data_world_entry(self.world_row as u32);
+        let e = get(self.world_row as u32);
         match self.world_value {
             0 => e.mFloatValue,
             1 => e.mFloatValue2,
@@ -874,6 +878,12 @@ pub fn world_value<W: Part + ?Sized>(text_value: &[u8], where_: &W, name: &str) 
 }
 
 impl Rules {
+    /// Epoch media clamps to the first or last configured age. A ruleset
+    /// with no epochs lets each caller use its own missing-media default.
+    pub fn epoch(&self, epoch: i32) -> Option<&EpochMedia> {
+        self.epochs.get(epoch.max(0) as usize).or_else(|| self.epochs.last())
+    }
+
     /// Reads the rules documents and epochs.yaml's media (references by id, through the Content). A document the
     /// Content has no text for keeps its defaults.
     pub fn load(&mut self, c: &mut Content) -> Res<()> {
@@ -1243,6 +1253,20 @@ mod tests {
         assert_eq!(r.epochs[13].removal_effects, vec![0xec, 0xab]);
         assert!(r.epochs[13].high_tech_tools);
         assert_eq!(r.epochs[9].removal_pitch_offset, -0.2);
+    }
+
+    #[test]
+    fn epoch_media_uses_the_configured_range() {
+        let mut rules = Rules::default();
+        rules.epochs.truncate(3);
+        for (epoch, id) in rules.epochs.iter_mut().zip([41, 42, 43]) {
+            epoch.removal_sound = id;
+        }
+        assert_eq!(rules.epoch(i32::MIN).unwrap().removal_sound, 41);
+        assert_eq!(rules.epoch(1).unwrap().removal_sound, 42);
+        assert_eq!(rules.epoch(i32::MAX).unwrap().removal_sound, 43);
+        rules.epochs.clear();
+        assert_eq!(rules.epoch(0), None);
     }
 
     #[test]

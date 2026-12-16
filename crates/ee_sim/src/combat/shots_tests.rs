@@ -40,7 +40,8 @@ enum Event {
 use Event::*;
 
 #[derive(Default)]
-pub(super) struct Shot {
+pub(super) struct Shot<'a> {
+    _owner: std::marker::PhantomData<&'a ()>,
     state: Flight,
     impact: Impact,
     death_sound: bool,
@@ -62,7 +63,7 @@ pub(super) struct Shot {
     events: Vec<Event>,
 }
 
-impl Shot {
+impl Shot<'_> {
     fn new(command: u32) -> Self {
         Self { state: Flight { command, ..Default::default() }, ..Default::default() }
     }
@@ -127,12 +128,11 @@ impl Shot {
         self.state.health = 0;
         self.events.push(ClearHealth);
     }
-    pub(super) fn flammable(&self) -> bool {
-        self.in_set
-    }
-    pub(super) fn random(&mut self) -> f32 {
-        self.events.push(Random);
-        self.draw
+    pub(super) fn ignition_roll(&mut self) -> Option<IgnitionRoll> {
+        self.in_set.then(|| {
+            self.events.push(Random);
+            IgnitionRoll::from_draw(self.draw)
+        })
     }
     pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
         self.events.push(Chance);

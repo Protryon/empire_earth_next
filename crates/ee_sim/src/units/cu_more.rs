@@ -31,20 +31,22 @@ pub trait CuMoreHost: CuHost {
         self.set_unit_transformation(unit, unit, &transform.m);
     }
     fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool);
-    /// `EESimCaptureRecord::Active()`
-    fn capture_active(&mut self) -> bool;
-    /// a record's commit
-    fn commit(&mut self, r: &Record);
 }
 
 /// `QueueResearch(technology, front)`: the queue's body; a capture records TQRS (the player, unit, class type,
-/// technology, front flag and the queue's size before and after).
-pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: i32, front: bool) {
-    if !h.capture_active() {
+/// technology, front flag and the queue's size before and after). The caller commits the returned record.
+pub fn queue_research<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i32,
+    front: bool,
+    owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
+) -> Option<Record> {
+    let Some(owner) = owner else {
         h.queue_uncaptured(unit, technology, front);
-        return;
-    }
-    let mut r = Record::new(TQRS);
+        return None;
+    };
+    let mut r = Record::for_recording(TQRS, owner);
     r.i32(h.read_record(unit, Query::PlayerId) as i32);
     r.i32(h.read_record(unit, Query::UnitId) as i32);
     r.i32(h.read_record(unit, Query::Class(ClassField::UnitType)) as i32);
@@ -53,7 +55,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, technology: 
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
     h.queue_uncaptured(unit, technology, front);
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
-    h.commit(&r);
+    Some(r)
 }
 
 /// `ResizeTurretAngles(count)`: a new array of `count` zeros (none for 0).
@@ -190,58 +192,65 @@ pub mod game {
     use crate::units::cu_body::game::Game;
 
     use crate::units::host_fwd::{unit_model_state, unit_transform};
-    impl CuMoreHost for Game {
+    impl CuMoreHost for Game<'_> {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
-            let model = unit_model_state(unit);
+            let model = unit_model_state(self.world_owner(), unit);
             let frame = if current_frame { model.frame } else { 0 };
-            let assets = crate::world::game_hooks::shared();
+            let assets = &model.assets;
             let source = assets.graphics.model(model.handle, model.animation);
             let top = assets.models.frame(source, frame).bounds.top_right_back;
             self.location_transform(unit).apply_point(top).z
         }
         fn location_transform(&mut self, unit: u64) -> GeTransformation {
-            GeTransformation { m: unit_transform(unit) }
+            GeTransformation { m: unit_transform(self.world_owner(), unit) }
         }
         fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
-            let mut pt = crate::terrain::ground::project(0, point);
-            crate::units::uck_dispatch::game::ground_location(crate::units::rec::unit_class_handle(unit), &mut pt);
-            pt
+            self.world_owner().inspect(|world| {
+                let mut pt = crate::terrain::ground::project_in(world, 0, point);
+                crate::units::uck_dispatch::game::ground_location(
+                    world,
+                    crate::units::rec::unit_class_handle_in(world, unit),
+                    &mut pt,
+                );
+                pt
+            })
         }
         fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-            crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Active(0), transform, axis)
+            crate::terrain::ground::terrain_tilt(
+                self.world_owner(),
+                crate::units::rec::MapSource::Active(0),
+                transform,
+                axis,
+            )
         }
         fn target_point(&mut self, target: u64) -> TargetPoint {
-            use crate::units::{uu_host::Ops, uu_world_ops::UuOps};
-            if let Some(at) = Ops.read(|r| (!r.has_complex(target)).then(|| r.position(target))) {
+            use crate::units::uu_world_ops::UuOps;
+            let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
+            if let Some(at) = ops.read(|r| (!r.has_complex(target)).then(|| r.position(target))) {
                 return TargetPoint::Position(at);
             }
-            match Ops.top_point(target) {
+            match ops.top_point(target) {
                 Some(top) => TargetPoint::ModelTop(top),
-                None => TargetPoint::Position(Ops.read(|r| r.position(target))),
+                None => TargetPoint::Position(ops.read(|r| r.position(target))),
             }
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
-            let loc = self.location_transform(crate::units::rec::complex_handle(target));
+            let complex = self.world_owner().inspect(|w| crate::units::rec::complex_handle_in(w, target));
+            let loc = self.location_transform(complex);
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
         }
 
         fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
-            crate::units::cu_cargo::queue_research(&mut Game::default(), unit, i64::from(technology), front);
-        }
-        fn capture_active(&mut self) -> bool {
-            crate::app::capture_record::active()
-        }
-        fn commit(&mut self, r: &Record) {
-            r.commit();
+            crate::units::cu_cargo::queue_research(self, unit, i64::from(technology), front);
         }
     }
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
     /// Snapshot the position before the ground query and movement callbacks.
-    pub fn place_unit_on_ground(unit: u64) {
+    pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         const CAMERA_OBJECT: u32 = 0x167;
-        let at = crate::units::rec::with_unit_class(unit, |u, class| {
+        let at = crate::units::rec::with_unit_class_in(owner, unit, |u, class| {
             if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
                 return None;
             }
@@ -250,13 +259,18 @@ pub mod game {
         })
         .flatten();
         if let Some(point) = at {
-            place_on_ground(&mut Game::default(), unit, point);
+            place_on_ground(&mut Game::for_owner(owner), unit, point);
         }
     }
 
     /// Safe internal entry for `AddCenterOffset`.
-    pub(crate) fn center_offset(unit: u64, x: f32, y: f32) -> (f32, f32) {
-        add_center_offset(&mut Game::default(), unit, x, y)
+    pub(crate) fn center_offset(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        x: f32,
+        y: f32,
+    ) -> (f32, f32) {
+        add_center_offset(&mut Game::for_owner(owner), unit, x, y)
     }
 }
 

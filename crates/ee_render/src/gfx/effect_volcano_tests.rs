@@ -3,16 +3,21 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     media: i32,
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -145,6 +150,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
     r.volcano.growth = 0.5;
     assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
+    assert_eq!(h.rng.jitter().seed, 1);
     // no jitter yet (time 0 <= time 2): z between the terrain's 2 and the cone's 10
     assert_eq!(x.vertices[5], Ge3DPoint { x: 0.0, y: 0.0, z: 6.0 });
     assert_eq!(&x.calls[n..], ["bounds", "normals"]);
@@ -154,6 +160,13 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let mut x = LogRaster { vertices: vec![Ge3DPoint::default(); n], ..Default::default() };
     run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert_eq!((r.volcano.time, r.volcano.area.center.z), (0, 2.0));
+    let mut expected = ee_base::random::URandom::new(1);
+    for _ in 0..2 * n {
+        expected.generate();
+    }
+    assert_eq!(h.rng.jitter().seed, expected.seed);
+    assert_eq!(h.rng.random_seed(), 1);
+    assert_eq!(Host::default().rng.jitter().seed, 1);
     assert!(x.vertices.iter().enumerate().all(|(i, p)| (p.x - i as f32).abs() <= 0.25 && p.z == 6.0));
     // grown: done after this queue, then left alone
     r.volcano.growth = 1.0;

@@ -8,10 +8,6 @@ use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
-fn allocate(heap: bool) -> u64 {
-    crate::units::eu_more::allocate_unit(true, !heap)
-}
-
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
     h.move_to_location(unit, update_tiles, [x, y]);
 }
@@ -35,7 +31,7 @@ fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z:
     #[cfg(test)]
     _h.edit_unit(unit, position);
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_owner(_h.world_owner(), unit, |step| {
         position.apply_in(step.world, unit);
     });
 }
@@ -52,8 +48,11 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
-pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
-    let unit = allocate(heap);
+pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
+    #[cfg(not(test))]
+    let unit = crate::units::eu_more::allocate_unit(h.world_owner(), true);
+    #[cfg(test)]
+    let unit = crate::units::eu_more::allocate_unit(true);
     h.reset_rts(unit);
     h.reset_unit(unit);
     h.reset_complex(unit);
@@ -61,8 +60,7 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
 }
 
 /// Initialize only after publishing the new unit to its arena.
-fn create_init(heap: bool, init: impl FnOnce(u64)) -> u64 {
-    let unit = allocate(heap);
+fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
     init(unit);
     unit
 }
@@ -132,49 +130,49 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
     dy * dy + dx * dx
 }
 
-/// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
-/// at once, so AddressSanitizer cannot see a unit released one reference too early).
-pub fn pool_off(value: Option<&[u8]>) -> bool {
-    value.is_some_and(|v| v.first() == Some(&b'0'))
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::sync::OnceLock;
-
-    fn heap() -> bool {
-        static OFF: OnceLock<bool> = OnceLock::new();
-        *OFF.get_or_init(|| pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes())))
-    }
-
     /// Allocate a complex unit according to the pool debugging setting.
-    pub fn create_unit() -> u64 {
-        create(&mut Game::default(), heap())
-    }
-
-    /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
-    pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation(&mut Game::default(), unit, m, update_tiles);
+    pub fn create_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        create(&mut Game::for_owner(owner))
     }
 
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
-    pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation_of(unit, m, update_tiles);
+    pub fn set_transformation_of(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        m: &[[f32; 4]; 4],
+        update_tiles: bool,
+    ) {
+        set_transformation(&mut Game::for_owner(owner), unit, m, update_tiles);
     }
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
-    pub fn cu_set_location(unit: u64, x: f32, y: f32, z: f32, update_tiles: bool) {
-        set_location(&mut Game::default(), unit, [x, y, z], update_tiles);
+    pub fn cu_set_location(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        x: f32,
+        y: f32,
+        z: f32,
+        update_tiles: bool,
+    ) {
+        set_location(&mut Game::for_owner(owner), unit, [x, y, z], update_tiles);
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    pub fn cu_create_init(class: u64, transformation: &[[f32; 4]; 4], player: u64, goal_queues: u32) -> u64 {
-        create_init(heap(), |unit| {
+    pub fn cu_create_init(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        transformation: &[[f32; 4]; 4],
+        player: u64,
+        goal_queues: u32,
+    ) -> u64 {
+        create_init(crate::units::eu_more::allocate_unit(owner, true), |unit| {
             crate::units::cu_life::init(
-                &mut Game::default(),
+                &mut Game::for_owner(owner),
                 unit,
                 class,
                 *transformation,
@@ -210,11 +208,15 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
-            (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
+        fn affecting_effects(&mut self, _: u64) -> Option<crate::tech::area_records::AreaLinks> {
+            Some(crate::tech::area_records::AreaLinks {
+                records: Default::default(),
+                items: (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect(),
+            })
         }
         fn affecting_template(
             &mut self,
+            _records: &crate::tech::area_records::AreaRecords,
             effect: crate::ids::AreaEffectHandle,
         ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
             self.templates.push(effect.raw());
@@ -266,12 +268,14 @@ mod tests {
     #[test]
     fn the_pool_bodies_in_the_originals_order() {
         let mut r = Rec::default();
-        let heap = create(&mut r, true);
+        crate::units::rec::with_units_mut(|arena| arena.configure_diagnostics(true, false));
+        let heap = create(&mut r);
+        crate::units::rec::with_units_mut(|arena| arena.configure_diagnostics(false, false));
         assert_eq!(ops(&r), [Trace::ResetRts, Trace::ResetUnit, Trace::ResetComplex]);
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(false, |unit| {
+        let pool = create_init(crate::units::eu_more::allocate_unit(true), |unit| {
             assert!(crate::units::rec::with_unit(unit, |_| ()).is_some());
             observed = Some((unit, args));
         });
@@ -287,8 +291,6 @@ mod tests {
                 assert!(entry.unit.rts.mIsNodeFreed);
             }
         });
-        assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
-        assert!(!pool_off(Some(b"")));
     }
 
     #[test]

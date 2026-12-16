@@ -1,68 +1,242 @@
-//! The game's Rust bodies ee_sim calls (ee_sim cannot depend on ee_game): ee_game registers them at start
-//! (`ee_rust_init`). Standalone simulations own a [`WorldAccess`] and pass its borrowed world
-//! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
+//! Session access for the simulation and its host. Every production caller
+//! supplies an owner or borrows the arena directly. The thread-local arena
+//! is compiled only for isolated tests and dependent test fixtures.
 
 use crate::app::capture::Recording;
 use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct SharedWorld {
-    pub farms: super::farm_orders::FarmInput,
+    /// AI and presentation callbacks can read loaded inputs outside an arena borrow.
+    pub(super) data: std::sync::RwLock<Arc<ee_data::tables::SimulationData>>,
+    pub(crate) shutdown: std::sync::atomic::AtomicBool,
+    /// The physics stream also supplies pathing, unit and scenario draws.
+    pub random: Arc<ee_base::random::RandomStream>,
+    /// Spans game resets while this session remains alive.
+    pub recording: Arc<Recording>,
+    pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
+    /// Diagnostic identity while UpdateUnits is stepping a unit.
+    pub stepping_unit: std::sync::atomic::AtomicU32,
+    pub clock: Arc<crate::units::physics_save::SessionClock>,
+    pub fixups: Arc<LoadQueue>,
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
     pub preload: super::preload::PreloadQueue,
     pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
+    pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
+    pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
-    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub models: crate::geom::model_library::ModelReader,
     pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
-    pub camera: super::camera_targets::CameraTargets,
-    pub minimap: crate::app::minimap_state::MiniMap,
+    pub camera: Arc<super::camera_targets::CameraTargets>,
+    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Recursive section shared by simulation placement, the editor and rendering.
     /// Never wait on it while borrowing the arena.
-    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
-    pub sounds: crate::units::audio::Sounds,
+    pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
+    pub sounds: Arc<crate::units::audio::Sounds>,
 }
 
-/// The game binds its owning cell once. Reads of shared resources and
-/// recording streams must remain available during an arena borrow.
+impl SharedWorld {
+    #[cfg(test)]
+    pub(crate) fn with_recording(recording: Arc<Recording>) -> Self {
+        Self { recording, ..Default::default() }
+    }
+
+    pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
+        self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Signal the end of this session before running teardown callbacks.
+    /// Clearing the current map for another game leaves this flag alone.
+    pub fn begin_shutdown(&self) {
+        self.shutdown.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn shutting_down(&self) -> bool {
+        self.shutdown.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl Default for SharedWorld {
+    fn default() -> Self {
+        // Templates may release their media while the world's unit arena is
+        // already in use. Keep only the three catalogs alive with them.
+        let environment = Arc::new(super::environment::Environment::default());
+        let areas = environment.areas.clone();
+        Self {
+            data: Default::default(),
+            shutdown: Default::default(),
+            random: environment.random.clone(),
+            recording: environment.calamities.recording.clone(),
+            stepping_unit: Default::default(),
+            defeat_guard: Default::default(),
+            clock: environment.calamities.recording.clock.clone(),
+            farm_sway: Default::default(),
+            effect_random: Default::default(),
+            graphic_effects: areas.graphic_effects.clone(),
+            graphics: areas.graphics.clone(),
+            sounds: areas.sounds.clone(),
+            areas,
+            fixups: Default::default(),
+            restorables: Default::default(),
+            ui: Default::default(),
+            preload: Default::default(),
+            editor: Default::default(),
+            log: Default::default(),
+            models: Default::default(),
+            collision: Default::default(),
+            environment,
+            camera: Default::default(),
+            minimap: Default::default(),
+            ghost_units: Default::default(),
+        }
+    }
+}
+
+/// Production owners select a concrete store. They cannot run, skip or
+/// repeat the caller's simulation edit.
 pub trait GameWorld: Sync {
-    fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World));
-    fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
-    fn shared(&self) -> Arc<SharedWorld>;
-    fn recording(&self) -> Arc<Recording>;
+    #[cfg(not(any(test, feature = "test-world")))]
+    fn access(&self, caller: &'static Location<'static>) -> Access<'_>;
+
+    #[cfg(any(test, feature = "test-world"))]
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::Fixture
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+        unreachable!("fixture does not support reading")
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    fn write(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        unreachable!("fixture does not support writing")
+    }
+}
+
+pub enum Access<'a> {
+    Standalone(&'a WorldStore),
+    Connected {
+        store: &'a WorldStore,
+        has_teams: &'a std::sync::atomic::AtomicBool,
+        sink: &'a dyn OutputSink,
+    },
+    #[cfg(any(test, feature = "test-world"))]
+    Fixture,
+}
+
+/// Output delivery can reenter gameplay. Bind any network destination
+/// before releasing the store, then consume the records without its lock.
+pub trait OutputSink {
+    fn deliver(&self, batch: OutputBatch<'_>);
+}
+
+pub struct OutputBatch<'a> {
+    _guard: parking_lot::ReentrantMutexGuard<'a, WorldAccess>,
+    records: Vec<super::outputs::Output>,
+}
+
+impl OutputBatch<'_> {
+    pub fn records(&self) -> &[super::outputs::Output] {
+        &self.records
+    }
+
+    pub fn into_records(self) -> Vec<super::outputs::Output> {
+        self.records
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct TestOwner(pub(crate) std::sync::Mutex<crate::World>);
+
+#[cfg(test)]
+impl GameWorld for TestOwner {
+    fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        f(&self.0.try_lock().expect("non-reentrant World read"));
+    }
+    fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        f(&mut self.0.try_lock().expect("non-reentrant World write"));
+    }
+}
+
+// Keep the caller's location and unwind checks when a session owner is
+// passed explicitly. Neither operation consults the registered game.
+impl dyn GameWorld + '_ {
+    #[track_caller]
+    pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.inspect_at(Location::caller(), f)
+    }
+
+    fn inspect_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        match self.access(caller) {
+            Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => {
+                let mut f = Some(f);
+                let mut out = None;
+                self.read(caller, &mut |w| out = Some(f.take().expect("one fixture read")(w)));
+                out.expect("missing fixture read")
+            }
+        }
+    }
+
+    #[track_caller]
+    pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.update_at(Location::caller(), f)
+    }
+
+    pub fn update_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        match self.access(caller) {
+            Access::Standalone(store) => store.write_at(caller, f),
+            Access::Connected { store, has_teams, sink } => {
+                let guard = store.0.lock();
+                let (result, outputs) = guard.write(caller, |world| {
+                    let result = f(world);
+                    has_teams.store(world.has_teams(), std::sync::atomic::Ordering::Release);
+                    (result, world.take_outputs())
+                });
+                if let Some(records) = outputs {
+                    sink.deliver(OutputBatch { _guard: guard, records });
+                }
+                result
+            }
+            #[cfg(any(test, feature = "test-world"))]
+            Access::Fixture => {
+                let mut f = Some(f);
+                let mut out = None;
+                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w)));
+                out.expect("missing fixture write")
+            }
+        }
+    }
 }
 
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
-pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
+pub(crate) type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
 /// Work that must run without the World borrow, before the next queued
 /// restore. A caller can return a final edit after this work re-enters gameplay.
-pub type AfterWorld = Box<dyn FnOnce() -> Option<AfterLoadWorldFn> + Send>;
-pub type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
+/// Supply the owner at execution so queued work never needs to retain it.
+pub(crate) type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
+pub(crate) type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
 
 /// A single first-tick queue entry. Pure edits need no continuation.
-pub enum WorldFixup {
+pub(crate) enum WorldFixup {
     Apply(AfterLoadWorldFn),
     Then(WorldStep),
 }
 
 impl WorldFixup {
-    pub fn queue(self) {
-        if let Some(h) = hooks() {
-            (h.after_load_world)(self);
-        }
-    }
-
     pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
         match self {
             Self::Apply(f) => {
@@ -76,101 +250,73 @@ impl WorldFixup {
 
 /// Owners must restore their saved requests before graph searches attach to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadPhase {
+pub(crate) enum LoadPhase {
     Restore,
     Resolve,
 }
 
-/// The bodies ee_game registers.
-pub struct GameHooks {
-    /// Stateless adapter to the renderer's effect manager.
-    pub effects: super::effects::Provider,
-    /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
-    pub after_load: fn(LoadPhase, Box<dyn FnOnce() + Send>),
-    /// `EEAfterLoad(f)` with exclusive `&mut World` access at the loaded game's first tick (ee_game physics.rs)
-    pub after_load_world: fn(WorldFixup),
-    /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
-    /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
-    pub msg_group_command: fn(u64, u64, u32, i32, i32),
-    /// The owner of this session's simulation and independent resources.
-    pub world: &'static dyn GameWorld,
-    /// `&gWorld` (0 if none).
-    pub world_address: u64,
-    /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object.
-    pub world_rts_fields: fn(u64) -> *const crate::records::EeRtsWorldFields,
-    /// `EEWorld`'s record (`EeWorldFields`) of a world object.
-    pub world_fields: fn(u64) -> *mut crate::records::EeWorldFields,
-    /// `&world->mGameOptions` (an `EEGameOptions*`) of a world object.
-    pub world_game_options: fn(u64) -> u64,
-    /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object.
-    pub world_lobby_options: fn(u64) -> u64,
-    /// Game operations used by tech walks.
-    pub tech_host: &'static dyn crate::tech::nodes::TechGame,
-    /// `gPhysics` pointer (0 before physics exists).
-    pub physics_ptr: fn() -> u64,
-    /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null before physics exists.
-    pub physics_saved: fn() -> *const crate::units::physics_save::EeUnitsPhysicsSaved,
-    /// `gPhysics->mRandom.Generate()`.
-    pub physics_generate: fn() -> f32,
-    /// `gEffectDetail` preference value.
-    pub effect_detail: fn() -> u32,
-}
+#[path = "load_queue.rs"]
+mod load_queue;
+pub use load_queue::{LoadQueue, RestoreRecord};
 
-// The registration stores only immutable dispatch and whether capture is enabled.
-// Neither game state nor a handle into a particular recording belongs here.
-static HOOKS: OnceLock<(GameHooks, bool)> = OnceLock::new();
-
-pub(super) fn hooks() -> Option<&'static GameHooks> {
-    HOOKS.get().map(|(game, _)| game)
-}
-
-/// Retrieve only the independent records of this simulation.
-#[track_caller]
-pub fn shared() -> Arc<SharedWorld> {
-    if let Some(game) = hooks() {
-        return game.world.shared();
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(WorldAccess::shared)
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
-    }
-}
-
-pub fn environment() -> Option<Arc<super::environment::Environment>> {
-    #[cfg(not(any(test, feature = "test-world")))]
-    hooks()?;
-    Some(Arc::clone(&shared().environment))
-}
-
-pub fn area_records() -> Arc<AreaRecords> {
-    Arc::clone(&shared().areas)
-}
-
-/// Legacy producers that do not yet receive a recording explicitly use the
-/// same host read boundary as other simulation queries. Skip the lock entirely
-/// when capture is disabled. Never hold the world lock across a stream write.
-#[track_caller]
-pub(crate) fn recording() -> Option<Arc<Recording>> {
-    if let Some((game, enabled)) = HOOKS.get() {
-        return enabled.then(|| game.world.recording());
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(|access| Some(access.recording()))
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        None
-    }
+/// Only the test fixture has an implicit resource owner. Live clients pass
+/// their own session or borrow the specific resource from their World.
+#[cfg(any(test, feature = "test-world"))]
+pub fn test_shared() -> Arc<SharedWorld> {
+    TEST_WORLD.with(WorldAccess::shared)
 }
 
 #[cfg(any(test, feature = "test-world"))]
 thread_local! {
     static TEST_WORLD: WorldAccess = WorldAccess::new(crate::World::new());
+}
+
+/// A complete arena owner for callers without a game installation. The game
+/// uses the same store inside its frame gate. Reentry takes the recursive
+/// mutex and reaches the nested-borrow check instead of deadlocking.
+///
+/// Standalone drivers should consume [`crate::World::take_outputs`] between
+/// operations. No renderer answers are supplied by this store.
+pub struct WorldStore(parking_lot::ReentrantMutex<WorldAccess>);
+
+impl WorldStore {
+    pub fn new(world: crate::World) -> Self {
+        Self(parking_lot::ReentrantMutex::new(WorldAccess::new(world)))
+    }
+
+    pub fn shared(&self) -> Arc<SharedWorld> {
+        self.0.lock().shared()
+    }
+
+    #[track_caller]
+    pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.read_at(Location::caller(), f)
+    }
+
+    #[track_caller]
+    pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.write_at(Location::caller(), f)
+    }
+
+    pub fn read_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.0.lock().read(caller, f)
+    }
+
+    pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.0.lock().write(caller, f)
+    }
+}
+
+impl Default for WorldStore {
+    fn default() -> Self {
+        Self::new(crate::World::new())
+    }
+}
+
+impl GameWorld for WorldStore {
+    fn access(&self, _: &'static Location<'static>) -> Access<'_> {
+        Access::Standalone(self)
+    }
 }
 
 /// Owns the simulation world and checks each leaf borrow, independently of any
@@ -187,7 +333,7 @@ pub struct WorldAccess {
 impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
         Self {
-            recording: Arc::clone(&world.recording),
+            recording: Arc::clone(&world.shared.recording),
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
@@ -240,209 +386,67 @@ impl WorldAccess {
     }
 }
 
-/// Probe the game world. Before registration, return `None` without constructing
-/// a world or invoking the callback. Unit tests supply their own fixture.
-#[track_caller]
-pub fn try_with_world<R>(f: impl FnOnce(&crate::World) -> R) -> Option<R> {
-    read(Location::caller(), f)
-}
+#[cfg(any(test, feature = "test-world"))]
+mod fixture {
+    use super::*;
 
-/// Runs `f` with shared read access to the registered game world.
-/// Standalone simulations use [`WorldAccess::inspect`].
-#[track_caller]
-pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    read(Location::caller(), f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
-}
-
-/// Runs `f` with exclusive mutable access to the registered game world.
-/// Standalone simulations use [`WorldAccess::update`].
-#[track_caller]
-pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
-    write(Location::caller(), f)
-}
-
-/// [`with_world`] for `caller` (ee_game unit tests share the same fixture).
-pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-    read(caller, f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
-}
-
-/// [`with_world_mut`] for `caller`.
-pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    write(caller, f)
-}
-
-/// The read access of [`with_world`] and [`with_world_at`]: the registered game world or a test fixture.
-fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> Option<R> {
-    if let Some(h) = hooks() {
-        let mut f = Some(f);
-        let mut out = None;
-        h.world.read(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
-            }
-        });
-        return Some(out.expect("world_read hook must invoke callback once"));
+    #[track_caller]
+    pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+        with_world_at(Location::caller(), f)
     }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        Some(TEST_WORLD.with(|cell| cell.read(caller, f)))
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        None
-    }
-}
 
-/// The write access of [`with_world_mut`] and [`with_world_mut_at`].
-fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    if let Some(h) = hooks() {
-        let mut f = Some(f);
-        let mut out = None;
-        h.world.write(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
-            }
-        });
-        return out.expect("world_write hook must invoke callback once");
+    #[track_caller]
+    pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
+        with_world_mut_at(Location::caller(), f)
     }
-    #[cfg(any(test, feature = "test-world"))]
-    {
+
+    pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        TEST_WORLD.with(|cell| cell.read(caller, f))
+    }
+
+    pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
         TEST_WORLD.with(|cell| cell.write(caller, f))
     }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("game world unavailable, use WorldAccess::update for standalone simulations")
+}
+
+#[cfg(any(test, feature = "test-world"))]
+pub use fixture::{with_world, with_world_at, with_world_mut, with_world_mut_at};
+
+/// The session resources needed by the two phases of game startup.
+#[derive(Clone)]
+pub struct GameSession {
+    pub ai: Arc<crate::ai::Session>,
+    pub shared: Arc<SharedWorld>,
+}
+
+impl Default for GameSession {
+    fn default() -> Self {
+        let ai = Arc::new(crate::ai::Session::default());
+        Self { shared: ai.shared.clone(), ai }
     }
 }
 
-/// Registers the game's bodies once. Hand the world-owned AI session to the
-/// startup code while the world is available. The caller must not hold a
-/// world borrow during database compilation or network initialization.
-pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
-    let mut session = None;
-    let (registered, _) = HOOKS.get_or_init(|| {
-        let mut enabled = false;
-        hooks.world.write(Location::caller(), &mut |world| {
-            world.published_rts = hooks.world_address;
-            session = Some(Arc::clone(&world.ai_session));
-            enabled = world.recording.active();
+impl GameSession {
+    /// Publish this session's stable RTS records before host initialization.
+    /// Release the arena before database compilation or network callbacks.
+    pub fn publish(owner: &dyn GameWorld, records: super::view::PublishedWorld) -> Self {
+        owner.update(|world| {
+            world.published_rts = Some(records);
+            Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
+        })
+    }
+}
+
+#[test]
+fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let caller = Location::caller();
+    first.write_at(caller, |_| {
+        second.read_at(caller, |_| ());
+        std::thread::scope(|scope| {
+            scope.spawn(|| assert!(first.0.try_lock().is_none()));
         });
-        assert!(session.is_some(), "world_write hook must invoke callback once");
-        (hooks, enabled)
     });
-    if session.is_none() {
-        registered.world.read(Location::caller(), &mut |world| {
-            session = Some(Arc::clone(&world.ai_session));
-        });
-    }
-    session.expect("world_read hook must invoke callback once")
-}
-
-/// Whether the game hooks have been registered (`false` in standalone unit tests).
-pub fn is_installed() -> bool {
-    hooks().is_some()
-}
-
-/// `&gWorld` (0 if unregistered).
-pub fn world_address() -> u64 {
-    hooks().map_or(0, |h| h.world_address)
-}
-
-/// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).
-pub fn world_rts_fields(world: u64) -> *const crate::records::EeRtsWorldFields {
-    hooks().map_or(std::ptr::null(), |h| (h.world_rts_fields)(world))
-}
-
-/// `EEWorld`'s record (`EeWorldFields`) of a world object (null if unregistered).
-pub fn world_fields(world: u64) -> *mut crate::records::EeWorldFields {
-    hooks().map_or(std::ptr::null_mut(), |h| (h.world_fields)(world))
-}
-
-/// `&world->mGameOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
-pub fn world_game_options(world: u64) -> u64 {
-    hooks().map_or(0, |h| (h.world_game_options)(world))
-}
-
-/// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
-pub fn world_lobby_options(world: u64) -> u64 {
-    hooks().map_or(0, |h| (h.world_lobby_options)(world))
-}
-
-/// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
-pub fn world_units_first() -> u64 {
-    if is_installed() {
-        crate::units::uu_cases::chain_first()
-    } else {
-        0
-    }
-}
-
-/// Whether the link is the sentinel preceding the first unit.
-pub fn is_world_units_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
-/// Game operations used by tech walks (`None` if unregistered).
-pub fn tech_host() -> Option<&'static dyn crate::tech::nodes::TechGame> {
-    hooks().map(|h| h.tech_host)
-}
-
-/// `gPhysics` pointer (0 if unregistered or before physics exists).
-pub fn physics_ptr() -> u64 {
-    hooks().map_or(0, |h| (h.physics_ptr)())
-}
-
-/// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null if unregistered or before physics exists.
-pub fn physics_saved() -> *const crate::units::physics_save::EeUnitsPhysicsSaved {
-    hooks().map_or(std::ptr::null(), |h| (h.physics_saved)())
-}
-
-/// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
-pub fn physics_generate() -> f32 {
-    hooks().map_or(0.0, |h| (h.physics_generate)())
-}
-
-/// `gEffectDetail` preference value (0 if unregistered).
-pub fn effect_detail() -> u32 {
-    hooks().map_or(0, |h| (h.effect_detail)())
-}
-
-/// `gWorld.GetUnit(id)` (0: none, or no world registered).
-pub fn world_unit(id: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, None)
-}
-
-/// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
-pub fn after_load(phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-    if let Some(h) = hooks() {
-        (h.after_load)(phase, f);
-    }
-}
-
-/// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
-pub fn after_load_world(f: AfterLoadWorldFn) {
-    WorldFixup::Apply(f).queue();
-}
-
-/// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
-pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
-    if let Some(h) = hooks() {
-        (h.msg_group_command)(group, target, player_id, command, queue);
-    }
-}
-
-/// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
-/// (`EE_OBJECT_KIND_UNIT`, `EE_OBJECT_KIND_COMPLEX_UNIT`), else 0.
-pub fn world_unit_of_kind(id: u32, bit: u32) -> u64 {
-    crate::units::uu_cases::world_unit(id, Some(bit))
-}
-
-/// `EEUnitCast<EEComplexUnit>(gWorld.GetUnit(id))`
-pub fn world_complex(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT)
-}
-
-/// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
-pub fn world_eeunit(id: u32) -> u64 {
-    world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
+    assert!(first.0.try_lock().is_some());
 }

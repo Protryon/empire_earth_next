@@ -1,6 +1,5 @@
 use super::*;
 use crate::units::uc_mock::Mock;
-use crate::world::unit_class::ClassQuery;
 
 const VOLCANO_RADII: i32 = -71;
 const VOLCANO_DRAW: i32 = -72;
@@ -21,7 +20,7 @@ pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
     applies: bool,
-    launcher_reads: Vec<u64>,
+    elevation_units: Vec<u64>,
     elevation_rows: Vec<i64>,
     captures: Vec<EeCombatElevationIn>,
     audio: Option<([f32; 3], f32)>,
@@ -37,7 +36,11 @@ pub struct RestFixture {
     land: std::collections::VecDeque<bool>,
     facing: Option<([f32; 2], bool)>,
 }
-impl UcRestRust for Mock {
+impl PriestPath for Mock {
+    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
+        self.rest.height_at = Some(self.log.len());
+        4.5
+    }
     fn drop_point(&mut self, _: u64) -> [f32; 3] {
         self.rest.flight.push(Drop);
         [0.; 3]
@@ -52,41 +55,97 @@ impl UcRestRust for Mock {
     fn landing_point(&mut self, _: u64, p: &mut [f32; 3]) {
         self.rest.flight.push(Landing(*p));
     }
-    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
-        self.rest.height_at = Some(self.log.len());
-        4.5
+    fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
+        self.rest.flight.push(Path(unit, to, snap));
     }
-    fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> ElevationSite {
+    fn aim_point(&mut self, _: u64, _target: [f32; 3]) -> [f32; 3] {
+        self.rest.flight.push(Aim);
+        [1.0, 2.0, 3.0]
+    }
+}
+
+impl ContainerHost for Mock {
+    fn target_continent(&mut self, _: u64) -> u64 {
+        panic!("no target supplied")
+    }
+    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
+        self.rest.continents.push(xy);
+        7
+    }
+    fn land_continent(&mut self, _: u64) -> bool {
+        self.rest.land.pop_front().unwrap()
+    }
+    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+        self.log.push((-6, class, unit as i64, 0));
+        vec![[4, 5], [6, 7], [8, 9]]
+    }
+}
+
+impl GatherStorage for Mock {
+    fn gathering_storage(&mut self, _: u64) -> u64 {
+        self.rest.storage
+    }
+    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
+        assert_eq!((storage, unit), (30, 2));
+        true
+    }
+}
+
+impl FacingHost for Mock {
+    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
+        self.rest.facing = Some((xy, tolerance));
+        true
+    }
+}
+
+impl HealingSearch for Mock {
+    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
+        self.rest.checked.push(other);
+        true
+    }
+    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
+        other == self.rest.reachable
+    }
+}
+impl UcRestRust for Mock {
+    fn elevation_input(
+        &mut self,
+        class: crate::units::rec::ClassRef,
+        unit: u64,
+        target: u64,
+    ) -> (EeCombatElevationIn, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
-        ElevationSite {
+        let site = ElevationSite {
             category: self.class_profile(class).category as u32,
             target_category: 11,
             launcher: (7, 6.),
             high_bonus: 1.5,
             ..Default::default()
-        }
+        };
+        let rules = ee_data::generated::rules_gen::CombatRules {
+            elevation_launchers: if self.rest.applies { vec![site.category as i32] } else { vec![] },
+            elevation_attackers: vec![7],
+            elevation_targets: vec![11],
+            ..Default::default()
+        };
+        self.rest.elevation_units.push(unit);
+        let input = site.input(target != 0, &rules, |row| {
+            self.rest.elevation_rows.push(row as i64);
+            row as u32 as f32
+        });
+        (input, Default::default())
     }
-    fn elevation_launcher(&mut self, unit: u64, _: u32) -> bool {
-        if self.rest.applies {
-            self.rest.launcher_reads.push(unit);
-        }
-        self.rest.applies
-    }
-    fn elevation_applies(&mut self, attacker: u32, target: u32) -> bool {
-        (attacker, target) == (7, 11)
-    }
-    fn elevation_value(&mut self, row: i64) -> f32 {
-        self.rest.elevation_rows.push(row);
-        row as f32
-    }
-    fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
+    fn capture_elevation(&mut self, _: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
         self.rest.captures.push(*input);
         1.25
     }
     fn sound_height(&mut self, _: u64) -> f32 {
         0.5
     }
-    fn sample_volume(&mut self, _: u64) -> f32 {
+    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
+        (self.complex_handle(unit), Default::default())
+    }
+    fn sample_volume(&mut self, _: &crate::units::audio::Sounds, _: u64) -> f32 {
         0.25
     }
     fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
@@ -101,42 +160,6 @@ impl UcRestRust for Mock {
     fn sight_range(&mut self, _: u64) -> f32 {
         self.rest.sight
     }
-    fn gathering_storage(&mut self, _: u64) -> u64 {
-        self.rest.storage
-    }
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-        assert_eq!((storage, unit), (30, 2));
-        true
-    }
-    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
-        self.rest.checked.push(other);
-        true
-    }
-    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
-        other == self.rest.reachable
-    }
-    fn target_continent(&mut self, _: u64) -> u64 {
-        panic!("no target supplied")
-    }
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
-        self.rest.continents.push(xy);
-        7
-    }
-    fn land_continent(&mut self, _: u64) -> bool {
-        self.rest.land.pop_front().unwrap()
-    }
-    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
-        self.rest.facing = Some((xy, tolerance));
-        true
-    }
-
-    fn group_speed_inverse(&mut self, _: u64) -> Option<f32> {
-        self.group_inverse
-    }
-    fn stats_speed_inverse(&mut self, unit: u64) -> f32 {
-        self.stats_queries.push(unit);
-        0.25
-    }
 
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
@@ -145,11 +168,13 @@ impl UcRestRust for Mock {
         self.eruption = Some((unit, point));
     }
 
-    fn volcano_radii(&mut self) -> Option<[f32; 2]> {
+    fn volcano_site(&mut self, unit: u64) -> VolcanoSite {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
-        self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])
+        let site =
+            self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]]).map(|radii| (radii, self.world_position(unit)));
+        VolcanoSite { site, random: Default::default() }
     }
-    fn volcano_draw(&mut self) -> f32 {
+    fn volcano_draw(&mut self, _: &ee_base::random::RandomStream) -> f32 {
         let index = self.args(VOLCANO_DRAW).len();
         self.log.push((VOLCANO_DRAW, 0, 0, 0));
         self.floats.get(&VOLCANO_DRAW).map_or(0.0, |f| f[index])
@@ -159,35 +184,12 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn set_upgrade_media(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-        slot: crate::units::upgrade_media::MediaSlot,
-        value: u64,
-    ) {
-        let upgrade = upgrade.raw_u64();
-        // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::game_hooks::with_world(|w| w.is_live_upgrade(upgrade)));
-        self.log.push((-6, upgrade, slot as i64, value as i64));
-    }
-
-    fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
-        self.rest.flight.push(Path(unit, to, snap));
-    }
-    fn aim_point(&mut self, _: u64, _target: [f32; 3]) -> [f32; 3] {
-        self.rest.flight.push(Aim);
-        [1.0, 2.0, 3.0]
-    }
     fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
         self.log.push((-5, 0, radius as i64, 0));
         vec![11, 12, 13]
     }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
-    }
-    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-        self.log.push((-6, class, unit as i64, 0));
-        vec![[4, 5], [6, 7], [8, 9]]
     }
 }
 
@@ -242,7 +244,7 @@ fn the_elevation_factor_reads_the_launcher_and_heights() {
     let mut h = Mock::default();
     h.rest.applies = true;
     assert_eq!(elevation_factor(&mut h, 1, 2, 3), 1.25);
-    assert_eq!(h.rest.launcher_reads, [2]);
+    assert_eq!(h.rest.elevation_units, [2]);
     assert_eq!(h.rest.elevation_rows, [53, 54, 55, 56]);
     assert_eq!(h.rest.captures[0].own_z, 6.);
     assert_eq!(h.rest.captures[0].high_bonus, 1.5);
@@ -349,13 +351,24 @@ fn camouflage_preserves_the_timer() {
 }
 
 #[test]
-fn group_speed_takes_precedence_without_reading_unit_stats() {
-    let mut h = Mock { group_inverse: Some(0.75), ..Default::default() };
-    assert_eq!(inverse_max_velocity(&mut h, 2), 0.75);
-    assert!(h.stats_queries.is_empty());
-    h.group_inverse = None;
-    assert_eq!(inverse_max_velocity(&mut h, 2), 0.25);
-    assert_eq!(h.stats_queries, [2]);
+fn group_speed_takes_precedence_until_the_group_splits_or_retires() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mInverseMaxVelocity = 0.25;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let group = world.groups_mut().alloc(Default::default());
+    unit.complex.mActiveGroup = Some(group);
+    let (id, _) = world.units_mut().insert(unit, false);
+    let read = |world: &crate::World| inverse_max_velocity(world, world.units().get(id).unwrap());
+    let fields = &mut world.groups_mut().get_mut(group).unwrap().fields;
+    fields.mMovesTogether = true;
+    fields.mInverseSpeed = 0.75;
+    assert_eq!(read(&world), 0.75);
+    world.groups_mut().get_mut(group).unwrap().fields.mMovesTogether = false;
+    assert_eq!(read(&world), 0.25);
+    world.groups_mut().remove(group);
+    assert_eq!(read(&world), 0.25);
 }
 
 #[test]
@@ -467,8 +480,10 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
     base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
-    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![None, Some(base)]);
-    let (player, upgrade, initial) = crate::world::game_hooks::with_world_mut(|w| {
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let owner: &dyn crate::world::game_hooks::GameWorld = &session;
+    let (player, upgrade, initial) = owner.update(|w| {
+        w.unit_classes_mut().insert(ClassId::new(1), base);
         assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
@@ -485,23 +500,28 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         p.objects.upgrades = vec![0, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
-    let mut h = Mock::default();
-    crate::world::game_hooks::with_world_mut(|world| {
+    let mut media = Vec::new();
+    owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
     let mut cursor = UpgradeCursor::default();
-    let (before, after) = refresh_upgrade(&mut h, player, &mut cursor).unwrap();
+    let (before, after) = refresh_upgrade(owner, player, &mut cursor, |handle, slot, value| {
+        // A media callback can reenter the world while resetting the upgrade.
+        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
+        media.push((handle.raw_u64(), slot as i64, value));
+    })
+    .unwrap();
     assert_eq!(before.hit_points, 42);
     assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(refresh_upgrade(&mut h, player, &mut cursor).is_none());
-    crate::world::game_hooks::with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+    assert!(refresh_upgrade(owner, player, &mut cursor, |_, _, _| panic!("no upgrades left")).is_none());
+    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
-        h.args(-6),
+        media,
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
     );
-    let u = crate::world::game_hooks::with_world_mut(|w| w.remove_upgrade(upgrade)).unwrap();
+    let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
@@ -539,7 +559,9 @@ fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
         EeUnitsOrbital { angle: 1.0, speed: 1.0, ..Default::default() },
     ];
     let (id, handle) = world.units_mut().insert(unit, false);
-    let mut h = Mock::default().with_seconds(0.5);
+    world.shared.clock.update(|tick| tick.mTickSeconds = 0.5);
+    world.shared.clock.publish();
+    let mut h = Mock::default();
     update_orbitals(&mut h, handle);
     assert_eq!(h.edits.len(), 1);
     let (_, target, edit) = h.edits[0];
@@ -563,7 +585,7 @@ fn only_selectable_classes_are_listed_in_table_order_with_unsigned_domains() {
         table.push_sorted_type(crate::ids::ClassId::new(index));
     }
     assert_eq!(
-        EditorClasses.read(table).favorites(),
+        ScenarioUnitCatalog::snapshot(table).favorites(),
         [ScenarioUnitType { unit_type: 17, domains: 4 }, ScenarioUnitType { unit_type: 99, domains: 0x81 },]
     );
 }
@@ -581,9 +603,9 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     table.push_sorted_type(ClassId::new(9));
     table.push_sorted_type(ClassId::new(1));
     let mut expected = [(0, None), (7, Some(107)), (9, Some(109))].map(|(id, name)| (ClassId::new(id), name));
-    assert_eq!(EditorClasses.read(&table).objects(), expected);
+    assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 
-    let catalog = EditorClasses.read(&table);
+    let catalog = ScenarioUnitCatalog::snapshot(&table);
     assert_eq!(catalog.class_name(5), Some(105));
     assert_eq!(catalog.class_name(-1), None);
     assert_eq!(catalog.class_name(8), None);
@@ -593,7 +615,7 @@ fn object_picker_uses_sparse_slot_order_excludes_projectiles_and_keeps_slot_zero
     zero.fields.mIsScenarioSelectable = true;
     table.insert(ClassId::new(0), zero);
     expected[0].1 = Some(42);
-    assert_eq!(EditorClasses.read(&table).objects(), expected);
+    assert_eq!(ScenarioUnitCatalog::snapshot(&table).objects(), expected);
 }
 
 #[test]

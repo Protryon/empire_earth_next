@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn media_snapshot_owns_the_registering_world_and_rechecks_slots_for_unload() {
+    use super::super::player::PlayerQuery;
+    use crate::ids::ClassId;
+    use crate::world::UnitClass;
+    let mut w = crate::World::new();
+    let other = crate::World::new();
+    let mut class = UnitClass::new();
+    class.links.mModel = GraphicObjectHandle::from_raw(91);
+    let slot = ClassId::new(4);
+    let handle = w.unit_classes_mut().insert(slot, class);
+    let (owner, links) = ClassSource::Handle(handle).read(&w, 0).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared));
+    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared));
+    w.unit_classes_mut().insert(slot, UnitClass::new());
+    assert_eq!(links.mModel.raw(), 91);
+    assert!(ClassSource::Slot(4).read(&w, 0).unwrap().1.mModel.is_null());
+    assert!(ClassSource::Slot(usize::MAX).read(&w, 0).is_none());
+}
+
+#[test]
 fn class_media_visits_present_assets_in_order_for_load_and_unload() {
     let sound = SoundObjectHandle::from_raw;
     let links = EeUnitsUnitClassLinks {
@@ -120,16 +140,21 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         panic!()
     };
     assert_eq!(base, class);
-    let Some(ClassMedia::Buttons { tree: selected, research, commands }) =
+    let Some(ClassMedia::Buttons { tree: selected, research, commands, human }) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
     else {
         panic!()
     };
     world.unit_classes_mut().by_handle_mut(class).unwrap().set_research(0, 11);
     assert_eq!(selected, Some(tree));
+    assert_eq!(
+        human,
+        super::super::player_kind::kind_of(&world, handle) == super::super::player_kind::EeUnitsPlayerKindTag::Human
+    );
     assert_eq!(research, [9, 3]);
     assert_eq!(commands[0], 26);
-    let Some(ClassMedia::Buttons { tree, research, commands }) = ClassMedia::resolve(&world, &upgrade, 0, true) else {
+    let Some(ClassMedia::Buttons { tree, research, commands, .. }) = ClassMedia::resolve(&world, &upgrade, 0, true)
+    else {
         panic!()
     };
     assert!(tree.is_none() && research.is_empty());

@@ -3,11 +3,12 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EffectFile;
+use crate::gfx::effect_state::{EffectFile, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     unit: EeGfxVentUnit,
@@ -16,6 +17,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         self.calls.push("position".into());
         Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 }
@@ -208,11 +212,18 @@ fn the_jets_animate_and_place_their_sub_effects() {
     let mut h = host();
     let g = facts();
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    // Tag, speed, next sub-effect time, then z/y/x, even at zero spread.
+    let mut expected = ee_base::random::URandom::new(1);
+    for _ in 0..6 {
+        expected.generate();
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     // the first sub-effect at once at the vent (no spread), the next after 100 ms
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("place")).collect::<Vec<_>>(), ["place 1 2 3"]);
     h.calls.clear();
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
     assert!(!h.calls.iter().any(|c| c.starts_with("place")));
+    assert_eq!(h.rng.random_seed(), expected.seed);
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("place")));
     // the frames wrap at the count
@@ -227,6 +238,24 @@ fn the_jets_animate_and_place_their_sub_effects() {
     h.calls.clear();
     run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("offsets")));
+}
+
+#[test]
+fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
+    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut h = host();
+    h.rng.set_random_seed(93);
+    let mut expected = ee_base::random::URandom::new(93);
+    let g = EeGfxGraphicFacts { param4: 2.0, param7: 120.0, param8: 4.0, ..facts() };
+    run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    expected.generate(); // tag
+    let jet = &jets(&mut r)[0];
+    assert_eq!(jet.speed, expected.generate_range(g.param3, g.param4));
+    assert_eq!(jet.next_sub, expected.generate_range(g.param6, g.param7));
+    let [z, y, x] = [3.0, 2.0, 1.0].map(|base| (0.5 - expected.generate()) * g.param8 + base);
+    assert!(h.calls.contains(&format!("place {x} {y} {z}")));
+    assert_eq!(h.rng.random_seed(), expected.seed);
+    assert_eq!(host().rng.random_seed(), 1);
 }
 
 #[test]

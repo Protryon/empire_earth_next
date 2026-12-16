@@ -419,48 +419,6 @@ impl UnitClassTable {
     }
 }
 
-/// Read the installed classes in slot order. Release the borrow before
-/// creating objects or invoking any simulation callbacks.
-pub fn with_class_table<R>(read: impl FnOnce(&UnitClassTable) -> R) -> R {
-    crate::world::game_hooks::with_world(|world| read(world.unit_classes()))
-}
-
-/// Read one result from the installed class and family tables. Results must
-/// own their data so no borrow crosses editor or localization callbacks.
-pub(crate) trait ClassQuery: Sized {
-    type Output;
-    fn read(self, classes: &UnitClassTable) -> Self::Output;
-
-    fn query(self) -> Self::Output {
-        with_class_table(|classes| self.read(classes))
-    }
-}
-
-/// One database publication step. File reads, media callbacks and disposal
-/// of replaced tables happen outside the mutable simulation borrow.
-pub(crate) trait CatalogUpdate: Sized {
-    type Output;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output;
-
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
-}
-
-struct SlotCount;
-impl ClassQuery for SlotCount {
-    type Output = usize;
-
-    fn read(self, classes: &UnitClassTable) -> usize {
-        classes.len()
-    }
-}
-
-/// Number of slots in the active unit-class table (`EEUnitClassCount()`).
-pub fn class_table_len() -> usize {
-    SlotCount.query()
-}
-
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
 /// each slot's handle (0 for an empty slot).
@@ -567,5 +525,31 @@ mod tests {
         table.clear();
         assert!(table.is_empty());
         assert_eq!(table.len(), 0);
+    }
+
+    #[test]
+    fn class_ref_resolves_shared_class_ids_independently_across_worlds() {
+        use crate::units::rec::ClassRef;
+
+        let mut first = crate::World::new();
+        let mut second = crate::World::new();
+        let id = ClassId::new(4);
+
+        let mut a = UnitClass::new();
+        a.fields.mUnitType = 17;
+        a.set_name_bytes(b"Alpha\0");
+        let handle_a = first.unit_classes_mut().insert(id, a);
+
+        let mut b = UnitClass::new();
+        b.fields.mUnitType = 42;
+        b.set_name_bytes(b"Bravo\0");
+        let handle_b = second.unit_classes_mut().insert(id, b);
+
+        assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
+        assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
+        assert_eq!(ClassRef::Handle(handle_a).resolve(&first).unwrap().fields.mUnitType, 17);
+        assert_eq!(ClassRef::Handle(handle_b).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert!(ClassRef::Handle(handle_a).resolve(&second).is_none());
+        assert!(ClassRef::Handle(handle_b).resolve(&first).is_none());
     }
 }

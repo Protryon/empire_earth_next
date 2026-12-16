@@ -17,9 +17,8 @@ pub struct ChatLogEntry {
 }
 
 /// The chat log's display time (`gWorldTable.GetLongValue(kWorldChatLogDisplayTime)`).
-pub fn chat_time() -> u32 {
-    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
-        .mLongValue as u32
+pub fn chat_time(data: &ee_data::tables::SimulationData) -> u32 {
+    data.entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32).mLongValue as u32
 }
 
 /// Borrow the producer's bytes only until a live queue is available.
@@ -32,8 +31,13 @@ pub struct ChatMessage<'a> {
 }
 
 impl<'a> ChatMessage<'a> {
-    pub fn announcement(colour: [f32; 3], name: &'a [u8], text: &'a [u8]) -> Self {
-        Self { colour, name, text, time: chat_time().wrapping_mul(2), kind: 0 }
+    pub fn announcement(
+        data: &ee_data::tables::SimulationData,
+        colour: [f32; 3],
+        name: &'a [u8],
+        text: &'a [u8],
+    ) -> Self {
+        Self { colour, name, text, time: chat_time(data).wrapping_mul(2), kind: 0 }
     }
 
     pub fn insurance(colour: [f32; 3], text: &'a [u8]) -> Self {
@@ -49,28 +53,19 @@ impl From<ChatMessage<'_>> for ChatLogEntry {
     }
 }
 
-/// The UI queue and dialog code exchange only nonzero keys. Retain the
+/// The UI queue and chat producers exchange only nonzero keys. Retain the
 /// payload until dispatch consumes it, even across a UI replacement.
 #[derive(Debug, Default)]
-pub struct PendingChat {
+struct PendingChat {
     last: usize,
     entries: std::collections::BTreeMap<usize, ChatLogEntry>,
 }
 
 impl PendingChat {
-    pub fn insert(&mut self, line: ChatLogEntry) -> usize {
+    fn insert(&mut self, line: ChatLogEntry) -> usize {
         self.last = self.last.checked_add(1).expect("chat entry IDs");
         self.entries.insert(self.last, line);
         self.last
-    }
-    pub fn get(&self, key: usize) -> Option<&ChatLogEntry> {
-        self.entries.get(&key)
-    }
-    pub fn get_mut(&mut self, key: usize) -> Option<&mut ChatLogEntry> {
-        self.entries.get_mut(&key)
-    }
-    pub fn remove(&mut self, key: usize) {
-        self.entries.remove(&key);
     }
 }
 
@@ -109,14 +104,16 @@ impl UiRegistration {
         }
     }
 
-    pub fn pending_chat(&self) -> std::sync::MutexGuard<'_, PendingChat> {
-        self.pending.lock().unwrap()
+    /// Consume this delivery once. The pending lock is never held while
+    /// showing the line, appending it to the saved log or calling the UI.
+    pub fn take_chat(&self, key: usize) -> Option<ChatLogEntry> {
+        self.pending.lock().unwrap().entries.remove(&key)
     }
 
     pub fn post_chat(&self, message: ChatMessage<'_>) {
         let Some(ui) = self.current().filter(|ui| ui.thread.is_some()) else { return };
         let line = ChatLogEntry::from(message);
-        let key = self.pending_chat().insert(line);
+        let key = self.pending.lock().unwrap().insert(line);
         // Release all payload and registration locks before taking the queue lock.
         ui.post(0x418, key);
     }
@@ -198,8 +195,8 @@ impl UiPosts {
         }
     }
 
-    /// JIT manufacturing changes each post a group refresh in queue order.
-    pub fn update_jit(&self) {
+    /// JIT manufacturing and player changes post group refreshes in queue order.
+    pub fn refresh_group(&self) {
         self.post(0x416, 0);
     }
 
@@ -282,8 +279,8 @@ mod tests {
         let sim = ui.current().unwrap();
         sim.saved_group(-1);
         thread.post(&PlatHost, 0x427, core::ptr::null_mut(), core::ptr::null_mut(), true);
-        sim.update_jit();
-        sim.update_jit();
+        sim.refresh_group();
+        sim.refresh_group();
         sim.background_media();
         assert!(sim.icon_bar_once());
         assert!(!game.icon_bar_once());
@@ -302,13 +299,30 @@ mod tests {
     }
 
     #[test]
+    fn announcements_use_the_originating_session_even_after_another_world_is_loaded() {
+        let session = |time| {
+            let mut world = crate::World::new();
+            let mut data = ee_data::tables::SimulationData::default();
+            let row = ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as usize;
+            data.world_entries.resize(row + 1, Default::default());
+            data.world_entries[row].mLongValue = time;
+            world.install_data(Arc::new(data));
+            world.shared.clone()
+        };
+        let old = session(4_000);
+        let new = session(9_000);
+        assert_eq!(ChatMessage::announcement(&old.data(), [1.0; 3], b"A", b"won").time, 8_000);
+        assert_eq!(ChatMessage::announcement(&new.data(), [1.0; 3], b"B", b"lost").time, 18_000);
+    }
+
+    #[test]
     fn posted_chat_is_owned_until_dispatch_and_not_allocated_without_a_thread() {
         let ui = UiRegistration::default();
         ui.post_chat(ChatMessage::insurance([1.0; 3], b"unregistered"));
         let inactive = Arc::new(UiPosts::default());
         ui.register(&inactive);
         ui.post_chat(ChatMessage::insurance([1.0; 3], b"no thread"));
-        assert!(ui.pending_chat().entries.is_empty());
+        assert!(ui.pending.lock().unwrap().entries.is_empty());
 
         let scheduler = Scheduler::new();
         assert_eq!(scheduler.initialize(&PlatHost), EE_TS_OK);
@@ -322,6 +336,11 @@ mod tests {
                 ui.post_chat(ChatMessage::insurance(colour, b"insurance"));
             });
         });
+        // A replacement endpoint must neither discard the old queue's
+        // payload nor allow an already consumed key to be replayed.
+        let replacement = Arc::new(UiPosts::default());
+        ui.register(&replacement);
+        assert!(ui.take_chat(0).is_none());
         for expected in [
             ChatLogEntry { colour, name: b"Ann".to_vec(), text: b"adapted".to_vec(), time: 12000, kind: 0 },
             ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: 2 },
@@ -331,10 +350,10 @@ mod tests {
             assert!(post.parameter2.is_null());
             let key = post.parameter1 as usize;
             assert_ne!(key, 0);
-            assert_eq!(ui.pending_chat().get(key), Some(&expected));
-            ui.pending_chat().remove(key);
+            assert_eq!(ui.take_chat(key), Some(expected));
+            assert!(ui.take_chat(key).is_none());
         }
-        assert!(ui.pending_chat().entries.is_empty());
+        assert!(ui.pending.lock().unwrap().entries.is_empty());
         scheduler.shutdown(&PlatHost);
     }
 
