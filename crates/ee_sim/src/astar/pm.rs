@@ -81,18 +81,29 @@ pub struct TileRequest {
     pub history: Option<(u32, u32)>,
 }
 
-/// A queued search retains even an invalidated unit. Saved and pending
-/// searches instead require a live complex unit in the player's roster.
+/// Pending requests recover their origin and graph policy after dropping the old path.
 #[derive(Clone, Copy, Debug)]
-pub enum PathUnit {
-    None,
-    Held(u32),
-    Live(u32),
-    /// A new unit search binds the destination, player and graph together.
-    Request {
-        unit: u64,
-        tiles: [(i32, i32); 2],
-    },
+pub enum PathOrigin {
+    Pending,
+    Explicit { from: (i32, i32), graph: bool },
+}
+
+struct PathOptions {
+    unlimited: bool,
+    revs: i64,
+    modifier: Option<super::modifier_obj::GraphPlanner>,
+    arg8: bool,
+}
+
+pub struct UnitStart {
+    pub from: (i32, i32),
+    pub endpoints: Endpoints,
+    pub search: UnitSearch,
+}
+
+pub enum UnitSearch {
+    Tile(TileRequest),
+    Graph { player: i32, count: i32 },
 }
 
 /// Resolve all saved handles against one generation before loading a
@@ -104,8 +115,6 @@ pub struct PathBindings {
     pub goal_unit: u64,
     pub graph_size: i32,
     pub endpoints_present: bool,
-    pub tiles: [(i32, i32); 2],
-    pub player: i32,
 }
 
 /// Identity of the world that owns a host's search machines and requests.
@@ -238,7 +247,7 @@ impl PathManager {
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32) {
         let id = self.node(n).unit;
         if id != EE_PATH_NO_UNIT {
-            let unit = host.bindings(PathUnit::Held(id), None).unit;
+            let unit = host.held_unit(id);
             if unit != 0 {
                 self.during_callback(|| host.unit_reference(unit, false));
             }
@@ -269,7 +278,7 @@ impl PathManager {
         if id == EE_PATH_NO_UNIT {
             0
         } else {
-            host.bindings(PathUnit::Held(id), None).unit
+            host.held_unit(id)
         }
     }
 
@@ -562,10 +571,16 @@ impl PathManager {
         modifier: Option<super::modifier_obj::GraphPlanner>,
         unlimited: bool,
     ) -> u64 {
-        let request =
-            request::new(host.session(), self.next_request_id, player as i32, from.into(), to.into(), &flags.flags);
+        let (request, count) = request::new_graph(
+            host.session(),
+            self.next_request_id,
+            player as i32,
+            from.into(),
+            to.into(),
+            &flags.flags,
+        );
         self.next_request_id = self.next_request_id.wrapping_add(1);
-        let spec = GraphSpec { kind: kind as i32, count: host.bindings(PathUnit::None, None).graph_size };
+        let spec = GraphSpec { kind: kind as i32, count };
         let start = GraphStart {
             target: GraphTarget { unit: 0, request },
             modifier,
@@ -617,30 +632,44 @@ impl PathManager {
         modifier: Option<super::modifier_obj::GraphPlanner>,
         arg8: bool,
     ) {
-        let (raw_from, raw_to) = (from, to);
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let (Endpoints { map, tiles: [mut from, mut to] }, graph) = if use_graph {
-            let input = host.bindings(PathUnit::Request { unit, tiles: [from, to] }, None);
-            let spec = GraphSpec { kind: 1, count: input.graph_size };
-            // Graph searches use the raw start, tile searches the clamped start.
-            let start = GraphStart {
-                target: GraphTarget { unit, request: 0 },
-                modifier,
-                tiles: [raw_from, input.tiles[1]],
-                player: input.player,
-                unlimited,
-            };
-            let started = self.start_graph_path(host, start, spec, -1);
-            let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
-            (Endpoints { map: input.map, tiles: input.tiles }, attempt)
-        } else {
-            (host.endpoints(0, [from, to]), GraphAttempt::Skipped)
+        let Some(input) = host.begin_unit_path(unit, PathOrigin::Explicit { from, graph: use_graph }, to) else {
+            return;
         };
-        // Graph callbacks can replace both the unit's goal and its path.
-        let Some(request) = host.prepare_tile_request(unit, to, graph) else { return };
-        to = request.to;
+        self.start_unit_path(host, unit, input, to, PathOptions { unlimited, revs, modifier, arg8 });
+    }
+
+    fn start_unit_path(
+        &mut self,
+        host: &mut dyn PathHost,
+        unit: u64,
+        input: UnitStart,
+        raw_to: (i32, i32),
+        options: PathOptions,
+    ) {
+        let PathOptions { unlimited, revs, modifier, arg8 } = options;
+        let Endpoints { map, tiles: [mut from, to] } = input.endpoints;
+        let (request, graph) = match input.search {
+            UnitSearch::Tile(request) => (request, GraphAttempt::Skipped),
+            UnitSearch::Graph { player, count } => {
+                // The graph uses the raw start. Tile searches use the clamped start.
+                let start = GraphStart {
+                    target: GraphTarget { unit, request: 0 },
+                    modifier,
+                    tiles: [input.from, to],
+                    player,
+                    unlimited,
+                };
+                let started = self.start_graph_path(host, start, GraphSpec { kind: 1, count }, -1);
+                let attempt = if started { GraphAttempt::Started } else { GraphAttempt::Failed };
+                // Graph callbacks can replace both the unit's goal and its path.
+                let Some(request) = host.prepare_tile_request(unit, to, attempt) else { return };
+                (request, attempt)
+            }
+        };
+        let to = request.to;
         let kind = request.kind;
         if let Some((id, time)) = request.history {
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
@@ -697,15 +726,21 @@ impl PathManager {
 
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
-        let (from, graph) = host.pending_path(unit);
-        self.request_unit_path(host, unit, from, tile, false, -1, graph, None, false);
+        let Some(input) = host.begin_unit_path(unit, PathOrigin::Pending, tile) else { return };
+        self.start_unit_path(
+            host,
+            unit,
+            input,
+            tile,
+            PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false },
+        );
     }
 
     /// `RequestPendingPaths`: last first, then none is pending.
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
         for i in (0..self.pending.len()).rev() {
             let p = self.pending[i];
-            let unit = host.bindings(PathUnit::Live(p.unit), None).unit;
+            let unit = host.saved_path(Some(p.unit), None).unit;
             if unit != 0 {
                 self.request_pending_path(host, unit, (p.x, p.y));
             }
@@ -1468,7 +1503,7 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let PathBindings { unit, map, .. } = host.bindings(PathUnit::Live(s.unit), None);
+            let PathBindings { unit, map, .. } = host.saved_path(Some(s.unit), None);
             if unit == 0 || map == 0 {
                 continue;
             }
@@ -1559,8 +1594,9 @@ impl PathManager {
         for s in &searches {
             let request = s.request_object;
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let walker = if s.unit == -1 { PathUnit::None } else { PathUnit::Live(s.unit as u32) };
-            let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } = host.bindings(walker, Some(&s.g));
+            let walker = (s.unit != -1).then_some(s.unit as u32);
+            let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } =
+                host.saved_path(walker, Some(&s.g));
             let mut ok = (s.unit == -1 || unit != 0)
                 && (s.g.goal[14] == -1 || goal_unit != 0)
                 && s.g.machine[7] == graph_size
@@ -1862,7 +1898,7 @@ impl Resume {
             Self::AfterStranded(ids) => ids,
         };
         for id in remaining.by_ref() {
-            let unit = PathBindings::read(world, PathUnit::Live(id as u32), None).unit;
+            let unit = super::pm_host::saved_unit(world, id as u32);
             if unit != 0 {
                 return Some(Work::Stranded { unit, remaining });
             }
