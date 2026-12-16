@@ -37,10 +37,11 @@ impl crate::units::dm_dop::ImageRecord for World {
 }
 impl ImageManager for World {
     fn publish(&mut self, mut walk: ImageWalk) {
+        let mut step = PublicationStep::Create;
         loop {
             self.scopes.set(self.scopes.get() + 1);
-            let Some(event) = walk.advance(self) else { break };
-            walk.resume(self, event);
+            let Some(event) = walk.advance(self, step) else { break };
+            step = walk.resume(self, event);
         }
     }
     fn remove_image(&mut self, image: u64, footprint: Footprint, mut next: Removal<'_>) {

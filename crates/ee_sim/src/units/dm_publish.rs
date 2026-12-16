@@ -46,28 +46,35 @@ pub(super) enum Images {
     Hidden(HiddenTile),
 }
 
-enum Resume {
-    Media { image: u64, place: Option<PlaceImage> },
-    Marker(u64),
+pub(in crate::units) enum PublicationStep {
+    Create,
+    AfterMedia { image: u64, place: Option<PlaceImage> },
+    AfterMarker(u64),
 }
 
-pub(super) enum Event {
+pub(in crate::units) enum Event {
     Retire(ShownTile),
-    Media(ImageMedia),
+    Media { media: ImageMedia, image: u64, place: Option<PlaceImage> },
     Marker { image: u64, unit: u64, airport: bool },
 }
 
 pub struct ImageWalk {
     images: Images,
-    pending: Option<Resume>,
+}
+
+impl RecordUpdate<PublicationStep> for &mut ImageWalk {
+    type Output = Option<Event>;
+    fn apply(self, world: &mut crate::World, step: PublicationStep) -> Self::Output {
+        self.advance(world, step)
+    }
 }
 
 impl ImageWalk {
     pub(super) fn new(images: Images) -> Self {
-        Self { images, pending: None }
+        Self { images }
     }
 
-    pub(super) fn advance(&mut self, store: &mut impl ImageStore) -> Option<Event> {
+    pub(super) fn advance(&mut self, store: &mut impl ImageStore, mut step: PublicationStep) -> Option<Event> {
         if let Images::Unseen(unit) = self.images {
             let Unseen { player, shown, current, airport } = Unseen::prepare(store, unit)?;
             let source = ImageSource { unit, player };
@@ -84,14 +91,13 @@ impl ImageWalk {
                 Images::Single { source, current, airport } => (*source, *current, *airport),
                 Images::Unseen(_) => unreachable!(),
             };
-            let (image, place, marked) = match self.pending.take() {
-                Some(Resume::Marker(image)) => (image, None, true),
-                Some(Resume::Media { image, place }) => (image, place, false),
-                None => {
+            let (image, place, marked) = match step {
+                PublicationStep::AfterMarker(image) => (image, None, true),
+                PublicationStep::AfterMedia { image, place } => (image, place, false),
+                PublicationStep::Create => {
                     let Created { id, media, place } = store.create_image(source);
                     if let Some(media) = media {
-                        self.pending = Some(Resume::Media { image: id, place });
-                        return Some(Event::Media(media));
+                        return Some(Event::Media { media, image: id, place });
                     }
                     (id, place, false)
                 }
@@ -100,7 +106,6 @@ impl ImageWalk {
                 store.place_image(image, place);
             }
             if current && !marked {
-                self.pending = Some(Resume::Marker(image));
                 return Some(Event::Marker { image, unit: source.unit, airport });
             }
             store.change_tiles(image, Footprint { origin: Origin::Unit(source.unit), runways: airport, add: true });
@@ -109,18 +114,26 @@ impl ImageWalk {
             if !hidden.advance(store) {
                 return None;
             }
+            step = PublicationStep::Create;
         }
     }
 
-    pub(super) fn resume(&mut self, h: &mut impl ImageManager, event: Event) {
+    pub(super) fn resume(&mut self, h: &mut impl ImageManager, event: Event) -> PublicationStep {
         match event {
             Event::Retire(shown) => {
                 let (airport, current) = shown.remove(h).expect("replacement after final removal");
                 let Images::Single { source, .. } = self.images else { unreachable!() };
                 self.images = Images::Single { source, airport, current };
+                PublicationStep::Create
             }
-            Event::Media(media) => h.media(media, true),
-            Event::Marker { image, unit, airport } => h.add_marker(image, unit, airport),
+            Event::Media { media, image, place } => {
+                h.media(media, true);
+                PublicationStep::AfterMedia { image, place }
+            }
+            Event::Marker { image, unit, airport } => {
+                h.add_marker(image, unit, airport);
+                PublicationStep::AfterMarker(image)
+            }
         }
     }
 }

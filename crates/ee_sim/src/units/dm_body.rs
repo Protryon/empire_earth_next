@@ -405,7 +405,7 @@ pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
 #[path = "dm_publish.rs"]
 mod publication;
 pub use publication::ImageWalk;
-use publication::Images;
+use publication::{Images, PublicationStep};
 
 /// The minimap removal of a doppelganger at (x, y).
 fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool) {
@@ -618,8 +618,9 @@ pub mod game {
             self.retire(image, Some(footprint), Some(next));
         }
         fn publish(&mut self, mut walk: ImageWalk) {
-            while let Some(event) = self.owner.update(|world| walk.advance(world)) {
-                walk.resume(self, event);
+            let mut step = PublicationStep::Create;
+            while let Some(event) = (&mut walk).commit_in(self.owner, step) {
+                step = walk.resume(self, event);
             }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
@@ -771,7 +772,10 @@ mod multi_world_tests {
             current: true,
             airport: false,
         });
-        let Some(publication::Event::Media(media)) = owner.update(|world| walk.advance(world)) else {
+        use crate::units::dop_records::RecordUpdate;
+        let Some(publication::Event::Media { media, image, place }) =
+            (&mut walk).commit_in(owner, PublicationStep::Create)
+        else {
             panic!("source media must be loaded first")
         };
         assert_eq!(media.unit, h.unit);
@@ -779,7 +783,8 @@ mod multi_world_tests {
             assert_eq!(world.units().holders(h.unit_id), Some(before));
             assert_eq!(world.slot(h.tile, 0), None);
         });
-        let Some(publication::Event::Marker { image, unit, airport }) = owner.update(|world| walk.advance(world))
+        let Some(publication::Event::Marker { image, unit, airport }) =
+            (&mut walk).commit_in(owner, PublicationStep::AfterMedia { image, place })
         else {
             panic!("missing minimap notification")
         };
@@ -789,7 +794,7 @@ mod multi_world_tests {
             assert_eq!(world.image(image).tile, h.tile);
             assert_eq!(world.slot(h.tile, 0), None);
         });
-        assert!(owner.update(|world| walk.advance(world)).is_none());
+        assert!((&mut walk).commit_in(owner, PublicationStep::AfterMarker(image)).is_none());
         owner.inspect(|world| {
             assert_eq!(world.slot(h.tile, 0), Some(image));
             assert_eq!(world.slot(h.tile, 1), None);
@@ -808,7 +813,7 @@ mod multi_world_tests {
             unit.unit.mStats = None;
             let before = world.units().holders(h.unit_id).unwrap();
             let mut walk = ImageWalk::new(Images::Unseen(h.unit));
-            assert!(walk.advance(world).is_none());
+            assert!(walk.advance(world, PublicationStep::Create).is_none());
             let image = world.slot(h.tile, 0).unwrap();
             assert_eq!(world.image(image).unit, h.unit);
             assert_eq!(world.image(image).tile, h.tile);
