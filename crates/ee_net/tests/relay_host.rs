@@ -9,12 +9,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_net::net::native::handles::{event_clear, event_free, event_new, event_wait};
 use ee_lobby_api::game::Launch;
 use ee_lobby_api::Id;
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_lobby_server::relay::{RelayHub, TicketGrant};
 use ee_lobby_server::{app, ids, AppState, ServerConfig};
+use ee_net::net::native::handles::{event_clear, event_free, event_new, event_wait};
 use ee_net::net::relay_host::{virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{Host, SockAddr, SOCK_STREAM};
