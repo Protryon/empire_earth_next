@@ -328,19 +328,9 @@ impl ConversionHost for Priest {
             trace: Default::default(),
         })
     }
-    fn available(&self, _: u64) -> bool {
-        unreachable!()
-    }
-    fn owner(&self, _: u64) -> u64 {
-        3
-    }
-    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
-        assert_eq!((priest, converted), (2, 50));
-        (60, if self.area { vec![11, 12] } else { Vec::new() })
-    }
-    fn visible_complex(&mut self, _: u64, other: u64) -> Option<u64> {
-        let complex = self.base.complex_handle(other);
-        (complex != 0).then_some(complex)
+    fn claim_target(&mut self, unit: u64, _target: u64) -> Option<u64> {
+        self.release(unit);
+        Some(3)
     }
     fn finish_conversion(
         &mut self,
@@ -358,10 +348,30 @@ impl ConversionHost for Priest {
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         unreachable!()
     }
-    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
+    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> Option<ConversionCheck> {
         assert_eq!(priest, 2);
+        let (other, target) = match query {
+            ConversionQuery::Direct(target) => (target, target),
+            ConversionQuery::Area(area) => {
+                assert_eq!(area.converted, 50);
+                if area.stats.replace(60).is_none() && self.area {
+                    area.near = vec![11, 12];
+                }
+                loop {
+                    let other = area.near.pop()?;
+                    let complex = self.base.complex_handle(other);
+                    if complex != 0 {
+                        break (other, complex);
+                    }
+                }
+            }
+        };
         self.conversion_checks.push(target);
-        (EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }, Default::default())
+        Some(ConversionCheck {
+            other,
+            input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
+            trace: Default::default(),
+        })
     }
 }
 fn convert(h: &mut Priest, target: u64) -> u64 {
@@ -699,4 +709,50 @@ fn due_citizen_clears_the_timer_even_if_its_node_is_missing() {
     world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 1;
     assert_eq!(take_due_research(&mut world, unit), None);
     assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
+}
+
+#[test]
+fn conversion_claim_rechecks_disable_reason_before_queuing_indicator_release() {
+    use crate::world::{effects::EffectHandle, outputs::Output};
+    let (mut world, _, priest) = temple_world();
+    UnitEdit::ConversionEffect(19).apply_in(&mut world, priest);
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::new(crate::world::Player::new()));
+    let (id, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let victim = world.units_mut().get_mut(id).unwrap();
+    victim.rts.mPlayer = Some(slot);
+    victim.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+    victim.unit.mComplexUnit = Some(id);
+    victim.complex.mIsDisabled = true;
+    victim.complex.mDisabledReason = 1;
+    assert_eq!(claim_target(&mut world, priest, target), None);
+    assert!(!world.has_outputs());
+    world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0x1c;
+    let owner = world.player_handle(slot);
+    assert_eq!(claim_target(&mut world, priest, target), Some((owner, true)));
+    assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(19))]);
+    assert_eq!(world.units().get_by_handle(priest).unwrap().complex.mConversionEffect.mValue, 19);
+}
+
+#[test]
+fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
+    let (mut world, _, priest) = temple_world();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(owner, Box::new(crate::world::Player::new()));
+    world.player_mut(owner).unwrap().rts.mSeesAll = true;
+    let id = world.units().id_of_handle(priest).unwrap();
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(owner);
+    let (other, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let record = world.units_mut().get_mut(other).unwrap();
+    record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    record.unit.mComplexUnit = Some(other);
+    let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
+    let mut area = ConversionArea { converted: unit, stats: Some(5), near: vec![unit, unit, unit, 0] };
+    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), Some((unit, unit)));
+    world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(id);
+    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), Some((unit, priest)));
+    world.player_mut(owner).unwrap().rts.mSeesAll = false;
+    assert_eq!(ConversionQuery::Area(&mut area).resolve(&query.resolve(&world)), None);
+    assert!(area.near.is_empty());
+    assert_eq!(area.stats, Some(5));
 }

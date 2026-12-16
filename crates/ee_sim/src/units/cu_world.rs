@@ -1291,7 +1291,7 @@ impl AttachedEffect {
         (value != empty).then_some(crate::world::effects::EffectHandle(value))
     }
 
-    fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
+    pub(super) fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
         let Some(handle) = crate::units::rec::unit_in(world, unit).and_then(|u| self.handle(u)) else { return false };
         world.destroy_effect(handle);
         true

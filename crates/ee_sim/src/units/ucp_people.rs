@@ -234,11 +234,10 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     let o = step.trace.conversion(&step.input);
     let time = o.timer;
     if o.due != 0 {
-        if step.random.generate() <= o.threshold && h.available(target) {
-            convert_target(h, class, unit, target, convert);
-        } else {
-            h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
+        if step.random.generate() <= o.threshold && convert_target(h, class, unit, target, convert) {
+            return;
         }
+        h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
     } else {
         h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
     }
@@ -252,23 +251,88 @@ fn convert_target<H: ConversionHost + ?Sized>(
     unit: u64,
     target: u64,
     mut convert: impl FnMut(&mut H, u64) -> u64,
-) {
-    let s = UnitContext { h: &mut *h, class, unit };
-    let old_player = s.h.owner(target);
-    s.h.release(unit);
-    s.h.hide_conversion(class, unit);
-    let converted = convert(s.h, target);
-    let (stats, near) = s.h.conversion_area(unit, converted);
-    for other in near.into_iter().rev() {
-        // A previous conversion can replace a unit, so resolve the part afresh.
-        let Some(complex) = s.h.visible_complex(unit, other) else { continue };
-        if can_convert(s.h, unit, complex).0 {
-            convert(s.h, other);
+) -> bool {
+    // The random trace can reenter. Resolve the victim and its old player
+    // together after the draw and before delivering the release.
+    let Some(old_player) = h.claim_target(unit, target) else { return false };
+    h.hide_conversion(class, unit);
+    let converted = convert(h, target);
+    let mut area = ConversionArea { converted, stats: None, near: Vec::new() };
+    while let Some(check) = h.conversion_input(unit, ConversionQuery::Area(&mut area)) {
+        let other = check.other;
+        if check.evaluate(h).0 {
+            convert(h, other);
         }
     }
-    if let Some(sound) = s.h.finish_conversion(unit, ConversionSource { stats, old_player }) {
-        s.h.play_full(sound);
+    let stats = area.stats.expect("area read always saves the first conversion's stats");
+    if let Some(sound) = h.finish_conversion(unit, ConversionSource { stats, old_player }) {
+        h.play_full(sound);
     }
+    true
+}
+
+struct ConversionArea {
+    converted: u64,
+    stats: Option<u64>,
+    near: Vec<u64>,
+}
+
+enum ConversionQuery<'a> {
+    Direct(u64),
+    Area(&'a mut ConversionArea),
+}
+
+impl ConversionQuery<'_> {
+    /// Snapshot the area once, but resolve each complex part and its visibility
+    /// after all previous conversions. Missing parts must not emit formula records.
+    fn resolve(self, source: &crate::units::unit_queries::Target<'_>) -> Option<(u64, u64)> {
+        use crate::units::rec;
+        use ee_data::world_constants::EEWorldConstant;
+        let area = match self {
+            Self::Direct(target) => return Some((target, target)),
+            Self::Area(area) => area,
+        };
+        let world = source.world;
+        let player = source.view().and_then(|u| u.player_in(world));
+        if area.stats.is_none() {
+            let converted = rec::unit_in(world, area.converted);
+            area.stats = Some(crate::ids::StatsHandle::opt_u64(converted.and_then(|u| u.unit.mStats)));
+            if player.as_ref().is_some_and(|p| p.player().fields.mAreaConversion) {
+                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+                let location = converted.map_or([0.; 3], |u| {
+                    let m = &u.physical_model.location.m;
+                    [m[0][3], m[1][3], m[2][3]]
+                });
+                area.near = crate::units::uu_ffi::units_near_in(world, location, radius);
+            }
+        }
+        let pid = player.as_ref().map_or(0, |p| p.id() as usize);
+        while let Some(other) = area.near.pop() {
+            let complex = rec::complex_handle_in(world, other);
+            if complex == 0 {
+                continue;
+            }
+            let visible = crate::world::UnitView::from_world_handle(world, other)
+                .and_then(|u| u.tile_in(world))
+                .is_some_and(|tile| tile.visibility(pid) > 1)
+                || player.as_ref().is_some_and(|p| p.sees_all());
+            if visible {
+                return Some((other, complex));
+            }
+        }
+        None
+    }
+}
+
+fn claim_target(world: &mut crate::World, priest: u64, target: u64) -> Option<(u64, bool)> {
+    let other = crate::units::rec::unit_in(world, target);
+    let linked = other.filter(|u| u.rts.mTileNode.is_some()).and_then(|u| world.units().get(u.unit.mComplexUnit?));
+    if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
+        return None;
+    }
+    let player = crate::units::rec::player_handle_in(world, other.and_then(|u| u.rts.mPlayer));
+    let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
+    Some((player, released))
 }
 
 #[derive(Clone, Copy)]
@@ -392,14 +456,11 @@ trait ConversionHost: UcHost {
     fn clear_goals(&mut self, unit: u64);
     fn hide_conversion(&mut self, class: u64, unit: u64);
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep>;
-    fn available(&self, target: u64) -> bool;
-    fn owner(&self, unit: u64) -> u64;
-    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>);
-    fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64>;
+    fn claim_target(&mut self, priest: u64, target: u64) -> Option<u64>;
     fn finish_conversion(&mut self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
     fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds);
-    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace);
+    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> Option<ConversionCheck>;
 }
 
 /// Missing ammunition skips the damage table.
@@ -411,13 +472,28 @@ fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
     }
 }
 
-/// Record the same inputs that determined the answer, including when no flag is written.
+struct ConversionCheck {
+    other: u64,
+    input: EeCombatCanConvertIn,
+    trace: FormulaTrace,
+}
+impl ConversionCheck {
+    /// Record the same inputs that determined the answer, including when no flag is written.
+    fn evaluate(self, h: &mut (impl ConversionHost + ?Sized)) -> (bool, Option<bool>) {
+        let o: EeCombatCanConvertOut = decide_can_convert(&self.input);
+        let flag = (o.flag_written != 0).then_some(o.flag != 0);
+        h.capture_formula(
+            self.trace,
+            crate::combat::captured::UnitCapture::CanConvert { input: &self.input, output: &o },
+        );
+        (o.result != 0, flag)
+    }
+}
+
 fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (bool, Option<bool>) {
-    let (i, trace) = h.conversion_input(priest, target);
-    let o: EeCombatCanConvertOut = decide_can_convert(&i);
-    let flag = (o.flag_written != 0).then_some(o.flag != 0);
-    h.capture_formula(trace, crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
-    (o.result != 0, flag)
+    h.conversion_input(priest, ConversionQuery::Direct(target))
+        .expect("a direct query always records its result")
+        .evaluate(h)
 }
 
 fn temple(world: &crate::World, class: u64) -> bool {
@@ -787,60 +863,12 @@ pub mod game {
                 }
             }
         }
-        fn available(&self, target: u64) -> bool {
-            // The random draw can call the trace hook. Read the target again afterwards.
-            crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_target_for(
-                self.records.owner,
-                |other| {
-                    let linked = other
-                        .unit()
-                        .filter(|u| u.rts.mTileNode.is_some())
-                        .and_then(|u| other.world.units().get(u.unit.mComplexUnit?));
-                    linked.is_none_or(|u| !u.complex.mIsDisabled || matches!(u.complex.mDisabledReason, 0x1a | 0x1c))
-                },
-            )
-        }
-        fn owner(&self, unit: u64) -> u64 {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
-                rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-            })
-        }
-        fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
-            use ee_data::world_constants::EEWorldConstant;
-            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
-                self.records.owner,
-                |t| {
-                    let source = rec::unit_in(t.world, converted);
-                    let stats = crate::ids::StatsHandle::opt_u64(source.and_then(|u| u.unit.mStats));
-                    if !t.view().and_then(|u| u.player()).is_some_and(|p| p.player().fields.mAreaConversion) {
-                        return (stats, Vec::new());
-                    }
-                    let radius = t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
-                    let location = source.map_or([0.; 3], |u| {
-                        let m = &u.physical_model.location.m;
-                        [m[0][3], m[1][3], m[2][3]]
-                    });
-                    (stats, crate::units::uu_ffi::units_near_in(t.world, location, radius))
-                },
-            )
-        }
-        fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64> {
-            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
-                self.records.owner,
-                |t| {
-                    let complex = rec::complex_handle_in(t.world, other);
-                    if complex == 0 {
-                        return None;
-                    }
-                    let player = t.view().and_then(|u| u.player());
-                    let pid = player.as_ref().map_or(0, |p| p.id() as usize);
-                    let visible = crate::world::UnitView::from_world_handle(t.world, other)
-                        .and_then(|u| u.tile())
-                        .is_some_and(|tile| tile.visibility(pid) > 1)
-                        || player.is_some_and(|p| p.sees_all());
-                    visible.then_some(complex)
-                },
-            )
+        fn claim_target(&mut self, priest: u64, target: u64) -> Option<u64> {
+            let (player, released) = self.records.records(|world| claim_target(world, priest, target))?;
+            if released {
+                self.edit_unit(priest, UnitEdit::ConversionEffect(u32::MAX));
+            }
+            Some(player)
         }
         fn finish_conversion(&mut self, unit: u64, source: ConversionSource) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
@@ -862,11 +890,11 @@ pub mod game {
             let params = crate::units::uu_ffi::compute_sound_in(self.records.owner, catalog.volume(sound as u64), at);
             catalog.play(self.records.owner, sound, audio::Playback::Once(params));
         }
-        fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
+        fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> Option<ConversionCheck> {
             let mut i = EeCombatCanConvertIn { same_category: 1, ..Default::default() };
-            // Read both participants and their rules before the effect lookup reenters simulation code.
-            let (present, trace) = self.records.records(|world| {
+            self.records.records(|world| {
                 let source = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.resolve(world);
+                let (other, target) = query.resolve(&source)?;
                 let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_in(&source);
                 i.cost = cost;
                 let p = crate::world::UnitView::from_world_handle(world, priest);
@@ -885,15 +913,15 @@ pub mod game {
                 if let Some(u) = &u {
                     [i.target_x, i.target_y, i.target_z] = u.location();
                 }
-                let (Some(p), Some(u)) = (p, u) else { return (false, trace) };
+                let (Some(p), Some(u)) = (p, u) else { return Some(ConversionCheck { other, input: i, trace }) };
                 let category = pc.as_ref().map_or(0, |c| c.category() as i64);
                 i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
                 i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
-                let (owner, other) = (p.player_in(world), u.player_in(world));
+                let (owner, victim) = (p.player_in(world), u.player_in(world));
                 i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
                 i.same_player =
-                    i32::from(owner.as_ref().map_or(0, |x| x.handle()) == other.as_ref().map_or(0, |x| x.handle()));
-                if let (Some(owner), Some(other)) = (&owner, &other) {
+                    i32::from(owner.as_ref().map_or(0, |x| x.handle()) == victim.as_ref().map_or(0, |x| x.handle()));
+                if let (Some(owner), Some(other)) = (&owner, &victim) {
                     i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
                 }
                 if let Some(stats) = p.stats() {
@@ -926,13 +954,12 @@ pub mod game {
                         .is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                (true, trace)
-            });
-            if present {
-                let mut host = cu_body::game::Game::for_owner(self.records.owner);
-                i.shielded = i32::from(crate::units::u12a_small::has_effect(&mut host, target, 4));
-            }
-            (i, trace)
+                i.shielded = i32::from(fields.mAffectingAreaEffects.items.iter().any(|&effect| {
+                    world.shared.areas.affecting_template(effect).0
+                        == crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY
+                }));
+                Some(ConversionCheck { other, input: i, trace })
+            })
         }
     }
 
@@ -983,7 +1010,7 @@ pub mod game {
         TimerStep::apply(world, unit, |ms, _| TimerStep::Combat(ms));
     }
 
-    /// The shield status belongs to this query. Cyber units skip the shield check.
+    /// The shield status belongs to this query and uses the same unit records.
     pub(crate) fn conversion(
         owner: &dyn crate::world::game_hooks::GameWorld,
         priest: u64,
