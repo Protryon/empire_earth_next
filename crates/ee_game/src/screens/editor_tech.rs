@@ -106,7 +106,7 @@ pub(crate) fn sepx(owner: Option<&WorldCell>, op: u32, i: &[i32; 4], f: &mut [f3
 pub(crate) fn sepl(op: u32, i: &[i32; 4]) -> Option<i32> {
     (op == EE_SCREENS_SEPL_OP_EPOCH_RANGE).then(|| {
         let player = to::world_player(i64::from(i[0]));
-        crate::tech_tree::host::Game.tree(to::player_tree(player)).reset_epoch_range(i[1], i[2]);
+        crate::tech_tree::host::tree(to::player_tree(player)).reset_epoch_range(i[1], i[2]);
         0
     })
 }

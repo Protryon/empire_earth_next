@@ -47,8 +47,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn create_upgrade(&mut self, player: u64, index: usize);
     fn destroy_upgrade(&mut self, player: u64, index: usize);
     fn upgrades_clear(&mut self, player: u64);
-    type TreeGame;
-    fn create_tech_tree(&mut self, player: u64, game: Self::TreeGame);
+    fn create_tech_tree(&mut self, player: u64);
     fn tech_copy(&mut self, player: u64);
     fn tech_delete(&mut self, player: u64);
     fn tech_null(&mut self, player: u64);
@@ -360,7 +359,7 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
 /// `Reset()`: new selections and hot-key groups, the running groups released, the record reset, the statistics
 /// cleared, an upgrade per unit class, the tech tree copied from the game's, the air traffic, the fields and the
 /// events reset, the player effects loaded.
-pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64, game: H::TreeGame) {
+pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.reset_groups(p);
     go::release_running(h, p);
     go::clear_selections(h, p);
@@ -369,7 +368,7 @@ pub fn reset<H: PlayerBodyHost>(h: &mut H, p: u64, game: H::TreeGame) {
     for c in 0..h.unit_class_count() {
         h.create_upgrade(p, c);
     }
-    h.create_tech_tree(p, game);
+    h.create_tech_tree(p);
     h.tech_copy(p);
     h.reset_controls(p);
     h.clear_events(p, true);
@@ -1049,11 +1048,10 @@ pub mod game {
         player: Box<crate::world::Player>,
         kind: NewKind,
         named: bool,
-        game: impl crate::tech::nodes::TechGame + 'static,
     ) -> u64 {
         let p = owner.update(|w| RegisterPlayer(player).apply_in(w));
         let h = &mut GameGroups::for_owner(owner);
-        reset(h, p, std::sync::Arc::new(game));
+        reset(h, p);
         owner
             .update(|w| FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply_in(w));
         if kind == NewKind::Computer {
@@ -1078,11 +1076,11 @@ pub mod game {
         owner.inspect(|w| with_player_in(w, player, |p| p.objects.mTechnologies).flatten())
     }
 
-    pub(crate) struct CreateTechTree(pub u64, pub std::sync::Arc<dyn crate::tech::nodes::TechGame>);
+    pub(crate) struct CreateTechTree(pub u64);
     impl PlayerMutation for CreateTechTree {
         type Output = crate::ids::TechTreeId;
         fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            let id = world.tech_mut().create_player_tree(Some(self.1));
+            let id = world.tech_mut().create_player_tree();
             world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
             id
         }
@@ -1326,10 +1324,9 @@ pub mod game {
                 fn upgrades_clear(&mut self, player: u64) {
                     player_upgrades::clear(self.world_owner(),player);
                 }
-                type TreeGame = std::sync::Arc<dyn crate::tech::nodes::TechGame>;
-                fn create_tech_tree(&mut self, player: u64, game: Self::TreeGame) {
+                fn create_tech_tree(&mut self, player: u64) {
                     self.world_owner().update(|w| {
-                        CreateTechTree(player, game).apply_in(w);
+                        CreateTechTree(player).apply_in(w);
                     });
                 }
                 fn tech_copy(&mut self, player: u64) {
@@ -1885,7 +1882,7 @@ mod selection_transaction_tests {
             let (player, tree, node) = owner.update(|w| {
                 let source = w.tech_mut().global_tree();
                 w.tech_mut().grow_epochs(source, 1);
-                let tree = w.tech_mut().create_player_tree(None);
+                let tree = w.tech_mut().create_player_tree();
                 w.tech_mut().grow_epochs(tree, 1);
                 let epoch = w.tech().tree_fields(tree).epochs()[0];
                 let node = w.tech_mut().new_node(false);

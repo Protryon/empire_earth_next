@@ -608,6 +608,13 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
+                Output::ScenarioSound(sound) => {
+                    crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
+                }
+                Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
+                Output::TechMedia { player, kind, id, load } => {
+                    crate::tech_tree::host::media(self, &self.shared().areas, player, kind, id, load);
+                }
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);

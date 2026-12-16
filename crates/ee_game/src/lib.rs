@@ -140,7 +140,7 @@ fn init_game(
     owner.update(std::panic::Location::caller(), |world| {
         let store = world.tech_mut();
         let tree = store.global_tree();
-        store.initialize_tree(tree, Some(std::sync::Arc::new(tech_tree::host::Game)));
+        store.initialize_tree(tree);
     });
     #[cfg(test)]
     let session = Default::default();

@@ -280,7 +280,7 @@ impl TechHost for World {
     fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
         self.node_data(node).mUnitClass == 77
     }
-    fn media(&mut self, _: &crate::tech::area_records::AreaRecords, _player: usize, kind: Media, id: i32, load: bool) {
+    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
     }
 }
@@ -777,7 +777,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     struct TestOwner(Mutex<WorldAccess>);
     impl TestOwner {
@@ -791,44 +791,6 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         }
         fn write(&self, caller: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.0.lock().unwrap().write(caller, f);
-        }
-    }
-
-    #[derive(Clone, Default)]
-    struct RecordingGame {
-        researched: Arc<Mutex<Vec<(TechTreeId, i32)>>>,
-    }
-    impl std::fmt::Debug for RecordingGame {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("RecordingGame")
-        }
-    }
-    impl TechGame for RecordingGame {
-        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
-        fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) {
-            self.researched.lock().unwrap().push((tree, id));
-        }
-        fn count_research(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {}
-        fn count_epoch(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {}
-        fn set_epoch_stat(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
-        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
-        fn is_local(&self, _: TechTreeId) -> bool {
-            false
-        }
-        fn show_epoch_name(&self, _: TechTreeId, _: i32) {}
-        fn verify_failed(&self, line: i32) {
-            panic!("unexpected tech verify failure at {line}");
-        }
-        fn media(
-            &self,
-            _: &dyn crate::world::game_hooks::GameWorld,
-            _: &crate::tech::area_records::AreaRecords,
-            _: usize,
-            _: Media,
-            _: i32,
-            _: bool,
-        ) {
         }
     }
 
@@ -891,7 +853,6 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
     fn setup_players(
         world: &mut crate::World,
-        game: Arc<dyn TechGame>,
         live_scale: f32,
         staged_scale: f32,
     ) -> (u64, TechTreeId, u64, TechTreeId) {
@@ -905,7 +866,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             let mut up = UnitClassUpgrade::new(Some(ClassId::new(1)));
             up.fields.mCostScale = scale;
             let up_handle = world.register_upgrade(up);
-            let tree = world.tech_mut().create_player_tree(Some(game.clone()));
+            let tree = world.tech_mut().create_player_tree();
             assert!(world.tech_mut().begin_copy(tree).is_none());
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
@@ -931,8 +892,6 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         (live_handle, live_tree, staged_handle, staged_tree)
     }
 
-    let first_game = Arc::new(RecordingGame::default());
-    let second_game = Arc::new(RecordingGame::default());
     let first = TestOwner::new();
     let second = TestOwner::new();
     let first_owner: &dyn GameWorld = &first;
@@ -944,17 +903,17 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     second_owner.update(|w| install_catalog(w, 240, 25, 43000));
 
     let (first_live, first_live_tree, first_staged, first_staged_tree) =
-        first_owner.update(|w| setup_players(w, first_game.clone(), 1.5, 2.0));
+        first_owner.update(|w| setup_players(w, 1.5, 2.0));
     let (second_live, second_live_tree, second_staged, second_staged_tree) =
-        second_owner.update(|w| setup_players(w, second_game.clone(), 0.5, 3.0));
+        second_owner.update(|w| setup_players(w, 0.5, 3.0));
     // Identical arena indices in independent worlds must stay strictly isolated.
     assert_eq!(first_live_tree, second_live_tree);
     assert_eq!(first_staged_tree, second_staged_tree);
 
     // Interleave tree walks across the two independent worlds without touching any global world.
-    TreeWalk::in_owner(first_game.as_ref(), first_owner, first_live_tree).set_epoch(0);
-    TreeWalk::in_owner(second_game.as_ref(), second_owner, second_live_tree).set_epoch(0);
-    TreeWalk::in_owner(first_game.as_ref(), first_owner, first_live_tree).research(1074, None);
+    TreeWalk::in_owner(first_owner, first_live_tree).set_epoch(0);
+    TreeWalk::in_owner(second_owner, second_live_tree).set_epoch(0);
+    TreeWalk::in_owner(first_owner, first_live_tree).research(1074, None);
 
     first_owner.inspect(|w| {
         let live_node = w.tech().tree_get(first_live_tree, 1074).unwrap();
@@ -999,7 +958,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         ),
         0
     );
-    TreeWalk::in_owner(second_game.as_ref(), second_owner, second_staged_tree).apply_saved_state(false, true);
+    TreeWalk::in_owner(second_owner, second_staged_tree).apply_saved_state(false, true);
     second_owner.inspect(|w| {
         let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
         let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
@@ -1018,7 +977,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     struct TestOwner(Mutex<WorldAccess>);
     impl TestOwner {
@@ -1035,45 +994,8 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         }
     }
 
-    #[derive(Clone, Default)]
-    struct TraceGame(Arc<Mutex<Vec<i32>>>);
-    impl std::fmt::Debug for TraceGame {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("TraceGame")
-        }
-    }
-    impl TechGame for TraceGame {
-        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
-        fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, id: i32) {
-            self.0.lock().unwrap().push(id);
-        }
-        fn count_research(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {}
-        fn count_epoch(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {}
-        fn set_epoch_stat(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
-        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
-        fn is_local(&self, _: TechTreeId) -> bool {
-            false
-        }
-        fn show_epoch_name(&self, _: TechTreeId, _: i32) {}
-        fn verify_failed(&self, line: i32) {
-            panic!("unexpected tech verify failure at {line}");
-        }
-        fn media(
-            &self,
-            _: &dyn crate::world::game_hooks::GameWorld,
-            _: &crate::tech::area_records::AreaRecords,
-            _: usize,
-            _: Media,
-            _: i32,
-            _: bool,
-        ) {
-        }
-    }
-
     fn build_world(
         world: &mut crate::World,
-        game: Arc<dyn TechGame>,
         published_epoch_count: i32,
         late_epoch: i32,
         title_base: i32,
@@ -1160,7 +1082,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         cls.fields.mTechnology = 2080;
         world.unit_classes_mut().insert(ClassId::new(1), cls);
 
-        let tree = world.tech_mut().create_player_tree(Some(game));
+        let tree = world.tech_mut().create_player_tree();
         assert!(world.tech_mut().begin_copy(tree).is_none());
         world.tech_mut().epochs.count = published_epoch_count;
         let slot = PlayerId::new(1).unwrap();
@@ -1183,17 +1105,13 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         (player_handle, unit_handle, tree, n1074, n2080)
     }
 
-    let first_game = Arc::new(TraceGame::default());
-    let second_game = Arc::new(TraceGame::default());
     let first = TestOwner::new();
     let second = TestOwner::new();
     let first_owner: &dyn GameWorld = &first;
     let second_owner: &dyn GameWorld = &second;
 
-    let (p1, u1, t1, n1_1074, n1_2080) =
-        first_owner.update(|w| build_world(w, first_game.clone(), 4, 3, 51000, 15, 0.25));
-    let (p2, u2, t2, n2_1074, n2_2080) =
-        second_owner.update(|w| build_world(w, second_game.clone(), 6, 5, 61000, 45, 0.75));
+    let (p1, u1, t1, n1_1074, n1_2080) = first_owner.update(|w| build_world(w, 4, 3, 51000, 15, 0.25));
+    let (p2, u2, t2, n2_1074, n2_2080) = second_owner.update(|w| build_world(w, 6, 5, 61000, 45, 0.75));
     // Identical arena IDs across independent worlds.
     assert_eq!(t1, t2);
     assert_eq!(n1_1074, n2_1074);
@@ -1275,6 +1193,42 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         assert!(w.tech().fields(n2_1074).mIsObsolete);
         assert!(!w.tech().fields(n2_2080).mIsResearched);
     });
-    assert_eq!(*first_game.0.lock().unwrap(), vec![0, 1074, 2080]);
-    assert_eq!(*second_game.0.lock().unwrap(), vec![0]);
+    fn research_events(owner: &dyn GameWorld) -> Vec<i32> {
+        owner
+            .update(|world| world.take_outputs())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|event| match event {
+                crate::world::outputs::Output::Researched(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+    assert_eq!(research_events(first_owner), vec![0, 1074, 2080]);
+    assert_eq!(research_events(second_owner), vec![0]);
+}
+
+#[test]
+fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use crate::world::outputs::Output;
+    let cell = TestOwner::default();
+    let owner: &dyn GameWorld = &cell;
+    let tree = owner.update(|world| world.tech_mut().new_tree());
+    let mut walk = TreeWalk::in_owner(owner, tree);
+    walk.media(7, Media::Class, 14, true);
+    walk.show_epoch_name(2);
+    walk.media(7, Media::ClassButtons, 14, false);
+    owner.update(|world| {
+        assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
+        world.tech_mut().remove_tree(tree).unwrap();
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            vec![
+                Output::TechMedia { player: 7, kind: Media::Class, id: 14, load: true },
+                Output::ShowEpochName,
+                Output::TechMedia { player: 7, kind: Media::ClassButtons, id: 14, load: false },
+            ]
+        );
+    });
 }

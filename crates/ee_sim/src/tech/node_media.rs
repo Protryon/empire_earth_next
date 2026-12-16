@@ -38,25 +38,21 @@ fn effect_media(e: &crate::scenario::event::EeScenarioEvEffect) -> Option<(Media
 
 /// `EETechTreeNode::LoadMedia(player)` (`load`) or `UnloadMedia(player)`.
 pub fn node_media<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, player: usize, load: bool) {
-    // Keep the template table from this node's world, but release the world
-    // borrow before media loading can call back into the simulation.
-    let (d, areas) = h.read_store(|store, world| {
-        (store.node_data(n).expect("a loaded tech node's data").fields, world.shared.areas.clone())
-    });
+    let d = h.node_data(n);
     if d.mMakesUnit {
-        h.media(&areas, player, Media::Class, d.mUnitClass as i32, load);
-        h.media(&areas, player, Media::ClassButtons, d.mUnitClass as i32, load);
+        h.media(player, Media::Class, d.mUnitClass as i32, load);
+        h.media(player, Media::ClassButtons, d.mUnitClass as i32, load);
     }
     let effects = h.effect_count(n);
     for i in 0..effects {
         if let Some((kind, id)) = effect_media(&h.effect(n, i)) {
-            h.media(&areas, player, kind, id, load);
+            h.media(player, kind, id, load);
         }
         if load {
-            h.media(&areas, player, Media::Sleep, 0, true);
+            h.media(player, Media::Sleep, 0, true);
         }
     }
-    h.media(&areas, player, Media::Epoch, d.mID as i32, load);
+    h.media(player, Media::Epoch, d.mID as i32, load);
 }
 
 /// `EETechTreeEpoch::LoadMediaOfKind(kind)` (`load`) or `UnloadMediaOfKind`: the epoch's nodes of that kind, in id

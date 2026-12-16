@@ -1,17 +1,9 @@
-//! The tech tree's C++ bodies (was EETechTree.cpp's EETechHost and EETechMedia, the tree's file load, its
-//! interface refresh; EETechTreeEpoch.cpp's node list walks and media; EETechTreeNode.cpp's
-//! cost): the walks themselves are ee_sim tech's (nodes.rs); this is the host they call, now Rust over one-statement
-//! cases of EETechTree.cpp's `EECore9OpD6` and EETechTreeNode.cpp's `EECore9OpD7` ([`crate::gamecpp::EeGameCpp`]'s `Tk` ops).
-//! The trees', epochs', nodes' and node data's plain members are read in place through their Rust records.
-//!
-//! Simulation code (RUST_PLAN 2.1): the cost's inputs are the C++'s values; the formula is ee_sim's `ee_tech_node_cost`.
+//! Technology database loading, presentation and media requests from the simulation.
 
 use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
-use ee_sim::ids::TechTreeId;
 use ee_sim::tech::node_media::Media;
-use ee_sim::tech::nodes::TechGame;
 use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
@@ -23,10 +15,8 @@ use ee_sim::units::upgrade_media::Request;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
-/// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
-const TK_STAT_EPOCHS: i32 = 0x13;
 
-fn media(
+pub(crate) fn media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     areas: &ee_sim::tech::area_records::AreaRecords,
     player: P,
@@ -73,11 +63,7 @@ fn media(
                 Request::UnloadButtons
             }
         }
-        Media::Epoch => {
-            // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
-            ee_sim::units::player_kind::epoch_media(owner, player as u64, id as i32, load);
-            return;
-        }
+        Media::Epoch => unreachable!("the simulation handles epoch changes"),
         Media::Sleep => {
             ee_base::plat_core::time::PlatSleep(1);
             return;
@@ -86,30 +72,7 @@ fn media(
     crate::gamecpp::player_class_media(owner, player, id as i32, op);
 }
 
-/// EETechTree::UpdateInterface: for the local player's tree, the new epoch's name shown and the main game form's
-/// group panel refreshed.
-pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) {
-    let tree = tree as P;
-    let current = crate::gamecpp::records::PublishedWorld::capture().current();
-    if current == 0 || load::player_index(tree) as i64 != ob::player_id(current) {
-        return;
-    }
-    if epoch_changed {
-        show_epoch_name(tree, None);
-    } else {
-        refresh_group();
-    }
-}
-
-/// The epoch's name (the current epoch's, or `epoch`'s) posted, then the group panel refreshed.
-fn show_epoch_name(tree: P, epoch: Option<i64>) {
-    let id = ob::live_tree(tree);
-    ob::write_tech(|w| {
-        let s = w.tech_mut();
-        let epoch = epoch.unwrap_or_else(|| s.tree_fields(id).mCurrentEpoch as i64);
-        let title = s.epoch_title_id(epoch as i32);
-        s.tree_fields_mut(id).mEpochNameID = title;
-    });
+pub(crate) fn show_epoch_name() {
     // gUserInterface->PostShowEpochName()
     crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
@@ -122,83 +85,8 @@ fn refresh_group() {
     });
 }
 
-/// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).
-fn verify_failed(line: i64) {
-    ee_base::error::verify("C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp", line as u32, "false");
-}
-
-#[derive(Debug)]
-pub struct Game;
-impl Game {
-    pub(crate) fn tree(&self, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {
-        ee_sim::tech::nodes::TreeWalk::in_owner(self, ob::owner_cell(), ob::live_tree(tree))
-    }
-}
-
-impl TechGame for Game {
-    #[cfg(test)]
-    fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<ee_sim::ids::UnitId>) {
-        panic!("live scenario services are unavailable in game unit tests")
-    }
-    #[cfg(not(test))]
-    fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<ee_sim::ids::UnitId>) {
-        crate::sim_world::WorldScope::with_current(|scope| {
-            ee_sim::scenario::event::ee_scenario_ev_trigger::<crate::gamecpp::scenario_host::Game>(
-                scope.owner.expect("live event world"),
-                scope.view(),
-                tree,
-                event,
-                id,
-                unit,
-            );
-        });
-    }
-    fn update_interface(&self, tree: TechTreeId, changed: bool) {
-        ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
-    }
-    fn on_researched(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) {
-        let player = owner.inspect(|world| ee_sim::tech::tree_objects::tree_owner_in(world, tree) as P);
-        if player != 0 {
-            ee_sim::units::player_kind::epoch_reached(owner, player as u64, id);
-            ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(owner, 1);
-        }
-    }
-    fn count_research(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId) {
-        let player = tree_player(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0x16).raise(owner, 1);
-    }
-    fn count_epoch(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId) {
-        let player = load::player_pointer(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0xc).raise(owner, 1);
-    }
-    fn set_epoch_stat(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, epoch: i32) {
-        let player = load::player_pointer(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0xc).set(owner, epoch);
-    }
-    fn unload_unit_media(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, class: i32) {
-        crate::gamecpp::player_class_media(owner, tree_player(tree.to_raw() as P), class, Request::Unload);
-    }
-    fn is_local(&self, tree: TechTreeId) -> bool {
-        let roster = crate::gamecpp::records::PublishedWorld::capture();
-        roster.at(load::player_index(tree.to_raw() as P) as i64) == roster.current()
-    }
-    fn show_epoch_name(&self, tree: TechTreeId, id: i32) {
-        show_epoch_name(tree.to_raw() as P, Some(id.into()));
-    }
-    fn verify_failed(&self, line: i32) {
-        verify_failed(line.into());
-    }
-    fn media(
-        &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        areas: &ee_sim::tech::area_records::AreaRecords,
-        player: P,
-        kind: Media,
-        id: i32,
-        load: bool,
-    ) {
-        media(owner, areas, player, kind, id, load)
-    }
+pub(crate) fn tree(tree: P) -> ee_sim::tech::nodes::TreeWalk<'static> {
+    ee_sim::tech::nodes::TreeWalk::in_owner(ob::owner_cell(), ob::live_tree(tree))
 }
 
 /// EETechTree::Load (the tech tree file): every epoch block (the original: exactly 15), the epoch count, and the
@@ -244,10 +132,6 @@ pub fn ee_gamecpp_tech_cost_string(node: TechNodeId, unit_class: i32, scale: f32
     crate::gamecpp::wstr::assign(out as P, &text);
 }
 
-pub(crate) fn tree_player(tree: P) -> P {
-    ob::read_tech(|w| ee_sim::tech::tree_objects::tree_owner_in(w, ob::live_tree(tree)) as P)
-}
-
 /// Changes the epoch's lists (no host call inside `f`).
 fn with_lists<R>(epoch: TechNodeId, f: impl FnOnce(&mut store::EpochLists) -> R) -> R {
     ob::write_tech(|w| f(w.tech_mut().lists_mut(epoch).expect("an epoch's lists")))
@@ -277,16 +161,5 @@ pub fn ee_gamecpp_tech_epoch_load_media(
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }
     }
-    ee_sim::tech::nodes::TreeWalk::in_owner(&Game, owner, ob::live_tree(ob::tree_of(epoch)))
-        .node_media(epoch, player, true);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_statistic_series_is_the_epochs() {
-        assert_eq!(TK_STAT_EPOCHS, 0x13);
-    }
+    ee_sim::tech::nodes::TreeWalk::in_owner(owner, ob::live_tree(ob::tree_of(epoch))).node_media(epoch, player, true);
 }

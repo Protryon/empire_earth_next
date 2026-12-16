@@ -229,7 +229,7 @@ pub(crate) use lifecycle::{copy_database_in, delete_tree_in};
 mod tests {
     use super::*;
 
-    use crate::tech::nodes::{BoundTree, TechGame};
+    use crate::tech::nodes::BoundTree;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use std::panic::Location;
     use std::sync::{Arc, Mutex};
@@ -251,65 +251,6 @@ mod tests {
         }
     }
 
-    struct Probe {
-        tree: TechTreeId,
-        owner: Option<Arc<TestOwner>>,
-    }
-
-    impl std::fmt::Debug for Probe {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_tuple("Probe").field(&self.tree).finish()
-        }
-    }
-
-    impl TechGame for Probe {
-        fn update_interface(&self, tree: TechTreeId, changed: bool) {
-            assert_eq!(tree, self.tree);
-            assert!(!changed);
-            // Re-enter the store, retiring this owner while its walk is still in flight.
-            let owner: &dyn GameWorld = self.owner.as_deref().expect("walk owner");
-            owner.update(|w| w.tech_mut().remove_tree(tree).unwrap());
-        }
-        fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {
-            unreachable!()
-        }
-        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
-            unreachable!()
-        }
-        fn count_research(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {
-            unreachable!()
-        }
-        fn count_epoch(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId) {
-            unreachable!()
-        }
-        fn set_epoch_stat(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
-            unreachable!()
-        }
-        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
-            unreachable!()
-        }
-        fn is_local(&self, _: TechTreeId) -> bool {
-            unreachable!()
-        }
-        fn show_epoch_name(&self, _: TechTreeId, _: i32) {
-            unreachable!()
-        }
-        fn verify_failed(&self, _: i32) {
-            unreachable!()
-        }
-        fn media(
-            &self,
-            _: &dyn crate::world::game_hooks::GameWorld,
-            _: &crate::tech::area_records::AreaRecords,
-            _: usize,
-            _: crate::tech::node_media::Media,
-            _: i32,
-            _: bool,
-        ) {
-            unreachable!()
-        }
-    }
-
     #[test]
     fn a_bound_tree_retains_only_its_world_recording() {
         let mut world = crate::World::new();
@@ -317,7 +258,6 @@ mod tests {
         let first = Arc::downgrade(&world.shared.recording);
         let second = Arc::downgrade(&other.shared.recording);
         let id = world.tech_mut().new_tree();
-        world.tech_mut().tree_fields_mut(id).game = Some(Arc::new(Probe { tree: id, owner: None }));
         let tree = BoundTree::resolve(&world, id).unwrap();
         drop((world, other));
         assert!(first.upgrade().is_some());
@@ -327,17 +267,12 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_keeps_only_its_own_tree_adapter_alive_across_reentry() {
+    fn a_walk_resolves_only_live_tree_generations() {
         let cell = Arc::new(TestOwner::new());
         let owner: &dyn GameWorld = cell.as_ref();
         let (first, second) = owner.update(|w| (w.tech_mut().new_tree(), w.tech_mut().new_tree()));
-        let a = Arc::new(Probe { tree: first, owner: Some(cell.clone()) });
-        let b = Arc::new(Probe { tree: second, owner: Some(cell.clone()) });
-        let (weak_a, weak_b) = (Arc::downgrade(&a), Arc::downgrade(&b));
         let node = owner.update(|w| {
             let s = w.tech_mut();
-            s.tree_fields_mut(first).game = Some(a);
-            s.tree_fields_mut(second).game = Some(b);
             let node = s.new_node(false);
             s.fields_mut(node).mTree = Some(second);
             node
@@ -346,9 +281,8 @@ mod tests {
             tree.walk_in(owner).make_available(node);
         }
         assert!(owner.inspect(|w| w.tech().fields(node).mIsAvailable));
-        assert!(weak_b.upgrade().is_none());
-        assert!(weak_a.upgrade().is_some());
-        // A stale tree id cannot select another adapter.
+        // Retiring a tree between walks invalidates the node's binding.
+        owner.update(|w| w.tech_mut().remove_tree(second).unwrap());
         owner.update(|w| w.tech_mut().fields_mut(node).mIsAvailable = false);
         if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
             tree.walk_in(owner).make_available(node);
@@ -358,7 +292,7 @@ mod tests {
         if let Some(tree) = owner.inspect(|world| BoundTree::of_node(world, node)) {
             tree.walk_in(owner).make_available(node);
         }
-        assert!(weak_a.upgrade().is_none());
+        assert!(owner.inspect(|w| w.tech().fields(node).mIsAvailable));
         owner.update(|w| w.tech_mut().remove_node(node));
     }
 

@@ -323,7 +323,7 @@ mod imp {
                     0
                 }
                 AppCmd::TechApplySaved(p) => {
-                    crate::tech_tree::host::Game.tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
+                    crate::tech_tree::host::tree(p).apply_saved_state(rec::g_fields().mLoadingSavedGame, true);
                     0
                 }
                 AppCmd::PrefSetRasterizerName => {
