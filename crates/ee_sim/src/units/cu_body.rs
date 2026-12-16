@@ -1618,12 +1618,91 @@ impl RecordQuery for CurrentCommand {
     }
 }
 
+fn accepts_action(current: u32, wanted: u32) -> bool {
+    !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
+}
+
+struct ActionRecipient {
+    id: u32,
+    linked: bool,
+}
+
+impl ActionRecipient {
+    fn change(&self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
+        let handle = super::ffi::UnitLookup::Live.resolve_in(world, self.id) as u64;
+        if handle == 0 {
+            return None;
+        }
+        Some(if self.linked {
+            super::uck_kinds::ActionChange::for_part(world, handle)
+        } else {
+            super::uck_kinds::ActionChange::for_unit(world, handle)
+        })
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn start_order_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: u32,
+    request: super::uh_body::OrderAction,
+) {
+    use super::uh_body::OrderAction;
+    enum Decision {
+        Start { unit: u64, action: i32 },
+        Notify(super::uck_kinds::ActionChange),
+        Missing,
+    }
+    let recipient = ActionRecipient { id, linked: matches!(request, OrderAction::Linked(_)) };
+    let decision = super::unit_queries::UnitQueries::order(id).inspect_target_for(owner, |target| {
+        if target.handle == 0 {
+            return Decision::Missing;
+        }
+        let unit =
+            if recipient.linked { super::rec::complex_handle_in(target.world, target.handle) } else { target.handle };
+        let action = request.resolve(|| target.stats().map_or(0., |stats| stats.mMaxVelocity)) as i32;
+        let current = CurrentCommand::ForAction.resolve(target.world, unit);
+        if accepts_action(current, action as u32) {
+            Decision::Start { unit, action }
+        } else {
+            // Dying actors refuse the command but still receive ActionChanged.
+            Decision::Notify(super::uck_kinds::ActionChange::for_unit(target.world, unit))
+        }
+    });
+    match decision {
+        Decision::Start { unit, action } => {
+            let mut h = game::Game::for_owner(owner);
+            h.update_camouflage(unit, i64::from(action));
+            commit_action(owner, unit, action, Some(recipient));
+        }
+        Decision::Notify(change) => change.deliver(owner),
+        Decision::Missing => {}
+    }
+}
+
+#[cfg(not(test))]
+fn commit_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    action: i32,
+    recipient: Option<ActionRecipient>,
+) {
+    // Camouflage can re-enter. Install on the original actor but dispatch
+    // the notification to the current live registration, as separate orders did.
+    let change = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+        step.install_command(action);
+        recipient?.change(step.world)
+    });
+    if let Some(change) = change {
+        change.deliver(owner);
+    }
+}
+
 /// `StartAction(action)`: a dying unit (not a land building) refuses any non-dying action; else the camouflage
 /// and the class's action.
 pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
     let current = h.read_record(unit, CurrentCommand::ForAction);
-    let wanted = action as u32;
-    if (ACTION_DYING..=ACTION_KILL).contains(&current) && !(ACTION_DYING..=ACTION_KILL).contains(&wanted) {
+    if !accepts_action(current, action as u32) {
         return;
     }
     h.update_camouflage(unit, action);
@@ -1633,11 +1712,11 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command));
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.install_command(action as i32));
+    commit_action(h.world_owner(), unit, action as i32, None);
 }
 
 impl super::step::UnitStep<'_> {
-    fn install_command(self, action: i32) {
+    fn install_command(&mut self, action: i32) {
         let Some(id) = self.key else { return };
         let command = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)).and_then(|class| {
             crate::ids::ActionHandle::from_u64(super::script::class_action(self.world, class, action))

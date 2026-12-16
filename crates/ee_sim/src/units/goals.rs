@@ -302,6 +302,36 @@ impl RecordUpdate for InsertGoal {
     }
 }
 
+struct AppendAndRefresh<U>(UnitQueries<U>, QueueEntry);
+
+impl<U: super::unit_queries::UnitAddress> goal_obj::GoalMutation for AppendAndRefresh<U> {
+    type Pending = Option<(u64, u64, goal_obj::GoalCall)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let Self(source, QueueEntry { index, goal }) = self;
+        let unit = source.unit.handle(world);
+        let insert = InsertGoal { index, insertion: Insertion::At(usize::MAX), goal };
+        if let Some((recipient, Some(call))) = insert.apply(world, unit) {
+            return Some((unit, recipient, call));
+        }
+        refresh_both_in(world, unit);
+        None
+    }
+}
+
+/// An owner callback may change either queue. Refresh only after it returns.
+#[cfg(not(test))]
+pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    source: UnitQueries<U>,
+    entry: QueueEntry,
+) {
+    use super::goal_obj::GoalMutation;
+    if let Some((unit, recipient, call)) = AppendAndRefresh(source, entry).commit_for(owner) {
+        call.invoke_in(owner, (recipient, 0));
+        refresh_both_for(owner, unit);
+    }
+}
+
 impl InsertGoal {
     fn run_for_owner(self, world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
         let out = self.commit_in(world_owner, unit);
@@ -739,10 +769,21 @@ impl goal_obj::GoalMutation for (u32, &mut QueuePass) {
 
 #[cfg(not(test))]
 pub(super) fn set_order_goal(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, goal: u64) {
-    use super::goal_obj::GoalMutation;
-    let mut pass = QueuePass::new(0, Phase::Set { goal, keep: false });
-    let (unit, pending) = (id, &mut pass).commit_for(owner);
-    pass.resume(owner, unit, pending);
+    QueuePass::new(0, Phase::Set { goal, keep: false }).run_order(owner, id);
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_order_queue(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, index: usize) {
+    QueuePass::new(index, Phase::Clear).run_order(owner, id);
+}
+
+#[cfg(not(test))]
+impl QueuePass {
+    fn run_order(mut self, owner: &dyn crate::world::game_hooks::GameWorld, id: u32) {
+        use super::goal_obj::GoalMutation;
+        let (unit, pending) = (id, &mut self).commit_for(owner);
+        self.resume(owner, unit, pending);
+    }
 }
 
 impl RecordUpdate for &mut QueuePass {
@@ -1105,7 +1146,11 @@ mod tests {
         let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
         assert_eq!((read(old), read(new)), (0, 9));
         let goal = world.goals_mut().alloc(4, false, 0);
-        world.units_mut().get_by_handle_mut(new).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(goal.to_raw());
+        let entry = QueueEntry { index: 0, goal: goal.to_raw() };
+        let pending = AppendAndRefresh(UnitQueries::order(7), entry).prepare_in(&mut world);
+        assert!(pending.is_none());
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
+        assert!(world.units().get_by_handle(old).unwrap().owned_goal_queue(0).unwrap().goals.is_empty());
         (7, QueueCommand::Refresh).prepare_in(&mut world);
         assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
         assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);

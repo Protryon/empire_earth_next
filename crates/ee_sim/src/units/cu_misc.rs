@@ -485,6 +485,10 @@ pub(super) fn prepare_tools<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 /// idle.
 pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     crate::units::cu_world::clear_build_targets(h, unit);
+    finish_halt(h, unit);
+}
+
+pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_goal_queue(unit, 0);
     h.clear_goals(unit);
     if h.is_air_base(unit) {

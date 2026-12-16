@@ -1570,13 +1570,58 @@ impl UnitStep<'_> {
     }
 }
 
+#[cfg(not(test))]
+pub(super) enum RepairOrder {
+    Direct { unit: u64, target: u64 },
+    Build { unit: u32, target: u32 },
+    Linked { part: u32, target: u32 },
+}
+
+#[cfg(not(test))]
+impl RepairOrder {
+    pub(super) fn issue<H: CuHost + ?Sized>(self, h: &mut H) {
+        use super::step::StepUnit;
+        let source = match self {
+            Self::Direct { unit, .. } => StepUnit::Handle(unit),
+            Self::Build { unit, .. } => StepUnit::Live(unit),
+            Self::Linked { part, .. } => StepUnit::Live(part),
+        };
+        let pair = UnitStep::for_owner(h.world_owner(), source, |mut step| {
+            let live = super::ffi::UnitLookup::Live;
+            let target = match self {
+                Self::Direct { target, .. } => target,
+                Self::Build { target, .. } => live.resolve_in(step.world, target) as u64,
+                Self::Linked { target, .. } => {
+                    if step.handle == 0 {
+                        return None;
+                    }
+                    let actor = super::rec::complex_handle_in(step.world, step.handle);
+                    let target = live.resolve_in(step.world, target) as u64;
+                    UnitStep::for_tick(step.world, actor).save_current();
+                    return Some((actor, target));
+                }
+            };
+            step.save_current();
+            Some((step.handle, target))
+        });
+        if let Some((unit, target)) = pair {
+            finish_repair(h, unit, target);
+        }
+    }
+}
+
 /// `OrderRepair(target)`: save the current target before interrupting its goal.
 /// The callbacks may change the queue, so resolve the target's index afterwards.
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     #[cfg(test)]
-    (&mut *h, unit).save_current();
+    {
+        (&mut *h, unit).save_current();
+        finish_repair(h, unit, target);
+    }
     #[cfg(not(test))]
-    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.save_current());
+    RepairOrder::Direct { unit, target }.issue(h);
+}
+fn finish_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.drop_finished_goals(unit);
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);

@@ -2,6 +2,23 @@ use super::*;
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
+#[test]
+fn order_action_follows_the_registration_after_camouflage() {
+    let mut world = crate::World::new();
+    let actor = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
+    let (id, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let recipient = ActionRecipient { id: 7, linked: false };
+    assert_eq!(recipient.change(&world), None);
+    world.unit_ids.register(7, actor as usize);
+    assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
+    world.unit_ids.register(7, replacement as usize);
+    let key = world.units().id_of_handle(actor);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = key;
+    assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));
+    let linked = ActionRecipient { id: 7, linked: true };
+    assert_eq!(linked.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
+}
+
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {

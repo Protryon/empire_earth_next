@@ -381,20 +381,17 @@ impl ResearchQueries for Mock {
 }
 
 impl UnitOrders for Mock {
-    fn start_linked_action(&mut self, id: u32, action: i64) {
-        self.record(Trace::StartAction, id as u64, 0, action, 0);
-    }
-    fn linked_action_changed(&mut self, id: u32) {
-        self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
-    }
     fn start_unit_action(&mut self, id: u32, action: OrderAction) {
+        if let OrderAction::Linked(value) = action {
+            self.record(Trace::StartAction, id as u64, 0, value, 0);
+            self.record(Trace::ActionChanged, id as u64, 0, 0, 0);
+            return;
+        }
         let action = action.resolve(|| {
             self.record(Trace::MaxVelocity, id as u64, 0, 0, 0);
             self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
         });
         self.record(Trace::CStartAction, id as u64, 0, action, 0);
-    }
-    fn unit_action_changed(&mut self, id: u32) {
         self.record(Trace::CActionChanged, id as u64, 0, 0, 0);
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
