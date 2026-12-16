@@ -13,7 +13,8 @@ use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
-use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
+use ee_render::ge::texobj_tex::EeGeTexture;
+pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
@@ -89,20 +90,24 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
     Rast { dx7, ge, screen }
 }
 
+/// One of `gRasterizer`'s two objects, borrowed for one call.
+fn borrow_for_call<T, R>(object: *mut T, f: impl FnOnce(&mut T) -> R) -> R {
+    assert!(!object.is_null(), "rasterizer not initialized");
+    // SAFETY: `gRasterizer`'s objects live from the start-up to the shutdown, used by one thread at a time; the
+    // borrow ends with the call
+    f(unsafe { &mut *object })
+}
+
 impl Rast {
     /// The DX7 rasterizer, borrowed for one call.
     fn with_dx7<R>(self, f: impl FnOnce(&mut EeDx7Rasterizer) -> R) -> R {
-        assert!(!self.dx7.is_null(), "rasterizer not initialized");
-        // SAFETY: `gRasterizer`'s DX7 object lives from the start-up to the shutdown; the borrow ends with the call
-        f(unsafe { &mut *self.dx7 })
+        borrow_for_call(self.dx7, f)
     }
 
     /// The GE rasterizer, borrowed for one call (a screen record borrowed from it cannot outlive the call nor be
     /// kept across a deactivation).
     fn with_base<R>(self, f: impl FnOnce(&mut EeGeRasterizer) -> R) -> R {
-        assert!(!self.ge.is_null(), "rasterizer not initialized");
-        // SAFETY: as `with_dx7`: `gRasterizer`'s GE object, borrowed for the call
-        f(unsafe { &mut *self.ge })
+        borrow_for_call(self.ge, f)
     }
 
     /// Copy just the requested field of the screen's record.
@@ -296,16 +301,13 @@ pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
 
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
 
-/// `texture->SetStage<Field>Mode(mode, -1)`.
-pub(crate) fn tex_stage(texture: usize, field: TexStage, mode: i64) {
-    // SAFETY: a live texture of the game's (its reference-counted object)
-    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(texture), field, mode as u32) };
-}
-
-/// `texture->SetStageMipMapBias(bias, -1)`.
-pub(crate) fn tex_mip_bias(texture: usize, bias: f32) {
-    // SAFETY: as `tex_stage`
-    unsafe { ee_ge_tex_set_stage_bias(cppobj::counted::<EeGeTexture>(texture), bias) };
+/// `texture->SetStage...(value, -1)` for each setting, in order.
+pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
+    // SAFETY: a live texture of the game's (its reference-counted object), not borrowed elsewhere during the calls
+    let texture = unsafe { &mut *cppobj::counted::<EeGeTexture>(texture) };
+    for &setting in settings {
+        texture.set_stage(setting);
+    }
 }
 
 /// `texture->Reference()`.
