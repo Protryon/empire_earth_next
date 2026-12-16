@@ -107,7 +107,9 @@ pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: Effe
     edit_list(owner, list, EeAreaEffectList::clear);
 }
 
-pub(crate) fn ael_replace(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, kept: EeAreaEffectList) {
+pub(crate) fn ael_keep_strongest(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
+    let list = EffectList(unit, UnitEffectList::Affecting);
+    let kept = records.strongest_in(owner.expect("area effect pass requires world owner"), unit as u64);
     for effect in &kept.items {
         records.effects.retain(effect.raw());
     }

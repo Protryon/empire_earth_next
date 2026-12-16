@@ -32,19 +32,6 @@ pub fn with_tree_in<R>(
     store::with_in(owner, |s, _| f(s.tree_fields(id)))
 }
 
-/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
-#[cfg(not(test))]
-pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-    with_tree_in(&crate::astar::world_view::RegisteredWorld, t, f)
-}
-
-/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]).
-#[cfg(test)]
-pub fn with_tree<R>(t: usize, f: impl FnOnce(&EeTechTreeFields) -> R) -> R {
-    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
-    store::with(|s, _| f(s.tree_fields(id)))
-}
-
 /// Reads a node's data in `owner`, if it has some.
 pub fn with_node_data_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -104,12 +91,6 @@ pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, t: usize, id
     store::tree_get_in(owner, tid, id)
 }
 
-/// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0).
-pub fn tree_get(t: usize, id: i32) -> Option<TechNodeId> {
-    let tid = TechTreeId::from_raw(t as u64)?;
-    store::tree_get(tid, id)
-}
-
 /// The player's tree (`mTechnologies`; 0 for no player or no tree) in `owner`.
 pub fn player_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, player: usize) -> usize {
     if player == 0 {
@@ -121,24 +102,6 @@ pub fn player_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
         })
         .unwrap_or(0)
     })
-}
-
-/// The player's tree (`mTechnologies`; 0 for no player or no tree).
-#[cfg(not(test))]
-pub fn player_tree(player: usize) -> usize {
-    player_tree_in(&crate::astar::world_view::RegisteredWorld, player)
-}
-
-/// The player's tree (`mTechnologies`; 0 for no player or no tree).
-#[cfg(test)]
-pub fn player_tree(player: usize) -> usize {
-    if player == 0 {
-        return 0;
-    }
-    crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player as u64), |p| {
-        tree_raw(p.objects.mTechnologies)
-    })
-    .unwrap_or(0)
 }
 
 /// An explicitly assigned player can be staged outside the installed roster.

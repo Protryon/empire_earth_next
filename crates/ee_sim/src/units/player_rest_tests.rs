@@ -110,16 +110,7 @@ impl World {
     }
 }
 
-impl RestHost for World {
-    fn register_area(&mut self, area: u64) {
-        self.registered.push(area);
-    }
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
-        out.add(b"RTSPlayer", 1);
-    }
-    fn tech_checksum(&mut self, _: u64) -> u32 {
-        2
-    }
+impl ReloadHost for World {
     fn save_tree(&mut self, _: u64, file: &mut EeFsMemFileObj) {
         assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
     }
@@ -129,6 +120,39 @@ impl RestHost for World {
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
+    }
+    fn remove_shared_bonus(&mut self) {
+        self.observe(ShareRemove, 0, 0, 0);
+    }
+    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
+        self.observe(TechResetRange, 0, start as i64, end as i64);
+    }
+    fn apply_saved_tech(&mut self, _: u64, research: bool) {
+        self.observe(TechApplySaved, 0, research as i64, 0);
+    }
+    fn unload_player_class(&mut self, _: u64, class: i32) {
+        self.observe(UnloadClassMedia, 0, class as i64, 0);
+    }
+    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
+        ((2, 9), vec![31, 32])
+    }
+    fn reset_tech_tree(&mut self, _: u64) {
+        self.refs.push(('t', 0));
+    }
+    fn refresh_upgrades(&mut self, _: u64) {
+        self.refs.push(('u', 0));
+    }
+}
+
+impl RestHost for World {
+    fn register_area(&mut self, area: u64) {
+        self.registered.push(area);
+    }
+    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+        out.add(b"RTSPlayer", 1);
+    }
+    fn tech_checksum(&mut self, _: u64) -> u32 {
+        2
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.observe(ContinentId, 0, x as i64, y as i64);
@@ -311,18 +335,6 @@ impl RestHost for World {
     fn action_changed(&mut self, unit: u64) {
         self.observe(ActionChanged, unit, 0, 0);
     }
-    fn remove_shared_bonus(&mut self) {
-        self.observe(ShareRemove, 0, 0, 0);
-    }
-    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
-        self.observe(TechResetRange, 0, start as i64, end as i64);
-    }
-    fn apply_saved_tech(&mut self, _: u64, research: bool) {
-        self.observe(TechApplySaved, 0, research as i64, 0);
-    }
-    fn unload_player_class(&mut self, _: u64, class: i32) {
-        self.observe(UnloadClassMedia, 0, class as i64, 0);
-    }
     fn update_air_control(&mut self, _: u64, index: usize) {
         self.observe(AtcUpdate, 0, index as i64, 0);
     }
@@ -392,15 +404,6 @@ impl RestHost for World {
     }
     fn movable(&mut self, u: u64) -> bool {
         u != 0x66
-    }
-    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
-        ((2, 9), vec![31, 32])
-    }
-    fn reset_tech_tree(&mut self, _: u64) {
-        self.refs.push(('t', 0));
-    }
-    fn refresh_upgrades(&mut self, _: u64) {
-        self.refs.push(('u', 0));
     }
     fn player_id(&mut self, _: u64) -> u32 {
         3

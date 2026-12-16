@@ -158,11 +158,11 @@ fn hud_reads_over_the_views() {
         let unit = citizen_h as usize;
         assert!(portrait_unit_alive(unit));
         assert!(!portrait_unit_alive(airport_h as usize));
-        use ee_sim::tech::store;
-        let id = store::with_mut(|s| s.new_node(false));
+        let id = ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().new_node(false));
         let node = tt::handle_of(Some(id));
         assert_eq!(portrait_build_scale(unit, node), None);
-        store::with_mut(|s| {
+        ee_sim::world::game_hooks::with_world_mut(|w| {
+            let s = w.tech_mut();
             let data = s.new_data();
             s.fields_mut(id).mData = Some(data);
             let d = s.node_data_mut(id).unwrap();
@@ -170,10 +170,11 @@ fn hud_reads_over_the_views() {
             d.fields.mMakesUnit = false;
         });
         assert_eq!(portrait_build_scale(unit, node), None);
-        store::with_mut(|s| s.node_data_mut(id).unwrap().fields.mMakesUnit = true);
+        ee_sim::world::game_hooks::with_world_mut(|w| w.tech_mut().node_data_mut(id).unwrap().fields.mMakesUnit = true);
         assert_eq!(portrait_build_scale(unit, node), Some(0.0));
         assert_eq!(portrait_build_scale(airport_h as usize, node), None);
-        store::with_mut(|s| {
+        ee_sim::world::game_hooks::with_world_mut(|w| {
+            let s = w.tech_mut();
             s.delete_data(id);
             s.remove_node(id);
         });

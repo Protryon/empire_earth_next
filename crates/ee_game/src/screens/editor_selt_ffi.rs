@@ -204,12 +204,6 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
                 player as u64,
             );
         }
-        EE_SCREENS_SELTX_RELOAD_TECH => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            let reload = ee_sim::units::player_rest::TechTreeReload::prepare(player as u64);
-            crate::civilization::refresh_purchased(player as u64);
-            reload.restore(a[0] != 0);
-        }
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
             crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), true);
@@ -301,6 +295,15 @@ pub(crate) fn run_worker(
             if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
                 let _world = WorldWriteIfUnlocked::acquire();
                 ee_sim::units::placement::flush_in(owner);
+                0
+            } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_rest::TechTreeReload::run(
+                    owner,
+                    p[1] as u64,
+                    a[0] != 0,
+                    crate::civilization::refresh_purchased,
+                );
                 0
             } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();

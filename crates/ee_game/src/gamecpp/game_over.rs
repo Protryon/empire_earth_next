@@ -74,7 +74,8 @@ impl GameOverHost for Game<'_> {
         use ee_sim::units::player;
         let Some(p) = self.player(player) else { return false };
         let Some(citizen) = p.player().objects.mTechnologies.and_then(|tree| {
-            ee_sim::tech::tree_objects::tree_get(
+            ee_sim::tech::tree_objects::tree_get_in(
+                self.owner,
                 tree.to_raw() as usize,
                 ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
             )

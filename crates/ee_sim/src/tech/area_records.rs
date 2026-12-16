@@ -95,7 +95,11 @@ impl ae::AreaEffectHost for ModifierOwner<'_> {
                 reply.x =
                     unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())).map_or(0., |s| s.fields.mLeadership)
             }
-            _ => unreachable!("unexpected damage or cloak owner query"),
+            ae::EeAreaEffectOp::OwnerGarrisonBonus => {
+                reply.x =
+                    unit.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0., |c| c.fields.mGarrisonBonus);
+            }
+            _ => unreachable!("unexpected modifier or strength owner query"),
         }
         reply
     }
@@ -524,11 +528,6 @@ impl AreaRecords {
         self.effects.update(effect.raw(), |r| r.fields = e);
     }
 
-    #[cfg(not(test))]
-    pub fn recount(&self, effect: AreaEffectHandle) {
-        self.recount_in(&crate::astar::world_view::RegisteredWorld, effect);
-    }
-
     fn template_at(&self, index: u32) -> Option<AreaTemplateHandle> {
         self.manager.lock().unwrap().mTemplates.get(index as usize).copied().flatten()
     }
@@ -708,9 +707,6 @@ impl AreaRecords {
         let e = self.fields(effect);
         ae::radius(&mut Owner::in_owner(owner, e.mUnit), &self.template(&e))
     }
-    pub fn radius(&self, effect: usize) -> f32 {
-        self.radius_for(&crate::astar::world_view::RegisteredWorld, effect)
-    }
     /// Same defaults as OwnerScale. A missing owner uses the template radius,
     /// but an owner without stats has scale zero.
     pub(crate) fn radius_in(&self, world: &crate::World, effect: AreaEffectHandle) -> f32 {
@@ -719,24 +715,20 @@ impl AreaRecords {
         self.template(&fields).mRadius * scale
     }
 
-    fn strength_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> u32 {
+    fn strength_in(&self, world: &crate::World, effect: AreaEffectHandle) -> u32 {
         let e = self.fields(effect.raw());
-        ae::strength(&mut Owner::in_owner(owner, e.mUnit), &e, &self.template(&e)) as u32
+        ae::strength(&mut ModifierOwner { world, owner: e.mUnit }, &e, &self.template(&e)) as u32
     }
 
     /// Resolve groups using the template kind and strength using the instance
     /// kind. Ties keep the first occurrence. A stronger replacement goes last.
-    fn winners_in(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        items: &[AreaEffectHandle],
-    ) -> ae::EeAreaEffectList {
+    fn winners_in(&self, world: &crate::World, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
         let mut kept = Vec::new();
         let mut kinds = Vec::new();
         for &effect in items {
             let kind = self.template(&self.fields(effect.raw())).mKind;
             if let Some(i) = kinds.iter().position(|&k| ae::same_group(kind, k)) {
-                if self.strength_in(owner, effect) <= self.strength_in(owner, kept[i]) {
+                if self.strength_in(world, effect) <= self.strength_in(world, kept[i]) {
                     continue;
                 }
                 kept.remove(i);
@@ -748,28 +740,17 @@ impl AreaRecords {
         ae::EeAreaEffectList { items: kept }
     }
 
-    #[cfg(test)]
-    fn winners(&self, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
-        self.winners_in(&crate::astar::world_view::RegisteredWorld, items)
-    }
-
-    /// Selection reads only fields. Snapshot once so owner queries can freely
-    /// borrow the unit arena. The original list still owns all its references.
+    /// Compare the list and its owners in one read. No media callback runs during selection.
     pub fn strongest_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> ae::EeAreaEffectList {
-        let list = rec::with_unit_in(owner, unit, |u| u.complex.mAffectingAreaEffects.clone()).expect("live unit");
-        self.winners_in(owner, &list.items)
-    }
-
-    pub fn strongest(&self, unit: u64) -> ae::EeAreaEffectList {
-        self.strongest_in(&crate::astar::world_view::RegisteredWorld, unit)
+        owner.inspect(|world| {
+            let unit = rec::unit_in(world, unit).expect("live unit");
+            self.winners_in(world, &unit.complex.mAffectingAreaEffects.items)
+        })
     }
 
     pub fn level_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: usize) -> i32 {
         let e = self.fields(effect);
         ae::level(&mut Owner::in_owner(owner, e.mUnit), &e, &self.template(&e))
-    }
-    pub fn level(&self, effect: usize) -> i32 {
-        self.level_in(&crate::astar::world_view::RegisteredWorld, effect)
     }
     pub fn max_level(&self, effect: usize) -> i32 {
         self.fields(effect).mTemplate.map_or(0, |t| self.templates.read(t.raw(), |t| t.fields.mMaxLevel))
@@ -795,15 +776,9 @@ impl AreaRecords {
         let (e, id) = self.report_fields_in(owner, effect);
         ae::checksum(&e, e.mLocation, id.unwrap_or(0) as i32)
     }
-    pub fn checksum(&self, effect: AreaEffectHandle) -> i32 {
-        self.checksum_for(&crate::astar::world_view::RegisteredWorld, effect)
-    }
     pub fn dump_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> String {
         let (e, id) = self.report_fields_in(owner, effect);
         dump_text(&e, id)
-    }
-    pub fn dump(&self, effect: AreaEffectHandle) -> String {
-        self.dump_in(&crate::astar::world_view::RegisteredWorld, effect)
     }
 }
 
@@ -821,20 +796,19 @@ impl AreaLinks {
         Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn strongest(&self, world: &crate::World) -> ae::EeAreaEffectList {
+        self.records.winners_in(world, &self.items)
+    }
+
     /// Keep every winner alive before the first release. Callers install
     /// the replacement only once the final destructor returns.
     #[cfg(not(test))]
-    pub(crate) fn replace_affecting_in(self, owner: &dyn crate::world::game_hooks::GameWorld) -> ae::EeAreaEffectList {
-        let kept = self.records.winners_in(owner, &self.items);
+    pub(crate) fn replace_affecting(self, kept: &ae::EeAreaEffectList) {
         for effect in &kept.items {
             self.records.effects.retain(effect.raw());
         }
         self.release();
-        kept
-    }
-    #[cfg(not(test))]
-    pub(crate) fn replace_affecting(self) -> ae::EeAreaEffectList {
-        self.replace_affecting_in(&crate::astar::world_view::RegisteredWorld)
     }
     #[cfg(not(test))]
     pub(crate) fn release(self) {
@@ -880,6 +854,20 @@ fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
 mod tests {
     use super::*;
     use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateLinks};
+
+    use crate::world::game_hooks::{GameWorld, WorldAccess};
+    use std::panic::Location;
+    use std::sync::Mutex;
+
+    struct TestOwner(Mutex<WorldAccess>);
+    impl GameWorld for TestOwner {
+        fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.lock().unwrap().read(caller, f);
+        }
+        fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.0.lock().unwrap().write(caller, f);
+        }
+    }
 
     #[test]
     fn coverage_checks_the_unit_set_build_state_and_template_radius() {
@@ -1064,7 +1052,8 @@ mod tests {
     #[test]
     fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
         use crate::units::uc_body::UnitEdit;
-        let (id, unit, records) = crate::world::game_hooks::with_world_mut(|w| {
+        let session: &dyn GameWorld = &TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+        let (id, unit, records) = session.update(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
             let (id, unit) = w.units_mut().insert(u, false);
@@ -1081,13 +1070,12 @@ mod tests {
                 },
             });
             let handle = AreaEffectHandle::from_raw(effect).unwrap();
-            crate::world::game_hooks::with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit))
-                .unwrap();
+            session.update(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
             handle
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
-        crate::world::game_hooks::with_world_mut(|world| {
+        session.update(|world| {
             use crate::units::player::PlayerQuery;
             let mut owner = Box::new(crate::world::Player::new());
             owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
@@ -1096,19 +1084,18 @@ mod tests {
             crate::units::uu_body::GeneratedEffects.read(world, player);
             world.take_player_by_addr(player as usize).unwrap();
         });
-        let links =
-            crate::world::game_hooks::with_world(|w| AreaLinks::capture(w, unit, UnitEffectList::Generated)).unwrap();
+        let links = session.inspect(|w| AreaLinks::capture(w, unit, UnitEffectList::Generated)).unwrap();
         assert_eq!(links.items, [morale, healing]);
         assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
-        assert_eq!(records.checksum(morale), 0x123 + 5);
-        assert_eq!(crate::world::game_hooks::with_world(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
-        assert!(records.dump(healing).contains("#00000123"));
+        assert_eq!(records.checksum_for(session, morale), 0x123 + 5);
+        assert_eq!(session.inspect(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
+        assert!(records.dump_in(session, healing).contains("#00000123"));
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});
         }
-        crate::world::game_hooks::with_world_mut(|w| {
+        session.update(|w| {
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
             w.units_mut().remove(id);
@@ -1141,7 +1128,7 @@ mod tests {
         let other = make(ae::EE_AREA_EFFECT_HEALING, 9);
         for (level, replace) in [(2, false), (3, false), (5, true), (-1, true)] {
             let next = make(ae::EE_AREA_EFFECT_MORALE, level);
-            let got = records.winners(&[first, other, next]);
+            let got = records.winners_in(&world, &[first, other, next]);
             assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
         }
         let mut unit = crate::world::Unit::new(true);
@@ -1229,20 +1216,6 @@ mod tests {
 
     #[test]
     fn two_world_owners_isolate_area_owner_queries_without_global_hooks() {
-        use crate::world::game_hooks::{GameWorld, WorldAccess};
-        use std::panic::Location;
-        use std::sync::Mutex;
-
-        struct TestOwner(Mutex<WorldAccess>);
-        impl GameWorld for TestOwner {
-            fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-                self.0.lock().unwrap().read(caller, f);
-            }
-            fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-                self.0.lock().unwrap().write(caller, f);
-            }
-        }
-
         let first = TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
         let second = TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
         let populate = |owner: &TestOwner, (unit_id, hp): (u32, i32), bonus: f32| {
@@ -1307,5 +1280,12 @@ mod tests {
         assert_eq!(areas_b.checksum_for(&second, weak_b), 0x222 + 2);
         assert!(areas_a.dump_in(&first, strong_a).contains("#00000111"));
         assert!(areas_b.dump_in(&second, strong_b).contains("#00000222"));
+
+        // The same class ID has distinct garrison bonuses in these two worlds.
+        for (owner, areas, effect, expected) in [(&first, areas_a, weak_a, 15), (&second, areas_b, weak_b, 30)] {
+            areas.effects.update(effect.raw(), |e| e.fields.mKind = ae::EE_AREA_EFFECT_ECONOMY_FROM_UNITS);
+            let strength = (owner as &dyn GameWorld).inspect(|w| areas.strength_in(w, effect));
+            assert_eq!(strength, expected);
+        }
     }
 }

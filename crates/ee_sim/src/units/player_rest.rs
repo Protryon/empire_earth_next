@@ -50,8 +50,6 @@ pub trait RestHost {
 
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
-    fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
-    fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
@@ -87,10 +85,6 @@ pub trait RestHost {
     fn drop_path(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
-    fn remove_shared_bonus(&mut self);
-    fn reset_epoch_range(&mut self, player: u64, epochs: (i32, i32));
-    fn apply_saved_tech(&mut self, player: u64, research: bool);
-    fn unload_player_class(&mut self, player: u64, class: i32);
     fn update_air_control(&mut self, player: u64, index: usize);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     /// the player's lists (player_lists.rs): one operation
@@ -151,12 +145,6 @@ pub trait RestHost {
     );
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
     fn movable(&mut self, unit: u64) -> bool;
-    /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
-    /// epoch range
-    fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>);
-    /// `ResetTechTree` (player_body.rs) and `RefreshUpgrades` (selection.rs)
-    fn reset_tech_tree(&mut self, p: u64);
-    fn refresh_upgrades(&mut self, p: u64);
     /// the player's `mPlayerID`; the C string at `text`
     fn player_id(&mut self, p: u64) -> u32;
     /// unit `u`'s `mPlayer`
@@ -553,6 +541,21 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
     }
 }
 
+trait ReloadHost {
+    /// the unit classes of the tech tree's nodes whose unit media are loaded (each epoch's nodes in id order), its
+    /// epoch range
+    fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>);
+    /// `ResetTechTree` (player_body.rs) and `RefreshUpgrades` (selection.rs)
+    fn reset_tech_tree(&mut self, p: u64);
+    fn refresh_upgrades(&mut self, p: u64);
+    fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
+    fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
+    fn remove_shared_bonus(&mut self);
+    fn reset_epoch_range(&mut self, player: u64, epochs: (i32, i32));
+    fn apply_saved_tech(&mut self, player: u64, research: bool);
+    fn unload_player_class(&mut self, player: u64, class: i32);
+}
+
 /// The editor refreshes a player's classes, applies purchased civilization
 /// effects through the game and then restores research and media. No player
 /// borrow spans the application of those effects.
@@ -566,16 +569,19 @@ pub struct TechTreeReload {
 
 impl TechTreeReload {
     #[cfg(not(test))]
-    pub fn prepare(player: u64) -> Self {
-        Self::save_and_reset(&mut game::Game, player)
+    pub fn run(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        skip_research: bool,
+        refresh: impl FnOnce(u64),
+    ) {
+        let host = &mut game::Reload(owner);
+        let saved = Self::save_and_reset(host, player);
+        refresh(player);
+        saved.restore_with(host, skip_research);
     }
 
-    #[cfg(not(test))]
-    pub fn restore(self, skip_research: bool) {
-        self.restore_with(&mut game::Game, skip_research);
-    }
-
-    fn save_and_reset<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Self {
+    fn save_and_reset<H: ReloadHost + ?Sized>(h: &mut H, p: u64) -> Self {
         let ((start, end), media) = h.tree_media(p);
         let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
 
@@ -586,7 +592,7 @@ impl TechTreeReload {
         Self { player: p, epoch_range: (start, end), file, media }
     }
 
-    fn restore_with<H: RestHost + ?Sized>(self, h: &mut H, skip_research: bool) {
+    fn restore_with<H: ReloadHost + ?Sized>(self, h: &mut H, skip_research: bool) {
         let Self { player: p, epoch_range: (start, end), mut file, media } = self;
         file.state_mut().set_position(0, 0);
         if h.load_tree(p, &mut file) == 0 {
@@ -914,11 +920,85 @@ pub mod game {
 
     use crate::tech::nodes::ActiveTree;
     use crate::units::rec;
-    fn tree_for(player: u64) -> Option<crate::ids::TechTreeId> {
-        crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            p.objects.mTechnologies
-        })
-        .flatten()
+
+    pub(super) struct Reload<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl Reload<'_> {
+        fn tree_for(&self, player: u64) -> Option<crate::ids::TechTreeId> {
+            self.0.inspect(|world| {
+                crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                    p.objects.mTechnologies
+                })
+                .flatten()
+            })
+        }
+    }
+
+    impl ReloadHost for Reload<'_> {
+        fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
+            if let Some(id) = self.tree_for(player) {
+                crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::from_ptr(file));
+            }
+        }
+        fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
+            let Some(id) = self.tree_for(player) else { return 0 };
+            crate::tech::nodes::load_player_tree_in(
+                self.0,
+                id,
+                crate::units::player_save::SaveCtx::from_ptr(file),
+                crate::save_versions::CURRENT,
+            )
+        }
+        fn remove_shared_bonus(&mut self) {
+            self.0.update(|w| crate::units::player_native::PlayerEdit::ShareBonus { remove: true }.apply_in(w));
+        }
+        fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = self.0.inspect(|world| ActiveTree.query_in(world, player)) {
+                tree.walk_in(self.0).reset_epoch_range(start, end);
+            }
+        }
+        fn apply_saved_tech(&mut self, player: u64, research: bool) {
+            use crate::units::player::PlayerQuery;
+            if let Some(tree) = self.0.inspect(|world| ActiveTree.query_in(world, player)) {
+                tree.walk_in(self.0).apply_saved_state(true, research);
+            }
+        }
+        fn unload_player_class(&mut self, player: u64, class: i32) {
+            crate::units::host_fwd::player_class_media(
+                player,
+                class,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+            );
+        }
+        fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>) {
+            use crate::units::player::PlayerQuery;
+            struct LoadedMedia;
+            impl PlayerQuery for LoadedMedia {
+                type Output = ((i32, i32), Vec<i32>);
+                fn read(self, world: &crate::World, player: u64) -> Self::Output {
+                    let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else {
+                        return Default::default();
+                    };
+                    let store = world.tech();
+                    let fields = store.tree_fields(tree);
+                    let media = store
+                        .node_keys(tree, None)
+                        .filter_map(|id| store.tree_get(tree, id))
+                        .filter(|&n| store.fields(n).mIsUnitMediaLoaded)
+                        .filter_map(|n| store.node_data(n).map(|d| d.fields.mUnitClass))
+                        .collect();
+                    ((fields.mStartEpoch, fields.mEndEpoch), media)
+                }
+            }
+            self.0.inspect(|world| LoadedMedia.query_in(world, p))
+        }
+        fn reset_tech_tree(&mut self, p: u64) {
+            crate::units::player_body::reset_tech_tree(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+        }
+        fn refresh_upgrades(&mut self, p: u64) {
+            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups::for_owner(self.0), p);
+        }
     }
 
     pub struct Game;
@@ -935,19 +1015,6 @@ pub mod game {
         fn tech_checksum(&mut self, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
             PlayerTechChecksum.query(player).verified()
-        }
-        fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
-            if let Some(id) = tree_for(player) {
-                crate::tech::nodes::save_player_tree(id, crate::units::player_save::SaveCtx::from_ptr(file));
-            }
-        }
-        fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
-            let Some(id) = tree_for(player) else { return 0 };
-            crate::tech::nodes::load_player_tree(
-                id,
-                crate::units::player_save::SaveCtx::from_ptr(file),
-                crate::save_versions::CURRENT,
-            )
         }
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {
             crate::astar::world_view::registered().continent_id_at(x, y)
@@ -1089,28 +1156,6 @@ pub mod game {
         fn action_changed(&mut self, unit: u64) {
             crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
         }
-        fn remove_shared_bonus(&mut self) {
-            crate::units::player_units::share_bonus(true);
-        }
-        fn reset_epoch_range(&mut self, player: u64, (start, end): (i32, i32)) {
-            use crate::units::player::PlayerQuery;
-            if let Some(tree) = ActiveTree.query(player) {
-                tree.walk().reset_epoch_range(start, end);
-            }
-        }
-        fn apply_saved_tech(&mut self, player: u64, research: bool) {
-            use crate::units::player::PlayerQuery;
-            if let Some(tree) = ActiveTree.query(player) {
-                tree.walk().apply_saved_state(true, research);
-            }
-        }
-        fn unload_player_class(&mut self, player: u64, class: i32) {
-            crate::units::host_fwd::player_class_media(
-                player,
-                class,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
-        }
         fn update_air_control(&mut self, player: u64, index: usize) {
             if let Some(id) =
                 crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
@@ -1207,31 +1252,6 @@ pub mod game {
         fn movable(&mut self, u: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_is_unit_movable(u) != 0
         }
-        fn tree_media(&mut self, p: u64) -> ((i32, i32), Vec<i32>) {
-            use crate::units::player::PlayerQuery;
-            struct LoadedMedia;
-            impl PlayerQuery for LoadedMedia {
-                type Output = ((i32, i32), Vec<i32>);
-                fn read(self, world: &crate::World, player: u64) -> Self::Output {
-                    let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else {
-                        return Default::default();
-                    };
-                    let store = world.tech();
-                    let fields = store.tree_fields(tree);
-                    let media = store
-                        .node_keys(tree, None)
-                        .filter_map(|id| store.tree_get(tree, id))
-                        .filter(|&n| store.fields(n).mIsUnitMediaLoaded)
-                        .filter_map(|n| store.node_data(n).map(|d| d.fields.mUnitClass))
-                        .collect();
-                    ((fields.mStartEpoch, fields.mEndEpoch), media)
-                }
-            }
-            LoadedMedia.query(p)
-        }
-        fn reset_tech_tree(&mut self, p: u64) {
-            crate::units::player_body::reset_tech_tree(&mut crate::units::group_host::GameGroups, p);
-        }
         fn unit_player(&mut self, u: u64) -> u64 {
             crate::units::player_units::UnitQuery::Unit(u)
                 .read(|w, h| rec::unit_in(w, h).map_or(0, |unit| rec::player_handle_in(w, unit.rts.mPlayer)))
@@ -1260,9 +1280,6 @@ pub mod game {
                 }
             }
             Announcement.query(p)
-        }
-        fn refresh_upgrades(&mut self, p: u64) {
-            crate::units::selection::refresh_upgrades(&mut crate::units::group_host::GameGroups, p);
         }
     }
 
