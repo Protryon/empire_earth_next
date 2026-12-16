@@ -103,8 +103,6 @@ mod imp {
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
     use ee_render::dx7::gx::{RawGx, RawHost};
-    use ee_render::ge::cppobj;
-    use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
 
     use super::super::global_objects as gobj;
     use super::super::globals as g;
@@ -146,7 +144,7 @@ mod imp {
         wstr::narrow::bytes(g as usize)
     }
 
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
+    fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
         super::super::cppobj_plain(g::get!(gGameWindow) as usize)
     }
 
@@ -218,7 +216,7 @@ mod imp {
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
-                    ee_ge_win_resize(game_window_rust(), w, h);
+                    (*game_window_rust()).resize(w, h);
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
@@ -255,9 +253,8 @@ mod imp {
                     0
                 }
                 AppCmd::MouseSetWindowBounds => {
-                    let win = g::get!(gGameWindow) as usize;
-                    let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
-                    let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
+                    let window = &*game_window_rust();
+                    let (w, h) = (window.width() as f32, window.height() as f32);
                     ee_render::gfx::input_views::set_mouse_bounds(
                         ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
                         false,
@@ -265,9 +262,8 @@ mod imp {
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    let window = game_window_rust();
-                    if !window.is_null() {
-                        *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
+                    if let Some(window) = game_window_rust().as_mut() {
+                        *out = *window.origin();
                     }
                     0
                 }
@@ -371,8 +367,8 @@ mod imp {
                         sid,
                         manager.address(),
                         win,
-                        ee_ge_win_size(win_rust, false) as u32,
-                        ee_ge_win_size(win_rust, true) as u32,
+                        (*win_rust).width(),
+                        (*win_rust).height(),
                         mode,
                         full,
                         format,
