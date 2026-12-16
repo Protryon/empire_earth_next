@@ -532,7 +532,7 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
 
 #[test]
 fn names_and_object_casts_resolve_only_current_members() {
-    use super::calamity_effects::{CalamityIndex, MemberTarget};
+    use super::calamity_effects::{CalamityIndex, CastScan, MemberTarget};
     use super::lists::ScenarioElementKind::{Effects, Objects};
     use super::world_views::{ScenarioContext, TestOwner};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
@@ -564,7 +564,7 @@ fn names_and_object_casts_resolve_only_current_members() {
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout");
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved]);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
         header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
         GameSession::publish(world, WorldView::fixture(&header).fixture_records());
         (effect, object, id, upgrade)
@@ -578,15 +578,16 @@ fn names_and_object_casts_resolve_only_current_members() {
     rename(RenameTarget::LivingUnit(saved));
     assert_eq!(name(), b"Scout");
     let state = super::run_state::EeScenarioRunState::default();
-    let cast = |index| scene.edit(|edit| edit.cast_member(&state, CalamityIndex(1), 0, index, MemberTarget::Unit));
-    assert!(cast(0));
-    assert!(cast(1));
+    let mut scan = CastScan::Object { object: 0, index: 0, mode: MemberTarget::Unit };
+    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1)));
+    assert_eq!(cast(), Some(false));
+    assert_eq!(cast(), Some(false));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
     });
-    assert!(!cast(1));
+    assert_eq!(cast(), None);
     rename(RenameTarget::Class { slot: 1, class: 0 });
     assert_eq!(name(), b"Scout class");
 }
