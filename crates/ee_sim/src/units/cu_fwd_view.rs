@@ -298,16 +298,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         0
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let [v, pa, pi, ..] = parameters;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.world_owner(),
-            p(class_for(self.world_owner(), unit)),
-            p(unit),
-            p(sound),
-            v,
-            pa,
-            pi,
-        );
+        let params = super::uck_dispatch::SoundClass(None)
+            .live_in(self.world_owner(), unit)
+            .parameters(self.world_owner(), sound);
+        parameters[..3].copy_from_slice(&params);
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
@@ -519,18 +513,10 @@ impl OwnedLiveUnit<'_> {
     fn death_sound(&mut self, link: u64, class: u64) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.owner,
-            p(class),
-            p(unit),
-            p(link),
-            &mut volume,
-            &mut pan,
-            &mut pitch,
-        );
+        let params =
+            super::uck_dispatch::SoundClass(Some(class)).live_in(self.owner, unit).parameters(self.owner, link);
         // Parameter lookup can invoke class behavior, so read the sound again.
-        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
+        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial(params));
     }
 }
 

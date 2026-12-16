@@ -368,6 +368,36 @@ pub struct UnitAudio {
     playing: Option<Voice>,
 }
 
+/// Return the camera position for a visible source. A spectator still needs a
+/// valid tile. Project the result only after leaving the arena.
+pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    let w = crate::world::WorldView::from_world(world)?;
+    if let Some(at) = source {
+        let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
+        let player = w.current_player()?;
+        if !player.sees_all() && tile.visibility(player.id() as usize) <= 1 {
+            return None;
+        }
+    }
+    let m = &w.rts().get().mTransformation.m;
+    Some([m[0][3], m[1][3], m[2][3]])
+}
+
+pub(super) fn project_audio(
+    assets: &crate::world::game_hooks::SharedWorld,
+    camera: Option<[f32; 3]>,
+    volume: f32,
+    at: [f32; 3],
+) -> [f32; 3] {
+    use super::{
+        uu_note::{Note, Session},
+        uu_world,
+    };
+    let view = uu_world::sound_view(camera, || uu_world::project_sound(&assets.camera, at));
+    let _n = Note::for_session(82, Some(Session::borrowed(&assets.recording)));
+    uu_world::sound_parameters(&view, volume, at)
+}
+
 impl UnitAudio {
     pub(super) fn read(world: &crate::World, unit: u64) -> Self {
         let current = world.units().get_by_handle(unit).and_then(|u| u.complex.mSound);

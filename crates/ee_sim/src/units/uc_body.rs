@@ -1253,9 +1253,6 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
-    fn has_tile_node(&self, unit: u64) -> bool {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
-    }
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1562,14 +1559,10 @@ pub trait UnitActionHost: UcHost {
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         #[cfg(not(test))]
         {
-            let mut params = [0.; 3];
-            let [volume, pan, pitch] = &mut params;
-            crate::units::uck_dispatch::game::sound_params(
-                self.action_owner(),
-                [class, unit, sound],
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            params
+            use super::cu_records::RecordQuery;
+            super::uck_dispatch::SoundClass(Some(class))
+                .live_in(self.action_owner(), unit)
+                .parameters(self.action_owner(), sound)
         }
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
