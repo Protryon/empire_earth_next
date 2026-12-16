@@ -32,9 +32,6 @@ pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transp
 }
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
-pub(super) fn farm_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
-    owner.inspect(|world| farm_type_in(world, player))
-}
 pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
     let researched = || {
@@ -47,16 +44,6 @@ pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
         Some(false) => 0x2a,
         None => 0,
     }
-}
-
-pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) -> Option<u32> {
-    let (id, tech) = owner.inspect(|world| {
-        let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
-        let tech = crate::units::rec::ClassRef::Handle(class).resolve(world).map(|k| k.fields.mTechnology);
-        (id, tech)
-    });
-    let ok = crate::units::player_kind::can_produce(owner, player, (tech? as i32, 0x20, 1), false, 3, None);
-    ok.then_some(id)
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)

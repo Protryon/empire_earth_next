@@ -69,19 +69,25 @@ impl CitizenHost for Citizen {
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
-    fn removal_media(&mut self, _: u64) -> RemovalMedia {
-        RemovalMedia {
-            media: ee_data::generated::rules_gen::EpochMedia {
-                removal_effects: vec![8, 9],
-                removal_pitch_offset: -3.,
-                removal_thunder_every: 2,
-                ..Default::default()
-            },
-            sound: crate::units::audio::Cue::mock(5),
-            effects: Default::default(),
+    fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)> {
+        if self.living(unit) {
+            return None;
         }
+        Some((
+            self.world_position(unit),
+            RemovalMedia {
+                media: ee_data::generated::rules_gen::EpochMedia {
+                    removal_effects: vec![8, 9],
+                    removal_pitch_offset: -3.,
+                    removal_thunder_every: 2,
+                    ..Default::default()
+                },
+                sound: crate::units::audio::Cue::mock(5),
+                effects: Default::default(),
+            },
+        ))
     }
-    fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
+    fn thunder_sound(&mut self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
         thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
     fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {

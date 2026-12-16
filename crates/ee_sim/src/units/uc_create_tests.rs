@@ -459,3 +459,19 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
 }
+
+#[test]
+fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTileSize = 5;
+    class.fields.mTechnology = 98;
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(42), class);
+    let mut plot = Box::new(crate::world::Unit::new(true));
+    plot.rts.mTileX = -3;
+    plot.rts.mTileY = 7;
+    let (_, unit) = world.units_mut().insert(plot, true);
+    let p = FarmPlot::read(&world, (unit, 0), 42).unwrap();
+    assert_eq!((p.kind, p.class, p.center, p.size, p.owner, p.technology), (42, handle, [-3, 7], 5, 0, 98));
+    assert!(FarmPlot::read(&world, (unit, 0), 43).is_none());
+}
