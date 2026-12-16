@@ -193,15 +193,19 @@ impl MediaUnload {
         }
     }
 
-    fn finish_epoch(store: &mut store::TechStore, node: TechNodeId) -> Option<crate::tech::node_media::NodeMedia> {
+    pub(super) fn finish_epoch(
+        store: &mut store::TechStore,
+        node: TechNodeId,
+    ) -> Option<crate::tech::node_media::NodeMedia> {
         store.lists_mut(node).expect("an epoch's lists").loaded.clear();
         Self::node(store, node)
     }
 
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize) {
-        let media = match self {
-            Self::Node(media) => Some(media),
+        use super::node_media::MediaWalk;
+        let walk = match self {
+            Self::Node(media) => MediaWalk::Ready(media),
             Self::Epoch { node, classes } => {
                 for class in classes {
                     crate::units::host_fwd::player_class_media(
@@ -211,12 +215,10 @@ impl MediaUnload {
                         crate::units::upgrade_media::Request::Unload,
                     );
                 }
-                store::with_mut_in(owner, |store| Self::finish_epoch(store, node))
+                MediaWalk::AfterClasses(node)
             }
         };
-        if let Some(media) = media {
-            media.apply(owner, player, false);
-        }
+        walk.apply(owner, player, false);
     }
 }
 
@@ -271,23 +273,29 @@ mod tests {
 
     #[test]
     fn unload_keeps_epoch_classes_until_callbacks_finish_and_rechecks_the_tree() {
-        let mut store = store::TechStore::default();
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
         let tree = store.new_tree();
         let epoch = store.new_node(true);
         store.fields_mut(epoch).mTree = Some(tree);
         store.lists_mut(epoch).unwrap().loaded = vec![7, 3, 7];
-        let Some(MediaUnload::Epoch { node, classes }) = MediaUnload::read(&store, epoch) else {
+        let Some(MediaUnload::Epoch { node, classes }) = MediaUnload::read(store, epoch) else {
             panic!("epoch unload")
         };
         store.lists_mut(epoch).unwrap().loaded.push(11);
         assert_eq!(classes, [7, 3, 7]);
         assert_eq!(store.lists(epoch).unwrap().loaded, [7, 3, 7, 11]);
         store.remove_tree(tree);
-        assert!(MediaUnload::finish_epoch(&mut store, node).is_none());
+        use crate::tech::node_media::MediaWalk;
+        let mut walk = MediaWalk::AfterClasses(node);
+        assert!(!walk.publish_next(&mut world, 7, false));
+        assert!(matches!(walk, MediaWalk::AfterClasses(_)));
+        assert!(world.take_outputs().is_none());
+        let store = world.tech_mut();
         assert!(store.lists(epoch).unwrap().loaded.is_empty());
         let stale = store.new_node(false);
         store.fields_mut(stale).mTree = Some(tree);
-        assert!(MediaUnload::read(&store, stale).is_none());
+        assert!(MediaUnload::read(store, stale).is_none());
     }
 
     #[test]

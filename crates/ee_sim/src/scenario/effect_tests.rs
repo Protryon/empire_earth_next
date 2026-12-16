@@ -536,6 +536,23 @@ fn script_camera_moves_between_units_without_camera_objects() {
 }
 
 #[test]
+fn ai_toggle_visits_computers_in_choice_order_and_excludes_humans() {
+    let mut w = World::new(4);
+    let mut e = effect(6);
+    e.mAIAction = 4;
+    e.mPlayer = 4;
+    e.mAIToggle = 2;
+    e.mIsOn = true;
+    execute(&mut w, &e, false);
+    let tag = Trace::AiToggle;
+    assert_eq!(of(&w, tag), [format!("{tag} 2 2 1"), format!("{tag} 3 2 1")]);
+    w.log.clear();
+    w.answers.insert(Trace::PlayerIsHuman, 1);
+    execute(&mut w, &e, false);
+    assert!(of(&w, tag).is_empty());
+}
+
+#[test]
 fn set_ai_variable_stores_on_computers_and_defers_per_player() {
     let mut w = World::new(4);
     let mut e = effect(6);

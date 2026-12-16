@@ -260,13 +260,13 @@ impl UuHost for Session<'_> {
             false,
         );
     }
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) {
-        crate::units::u12a_small::set_transformation(
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+        crate::units::u12a_small::place_transform(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
             complex,
             &m.m,
             true,
-        );
+        )
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)

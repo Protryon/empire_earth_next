@@ -238,37 +238,58 @@ const OFF_MAP: i32 = -10000;
 const TURNING_ANIMATION: i32 = 0xd;
 pub(super) const HIGH_FIRING_ANIMATION: i32 = 8;
 
-pub(super) trait Triggers {
+#[derive(Clone, Copy)]
+pub(super) enum FacingCheck {
+    Target,
+    Arch,
+    Moving,
+    Point,
+}
+impl FacingCheck {
+    fn tag(self) -> Read {
+        match self {
+            Self::Target => Read::Faces,
+            Self::Arch => Read::FacesArch,
+            Self::Moving => Read::FacesMoving,
+            Self::Point => Read::FacesPoint,
+        }
+    }
+}
+
+/// Only queries which can share the goal record's borrow.
+pub(super) trait LocalConditions {
+    type Aim;
+    fn aim(&mut self, check: FacingCheck) -> Self::Aim;
     fn line_of_sight(&mut self) -> f32;
+    fn seen(&mut self) -> bool;
+    fn distance_squared(&mut self) -> f32;
+    fn gate_closed(&mut self) -> bool;
+    fn heal_in_range(&mut self) -> bool;
+    fn repairable(&mut self) -> bool;
+}
+pub(super) trait Triggers {
+    type Aim;
+    fn faces(&mut self, check: FacingCheck, aim: Self::Aim) -> bool;
     fn in_range_to_hit(&mut self) -> bool;
     fn in_reach(&mut self) -> bool;
-    fn seen(&mut self) -> bool;
-    fn faces_arch(&mut self) -> bool;
-    fn faces(&mut self) -> bool;
-    fn faces_moving(&mut self) -> bool;
-    fn distance_squared(&mut self) -> f32;
     fn bordering(&mut self) -> bool;
     fn line_blocked(&mut self) -> bool;
-    fn gate_closed(&mut self) -> bool;
     fn still_reachable(&mut self) -> bool;
     fn enemy_in_range(&mut self) -> bool;
     fn base(&mut self) -> i32;
     fn can_reach_tile(&mut self) -> bool;
-    fn faces_point(&mut self) -> bool;
-    fn heal_in_range(&mut self) -> bool;
-    fn repairable(&mut self) -> bool;
     fn impact_unit(&mut self) -> bool;
     fn targetable(&mut self) -> bool;
     fn ground_impact(&mut self) -> bool;
     fn water_impact(&mut self) -> bool;
 }
 /// The record and the host: every lazy read goes through here, logged in order.
-struct Reads<'a, H: Triggers> {
+struct Reads<'a, H> {
     rec: &'a mut EeCombatConditionIn,
     host: &'a mut H,
 }
 
-impl<H: Triggers> Reads<'_, H> {
+impl<H> Reads<'_, H> {
     fn record(&mut self, tag: Read, value: u32) {
         let code = tag as i32;
         if let Ok(at) = usize::try_from(self.rec.reads) {
@@ -288,19 +309,88 @@ impl<H: Triggers> Reads<'_, H> {
         self.record(tag, value.to_bits());
         value
     }
-    fn base(&mut self) -> i32 {
+    fn base(&mut self) -> i32
+    where
+        H: Triggers,
+    {
         let result = self.host.base();
         self.record(Read::Base, result as u32);
         result
     }
 }
 
-pub(super) fn condition(
+pub(super) enum Condition<A> {
+    Done(bool),
+    Facing(FacingCheck, A),
+    Deferred,
+}
+
+/// Resolve pure decisions while the records are borrowed. Carry only the
+/// selected aim across the release, before graphics and capture callbacks.
+pub(super) fn prepare<H: LocalConditions>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
-    host: &mut impl Triggers,
+    host: &mut H,
+) -> Condition<H::Aim> {
+    let i = *rec;
+    let mut r = Reads { rec, host };
+    let result = match (kind, i.event) {
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_NO_LONGER_VISIBLE) => {
+            (i.human != 0 || i.range > r.float(Read::LineOfSight, H::line_of_sight)) && !r.flag(Read::Seen, H::seen)
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_LEFT_LOS) => {
+            let minimum = r.float(Read::LineOfSight, H::line_of_sight);
+            if i.range > minimum {
+                !r.flag(Read::Seen, H::seen)
+            } else {
+                r.float(Read::DistanceSquared, H::distance_squared) > minimum * minimum
+            }
+        }
+        (CombatGoal::AttackUnit, T_TARGET_IS_SPECIAL_ENEMY) => r.flag(Read::GateClosed, H::gate_closed),
+        (CombatGoal::Heal, T_HEALEE_NO_LONGER_VISIBLE) => !(i.human == 0 || r.flag(Read::Seen, H::seen)),
+        (CombatGoal::Heal, T_HEALEE_IN_HEALING_RANGE) => r.flag(Read::HealInRange, H::heal_in_range),
+        (CombatGoal::Heal, T_TARGET_NEEDS_HEALING) => {
+            // the original divides the hit points as floats (a `long` over a `long` promoted to float)
+            r.flag(Read::Repairable, H::repairable)
+                && i.target_hp as f32 / i.target_max_hp as f32 <= i.heal_threshold
+                && (i.target_same_player != 0 || i.target_enemy_of == 0)
+        }
+
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_MOVING) => {
+            if i.target_complex != 0 && i.target_velocity > 0. {
+                return Condition::Facing(FacingCheck::Moving, r.host.aim(FacingCheck::Moving));
+            }
+            false
+        }
+        (CombatGoal::AttackUnit, T_FACING_ENEMY_UNIT) | (CombatGoal::Heal, T_FACING_HEALEE) => {
+            return Condition::Facing(FacingCheck::Target, r.host.aim(FacingCheck::Target))
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_INSIDE_FIRING_ARCH) => {
+            return Condition::Facing(FacingCheck::Arch, r.host.aim(FacingCheck::Arch))
+        }
+        (CombatGoal::AttackGround, T_LOCATION_INSIDE_FIRING_ARCH) => {
+            return Condition::Facing(FacingCheck::Point, r.host.aim(FacingCheck::Point))
+        }
+        _ => return Condition::Deferred,
+    };
+    Condition::Done(result)
+}
+
+pub(super) fn condition<H: Triggers>(
+    kind: CombatGoal,
+    rec: &mut EeCombatConditionIn,
+    host: &mut H,
+    pending: Condition<H::Aim>,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
+    match pending {
+        Condition::Done(answer) => return goal_out(answer),
+        Condition::Facing(check, aim) => {
+            let answer = r.flag(check.tag(), |h| h.faces(check, aim));
+            return goal_out(if matches!(check, FacingCheck::Moving) { !answer } else { answer });
+        }
+        Condition::Deferred => {}
+    }
     match kind {
         CombatGoal::AttackUnit => goal_out(attack_unit(&mut r)),
         CombatGoal::AttackGround => goal_out(attack_ground(&mut r)),
@@ -335,22 +425,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
                 r.flag(Read::InReach, H::in_reach)
             }
         }
-        T_ENEMY_UNIT_NO_LONGER_VISIBLE => {
-            (i.human != 0 || i.range > r.float(Read::LineOfSight, H::line_of_sight)) && !r.flag(Read::Seen, H::seen)
-        }
-        T_ENEMY_UNIT_INSIDE_FIRING_ARCH => r.flag(Read::FacesArch, H::faces_arch),
-        T_ENEMY_UNIT_LEFT_LOS => {
-            let minimum = r.float(Read::LineOfSight, H::line_of_sight);
-            if i.range > minimum {
-                !r.flag(Read::Seen, H::seen)
-            } else {
-                r.float(Read::DistanceSquared, H::distance_squared) > minimum * minimum
-            }
-        }
-        T_ENEMY_UNIT_MOVING => {
-            i.target_complex != 0 && i.target_velocity > 0.0 && !r.flag(Read::FacesMoving, H::faces_moving)
-        }
-        T_FACING_ENEMY_UNIT => r.flag(Read::Faces, H::faces),
         T_READY_TO_FIRE_AGAIN => i.reload_timer >= i.reload_time,
         T_UNIT_ON_TILE_BORDERING_TARGET => r.flag(Read::Bordering, H::bordering),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
@@ -361,7 +435,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
         T_ENEMY_IS_BUILDING => i.target_family == FAMILY_BUILDING,
         T_CEASE_FIRE => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
         T_ENEMY_UNIT_MOVED => i.target_tile != i.goal_tile,
-        T_TARGET_IS_SPECIAL_ENEMY => r.flag(Read::GateClosed, H::gate_closed),
         T_ENEMY_UNIT_HAS_NOT_MOVED_ONE_TILE => i.target_tile == i.goal_tile,
         T_ENEMY_UNIT_REACHABLE => r.flag(Read::StillReachable, H::still_reachable),
         T_ENEMY_UNIT_IN_LOS => r.flag(Read::EnemyInRange, H::enemy_in_range),
@@ -384,7 +457,6 @@ fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
     let i = *r.rec;
     match i.event {
         T_LOCATION_IN_WEAPON_RANGE => r.flag(Read::CanReachTile, H::can_reach_tile),
-        T_LOCATION_INSIDE_FIRING_ARCH => r.flag(Read::FacesPoint, H::faces_point),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_READY_TO_FIRE_AGAIN => i.reload_timer == 0,
         T_FLY_OFF_MAP_AFTER_ATTACK => i.paratrooper_bomber != 0,
@@ -396,17 +468,8 @@ fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
 fn heal<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
     let i = *r.rec;
     match i.event {
-        T_HEALEE_NO_LONGER_VISIBLE => !(i.human == 0 || r.flag(Read::Seen, H::seen)),
         T_HEALEE_DESTROYED => i.target_hp <= 0,
-        T_FACING_HEALEE => r.flag(Read::Faces, H::faces),
         T_GOAL_IS_HEAL => true,
-        T_HEALEE_IN_HEALING_RANGE => r.flag(Read::HealInRange, H::heal_in_range),
-        T_TARGET_NEEDS_HEALING => {
-            // the original divides the hit points as floats (a `long` over a `long` promoted to float)
-            r.flag(Read::Repairable, H::repairable)
-                && i.target_hp as f32 / i.target_max_hp as f32 <= i.heal_threshold
-                && (i.target_same_player != 0 || i.target_enemy_of == 0)
-        }
         _ => r.base() != 0,
     }
 }
@@ -464,14 +527,13 @@ pub(super) enum ShotSource {
 }
 pub(super) trait Actions {
     fn physics_action(&mut self, arg: i32);
-    fn faces(&mut self) -> bool;
-    fn animation(&mut self) -> i32;
+    /// Stop and return the current animation only when turning is needed.
+    fn stop_for_turn(&mut self) -> Option<i32>;
     fn set_animation(&mut self, arg: i32);
     fn drop_path(&mut self);
     fn retarget_gate(&mut self);
-    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
-    fn frame(&mut self) -> i32;
-    fn fire_shot(&mut self);
+    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32);
+    fn fire_on_frame(&mut self, sound: i32) -> i32;
     fn reload_timer(&mut self, arg: i32);
     fn search_timer(&mut self, arg: i32);
     fn path_attempts(&mut self, arg: i32);
@@ -503,11 +565,10 @@ impl<H: Actions> Plan<'_, H> {
         self.log(Step::SetAnimation, set, 0);
     }
     fn face(&mut self) {
-        self.stop();
-        let faces = self.host.faces();
-        self.log(Step::Faces, 0, faces.into());
-        if !faces {
-            let animation = self.host.animation();
+        let turn = self.host.stop_for_turn();
+        self.log(Step::PhysicsAction, 1, 0);
+        self.log(Step::Faces, 0, turn.is_none().into());
+        if let Some(animation) = turn {
             self.log(Step::Animation, 0, animation);
             if animation != TURNING_ANIMATION {
                 self.set_animation(TURNING_ANIMATION);
@@ -516,7 +577,8 @@ impl<H: Actions> Plan<'_, H> {
         self.drop_path();
     }
     fn fire(&mut self, source: ShotSource) {
-        let (set, sound) = self.host.shot_frames(source);
+        let (set, sound) = self.host.stop_for_shot(source);
+        self.log(Step::PhysicsAction, 1, 0);
         match source {
             ShotSource::Unit => self.log(Step::AttackFrameSet, 0, set),
             ShotSource::Ground { over_walls: true } => {
@@ -526,10 +588,9 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.log(Step::SoundFrame, set, sound);
         self.set_animation(set);
-        let frame = self.host.frame();
+        let frame = self.host.fire_on_frame(sound);
         self.log(Step::Frame, 0, frame);
         if sound == frame {
-            self.host.fire_shot();
             self.log(Step::FireShot, 0, 0);
         } else {
             let reload = self.rec.reload_time;
@@ -552,7 +613,6 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
         }
         (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => p.face(),
         (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => {
-            p.stop();
             p.fire(ShotSource::Unit);
         }
         (CombatGoal::AttackGround, A_FACE_LOCATION) => {
@@ -560,7 +620,6 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
             p.drop_path();
         }
         (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
-            p.stop();
             p.fire(ShotSource::Ground { over_walls: p.rec.fire_over_walls != 0 });
         }
         _ => {}

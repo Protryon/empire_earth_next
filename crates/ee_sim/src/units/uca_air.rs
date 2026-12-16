@@ -170,6 +170,15 @@ fn next_airport(world: &crate::World, control: AtcId, mut index: u32, unit: u64)
     }
 }
 
+/// Snapshot taken after the drop-location callback has selected the actual target.
+#[derive(Default)]
+pub struct AttackProfile {
+    range: f32,
+    area: f32,
+    moving: bool,
+    ammunition: u32,
+}
+
 pub trait UcaRust: UcHost {
     fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>) -> FlightOrder;
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2];
@@ -214,14 +223,11 @@ pub trait UcaRust: UcHost {
     fn update_flight_height(&mut self, class: u64, unit: u64);
     fn queue_landing(&mut self, field: Airfield, unit: u64) -> i32;
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool);
-    fn pursuit(&mut self, unit: u64, enemy: u64) -> (f32, bool);
+    fn attack_profile(&mut self, unit: u64, enemy: u64) -> AttackProfile;
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32;
-    fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32);
     fn drop_path(&mut self, unit: u64);
-    fn ground_under(&mut self, unit: u64) -> f32;
-
-    fn spin_input(&mut self, class: u64, unit: u64) -> (Option<i32>, GeOrientation);
-    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32;
+    fn install_return(&mut self, class: u64, unit: u64, t: GeTransformation) -> [f32; 3];
+    fn spin_on_death(&mut self, class: u64, unit: u64, animal: bool);
     /// `ee_units_mv_path_toward(unit, from, to, snap)`
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
     /// `ee_units_mv_add_waypoint_at(unit, x, y, z, snap)`
@@ -369,7 +375,7 @@ pub(crate) fn landable_path<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64,
     let mut target = [0.0f32; 3];
     if kind == K::kGoalAttackUnit as u8 {
         let enemy = h.drop_location(unit, &mut target);
-        let (range, moving) = h.pursuit(unit, enemy);
+        let AttackProfile { range, moving, .. } = h.attack_profile(unit, enemy);
         if moving && h.hit_distance_squared(unit, enemy) > range * range {
             h.destination(unit, goal, &mut target);
         }
@@ -383,10 +389,29 @@ pub(crate) fn landable_path<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64,
     h.path_toward(unit, position, target, true);
 }
 pub(crate) fn death_roll<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64, animal: bool) {
-    let (model, mut spin) = h.spin_input(class, unit);
-    let roll = model.filter(|&m| animal || matches!(m, 1 | 10)).map(|m| h.compute_roll(m, unit, spin.yaw));
-    spin.roll = spin.yaw;
-    h.edit_unit(unit, UnitEdit::DeathSpin { roll, velocity: spin });
+    h.spin_on_death(class, unit, animal);
+}
+
+/// Aircraft bank with their own turn speed. A helicopter uses formation
+/// motion and can disable roll entirely.
+fn death_spin(
+    mut velocity: GeOrientation,
+    model: Option<super::pm::Kind>,
+    animal: bool,
+    turn_speed: f32,
+    motion: super::pm::MotionSample,
+) -> UnitEdit {
+    use super::{pm::Kind, pm_air};
+    let bank = || pm_air::bank_for_turn(velocity.yaw, turn_speed, motion.max_roll);
+    let roll = match model {
+        Some(Kind::Airplane | Kind::AirAnimal) => Some(bank()),
+        Some(Kind::SeaAnimal) if animal => Some(bank()),
+        Some(Kind::Helicopter) if animal => Some(pm_air::heli_compute_roll(motion, velocity.yaw)),
+        Some(_) if animal => Some(0.),
+        _ => None,
+    };
+    velocity.roll = velocity.yaw;
+    UnitEdit::DeathSpin { roll, velocity }
 }
 
 /// SECONDARY_TARGET: an enemy near the attack target (or the unit when the target is off the map) when the unit may
@@ -454,7 +479,7 @@ pub(super) fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, unit: u64, launch: 
     let mut target = [0.0f32; 3];
     let enemy = h.drop_location(unit, &mut target);
     let target = Ge3DPoint { x: target[0], y: target[1], z: target[2] };
-    let (mut reach, moving, ammunition) = h.bomb_range(unit, enemy);
+    let AttackProfile { area: mut reach, moving, ammunition, .. } = h.attack_profile(unit, enemy);
     if moving && reach > 0.5 {
         if ammunition == 1 {
             reach *= 0.5;
@@ -602,20 +627,19 @@ pub fn air_animal_return<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) 
     if control.is_none() {
         return true;
     }
-    h.drop_path(unit);
-    let p = t.apply_point(Ge3DPoint { x: 0.0, y: 3.0, z: 0.0 });
-    let ground = h.ground_under(unit);
-    h.add_waypoint_at(unit, [p.x, p.y, ground], true);
-    let p = t.apply_point(Ge3DPoint { x: 0.0, y: 7.0, z: 0.0 });
-    let mut height = h.class_profile(class).cruise * 0.75;
-    let ground = h.ground_under(unit);
+    let from = h.install_return(class, unit, t);
+    fly_to_goal(h, class, unit, from);
+    true
+}
+
+fn return_points(t: GeTransformation, ground: f32, cruise: f32) -> [[f32; 3]; 2] {
+    let first = t.apply_point(Ge3DPoint::new(0., 3., 0.));
+    let last = t.apply_point(Ge3DPoint::new(0., 7., 0.));
+    let mut height = cruise * 0.75;
     if ground > height {
         height += ground;
     }
-    h.add_waypoint_at(unit, [p.x, p.y, height], true);
-    h.edit_unit(unit, UnitEdit::Orientation(t.orientation()));
-    fly_to_goal(h, class, unit, [p.x, p.y, height]);
-    true
+    [[first.x, first.y, ground], [last.x, last.y, height]]
 }
 
 /// `EEAirAnimalPathToGoal(class, unit)`: the path to the goal when preparing to move.
@@ -624,7 +648,7 @@ pub fn air_animal_path<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let FlightOrder { goal, kind, origin: position, .. } = h.flight_order((class, unit), None);
     if kind == K::kGoalAttackUnit as u8 {
         let enemy = h.drop_location(unit, &mut target);
-        let (range, _) = h.pursuit(unit, enemy);
+        let range = h.attack_profile(unit, enemy).range;
         if h.hit_distance_squared(unit, enemy) > range * range {
             h.destination(unit, goal, &mut target);
         }

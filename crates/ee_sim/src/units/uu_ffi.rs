@@ -567,7 +567,7 @@ pub fn find_place_on_tile_in(
 
 pub(crate) enum Approach {
     Adjacent,
-    Firing { origin: [f32; 3], range: i32 },
+    Firing,
 }
 
 fn adjacent_tiles(reader: &mut super::uu_cases::View<'_>, actors: (u64, u64)) -> Vec<Tile> {
@@ -594,7 +594,10 @@ pub(crate) fn pick_tile_near_in(
     let (tiles, actors, session) = super::uu_cases::read_records_in(owner, |reader| {
         let tiles = match approach {
             Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
-            Approach::Firing { origin, range } => firing_tiles(reader, origin, container, range),
+            Approach::Firing => {
+                let (origin, range) = crate::combat::leaves::firing_ring_in(reader.0, unit, container);
+                firing_tiles(reader, origin, container, range)
+            }
         };
         (tiles, (reader.record(unit), reader.record(container)), Session::from_world(reader.0))
     });
@@ -1083,7 +1086,7 @@ pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, map: u64, ([x, y], cor
 }
 
 /// The wall and its geometry are selected after creation, before animation
-/// callbacks. Resolve the final transform again when tracing the result.
+/// callbacks. The placement returns the final transform for tracing.
 pub(super) struct WallShape {
     complex: u64,
     raised: i32,
@@ -1102,10 +1105,9 @@ impl WallShape {
     pub(super) fn apply(self, owner: &dyn GameWorld, corner: i32) -> u64 {
         let n = Note::for_session(76, Some(self.session));
         n.i(self.id).i(corner.into()).i(self.raised.into());
-        uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
+        let final_pose = uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
         if n.on() {
-            let final_pose = super::uu_cases::read_records_in(owner, |reader| reader.transform(self.complex));
-            n.m(&final_pose.m);
+            n.m(&final_pose);
         }
         self.complex
     }

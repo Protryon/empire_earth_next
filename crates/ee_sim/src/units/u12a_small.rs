@@ -38,8 +38,23 @@ fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z:
 
 /// Move to the matrix translation before applying the model transform.
 pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4]; 4], update: bool) {
+    place_transform(h, unit, m, update);
+}
+
+/// Movement may retire the unit. Return the matrix that was actually
+/// installed, or the missing-model capture value if the unit went away.
+pub(super) fn place_transform<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    m: &[[f32; 4]; 4],
+    update: bool,
+) -> [[f32; 4]; 4] {
     move_to(h, unit, m[0][3], m[1][3], update);
-    h.pm_set_location(unit, m);
+    if h.pm_set_location(unit, m) {
+        *m
+    } else {
+        [[0.; 4]; 4]
+    }
 }
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
@@ -247,7 +262,7 @@ mod tests {
         let mut matrix = [[0.0; 4]; 4];
         matrix[0][3] = 7.0;
         matrix[1][3] = 8.0;
-        set_transformation(&mut r, 1, &matrix, true);
+        assert_eq!(place_transform(&mut r, 1, &matrix, true), matrix);
         assert_eq!(
             r.log,
             [

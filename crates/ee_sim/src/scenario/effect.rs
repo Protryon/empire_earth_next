@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
-use crate::scenario::aivar::{ai_variable, EeScenarioAiWrite};
+use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::effect_types::{AiToggle, Favorite};
@@ -13,6 +13,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::SetAttribute;
+use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
 
@@ -333,7 +334,6 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     use super::technology_effects::TechnologyChange;
                     let change = if e.mIsAddTechnology { TechnologyChange::Grant } else { TechnologyChange::Remove };
                     h.change_technology(p, change);
-                    h.queue_technology_effect();
                 }
             }
             9 | 10 => {
@@ -735,68 +735,33 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     }
 }
 
-/// The chosen players that are computer players (`!IsHuman()`), in the choice's order.
-fn computer_players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
-    let list = players(h, kind);
-    let mut out = Vec::new();
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) != 0 && !h.player_is_human(p) {
-            out.push(p);
-        }
-    }
-    out
-}
-
 fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
-            continue;
-        }
-        let toggle = match e.mAIToggle {
-            0 => AiToggle::Active,
-            1 => AiToggle::Cheating,
-            2 => AiToggle::Attack,
-            3 => AiToggle::Defense,
-            4 => AiToggle::Building,
-            5 => AiToggle::Exploration,
-            6 => AiToggle::IgnoreOthers,
-            7 => AiToggle::Gathering,
-            _ => continue,
-        };
-        h.set_ai_toggle(p, toggle, e.mIsOn);
-    }
+    let toggle = match e.mAIToggle {
+        0 => AiToggle::Active,
+        1 => AiToggle::Cheating,
+        2 => AiToggle::Attack,
+        3 => AiToggle::Defense,
+        4 => AiToggle::Building,
+        5 => AiToggle::Exploration,
+        6 => AiToggle::IgnoreOthers,
+        7 => AiToggle::Gathering,
+        _ => return,
+    };
+    h.computer_effect(&list, ComputerEffect::Toggle(toggle, e.mIsOn));
 }
 
-/// Set AI Variable: the stores of [`crate::aivar`] on each chosen computer player; a deferred behaviour also queues a
-/// copy of the effect for that player (player value id + 6).
 fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    let mut writes: Vec<EeScenarioAiWrite> = Vec::new();
+    let mut writes = Vec::new();
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
-            continue;
-        }
-        for write in &writes {
-            h.store_ai_variable(p, *write);
-        }
-        if deferred {
-            let id = h.read(ScenarioRead::PlayerId(p));
-            h.queue_ai_effect((id + 6) as u32);
-        }
-    }
+    h.computer_effect(&list, ComputerEffect::Variables { writes: &writes, deferred });
 }
 
-/// Set Favorite Units: the air (`mObject`), land (`mIntValue1`) and sea (`mIntValue2`) unit types, each only when the
-/// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    for p in computer_players(h, e.mPlayer) {
-        h.set_ai_favorites(
-            p,
-            [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)],
-        );
-    }
+    let list = players(h, e.mPlayer);
+    let choices = [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)];
+    h.computer_effect(&list, ComputerEffect::Favorites(choices));
 }
 
 /// `0.02f`: a zoom step.

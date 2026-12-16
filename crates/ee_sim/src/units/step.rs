@@ -191,6 +191,7 @@ pub(crate) enum StepUnit {
     Held(u32),
     /// Saved effects reference the player's hash bucket, not the live registry.
     Saved(u32),
+    SavedComplex(u32),
     /// After an effect, resolve only the original generation. A stale key yields no unit.
     Retained(crate::ids::UnitId),
 }
@@ -241,6 +242,10 @@ impl<'w> UnitStep<'w> {
                 StepUnit::Retained(key) => return apply(UnitStep::retained(world, key)),
                 StepUnit::Handle(handle) => handle,
                 StepUnit::Saved(id) => super::uu_cases::world_unit_in(world, id),
+                StepUnit::SavedComplex(id) => {
+                    use super::unit_queries::{SavedComplex, UnitAddress};
+                    SavedComplex(id).handle(world)
+                }
                 StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
                 StepUnit::Held(id) => super::ffi::UnitLookup::Held.resolve_in(world, id) as u64,
             };
@@ -718,6 +723,7 @@ mod tests {
             assert_eq!(step.retain(), None);
             assert_eq!(step.world.units().holders(key), holders);
         });
+        UnitStep::for_owner(&owner, StepUnit::SavedComplex(10), |step| assert_eq!(step.handle, 0));
         UnitStep::for_owner(&owner, StepUnit::Live(10), |step| assert_eq!(step.key, Some(key)));
     }
 

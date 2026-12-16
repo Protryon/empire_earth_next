@@ -1294,7 +1294,6 @@ mod recording {
         KillUnit,
         UnitKill,
         UnitRemove,
-        UnitLoadMedia,
         RemoveCloakEffect,
         RandomPointAhead,
         PartSetAway,
@@ -2062,7 +2061,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);

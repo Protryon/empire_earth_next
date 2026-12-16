@@ -412,6 +412,32 @@ impl ReachSample {
     }
 }
 
+/// Sample the origin and half-range with the two placement rings. The
+/// reachability query before this point may have changed the class.
+pub(crate) fn firing_ring_in(w: &crate::World, attacker: u64, target: u64) -> ([f32; 3], i32) {
+    let reach = super::store::unit_of_in(w, attacker)
+        .and_then(|r| super::store::stats_of_in(w, r.stats))
+        .map_or(0, |s| f32::from_bits(s.range) as i32);
+    let size = super::query_views::class_value(w, target, false, |_, c| c.tile_size() as i32).unwrap_or_default();
+    let origin = physical_position(w, attacker);
+    ([origin.x, origin.y, origin.z], reach.wrapping_sub(size).max(0) / 2)
+}
+
+fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
+    crate::units::rec::unit_in(w, handle)
+        .map_or_else(|| Ge3DPoint::new(0., 0., 0.), |u| translation(&u.physical_model.location))
+}
+
+fn fallback_position(w: &crate::World, target: u64, complex: u64, out: &mut Ge3DPoint) {
+    if complex != 0 {
+        *out = physical_position(w, complex);
+    } else {
+        let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+        out.x = x as f32 + 0.5;
+        out.y = y as f32 + 0.5;
+    }
+}
+
 /// `EEGetFiringPosition(attacker, target, out)`: where the attacker stands to fire: where it is when it already
 /// reaches (contact for melee, the ballistic reach for a projectile or bomb launcher, else the range to hit), a melee
 /// unit's wall spot (else it looks for a new target near the old one), else a tile of the ring at half its range
@@ -459,34 +485,22 @@ pub fn firing_position<H: WorldHost>(
             return;
         }
     }
-    // `(long)mStats->mRange - mTileSize`, at least 0, halved
     #[cfg(not(test))]
-    let mut range = h.read_records(|w| {
-        let reach = super::store::unit_of_in(w, attacker)
-            .and_then(|r| super::store::stats_of_in(w, r.stats))
-            .map_or(0, |s| f32::from_bits(s.range) as i32);
-        let size = super::query_views::class_value(w, target, false, |_, c| c.tile_size() as i32).unwrap_or_default();
-        reach.wrapping_sub(size)
-    });
+    if !super::cg_world::firing_ring(h.action_session(), attacker, target, out) {
+        h.read_records(|w| fallback_position(w, target, target_unit, out));
+    }
     #[cfg(test)]
-    let mut range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target));
-    if range < 0 {
-        range = 0;
-    }
-    range /= 2;
-    if h.firing_ring(attacker, target, range, out) {
-        return;
-    }
-    if target_unit != 0 {
-        *out = h.position(target_unit);
-    } else {
-        #[cfg(not(test))]
-        let (x, y) =
-            h.read_records(|w| super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default());
-        #[cfg(test)]
-        let (x, y) = (h.tile_x(target), h.tile_y(target));
-        out.x = x as f32 + 0.5;
-        out.y = y as f32 + 0.5;
+    {
+        let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target)).max(0) / 2;
+        if h.firing_ring(attacker, target, range, out) {
+            return;
+        }
+        if target_unit != 0 {
+            *out = h.position(target_unit);
+        } else {
+            out.x = h.tile_x(target) as f32 + 0.5;
+            out.y = h.tile_y(target) as f32 + 0.5;
+        }
     }
 }
 
@@ -503,15 +517,17 @@ pub fn host_attack_position(
     let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if firing {
         firing_position(h, attacker, target, &mut out);
-    } else if host.query.ctx.is_some() {
+    } else {
+        let lead = host.query.ctx.is_some();
         h.read_records(|world| {
             let complex = super::reads::stored_complex(world, target)
                 .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target));
-            lead_position(world, attacker, complex, &mut out);
+            if lead {
+                lead_position(world, attacker, complex, &mut out);
+            } else {
+                out = physical_position(world, complex);
+            }
         });
-    } else {
-        let complex = h.complex_unit(target);
-        out = translation(&h.location(complex));
     }
     *point = [out.x, out.y, out.z];
 }

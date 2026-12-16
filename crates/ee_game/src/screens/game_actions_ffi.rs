@@ -709,24 +709,22 @@ fn direct_case(
             0
         }
         _ => match (op, field) {
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_ANIMAL_ON_MAP) => {
-                let cx = if i[1] != 0 { p } else { crate::gamecpp::records::complex_of(p) };
-                screen
-                    .owner
-                    .map_or(0, |owner| i64::from(ee_sim::cp::herd_world::game::is_animal_on_map_in(owner, cx as u64)))
-            }
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => screen.owner.map_or(0, |owner| {
-                let player = cur_pl();
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
+            (
+                EE_SCREENS_GA_OP_UNIT,
+                EE_SCREENS_GA_U_ANIMAL_ON_MAP | EE_SCREENS_GA_U_FOOTPRINT_VISIBLE | EE_SCREENS_GA_U_RESOLVE,
+            ) => screen.owner.map_or(0, |owner| {
+                let player = (field == EE_SCREENS_GA_U_FOOTPRINT_VISIBLE).then(cur_pl);
                 owner.inspect(std::panic::Location::caller(), |world| {
-                    i64::from(ee_sim::units::uu_ffi::footprint_visible_in(world, p as u64, player))
+                    if let Some(player) = player {
+                        i64::from(ee_sim::units::uu_ffi::footprint_visible_in(world, p as u64, player))
+                    } else if field == EE_SCREENS_GA_U_RESOLVE {
+                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, i[2] as u32) as i64
+                    } else {
+                        i64::from(ee_sim::cp::herd_world::game::is_animal_on_map_in(world, p as u64, i[1] != 0))
+                    }
                 })
             }),
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => screen.owner.map_or(0, |owner| {
-                owner.inspect(std::panic::Location::caller(), |w| {
-                    ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, i[2] as u32)
-                })
-            }) as i64,
             (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => i64::from(
                 screen
                     .owner

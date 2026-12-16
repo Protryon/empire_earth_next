@@ -976,13 +976,13 @@ impl crate::astar::path_search::Bounded for Fake {
     fn free_bounded(&mut self) {
         self.calls += 1;
     }
-    fn bounded_kind(&mut self, _: i64) {
-        self.calls += 1;
-    }
-    fn bounded_modifier(&mut self, _: crate::astar::modifier_obj::TilePlan) {
-        self.calls += 1;
-    }
-    fn bounded_unit(&mut self, _: u64) {
+    fn bind_bounded(
+        &mut self,
+        _: u64,
+        _: i64,
+        _: Option<crate::astar::modifier_obj::TilePlan>,
+        _: Option<crate::astar::path_search::MarginWindow>,
+    ) {
         self.calls += 1;
     }
     fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
@@ -994,19 +994,13 @@ impl crate::astar::path_search::Bounded for Fake {
             BoundedBudget::Find { .. } => 0,
         }
     }
-    fn bounded_limit(&mut self, _: i32) {
-        self.calls += 1;
-    }
-    fn set_bounds(&mut self, _: &EePathBounds) {
-        self.calls += 1;
-    }
-    fn run_bounded(&mut self) {
+    fn run_bounded(&mut self, _: Option<EePathBounds>) {
         self.calls += 1;
         self.short_runs += 1;
     }
-    fn bounded_tile(&mut self) -> Tile {
+    fn short_result(&mut self, _: u64) -> (bool, Tile) {
         self.calls += 1;
-        (0, 0)
+        (self.short_done, (0, 0))
     }
     fn reset_bounded(&mut self) {
         self.calls += 1;
@@ -1015,13 +1009,11 @@ impl crate::astar::path_search::Bounded for Fake {
         self.calls += 1;
         (Vec::new(), Vec::new())
     }
-    fn start_bounded(&mut self, _: u64, _: i32, _: Tile, _: Tile) {
+    fn finish_bounded(&mut self, _: u64) -> (Vec<EePathPoint>, Tile) {
         self.calls += 1;
+        (Vec::new(), (0, 0))
     }
-    fn release_bounded_modifier(&mut self) {
-        self.calls += 1;
-    }
-    fn run_detour(&mut self, _: u64, _: i32, _: Tile, _: Tile) -> bool {
+    fn run_detour(&mut self, _: u64, _: EePathBounds, _: u64, _: [Tile; 2]) -> bool {
         self.calls += 1;
         false
     }
@@ -1036,10 +1028,6 @@ impl crate::astar::path_search::Bounded for Fake {
     fn tile_flags(&mut self, _: u64) -> (bool, bool) {
         self.calls += 1;
         (self.short_done, self.short_done)
-    }
-    fn tile_kind(&mut self, _: u64) -> i64 {
-        self.calls += 1;
-        0
     }
 }
 
@@ -1111,14 +1099,23 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.dropped += 1;
         self.waypoints.clear();
     }
-    fn take_path(&mut self, _: u64, _: &[EePathPoint], _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
-    }
-    fn snap_path(&mut self, _: u64, _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
-        self.snaps += 1;
+    fn deliver_path(&mut self, unit: u64, delivery: crate::astar::pm_host::PathDelivery<'_>) {
+        use crate::astar::pm_host::PathDelivery;
+        if matches!(delivery, PathDelivery::Detour { replace: true, .. }) {
+            self.drop_path(unit);
+        }
+        if !matches!(delivery, PathDelivery::AfterReset) {
+            self.calls += 1;
+            self.unit_ops += 1;
+        }
+        if matches!(delivery, PathDelivery::Found(_)) {
+            self.path_done(unit);
+        }
+        if !matches!(delivery, PathDelivery::Detour { .. }) {
+            self.calls += 1;
+            self.unit_ops += 1;
+            self.snaps += 1;
+        }
     }
     fn auto_path(&mut self, _: u64) -> Option<(Tile, Tile)> {
         self.calls += 1;

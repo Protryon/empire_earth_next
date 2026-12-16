@@ -11,7 +11,7 @@ use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::player::PlayerQuery;
-use crate::units::player_units::{Roster, UnitQuery};
+use crate::units::player_units::Roster;
 use crate::units::rec;
 use crate::world::game_hooks::GameWorld;
 
@@ -322,13 +322,18 @@ use crate::world::preload::MediaPost;
 
 /// Player and message are fixed before leaving a unit edit. Delivery
 /// can then wake the preloader without holding the simulation borrow.
-pub(super) struct UnitPreload {
+pub struct UnitPreload {
     assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     kind: MediaPost,
     player: i32,
     value: i32,
 }
 impl UnitPreload {
+    pub fn class(world: &crate::World, unit: u64, load: bool) -> Self {
+        let class = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+        Self::read(world, unit, MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
+    }
+
     pub(super) fn read(world: &crate::World, unit: u64, kind: MediaPost, value: i32) -> Self {
         let player = world
             .units()
@@ -338,7 +343,7 @@ impl UnitPreload {
             .map_or(0, |p| p.player().raw_id() as i32);
         Self { assets: world.shared.clone(), kind, player, value }
     }
-    pub(super) fn post(self) {
+    pub fn post(self) {
         self.assets.preload.post_media(self.kind, self.player, self.value);
     }
 }
@@ -576,7 +581,7 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
 /// Both technologies belong to the garrison owner. A missing replacement
 /// class still reports the upgrade, but cannot authorize replacement.
 pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
-    let owner = ResearchOwner::read(world, UnitQuery::Unit(unit).resolve(world)?)?;
+    let owner = ResearchOwner::read(world, unit)?;
     let node = owner.technology(world, technology)?;
     let effect = world
         .tech()
@@ -841,6 +846,31 @@ mod slot_tests {
             }
         }
         assert_eq!(carrier_fighter(&world, 3), None);
+    }
+
+    #[test]
+    fn foundation_preload_keeps_the_class_and_player_from_admission() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let class = crate::ids::ClassId::new(2);
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 7;
+        world.set_player(player, owner);
+        let mut row = crate::world::UnitClass::new();
+        row.fields.mUnitType = 39;
+        world.unit_classes_mut().insert(class, row);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(player);
+        unit.unit.mUnitClass = Some(class);
+        let (_, handle) = world.units_mut().insert(unit, true);
+        let unload = UnitPreload::class(&world, handle, false);
+        world.player_mut(player).unwrap().rts.mPlayerID = 12;
+        world.class_mut(class).unwrap().fields.mUnitType = 42;
+        let load = UnitPreload::class(&world, handle, true);
+        assert!(matches!(unload.kind, MediaPost::UnloadClass));
+        assert!(matches!(load.kind, MediaPost::LoadClass));
+        assert_eq!((unload.player, unload.value), (7, 39));
+        assert_eq!((load.player, load.value), (12, 42));
     }
 
     #[test]

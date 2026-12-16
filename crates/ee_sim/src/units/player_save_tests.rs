@@ -156,11 +156,11 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("rts", 0));
         OK
     }
-    type HerdSnapshot = u32;
+    type HerdSnapshot = (u32, bool);
     fn new_herd(&mut self) -> u64 {
         1
     }
-    fn transfer_herd(&mut self, index: u32, save: bool) -> i32 {
+    fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot) -> i32 {
         self.log.push((Trace::HerdTransfer, index, i64::from(save)));
         if save {
             self.out.push(Tok::Obj("herd", i64::from(index)));
@@ -212,10 +212,10 @@ impl PlayerRecords for Mock {
     fn forget_wonders(&mut self) {
         self.log.push((Trace::WondersForgotten, 0, 0));
     }
-    type Herd = u32;
+    type Herd = (u32, bool);
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
         self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
-        index
+        (index, replacement.is_none())
     }
     type Tree = ();
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {

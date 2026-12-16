@@ -315,6 +315,27 @@ pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.sight_on_here(unit);
+    show_finished_part(h, unit);
+}
+
+pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    {
+        use super::cu_records::RecordQuery;
+        use crate::app::minimap::live::{Movement, UnitDot};
+        let dot = super::rec::with_world_unit_in(h.world_owner(), unit, |world, _, record| {
+            let local = super::cu_view::LocalOwnership.resolve(world, unit);
+            if local.viewer.is_none_or(|viewer| viewer == local.owner) {
+                return None;
+            }
+            UnitDot::read(world, record)
+        })
+        .flatten();
+        if let Some(dot) = dot {
+            dot.apply(Movement::Show);
+        }
+    }
+    #[cfg(test)]
     if h.not_current_player(unit) {
         h.show_on_minimap(unit);
     }

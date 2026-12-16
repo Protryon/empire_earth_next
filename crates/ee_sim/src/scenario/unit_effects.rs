@@ -354,7 +354,7 @@ fn gate_lock_resolves_parts_from_the_end_and_ignores_a_stale_tail() {
 mod live {
     use super::{AttributeChange, ComplexEdit, Stance, UnitEffects};
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
-    use crate::units::{cu_body::game::Game, cu_misc};
+    use crate::units::{cu_body::game::Game, cu_misc, unit_queries::SavedComplex};
 
     use super::{RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
@@ -368,33 +368,28 @@ mod live {
 
     impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
-            crate::units::cu_life::clear_goals(
+            crate::units::cu_life::clear_actor_goals(
                 &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-                queue.into(),
+                crate::units::step::StepUnit::SavedComplex(id),
+                queue as usize,
             );
         }
         fn clear_queue(&mut self, id: u32, queue: u32) {
-            cu_misc::clear_goal_queue(
-                &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-                queue.into(),
-            );
+            cu_misc::clear_goal_queue(&mut Game::for_owner(self.scene.owner()), SavedComplex(id), queue.into());
         }
         fn unit_action(&mut self, id: u32, action: i32) {
-            crate::units::cu_body::start_action(
-                &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-                action.into(),
-            );
-            // Starting an action may change the unit or class. Re-resolve both before notification.
-            self.scene.records(|records| records.saved(id).action_change()).deliver(self.scene.owner());
+            crate::units::cu_body::start_saved_action(self.scene.owner(), id, action);
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
             self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Deletable(value));
         }
         fn set_disabled(&mut self, id: u32, value: bool) {
-            cu_misc::set_disabled(&mut Game::for_owner(self.scene.owner()), self.scene.complex_unit(id), value, 0);
+            cu_misc::set_actor_disabled(
+                &mut Game::for_owner(self.scene.owner()),
+                crate::units::step::StepUnit::SavedComplex(id),
+                value,
+                0,
+            );
         }
         fn set_commandable(&mut self, id: u32, value: bool) {
             self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Commandable(value));
@@ -402,7 +397,7 @@ mod live {
         fn apply_unit_goal(&mut self, id: u32) {
             crate::units::goals::unit_set_goal_in(
                 self.scene.owner(),
-                self.scene.complex_unit(id),
+                SavedComplex(id),
                 crate::units::goals::QueueEntry {
                     goal: self.ctx.run_state_mut().expect("effect run").mUnitGoal,
                     index: 0,
@@ -466,7 +461,7 @@ mod live {
                     let point = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
                     crate::units::cu_more::place_on_ground(
                         &mut Game::for_owner(self.scene.owner()),
-                        self.scene.complex_unit(id),
+                        crate::units::step::StepUnit::SavedComplex(id),
                         [point.x, point.y, point.z],
                     );
                 } else {
@@ -517,16 +512,7 @@ mod live {
             self.scene.edit(|edit| edit.set_member_stance(object, stance));
         }
         fn patrol_town(&mut self, id: u32) {
-            let town = crate::units::cu_world::find_nearest_town(
-                &mut Game::for_owner(self.scene.owner()),
-                self.scene.complex_unit(id),
-            );
-            if town == 0 {
-                return;
-            }
-            // Scenario actions use the saved unit's complex part, even if its
-            // RTS id is shadowed in the command registry during a reload.
-            let Some((patrol, target)) = self.scene.records(|records| records.saved(id).town_patrol(town)) else {
+            let Some((patrol, target)) = self.scene.records(|records| records.saved(id).town_patrol()) else {
                 return;
             };
             if target == 0 {
@@ -723,6 +709,29 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (root, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(root);
         root
+    });
+    owner.update(|world| {
+        use crate::units::unit_queries::{SavedComplex, UnitAddress};
+        let part = world.units().handle_of(id).unwrap();
+        world.unit_ids.register(saved, part as usize);
+        let unit = SavedComplex(saved).handle(world);
+        assert_eq!(unit, world.units().handle_of(root).unwrap());
+        assert_ne!(unit, part);
+    });
+    let (group, root_handle) = owner.update(|world| {
+        use crate::units::group_obj;
+        use crate::world::group::GroupKind;
+        let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
+        let part = world.units().handle_of(id).unwrap();
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![part, 0, part];
+        (group, world.units().handle_of(root).unwrap())
+    });
+    scene.records(|records| {
+        let mut members = vec![42];
+        records.garrison_members(group, &mut members);
+        assert_eq!(members, [root_handle, 0, root_handle]);
+        records.garrison_members(std::ptr::null_mut(), &mut members);
+        assert!(members.is_empty());
     });
     scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)));
     assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));

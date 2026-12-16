@@ -159,7 +159,7 @@ pub trait PlayerArchive {
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
     fn new_herd(&mut self) -> u64;
-    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32;
+    fn transfer_herd(&mut self, herd: Self::HerdSnapshot) -> i32;
     fn missing_upgrade(&mut self, line: u32);
     fn end_upgrades(&mut self);
     fn delete_tech(&mut self, tree: Self::Technology);
@@ -253,6 +253,7 @@ pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     )
 }
 
+#[cfg(test)]
 trait UnitArchive: PlayerSaveHost {
     fn write_unit(&mut self, unit: &SavedUnit) -> i32;
 }
@@ -459,7 +460,7 @@ pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         for index in 0..count {
             let herd = h.new_herd();
             let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
-            result = h.transfer_herd(snapshot, false);
+            result = h.transfer_herd(snapshot);
             if result != OK {
                 break;
             }
@@ -742,13 +743,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         return result;
     }
     if let Some(first) = first {
-        result = h.transfer_herd(first, true);
+        result = h.transfer_herd(first);
         for index in 1..herds {
             if result != OK {
                 break;
             }
             let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
-            result = h.transfer_herd(snapshot, true);
+            result = h.transfer_herd(snapshot);
         }
     }
     h.records(|h, saved| {
@@ -839,7 +840,7 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
 /// The unit selected during the bucket walk, including the class fields
 /// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
-    snapshot: Box<super::unit_save::UnitSnapshot>,
+    pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
     pub handle: u64,
     unit_type: u32,
     complex: bool,
@@ -860,22 +861,36 @@ impl SavedUnit {
 
 /// `EEPlayer::SaveUnit`: the type, whether it is saved (not a path point before 0.254's live state), whether it is
 /// complex, then the unit's own save.
-fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, minor: u32) -> i32 {
-    let (unit_type, complex) = (unit.unit_type, unit.complex);
-    let mut result = h.write_ulong(unit_type);
+fn save_unit_header(
+    h: &mut (impl PlayerSaveHost + ?Sized),
+    unit: &SavedUnit,
+    major: u32,
+    minor: u32,
+) -> Result<bool, i32> {
+    let result = h.write_ulong(unit.unit_type);
     if result != OK {
-        return result;
+        return Err(result);
     }
-    let saved = unit_type != TYPE_PATH_POINT || has_live_state(major, minor);
-    result = h.write_bool(saved);
-    if !saved {
-        return result;
+    let saved = unit.unit_type != TYPE_PATH_POINT || has_live_state(major, minor);
+    let mut result = h.write_bool(saved);
+    // The complex flag overwrites the previous result for a saved unit.
+    if saved {
+        result = h.write_bool(unit.complex);
     }
-    result = h.write_bool(complex);
     if result == OK {
-        result = h.write_unit(unit);
+        Ok(saved)
+    } else {
+        Err(result)
     }
-    result
+}
+
+#[cfg(test)]
+fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, minor: u32) -> i32 {
+    match save_unit_header(h, unit, major, minor) {
+        Ok(true) => h.write_unit(unit),
+        Ok(false) => OK,
+        Err(result) => result,
+    }
 }
 
 /// The active saved game's file and version.
@@ -931,14 +946,8 @@ impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
 #[path = "player_archive.rs"]
 mod archive;
 #[cfg(not(test))]
-pub(super) fn save_player_unit(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    file: SaveFile,
-    unit: &SavedUnit,
-) -> i32 {
-    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    save_unit(&mut h, unit, file.major, file.minor)
+pub(super) fn write_unit_header(player: u64, file: SaveFile, unit: &SavedUnit) -> Result<bool, i32> {
+    save_unit_header(&mut PlayerFile::new(player, file), unit, file.major, file.minor)
 }
 
 #[cfg(test)]

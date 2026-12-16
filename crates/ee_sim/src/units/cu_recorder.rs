@@ -408,9 +408,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn unit_remove(&mut self, unit: u64) {
         self.record(Trace::UnitRemove, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        self.record(Trace::UnitLoadMedia, unit, 0, i64::from(foundation), 0, &mut [0.0; 4]);
-    }
     fn remove_cloak_effect(&mut self, unit: u64) {
         self.record(Trace::RemoveCloakEffect, unit, 0, 0, 0, &mut [0.0; 4]);
     }

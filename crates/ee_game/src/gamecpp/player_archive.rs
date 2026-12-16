@@ -63,19 +63,12 @@ impl PlayerArchive for Driver<'_> {
     fn save_rts(&mut self) -> i32 {
         members::transfer_rts(self.owner, self.player, self.file, true)
     }
-    type HerdSnapshot = ee_sim::astar::objects::HerdSnapshot;
+    type HerdSnapshot = ee_sim::cp::herd_game::HerdArchive;
     fn new_herd(&mut self) -> u64 {
         ee_sim::cp::herd_game::new_default(self.owner)
     }
-    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32 {
-        ee_sim::cp::herd_game::transfer(
-            self.owner,
-            herd,
-            self.file.major,
-            self.file.minor,
-            SaveCtx(self.file.file),
-            save,
-        )
+    fn transfer_herd(&mut self, herd: Self::HerdSnapshot) -> i32 {
+        ee_sim::cp::herd_game::transfer(self.owner, herd, self.file.major, self.file.minor, SaveCtx(self.file.file))
     }
     fn missing_upgrade(&mut self, line: u32) {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line, "false");

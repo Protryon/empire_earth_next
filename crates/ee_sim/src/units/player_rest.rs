@@ -242,12 +242,11 @@ impl LoadUnits {
 
 #[cfg(not(test))]
 impl FoundationReload {
-    pub fn reload(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
         host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
-        // The unload can re-enter. Resolve the new owner and class together.
-        host_fwd::unit_media(owner, unit, true, true);
+        unit
     }
 }
 

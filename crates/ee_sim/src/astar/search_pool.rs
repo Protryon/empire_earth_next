@@ -36,6 +36,10 @@ impl<M> Pool<M> {
         self.machines.get(&h)
     }
 
+    pub(super) fn get_mut(&mut self, h: u64) -> Option<&mut M> {
+        self.machines.get_mut(&h)
+    }
+
     pub(super) fn take(&mut self, h: u64) -> Option<(u64, M)> {
         self.machines.remove(&h).map(|machine| (h, machine))
     }

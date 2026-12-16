@@ -186,10 +186,8 @@ pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i
     }
 }
 
-/// `LoadMedia(foundation)`: the unit's media, its class's buttons (not a land building's), the foundation's model
-/// or the animation's with fresh turret angles, orbitals and wheels copied from the model.
-pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
-    h.unit_load_media(unit, foundation);
+/// After loading unit media, populate buttons, the model and its moving parts.
+pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
     if !h.is_land_building(unit) {
         h.load_buttons(unit);
     }
@@ -205,6 +203,37 @@ pub fn load_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool) {
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
 /// tint, or the tint cleared when not cloaked.
+#[cfg(not(test))]
+pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
+    set_actor_disabled(h, unit.into(), away, reason as i32);
+}
+
+impl super::step::UnitStep<'_> {
+    fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
+        if (Query::Disabled.get(self.world, self.handle) != 0) == away {
+            return None;
+        }
+        let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
+        self.change(Change::Field(Field::Disabled(away)));
+        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        Some((self.handle, airport))
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
+    h: &mut H,
+    source: super::step::StepUnit,
+    away: bool,
+    reason: i32,
+) {
+    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| step.set_disabled(away, reason));
+    if let Some(recipient) = change {
+        finish_disabled(h, recipient, away, reason);
+    }
+}
+
+#[cfg(test)]
 pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
     if (h.read_record(unit, Query::Disabled) != 0) == away {
         return;
@@ -212,6 +241,10 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
+    finish_disabled(h, (unit, airport), away, reason as i32);
+}
+
+fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);
@@ -219,11 +252,9 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
             h.atc_add_airport(unit, airport);
         }
     }
-    let reason = reason as i32;
     if away {
         if reason == 0x1a || reason == 0x1c {
-            h.write_record(unit, Change::Field(Field::Tinted(true)));
-            h.write_record(unit, Change::Field(Field::TimeWarp));
+            h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)]);
         }
     } else if h.read_record(unit, Query::HasCloakTime) == 0 {
         h.write_record(unit, Change::Field(Field::Tinted(false)));
@@ -298,6 +329,57 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
 
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
+#[cfg(not(test))]
+pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, command: CamouflageCommand) {
+    CommandChange::Camouflage { unit, command }.run(h.world_owner());
+}
+
+impl super::step::UnitStep<'_> {
+    fn camouflage_clock(&mut self, timer: u32, delay: u32) {
+        self.change(Change::Field(Field::CamouflageTimer(timer)));
+        self.change(Change::Field(Field::U32C(delay)));
+    }
+    pub(super) fn clear_camouflage(&mut self) {
+        self.change(Change::Field(Field::ClearCloakable));
+        self.change(Change::Field(Field::ClearCloaked));
+        self.camouflage_clock(0, 0);
+    }
+    #[cfg(not(test))]
+    pub(super) fn adjust_camouflage(
+        &mut self,
+        command: CamouflageCommand,
+    ) -> Option<crate::app::minimap::live::UnitDot> {
+        use super::cu_records::RecordQuery;
+        let unit = self.handle;
+        let set = CamouflageSet.resolve(self.world, unit);
+        if set == 0 || Query::SetHasType(set).get(self.world, unit) == 0 {
+            self.camouflage_clock(0, 0);
+        } else if (Query::VitalBuildings.get(self.world, unit) as i32) < 1 {
+            if Query::Cloakable.get(self.world, unit) != 0 && Query::Cloaked.get(self.world, unit) != 0 {
+                if let Some(dot) = self
+                    .world
+                    .units()
+                    .get_by_handle(unit)
+                    .filter(|u| super::uu_reads::cloaked_from_viewer(self.world, u))
+                    .and_then(|u| crate::app::minimap::live::UnitDot::read(self.world, u))
+                {
+                    return Some(dot);
+                }
+            }
+            self.clear_camouflage();
+        } else {
+            let (transition, duration) = command.resolve(self.world, unit);
+            match transition {
+                CamouflageClock::Keep => {}
+                CamouflageClock::EnterIdle => self.camouflage_clock(duration, 0),
+                CamouflageClock::LeaveIdle => self.camouflage_clock(0, duration),
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
     let set = h.read_record(unit, CamouflageSet);
     if set == 0 || h.read_record(unit, Query::SetHasType(set)) == 0 {
@@ -570,9 +652,16 @@ pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous:
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,
 /// an air base's queue cleared, the goals refreshed.
+#[cfg(not(test))]
+pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, source: impl super::unit_queries::UnitAddress, index: i64) {
+    let index = index as u32;
+    let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source);
+    finish_queue_clear(h, unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
-    #[cfg(test)]
     if index == 0 {
         let mut i = 0;
         while i < h.first_queue_len(unit) {
@@ -580,10 +669,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
             i += 1;
         }
     }
-    #[cfg(test)]
     h.goal_queue_clear(unit, index as usize);
-    #[cfg(not(test))]
-    super::goals::QueuePass::abandon(index as usize).run(h.world_owner(), unit);
     finish_queue_clear(h, unit, index);
 }
 

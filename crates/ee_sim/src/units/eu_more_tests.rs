@@ -51,12 +51,10 @@ impl Lifecycle for Fixture {
         assert_eq!(self.world.units().holders(id), Some(0));
         self.log.push(Retire(id))
     }
-    fn removal_media(&mut self, unit: u64, complex: bool) -> bool {
+    fn removal_media(&mut self, unit: u64, complex: bool) {
         self.log.push(Removed);
-        removal_media(&mut self.world, unit, complex, 81)
-    }
-    fn media(&mut self, _: u64, load: bool, bg: bool) {
-        self.log.push(Media(load, bg))
+        let background = removal_media(&mut self.world, unit, complex, 81);
+        self.log.push(Media(false, background))
     }
     fn invalidate(&mut self, u: u64) {
         // Observe the real queued deactivation before invalidating its unit.
@@ -91,8 +89,7 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     h.log.clear();
     remove(&mut h, u, false);
     assert_eq!(h.world.class(class).unwrap().fields.mLastUnitGoneTime, 81);
-    load_media(&mut h, u, true);
-    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);
+    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
 }
 
 #[test]

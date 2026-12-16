@@ -131,39 +131,23 @@ fn abs(v: f32) -> f32 {
     }
 }
 
-/// Retain the original position across reachability callbacks. The first
-/// query can start in the same borrow that discarded an unusable route.
+/// Keep the starting location while checking every fallback against this unit.
 #[cfg(not(test))]
-pub(super) struct Landing {
-    unit: u64,
-    at: [f32; 2],
-    target: [f32; 3],
-    initial: crate::astar::cm_unit::ReachCheck,
-}
-
-#[cfg(not(test))]
-impl Landing {
-    pub(super) fn begin(world: &crate::World, unit: u64, target: [f32; 3]) -> Self {
-        let [x, y, _] = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit").location();
-        let to = (target[0] as i32, target[1] as i32);
-        let initial = crate::astar::cm_unit::ReachCheck::read(world, unit, to);
-        Self { unit, at: [x, y], target, initial }
-    }
-
-    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> [f32; 3] {
-        let Self { unit, at, mut target, initial } = self;
-        if !initial.finish(owner) {
-            fallback_landing(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), at, &mut target);
-        }
-        target
+impl super::step::UnitStep<'_> {
+    pub(super) fn landing_point(&mut self, target: &mut [f32; 3]) {
+        let unit = self.handle;
+        let [x, y, _] = crate::world::UnitView::from_world_handle(self.world, unit).expect("a live unit").location();
+        find_landing_point(
+            &mut |x, y| crate::astar::cm_unit::ReachCheck::in_world(self.world, unit, (x, y)),
+            [x, y],
+            target,
+        );
     }
 }
 
 #[cfg(not(test))]
 pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
-    let landing = super::rec::with_world_unit_in(owner, unit, |world, _, _| Landing::begin(world, unit, *target))
-        .expect("a live unit");
-    *target = landing.finish(owner);
+    super::step::UnitStep::for_owner(owner, unit, |mut step| step.landing_point(target));
 }
 
 #[cfg(not(test))]

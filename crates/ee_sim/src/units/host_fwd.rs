@@ -12,7 +12,7 @@ use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
-use crate::app::minimap::live::{move_unit, Movement};
+use crate::app::minimap::live::Movement;
 use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
@@ -101,12 +101,6 @@ impl UnitModel {
             frame: record.map_or(0, |u| u.physical_model.frame),
         }
     }
-}
-
-pub(crate) fn unit_model_state(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> UnitModel {
-    super::player_units::UnitQuery::Unit(unit)
-        .read_for(owner, |world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
-        .expect("model query on a registered game")
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
@@ -201,10 +195,6 @@ fn restore_cloaks(step: UnitStep<'_>, mut index: usize) -> Option<(usize, crate:
             }
         }
     }
-}
-
-pub(super) fn tile_stray_distance(world: &crate::World) -> f32 {
-    world.data.entry(W::kWorldTileStrayDistance as u32).mFloatValue
 }
 
 use ee_data::world_constants::EEWorldConstant as W;
@@ -319,28 +309,6 @@ pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::Uni
     if let Some((table, movement)) = prepared {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
         movement.apply(unsafe { mut_at(table) });
-    }
-}
-
-/// Only queue media after releasing the owner and class records.
-pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, load: bool, background: bool) {
-    if background {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, key| {
-                let class =
-                    world.units().get_by_handle(key).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
-                super::tech_cases::UnitPreload::read(
-                    world,
-                    key,
-                    crate::world::preload::MediaPost::class(load),
-                    class.map_or(0, |c| c.fields.mUnitType as i32),
-                )
-            })
-            .expect("unit media requires an installed simulation")
-            .post();
-    } else {
-        use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
-        unit_class_media(owner, unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
     }
 }
 
@@ -489,10 +457,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
-    fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        audio::VoiceChange::Frame { handle: sound as usize, params: [parameters[0], parameters[1], parameters[2]] }
-            .apply(self.world_owner(), unit);
-    }
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
         let mut index = 0;
@@ -500,9 +464,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             dot.apply(Movement::Show);
             index = next;
         }
-    }
-    fn take_over_load(&mut self, unit: u64, other: u64) {
-        crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
     }
     fn create_remains_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
@@ -618,9 +579,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             player,
             [path[0], path[1], path[2], path[3], radius],
         );
-    }
-    fn show_on_minimap(&mut self, unit: u64) {
-        move_unit(crate::units::cu_body::CuHost::world_owner(self), unit, Movement::Show);
     }
     fn start_gathering(&mut self, unit: u64, resource: u64) {
         super::step::UnitStep::for_owner(self.world_owner(), unit, |worker| worker.acquire_resource(resource));

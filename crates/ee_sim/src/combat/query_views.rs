@@ -145,10 +145,10 @@ query_reads! {
         #[cfg(test)] Passable passable(object:u64) -> bool;
         #[cfg(test)] UnitSet in_unit_set(object:u64, set:i32) -> bool;
         #[cfg(test)] Scale model_scale(object:u64) -> f32;
-        PathAttempts path_attempts(object:u64) -> u32;
-        CanReachUnit can_reach_unit(object:u64) -> bool;
-        AttackReachable attack_reachable(object:u64) -> bool;
-        Ignored target_ignored(object:u64) -> bool;
+        #[cfg(test)] PathAttempts path_attempts(object:u64) -> u32;
+        #[cfg(test)] CanReachUnit can_reach_unit(object:u64) -> bool;
+        #[cfg(test)] AttackReachable attack_reachable(object:u64) -> bool;
+        #[cfg(test)] Ignored target_ignored(object:u64) -> bool;
         #[cfg(test)] LineOfSight line_of_sight(object:u64) -> f32;
         #[cfg(test)] SpecialAttack special_attack(object:u64) -> bool;
         #[cfg(test)] HealRange heal_range(object:u64) -> f32;
@@ -156,7 +156,7 @@ query_reads! {
         #[cfg(test)] CollisionRadius collision_radius(object:u64) -> f32;
         #[cfg(test)] HitDistanceSquared hit_distance_squared(object:u64) -> f32;
         #[cfg(test)] TagCount weapon_tag_count(object:u64) -> u32;
-        WeaponTag weapon_tag(object:u64) -> u32;
+        #[cfg(test)] WeaponTag weapon_tag(object:u64) -> u32;
         #[cfg(test)] InRangeToHit in_range_to_hit(object:u64) -> bool;
         BallisticHit ballistic_hit(object:u64) -> bool;
         #[cfg(test)] ContactRange in_contact_range(object:u64, distance_squared:f32) -> bool;
@@ -165,7 +165,6 @@ query_reads! {
         #[cfg(test)] ContactY contact_y(object:u64) -> f32;
         #[cfg(test)] ContactZ contact_z(object:u64) -> f32;
         #[cfg(test)] TileSize tile_size(object:u64) -> i32;
-        IgnoredCount ignored_count(object:u64) -> u32;
         #[cfg(test)] ClassMaxVelocity class_max_velocity(object:u64) -> f32;
         #[cfg(test)] DistanceSquared distance_squared(object:u64) -> f32;
         #[cfg(test)] HighTechTools high_tech_tools(object:u64) -> bool;
@@ -224,71 +223,15 @@ pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
 #[cfg(not(test))]
 mod live {
     use super::EeCombatQueryHost;
-    use crate::combat::cg_query::*;
-    use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
-
-    use crate::units::unit_geom::geometry_for;
-
-    fn field<T: Default>(
-        h: &Host<'_>,
-        object: u64,
-        complex: bool,
-        select: impl FnOnce(&crate::World, &UnitView<'_>, crate::world::ClassView<'_>) -> T,
-    ) -> T {
-        geometry_for(h.owner, object, |world, unit| {
-            super::class_field(world, *unit, complex, |u, c| select(world, &u, c))
-        })
-        .unwrap_or_default()
-    }
 
     // Copy the context handles before calling any nested query.
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
 
-    pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
-        let Some(ctx) = h.ctx else { return 0 };
-        let goal = ctx.borrow().goal;
-        crate::combat::goal_objects::read_goal(h.owner, goal, |r| r.attempts as u32)
-    }
-
-    pub(super) fn can_reach_unit(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
-                unit,
-                object,
-                false,
-            )
-        })
-    }
-
-    pub(super) fn attack_reachable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| attack_reachable_from_zero_for(h.owner, unit, object))
-    }
-
-    pub(super) fn target_ignored(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
-                unit,
-                object,
-                true,
-            )
-        })
-    }
-
-    pub(super) fn weapon_tag(h: &Host<'_>, object: u64) -> u32 {
-        field(h, object, true, |_, u, _| u.complex_fields().mWeaponTagPoint)
-    }
-
     pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
-    }
-
-    pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
-        crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
 }
 

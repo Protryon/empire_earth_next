@@ -62,6 +62,7 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this
 /// unit), and this unit relinked to the new one if the old one was its previous part.
+#[cfg(test)]
 pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
     let mut i = s.h.read_record(s.unit, Query::CargoCount) - 1;
@@ -111,6 +112,11 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
     }
     if h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0 {
         for &(old, new) in pairs {
+            #[cfg(not(test))]
+            if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
+                h.relink_inactive_part(unit, new);
+            }
+            #[cfg(test)]
             replace_unit(h, unit, old, new);
         }
     }
@@ -508,7 +514,8 @@ pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
 
 /// The old tile and collision decision precede even the fast position write
 /// for moves with tile updates disabled.
-struct ContactMove {
+#[derive(Clone, Copy)]
+pub(super) struct ContactMove {
     old_tile: u64,
     moved: bool,
 }
@@ -578,13 +585,13 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         h.move_to_update(unit, update, (tx, ty));
         ContactMove { old_tile, moved }
     };
+    #[cfg(test)]
     if movement.moved {
         clear_contacts(h, unit);
-        #[cfg(test)]
         super::cu_body::find_contacts(h, unit);
     }
     #[cfg(not(test))]
-    let animation = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| movement.after_contacts(step));
+    let animation = ContactChange::Move(movement).run(h.world_owner(), unit, None);
     #[cfg(test)]
     let animation = {
         h.follow_waypoint(unit, movement.old_tile);
@@ -983,13 +990,22 @@ impl HeldRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run_in(self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
-        let mut cursor = Some(self);
-        while let Some(Self { owner, before, reciprocal, release }) = cursor {
-            release.finish(session);
-            cursor = super::step::UnitStep::for_owner(session, unit, |step| {
-                Self::advance(step.world, owner, before, reciprocal, reset)
+    pub(super) fn drain(session: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Self>) {
+        // A reset may have already detached ordinary holders while clearing
+        // goal queues. Resume at its saved generation after each destructor.
+        let reset = pending.is_some();
+        loop {
+            let cursor = pending.map(|Self { owner, before, reciprocal, release }| {
+                release.finish(session);
+                (owner, before, reciprocal)
             });
+            pending = super::step::UnitStep::for_owner(session, unit, |step| match cursor {
+                None => Self::next(step.world, step.key?, usize::MAX, false),
+                Some((owner, before, reciprocal)) => Self::advance(step.world, owner, before, reciprocal, reset),
+            });
+            if pending.is_none() {
+                return;
+            }
         }
     }
 }
@@ -997,13 +1013,7 @@ impl HeldRelease {
 /// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
 #[cfg(not(test))]
 pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let owner = h.world_owner();
-    let first = super::step::UnitStep::for_owner(owner, unit, |step| {
-        HeldRelease::next(step.world, step.key?, usize::MAX, false)
-    });
-    if let Some(release) = first {
-        release.run_in(owner, unit, false);
-    }
+    HeldRelease::drain(h.world_owner(), unit, None);
 }
 
 #[cfg(test)]
@@ -1125,7 +1135,7 @@ impl ContactDrain {
 impl crate::units::step::UnitStep<'_> {
     // A handle can remain allocated after its player has removed it from
     // the ID bucket. Check membership immediately before detaching.
-    fn detach_loaded_contacts(mut self, saved_id: u32) -> Option<ContactDrain> {
+    fn detach_loaded_contacts(&mut self, saved_id: u32) -> Option<ContactDrain> {
         if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
             return None;
         }
@@ -1140,23 +1150,100 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+impl ContactDrain {
+    /// Drop both references for a pair before touching the next peer.
+    /// A final release may recursively clear or rebuild later contacts.
+    fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<FinalRelease> {
+        loop {
+            if self.reciprocal {
+                self.reciprocal = false;
+                if let Some(last) = FinalRelease::take(world, unit) {
+                    return Some(last);
+                }
+            }
+            let peer = std::mem::take(&mut self.first);
+            if peer != 0 {
+                if let Some(last) = FinalRelease::take(world, peer) {
+                    return Some(last);
+                }
+            }
+            self.first = self.pending.find(|&peer| peer != 0)?;
+            self.reciprocal = unit != 0
+                && world.units_mut().get_by_handle_mut(self.first).is_some_and(|other| other.remove_contact(unit));
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) enum ContactChange {
+    Clear,
+    Load(u32),
+    Move(ContactMove),
+    Place,
+}
+
+#[cfg(not(test))]
+impl ContactChange {
+    pub(super) fn run(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut drain: Option<ContactDrain>,
+    ) -> Option<(bool, i64)> {
+        use std::ops::ControlFlow;
+        loop {
+            let result = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+                if drain.is_none() {
+                    match self {
+                        Self::Load(id) => {
+                            drain = step.detach_loaded_contacts(id);
+                        }
+                        Self::Move(movement) if !movement.moved => {
+                            return ControlFlow::Break(movement.after_contacts(step))
+                        }
+                        Self::Place => return ControlFlow::Break(None),
+                        _ => drain = step.detach_contacts(),
+                    }
+                }
+                if let Some(last) = drain.as_mut().and_then(|batch| batch.advance(step.world, unit)) {
+                    return ControlFlow::Continue(last);
+                }
+                let animation = match self {
+                    Self::Move(movement) => movement.after_contacts(step),
+                    Self::Place => {
+                        super::cu_body::find_contacts_in(step.world, unit);
+                        None
+                    }
+                    _ => None,
+                };
+                ControlFlow::Break(animation)
+            });
+            match result {
+                ControlFlow::Continue(last) => last.finish(owner),
+                ControlFlow::Break(animation) => return animation,
+            }
+        }
+    }
+}
+
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| step.detach_contacts());
+    ContactChange::Clear.run(h.world_owner(), unit, None);
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
     });
+    #[cfg(test)]
     release_contacts(h, unit, drain);
 }
 
 #[cfg(not(test))]
 pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
-    let drain = crate::units::step::UnitStep::for_owner(owner, unit, |step| step.detach_loaded_contacts(saved_id));
-    release_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, drain);
+    ContactChange::Load(saved_id).run(owner, unit, None);
 }
 
+#[cfg(test)]
 pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
@@ -1170,7 +1257,8 @@ pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain:
 }
 
 /// `RemoveContactUnit(other)`: a unit removed from this unit's contact list.
-pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+#[cfg(test)]
+fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
     if other != 0 && s.h.write_record(s.unit, Change::Field(Field::RemoveContact(other))) {
         s.h.dereference(s.unit, other);
@@ -1203,7 +1291,7 @@ impl AttachedEffect {
         (value != empty).then_some(crate::world::effects::EffectHandle(value))
     }
 
-    fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
+    pub(super) fn enqueue_release(self, world: &mut crate::World, unit: u64) -> bool {
         let Some(handle) = crate::units::rec::unit_in(world, unit).and_then(|u| self.handle(u)) else { return false };
         world.destroy_effect(handle);
         true

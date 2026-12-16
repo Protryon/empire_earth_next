@@ -33,7 +33,16 @@ trait PlayerRecordIo {
     fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32>;
     fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
     fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64);
-    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32;
+    type Pause;
+    type Resume;
+    fn write_section(
+        &mut self,
+        world: &crate::World,
+        player: u64,
+        unit: &SavedUnit,
+        resume: Option<Self::Resume>,
+    ) -> Result<Option<Self::Pause>, i32>;
+    fn deliver(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit, pause: Self::Pause) -> Self::Resume;
     fn add_pending(&mut self, owner: &dyn GameWorld, player: u64);
 }
 
@@ -242,7 +251,8 @@ enum Link {
     Previous { unit: u64, remaining: u32 },
 }
 
-struct RosterSave<'a, S> {
+struct RosterSave<'a, S: PlayerRecordIo> {
+    pending: Option<(SavedUnit, S::Resume)>,
     stream: &'a mut S,
     observer: Option<bool>,
     next_bucket: usize,
@@ -250,12 +260,29 @@ struct RosterSave<'a, S> {
 }
 
 impl<S: PlayerRecordIo> PlayerQuery for &mut RosterSave<'_, S> {
-    type Output = Result<Option<SavedUnit>, i32>;
+    type Output = Result<Option<(SavedUnit, S::Pause)>, i32>;
 
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        loop {
+            let (unit, resume) = match self.pending.take() {
+                Some((unit, resume)) => (unit, Some(resume)),
+                None => {
+                    let Some(unit) = self.next_unit(world, player)? else { return Ok(None) };
+                    (unit, None)
+                }
+            };
+            if let Some(pause) = self.stream.write_section(world, player, &unit, resume)? {
+                return Ok(Some((unit, pause)));
+            }
+        }
+    }
+}
+
+impl<S: PlayerRecordIo> RosterSave<'_, S> {
     /// Write the header once, then as many bucket counts as possible before
     /// the next nested transfer. The observer bit is the value from the header,
     /// even if a unit transfer changes the player.
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn next_unit(&mut self, world: &crate::World, player: u64) -> Result<Option<SavedUnit>, i32> {
         let h = &mut *self.stream;
         if self.observer.is_none() {
             let pl = world.player_by_handle(player).expect("saving player");
@@ -373,15 +400,29 @@ impl PlayerRecordIo for PlayerRecord {
             UnitPlan::StandIn { complex: true } => super::u12a_small::game::create_unit(owner),
             UnitPlan::StandIn { complex: false } => super::eu_more::game::new_unit(owner),
         };
-        (unit, super::unit_file::transfer_unit(owner, unit, self.0, None))
+        (unit, super::unit_file::load_unit(owner, unit, self.0))
     }
     fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
         super::unit_calls::game::repair_pointers(owner, unit, self.0.major, self.0.minor);
         super::unit_calls::game::clear(owner, unit);
         super::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
-    fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32 {
-        crate::units::player_save::save_player_unit(owner, player, self.0, unit)
+    type Pause = super::unit_file::SavePause;
+    type Resume = super::unit_file::Resume;
+    fn write_section(
+        &mut self,
+        world: &crate::World,
+        player: u64,
+        unit: &SavedUnit,
+        resume: Option<Self::Resume>,
+    ) -> Result<Option<Self::Pause>, i32> {
+        if resume.is_none() && !super::player_save::write_unit_header(player, self.0, unit)? {
+            return Ok(None);
+        }
+        super::unit_file::write_section(world, self.0, unit, resume)
+    }
+    fn deliver(&mut self, owner: &dyn GameWorld, _: u64, unit: &SavedUnit, pause: Self::Pause) -> Self::Resume {
+        pause.run(owner, unit.handle, self.0)
     }
     fn add_pending(&mut self, owner: &dyn GameWorld, player: u64) {
         crate::units::player_units::add_pending_units(owner, player, true, false);
@@ -433,17 +474,15 @@ pub(super) fn ee_units_rts_player_save(
 
 fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo) -> i32 {
     let source = super::player::refs_of(owner, player).expect("saving player");
-    let mut roster = RosterSave { stream, observer: None, next_bucket: 0, link: None };
+    let mut roster = RosterSave { stream, pending: None, observer: None, next_bucket: 0, link: None };
     loop {
-        let unit = match source.read(&mut roster) {
+        let (unit, pause) = match source.read(&mut roster) {
             Ok(Some(unit)) => unit,
             Ok(None) => return OK,
             Err(result) => return result,
         };
-        let result = roster.stream.save_unit(owner, player, &unit);
-        if result != OK {
-            return result;
-        }
+        let resume = roster.stream.deliver(owner, player, &unit, pause);
+        roster.pending = Some((unit, resume));
     }
 }
 
@@ -644,7 +683,22 @@ mod tests {
             owner.inspect(|world| assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, 45));
             self.log.push(Repair);
         }
-        fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit) -> i32 {
+        type Pause = ();
+        type Resume = i32;
+        fn write_section(
+            &mut self,
+            _: &crate::World,
+            _: u64,
+            _: &SavedUnit,
+            resume: Option<i32>,
+        ) -> Result<Option<()>, i32> {
+            match resume {
+                None => Ok(Some(())),
+                Some(OK) => Ok(None),
+                Some(status) => Err(status),
+            }
+        }
+        fn deliver(&mut self, owner: &dyn GameWorld, player: u64, unit: &SavedUnit, _: ()) -> i32 {
             self.log.push(SaveUnit);
             self.saved.push(unit.handle);
             if self.relink {
