@@ -400,7 +400,6 @@ pub trait HerdHost {
     /// Admission, continent and retained membership before any random draw.
     fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)>;
     fn set_graze(&mut self, u: u64, t: u32);
-    fn set_growth(&mut self, u: u64, growth: f32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
     /// None keeps the target. Some releases it before scanning the region.
@@ -505,10 +504,7 @@ pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, pref
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
     fn area_point(&mut self, area: u64) -> EeHerdPoint;
-    /// Commit the timer after growth and return a holder to release for an adult.
-    fn finish_growth(&mut self, u: u64, t: u32) -> u64;
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
-    fn release_holder(&mut self, u: u64, holder: u64);
     fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing>;
 }
 
@@ -1029,26 +1025,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.attack(attacker, &units);
     }
 
-    /// `GrowUnit`: a young one grows a step; an adult is let go by its parent.
-    fn grow_unit(&mut self, unit: u64)
-    where
-        H: HerdTickHost,
-    {
-        let a = self.animal();
-        let mut growth = a.mGrowthStep + self.h.unit(unit).growth;
-        if 1.0 < growth {
-            growth = 1.0;
-        }
-        self.h.set_growth(unit, growth);
-        let t = (self.h.game_time() as u32).wrapping_add(a.mGrowInterval as u32);
-        let holder = self.h.finish_growth(unit, t);
-        if holder == 0 {
-            return;
-        }
-        self.f().mNumYoung = self.f().mNumYoung.wrapping_sub(1);
-        self.h.release_holder(unit, holder);
-    }
-
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
     /// harmless animal on its continent. Whether the herd has a target.
     fn follow_nearest_herd(&mut self) -> bool
@@ -1074,26 +1050,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.target() != 0
     }
 
-    /// `Update`: the young that are due grow, the state's handler runs, the next update is set.
+    /// Dispatch the state after the player's growth and holder releases.
     pub fn update(&mut self, time: u32)
     where
         H: HerdTickHost,
     {
         let mut delay: u32 = 1000;
-        if self.f().mNumYoung != 0 {
-            self.f().mNumYoung = 0;
-            for i in (0..self.unit_count()).rev() {
-                let u = self.unit_at(i);
-                let info = self.h.unit(u);
-                if !(info.growth < 1.0) {
-                    continue;
-                }
-                self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
-                if info.grow_time <= time {
-                    self.grow_unit(u);
-                }
-            }
-        }
         match self.f().mState {
             0 => delay = self.update_resting(time),
             2 => delay = self.update_surrounding(time),
