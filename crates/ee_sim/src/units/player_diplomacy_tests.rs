@@ -366,7 +366,7 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     old.saved.mEnemies[2] = 1;
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
-    super::RestoreSight(&[c as usize, a as usize, b as usize]).restore(&mut w);
+    super::restore_shared_sight(&mut w, &[c as usize, a as usize, b as usize]);
     let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap()[PlayerList::Allies];
     assert_eq!(allies(a), &[c, b]);
     assert!(allies(b).is_empty());
