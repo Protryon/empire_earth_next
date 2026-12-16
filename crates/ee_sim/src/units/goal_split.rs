@@ -66,15 +66,11 @@ pub(crate) fn contact_distance(world: &crate::World, unit: u64, target: u64) -> 
     .expect("a live target")
 }
 
-/// Each SetHitPoints can change the chain. Resolve just the next link and
-/// its current upgrade, then release both before applying the change.
-pub(super) fn next_part_health(owner: &dyn GameWorld, current: u64) -> Option<(u64, Option<i64>)> {
-    super::rec::with_world_unit_in(owner, current, |world, _, u| {
-        let id = u.complex.mNextPart?;
-        let part = crate::world::UnitView::from_world_id(world, id)?;
-        Some((part.handle(), part.stats().map(|stats| stats.max_hit_points())))
-    })
-    .flatten()
+/// Resolve the next live link again after each selected-unit UI post.
+pub(super) fn next_part_health(world: &crate::World, current: u64) -> Option<(u64, Option<i64>)> {
+    let id = world.units().get_by_handle(current)?.complex.mNextPart?;
+    let part = crate::world::UnitView::from_world_id(world, id)?;
+    Some((part.handle(), part.stats().map(|stats| stats.max_hit_points())))
 }
 
 #[cfg(test)]
