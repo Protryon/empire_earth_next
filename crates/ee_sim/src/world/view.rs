@@ -146,7 +146,7 @@ impl WorldPublication {
         Self { records: world.published_rts.clone(), _thread: PhantomData }
     }
 
-    /// The caller must already own simulation access, as for WorldRead::from_publication.
+    /// The caller must already own simulation access, as for WorldRead::from_store.
     pub(crate) fn read(self) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }
@@ -267,12 +267,6 @@ impl<'w> WorldRead<'w> {
     /// inside a call from C++ (which holds the world), or holds the world's lock. A call back into C++ while views
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
-    #[track_caller]
-    pub fn from_publication(owner: &'w dyn GameWorld, records: &PublishedWorld) -> Self {
-        WorldPublication { records: Some(records.clone()), _thread: PhantomData }.read_for(owner)
-    }
-
-    /// Use a store whose caller already holds the frame guard for the entire token.
     pub fn from_store(store: &'w WorldStore, records: &PublishedWorld) -> Self {
         Self {
             publication: WorldPublication { records: Some(records.clone()), _thread: PhantomData },

@@ -587,19 +587,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     use ee_sim::world::effects::EffectHandle;
     use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
     use ee_sim::world::outputs::Output;
-    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
     #[derive(Default)]
     struct Session {
         store: WorldStore,
-        teams: AtomicBool,
         seen: Mutex<Vec<(u32, u64)>>,
     }
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
 
@@ -634,19 +632,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
     use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
     use ee_sim::world::outputs::Output;
-    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
     #[derive(Default)]
     struct Connected {
         store: WorldStore,
-        teams: AtomicBool,
         events: Mutex<Vec<Output>>,
     }
 
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
 

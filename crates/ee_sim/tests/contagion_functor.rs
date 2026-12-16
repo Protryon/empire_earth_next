@@ -118,18 +118,16 @@ fn area_effect_uses_water_level_and_the_cast_target() {
 #[test]
 fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentation() {
     use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
-    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
 
     struct Session {
         store: WorldStore,
-        teams: AtomicBool,
         unit: u64,
         events: Mutex<Vec<EffectHandle>>,
     }
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+            Access::Connected { store: &self.store, sink: self }
         }
     }
     impl OutputSink for Session {
@@ -169,7 +167,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     }
 
     let (store, unit) = carried();
-    let live = Session { store, unit, teams: AtomicBool::default(), events: Mutex::default() };
+    let live = Session { store, unit, events: Mutex::default() };
     let (headless, other) = carried();
     let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
     fire.fields.mUpdates = 1;

@@ -297,7 +297,8 @@ mod tests {
             header.rts.mPlayers[2] = std::ptr::from_ref(world.player(id).unwrap()).cast_mut().cast();
             world.player_handle(id)
         });
-        crate::world::game_hooks::GameSession::publish(owner, WorldView::fixture(header).fixture_records());
+        let records = WorldView::fixture(header).fixture_records();
+        owner.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
         handle
     }
 
