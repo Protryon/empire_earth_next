@@ -76,6 +76,7 @@ pub enum Rally {
 }
 
 pub trait BuildingActions: UcbRust + TickHost {
+    fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn regenerate_power(&mut self, class: u64, unit: u64);
     fn work(&mut self, unit: u64, goal: u64);
@@ -105,7 +106,6 @@ pub trait UcbRust {
     fn quarter(&mut self, at: [i32; 2]) -> i32;
     fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
     fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
-    fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
@@ -454,7 +454,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
 
 /// `BuildingCreateUnitAt(t, ...)`: docks and navy yards on the water plane, others (not the camera object) lifted
 /// just above it.
-pub fn create_unit_at<H: UcHost + ?Sized>(
+pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     m: [[f32; 4]; 4],
@@ -474,7 +474,7 @@ pub fn create_unit_at<H: UcHost + ?Sized>(
 
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
-pub fn create_unit<H: UcHost + ?Sized>(
+pub fn create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -508,7 +508,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
 
 /// `MiningBuildingCreateUnitAt(t, ...)`: a mine (a building) tied to the first resource under its footprint it can
 /// gather.
-pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
+pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: u64,
     m: [[f32; 4]; 4],
@@ -543,7 +543,7 @@ pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
-pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
+pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: u64,
     x: i64,
@@ -562,7 +562,7 @@ pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
 
 /// `SpaceBuildingCreateUnitAt(t, ...)` / `SpaceBuildingCreateUnit(x, y, ...)`: a space building at the cruise
 /// altitude.
-pub fn space_create_unit<H: UcHost + ?Sized>(
+pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
     t: &mut GeTransformation,
@@ -665,6 +665,20 @@ pub(crate) mod game {
     }
 
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
+        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
+            let owner = self.records.owner;
+            let Some(at) = owner.inspect(|w| crate::world::UnitView::from_world_handle(w, other).map(|u| u.tile_xy()))
+            else {
+                return false;
+            };
+            if !crate::units::eu_body::game::run_can_gather_in(owner, (mine, other), at, (false, false)) {
+                return false;
+            }
+            let complex = owner.inspect(|w| rec::complex_handle_in(w, mine));
+            cu_world::set_mine(&mut cu_body::game::Game::for_owner(owner), complex, other);
+            true
+        }
+
         fn return_to_base(&mut self, unit: u64, cargo: u64) {
             crate::units::cu_cargo::load_cargo(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
@@ -828,33 +842,6 @@ pub(crate) mod game {
         }
         fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
             uc_rest::game::collect_surrounding(objects, corners, append, tiles);
-        }
-        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
-            let (gather, complex) = match self.records.session_owner() {
-                Some(owner) => {
-                    let Some(at) =
-                        owner.inspect(|w| crate::world::UnitView::from_world_handle(w, other).map(|u| u.tile_xy()))
-                    else {
-                        return false;
-                    };
-                    (
-                        crate::units::eu_body::game::run_can_gather_in(owner, (mine, other), at, (false, false)),
-                        owner.inspect(|w| rec::complex_handle_in(w, mine)),
-                    )
-                }
-                None => {
-                    let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
-                    (
-                        crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)),
-                        rec::complex_handle(mine),
-                    )
-                }
-            };
-            if !gather {
-                return false;
-            }
-            cu_world::set_mine(&mut cu_body::game::Game { owner: self.records.session_owner() }, complex, other);
-            true
         }
         fn disabled(&mut self, unit: u64) -> bool {
             with_unit(unit, |u| u.complex_fields().mIsDisabled).unwrap_or(false)

@@ -517,10 +517,6 @@ pub trait UbHost {
     fn attack_goal(&self, unit: u64) -> u64;
     fn placement(&self, unit: u64) -> Placement;
     fn player_id(&self, player: u64) -> u32;
-    fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]);
-    fn waypoint_height(&self, unit: u64) -> Option<f32>;
-    fn set_height(&mut self, unit: u64, height: f32);
     fn visibility(&self, unit: u64, player: u64) -> u32;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
@@ -540,8 +536,6 @@ pub trait UbHost {
     fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
     fn class_at(&self, unit_type: i64) -> ClassSummary;
-    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
 
     /// Read the next list link and its complex unit together. Only handles leave the read.
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
@@ -960,10 +954,20 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     }
 }
 
+trait TileHost {
+    fn tile_note(&self) -> Note<'static>;
+    fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
+    fn move_to(&mut self, unit: u64, tile: [i32; 2]);
+    fn waypoint_height(&self, unit: u64) -> Option<f32>;
+    fn set_height(&mut self, unit: u64, height: f32);
+    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
+    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
+}
+
 /// Move to the requested transform or snap an off-map position to its closest tile.
 /// The returned coordinates include the correction.
-pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let note = Note::begin(81);
+fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
+    let note = h.tile_note();
     if note.on() {
         note.m(matrix);
     }
@@ -1260,16 +1264,57 @@ pub mod game {
         helicopter_priest_destination(&mut Game::for_owner(owner, ()), unit, out);
     }
 
-    pub fn update_tile(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        unit: u64,
-        matrix: &[[f32; 4]; 4],
-    ) -> [i32; 2] {
-        let mut game = match owner {
-            Some(owner) => Game::for_owner(owner, ()),
-            None => Game::new(()),
-        };
-        update_unit_tile(&mut game, matrix, unit)
+    impl TileHost for crate::units::eu_more::OwnedGame<'_> {
+        fn tile_note(&self) -> Note<'static> {
+            Note::for_session(81, Some(self.owner.inspect(crate::units::uu_note::Session::from_world)))
+        }
+        fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
+            self.owner.inspect(|w| {
+                crate::units::rec::MapSource::Active(0).select(w).is_some_and(|m| m.tile(x.into(), y.into()).is_some())
+            })
+        }
+        fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
+            let tile = (x.into(), y.into());
+            crate::units::eu_body::game::move_to_in(self.owner, unit, tile, true);
+        }
+        fn waypoint_height(&self, unit: u64) -> Option<f32> {
+            let (class, [x, y, z]) = self.owner.inspect(|w| {
+                let u = crate::units::rec::unit_in(w, unit)?;
+                let c = w.class(u.unit.mUnitClass?)?;
+                if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
+                    return None;
+                }
+                Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
+            })?;
+            Some(crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, x, y, z))
+        }
+        fn set_height(&mut self, unit: u64, height: f32) {
+            self.owner.update(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
+        }
+        fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+            let (_, x, y) = self.owner.inspect(|world| {
+                let map = crate::units::rec::MapSource::terrain(0).select(world).expect("terrain map");
+                crate::terrain::ground::closest_tile_in(map, point)
+            });
+            [x, y]
+        }
+        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
+            if update_tiles {
+                crate::units::u12a_small::set_transformation(
+                    &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                    unit,
+                    matrix,
+                    true,
+                );
+            } else {
+                use crate::units::uc_body::{EditTarget, UnitEdit};
+                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
+            }
+        }
+    }
+
+    pub fn update_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
+        update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
     }
 
     impl Purchases {
@@ -1652,32 +1697,6 @@ pub mod game {
         fn player_id(&self, player: u64) -> u32 {
             self.inspect_world(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
-        fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
-            self.inspect_world(|w| {
-                crate::units::rec::MapSource::Active(0).select(w).is_some_and(|m| m.tile(x.into(), y.into()).is_some())
-            })
-        }
-        fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let tile = (x.into(), y.into());
-            match self.owner {
-                Some(owner) => crate::units::eu_body::game::move_to_in(owner, unit, tile, true),
-                None => crate::units::eu_body::game::move_to(unit, tile, true),
-            }
-        }
-        fn waypoint_height(&self, unit: u64) -> Option<f32> {
-            let (class, [x, y, z]) = self.inspect_world(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
-                    return None;
-                }
-                Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
-            })?;
-            Some(crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z))
-        }
-        fn set_height(&mut self, unit: u64, height: f32) {
-            self.edit_world(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
-        }
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
@@ -1839,24 +1858,6 @@ pub mod game {
                 let hp = u.unit.mHitPoints;
                 (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
             })
-        }
-
-        fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-            let (_, x, y) = crate::terrain::ground::closest_tile(point);
-            [x, y]
-        }
-        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-            if update_tiles {
-                crate::units::u12a_small::set_transformation(
-                    &mut crate::units::cu_body::game::Game { owner: self.owner },
-                    unit,
-                    matrix,
-                    true,
-                );
-            } else {
-                use crate::units::uc_body::{EditTarget, UnitEdit};
-                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
-            }
         }
 
         fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {

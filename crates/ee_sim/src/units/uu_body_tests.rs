@@ -189,6 +189,31 @@ impl TargetSearchHost for Mock {
     }
 }
 
+impl TileHost for Mock {
+    fn tile_note(&self) -> Note<'static> {
+        Note::begin(81)
+    }
+    fn tile_exists(&mut self, tile: [i32; 2]) -> bool {
+        self.checked.push(tile);
+        self.on_map
+    }
+    fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
+        self.moved.push((unit, tile));
+    }
+    fn waypoint_height(&self, _unit: u64) -> Option<f32> {
+        self.waypoint
+    }
+    fn set_height(&mut self, unit: u64, height: f32) {
+        self.heights.push((unit, height));
+    }
+    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+        self.closest.push(point);
+        [0, 3]
+    }
+    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
+        self.applied.push((unit, *matrix, update_tiles));
+    }
+}
 impl UbHost for Mock {
     fn start_action(&mut self, unit: u64, action: i64) {
         self.actions.push((unit, action));
@@ -241,19 +266,6 @@ impl UbHost for Mock {
     }
     fn player_id(&self, _player: u64) -> u32 {
         0
-    }
-    fn tile_exists(&mut self, tile: [i32; 2]) -> bool {
-        self.checked.push(tile);
-        self.on_map
-    }
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
-        self.moved.push((unit, tile));
-    }
-    fn waypoint_height(&self, _unit: u64) -> Option<f32> {
-        self.waypoint
-    }
-    fn set_height(&mut self, unit: u64, height: f32) {
-        self.heights.push((unit, height));
     }
 
     fn visibility(&self, _unit: u64, _player: u64) -> u32 {
@@ -331,13 +343,6 @@ impl UbHost for Mock {
         self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
     }
 
-    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-        self.closest.push(point);
-        [0, 3]
-    }
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-        self.applied.push((unit, *matrix, update_tiles));
-    }
     fn health(&self, unit: u64) -> Health {
         self.vitals.get(&unit).copied().unwrap_or_default()
     }

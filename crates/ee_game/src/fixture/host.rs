@@ -51,10 +51,8 @@ pub enum EeFixtureOp {
     PointTile,
     /// unit h's DistanceSquared3D to (f0, f1, f2) -> f0
     Distance,
-    /// unit h's CanGather(unit h2, i0, i1, i2, i3)
-    CanGather,
     /// the continents let unit h reach tile (i0, i1)
-    CanGetTo,
+    CanGetTo = 32,
     /// EEIsSeenBy(unit h, player h2, true)
     SeenBy,
     /// unit h's class has the action kActionGetNextPatrolPoint

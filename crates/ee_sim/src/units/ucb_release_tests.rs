@@ -26,6 +26,11 @@ pub(crate) struct Building {
     rings: Vec<(i32, [i32; 4], bool)>,
 }
 impl BuildingActions for Mock {
+    fn try_mine(&mut self, mine: u64, other: u64) -> bool {
+        self.building.mine = Some((mine, other));
+        true
+    }
+
     fn return_to_base(&mut self, unit: u64, cargo: u64) {
         self.building.returned = Some((unit, cargo))
     }
@@ -110,10 +115,6 @@ impl UcbRust for Mock {
     }
     fn base_surrounding(&mut self, objects: (u64, u64), _: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
         self.building.base = Some((objects, corners, append))
-    }
-    fn try_mine(&mut self, mine: u64, other: u64) -> bool {
-        self.building.mine = Some((mine, other));
-        true
     }
     fn disabled(&mut self, _: u64) -> bool {
         self.building.disabled
