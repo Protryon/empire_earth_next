@@ -776,6 +776,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.query.unit_owner(object)
     }
+    #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64 {
         self.query.goal_target(object)
     }
@@ -791,9 +792,6 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn attack_target(&mut self) -> u64 {
         self.query.attack_target()
     }
-    fn mark_firing_high(&mut self, object: u64) {
-        self.query.mark_firing_high(object)
-    }
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.query.set_weapon_tag(object, tag)
     }
@@ -803,21 +801,8 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
     }
-    fn intersects(
-        &mut self,
-        candidate: EeCombatHandle,
-        line: &ee_base::math::types::Ge3DLine,
-        segment: bool,
-        lod: u32,
-        scale: f32,
-    ) -> bool {
-        self.query.intersects(candidate, line, segment, lod, scale)
-    }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.query.footprint_tile(object)
-    }
-    fn region_units(&mut self, unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        self.query.region_units(unit)
     }
 }
 

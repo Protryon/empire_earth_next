@@ -212,15 +212,15 @@ pub(crate) mod game {
             .unwrap_or(false)
         }
         fn impact_unit(&mut self) -> bool {
-            self.impact = ucn_noted::ee_units_ucn_impact_unit(self.owner, self.unit);
+            self.impact = self.owner.update(|world| {
+                let found = crate::combat::reads::impact_in(world, self.unit);
+                crate::combat::capture_units::game::capture_impact(world, self.unit, found);
+                found
+            });
             self.impact != 0
         }
         fn targetable(&mut self) -> bool {
-            crate::units::uu_ffi::targetable_in(
-                self.owner,
-                self.unit,
-                self.inspect(|w| class_of(w, self.impact)).unwrap_or_default(),
-            )
+            self.inspect(|world| crate::combat::reads::targetable_in(world, self.unit, self.impact))
         }
         fn ground_impact(&mut self) -> bool {
             crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)

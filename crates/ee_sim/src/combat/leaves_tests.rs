@@ -3,7 +3,6 @@ use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
 use crate::combat::world::Obstruction;
-use ee_base::math::types::Ge3DLine;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +77,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         0
     }
-    fn mark_firing_high(&mut self, _object: u64) {}
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
     fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
@@ -88,9 +86,6 @@ impl QueryHost for World {
         t.m[1][3] = p[1];
         t.m[2][3] = p[2];
         t
-    }
-    fn intersects(&mut self, _: EeCombatHandle, _: &Ge3DLine, _: bool, _: u32, _: f32) -> bool {
-        false
     }
     fn footprint_tile(&mut self, _object: EeCombatHandle) -> (i32, i32) {
         (0, 0)
@@ -194,23 +189,6 @@ fn contact_range_reads_the_hit_distance_only_when_negative_and_walls_count_as_on
     let last = &w.captures.last().unwrap().1;
     assert_eq!(&last[..4], &2.0f32.to_le_bytes());
     assert_eq!(&last[12..16], &CONTACT_MARGIN.to_le_bytes());
-}
-
-#[test]
-fn attacked_by_needs_the_targets_attack_goal_on_the_unit() {
-    const COMPLEX: u64 = 0x30;
-    let mut w = World::default();
-    assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.handles.insert((Link::Complex, TARGET), COMPLEX);
-    w.set(Field::GoalKind, COMPLEX, 2).set(Field::AttackGoal, COMPLEX, 1);
-    w.handles.insert((Link::GoalTarget, COMPLEX), UNIT);
-    assert!(is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(Field::Tower, UNIT, 1);
-    assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(Field::Tower, UNIT, 0).set(Field::GoalKind, COMPLEX, u32::MAX);
-    assert!(!is_attacked_by(&mut w, UNIT, TARGET));
-    w.set(Field::GoalKind, COMPLEX, 2).set(Field::AttackGoal, COMPLEX, 0);
-    assert!(!is_attacked_by(&mut w, UNIT, TARGET));
 }
 
 fn moving(speed: f32, next: [f32; 3], second: bool) -> (crate::World, u64, u64) {

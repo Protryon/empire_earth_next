@@ -131,10 +131,6 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn region_units(&mut self, _unit: u64) -> Option<Vec<u64>> {
-        self.region.clone()
-    }
-
     fn complex_unit(&mut self, object: u64) -> u64 {
         object
     }
@@ -159,9 +155,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         self.target
     }
-    fn mark_firing_high(&mut self, object: u64) {
-        self.acts.push(Effect::FiringHigh(object));
-    }
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.weapon_tag = tag;
         self.acts.push(Effect::WeaponTag(object, tag));
@@ -178,15 +171,72 @@ impl QueryHost for World {
         t
     }
 
-    fn intersects(&mut self, candidate: u64, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
-        let _ = line;
-        self.intersections.push((candidate, segment, lod, scale));
-        self.intersecting.contains(&candidate)
-    }
-
     fn footprint_tile(&mut self, object: u64) -> (i32, i32) {
         self.unit(object).footprint
     }
+}
+
+impl ImpactWalk for World {
+    fn body(&self, object: u64) -> Body {
+        let u = self.unit(object);
+        Body {
+            complex: object,
+            player: u.player,
+            category: u.category,
+            unit_type: u.unit_type,
+            flags: u.flags,
+            model: u.model,
+            scale: u.stats_scale,
+            built: u.built,
+            hp: u.hp,
+            max_hp: u.max_hp,
+            high: u.firing_high,
+            over_walls: u.fire_over_walls,
+        }
+    }
+    fn at(&self, object: u64) -> Ge3DPoint {
+        let [x, y, z] = self.unit(object).location;
+        Ge3DPoint { x, y, z }
+    }
+    fn region(&self, _: u64) -> Option<Vec<u64>> {
+        self.region.clone()
+    }
+    fn targetable(&self, candidate: u64) -> bool {
+        self.unit(candidate).targetable
+    }
+    fn passable(&self, candidate: u64, _: u64) -> bool {
+        self.unit(candidate).passable
+    }
+    fn carrier(&self, mut unit: u64) -> u64 {
+        while self.unit(unit).previous != 0 {
+            unit = self.unit(unit).previous;
+        }
+        unit
+    }
+    fn enemies(&self, player: u64, other: u64) -> bool {
+        self.players[&player].1[self.players[&other].0 as usize] != 0
+    }
+    fn fire_high_set(&self, unit: u64) -> bool {
+        self.unit(unit).in_set
+    }
+    fn raise_fire(&mut self, owner: u64) {
+        self.acts.push(Effect::FiringHigh(owner));
+    }
+    fn collides(&mut self, _: u64, candidate: u64, line: Option<&Ge3DLine>, lod: u32, scale: f32) -> bool {
+        self.intersections.push((candidate, line.is_some(), lod, scale));
+        self.intersecting.contains(&candidate)
+    }
+}
+
+fn impact_unit(h: &mut World, unit: u64) -> u64 {
+    let shot = Projectile {
+        position: h.position(unit),
+        goal: Ge3DPoint { x: h.contact_x(unit), y: h.contact_y(unit), z: h.contact_z(unit) },
+        scale: h.model_scale(unit),
+        owner: h.unit_owner(unit),
+        target: h.has_attack_goal(unit).then(|| h.goal_target(unit)),
+    };
+    impact(h, unit, shot)
 }
 
 const SHOT: u64 = 1;
@@ -546,16 +596,12 @@ impl QueryHost for Plain {
     fn attack_target(&mut self) -> u64 {
         0x77
     }
-    fn mark_firing_high(&mut self, _object: u64) {}
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
     fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, _object: u64) -> GeTransformation {
         let mut t = GeTransformation::IDENTITY;
         t.m[0][3] = 1.0;
         t
-    }
-    fn intersects(&mut self, _candidate: u64, _line: &Ge3DLine, _segment: bool, _lod: u32, _scale: f32) -> bool {
-        false
     }
     fn footprint_tile(&mut self, _object: u64) -> (i32, i32) {
         (0, 0)
@@ -753,9 +799,18 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     assert_eq!((read.owner, read.target), (owner, Some(part)));
     assert_eq!((read.position.x, read.goal, read.scale), (3., Ge3DPoint::new(5., 6., 7.), 0.5));
     assert_eq!(first_part_in(&world, shot), owner);
+    assert_eq!(impact_in(&mut world, shot), 0);
+    assert!(!world.units().get(head).unwrap().complex.mIsFiringHigh);
+    world.units_mut().get_mut(tail).unwrap().unit.mComplexUnit = Some(tail);
+    assert!(crate::combat::leaves::is_attacked_by(&world, part, shot));
+    world.class_mut(class).unwrap().fields.mIsTower = true;
+    assert!(!crate::combat::leaves::is_attacked_by(&world, part, shot));
+    world.class_mut(class).unwrap().fields.mIsTower = false;
+    assert!(!crate::combat::leaves::is_attacked_by(&world, owner, shot));
     world.units_mut().remove(head);
     world.goals_mut().remove(goal);
     assert_eq!(first_part_in(&world, shot), part);
+    assert!(!crate::combat::leaves::is_attacked_by(&world, part, shot));
     let stale = Projectile::read(&world, shot);
     assert_eq!((stale.owner, stale.target), (0, None));
 }

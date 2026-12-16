@@ -255,9 +255,7 @@ mod live {
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
         let Some(unit) = source(h) else { return false };
-        let class =
-            inspect(h, |w| UnitView::from_world_handle(w, object)?.class_in(w).map(|c| c.handle())).unwrap_or(0);
-        crate::units::uu_ffi::targetable_in(h.owner, if include_attacker { unit } else { 0 }, class)
+        inspect(h, |w| crate::combat::reads::targetable_in(w, if include_attacker { unit } else { 0 }, object))
     }
 
     pub(super) fn firing_high(h: &Host<'_>, object: u64) -> bool {

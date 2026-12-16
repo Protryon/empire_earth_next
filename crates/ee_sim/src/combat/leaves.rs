@@ -105,15 +105,16 @@ pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: E
 }
 
 /// `EEIsAttackedBy(unit, target)`: the target's complex unit attacks the unit (never for a tower).
-pub fn is_attacked_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if h.is_tower(unit) {
+pub fn is_attacked_by(world: &crate::World, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
+    use super::query_views::class_value;
+    if class_value(world, unit, false, |_, c| c.unit_class().fields.mIsTower).unwrap_or(false) {
         return false;
     }
-    let complex = h.complex_unit(target);
-    if complex == 0 || h.goal_kind(complex) as i32 == -1 {
-        return false;
-    }
-    h.has_attack_goal(complex) && h.goal_target(complex) == unit
+    let Some(record) = super::store::unit_of_in(world, target) else { return false };
+    let complex = super::reads::complex_in(world, target, record.complex);
+    complex != 0
+        && class_value(world, complex, true, |u, _| u.goal_in(world).is_some_and(|g| g.0 == 2)).unwrap_or(false)
+        && super::cg_query::shot_target_in(world, complex) == unit
 }
 
 fn translation(t: &GeTransformation) -> Ge3DPoint {

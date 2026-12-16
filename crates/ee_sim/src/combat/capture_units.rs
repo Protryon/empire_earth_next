@@ -190,11 +190,10 @@ pub(crate) mod game {
         f
     }
 
-    pub(crate) fn capture_impact(world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, found: u64) {
-        if let Some((owner, words)) = world_owner.inspect(|w| {
-            w.shared.recording.active().then(|| (w.shared.recording.clone(), impact_words(w, unit, found)))
-        }) {
-            owner.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&words));
+    pub(crate) fn capture_impact(world: &crate::World, unit: u64, found: u64) {
+        let recording = &world.shared.recording;
+        if recording.active() {
+            recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&impact_words(world, unit, found)));
         }
     }
 
@@ -255,8 +254,14 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn capture_x_action_for(owner: &dyn crate::world::game_hooks::GameWorld, cap: XActionCapture) {
-        if let Some(sample) = owner.inspect(|w| ActionSample::read(w, cap.unit, cap.target)) {
+    pub(crate) fn capture_x_action_for(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        prepare: impl FnOnce(&crate::World) -> XActionCapture,
+    ) {
+        if let Some((sample, cap)) = owner.inspect(|w| {
+            let cap = prepare(w);
+            Some((ActionSample::read(w, cap.unit, cap.target)?, cap))
+        }) {
             sample.commit(cap.func, cap.before);
         }
     }
