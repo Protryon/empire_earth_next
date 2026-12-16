@@ -1355,6 +1355,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             }
             let ty = i64::from(crate::lle::nemsg::message_type(input));
             let game_time = get!(p, mGameTime);
+            use crate::gamecpp::mrecord::{execute, Framing};
             if ty == MESSAGE_REMOVE_PLAYER {
                 // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
                 crate::gamecpp::session_objs::remove_player(
@@ -1365,12 +1366,12 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                crate::gamecpp::mrecord::execute(frame.owner, input, 1, &shared);
+                execute(frame.owner, input, Framing::Selection, &shared);
                 physics_log(&shared.log, frame, input, game_time, 1);
             } else {
                 physics_log(&shared.log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
-                    crate::gamecpp::mrecord::execute(frame.owner, input, 2, &shared);
+                    execute(frame.owner, input, Framing::Command, &shared);
                 // ExecuteMessage
                 } else {
                     crate::lle::nemsg::execute(frame.owner, input, &shared);
