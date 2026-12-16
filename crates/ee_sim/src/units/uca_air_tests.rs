@@ -11,7 +11,7 @@ enum Event {
     Explore,
     Step,
     Map([i32; 2]),
-    TileHeight(u64),
+    TileHeight([i32; 2], [f32; 3]),
     Traffic,
     Remove,
     Load,
@@ -149,15 +149,8 @@ impl UcaRust for Flight {
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
     }
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        self.events.push(Map(xy));
-        0
-    }
-    fn closest_tile(&mut self, _: [f32; 3]) -> u64 {
-        5
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        self.events.push(TileHeight(tile));
+    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
+        self.events.push(TileHeight(xy, point));
         -2.
     }
     fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
@@ -318,7 +311,7 @@ fn an_attack_on_a_simple_unit_flies_to_its_footprint_centre() {
 fn ground_height_is_never_below_sea_level() {
     let mut h = Flight::default();
     assert_eq!(ground_height(&mut h, 1, [-1.5, 2.5, 0.]), 0.);
-    assert_eq!(h.events, [Map([-2, 2]), TileHeight(5)]);
+    assert_eq!(h.events, [TileHeight([-2, 2], [-1.5, 2.5, 0.])]);
 }
 
 #[test]
@@ -465,7 +458,10 @@ fn a_plane_leaving_flies_off_the_map() {
     };
     let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
     assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
-    let plan = DeparturePlan::project([3., 4.], instruction, |xy| h.map_tile(xy) != 0);
+    let plan = DeparturePlan::project([3., 4.], instruction, |xy| {
+        h.events.push(Map(xy));
+        false
+    });
     fly_off_map(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), &mut h, 1, 2, plan);
     assert_eq!(
         h.events,
