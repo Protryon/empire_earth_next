@@ -467,7 +467,7 @@ fn paint(owner: &crate::sim_world::WorldCell, kind: SePaintKind, area: [i32; 4])
         }
     }
     #[cfg(test)]
-    let _ = (kind, area);
+    let _ = (owner, kind, area);
 }
 /// The text of a word ('_' a space).
 fn spaced(word: Option<&String>) -> String {
