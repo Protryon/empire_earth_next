@@ -187,7 +187,7 @@ pub(super) fn queue_resolve(owner: &dyn GameWorld, mut waiting: Option<(i64, Att
     }
 }
 
-pub(crate) fn resolve_saved(world: &mut crate::World) -> Option<Box<super::pm::GraphRestore>> {
+pub(crate) fn resolve_saved(world: &mut crate::World) -> Option<Box<super::pm::SavedSearches>> {
     world.path_waits.queued = false;
     super::pm::prepare_graph_restore(world)
 }

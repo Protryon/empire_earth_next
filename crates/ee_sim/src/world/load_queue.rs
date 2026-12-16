@@ -26,7 +26,8 @@ pub(crate) enum WorldFixup {
     Technologies(Vec<Vec<i32>>),
     Player(PlayerRestore),
     ClearTowns,
-    Path(pm::PathCall),
+    PathRunning,
+    PathSearches,
     ResolveGraphs,
     #[cfg(not(test))]
     Computer(crate::cp::player_game::LoadedCpBlock),
@@ -57,8 +58,7 @@ pub(crate) enum WorldFixup {
 /// This value never enters the queue. It owns detached work only until
 /// callbacks finish, before the next restore record can start.
 pub(crate) enum OutsideWorld {
-    Path(pm::PathCall),
-    Graphs(Box<pm::GraphRestore>),
+    Searches(Box<pm::SavedSearches>),
     #[cfg(not(test))]
     Warning(&'static str),
     #[cfg(not(test))]
@@ -74,10 +74,7 @@ pub(crate) enum OutsideWorld {
 impl OutsideWorld {
     fn run(self, owner: &dyn GameWorld) -> Option<WorldFixup> {
         match self {
-            Self::Path(call) => {
-                pm::call(owner, call);
-            }
-            Self::Graphs(graphs) => graphs.resolve(owner),
+            Self::Searches(searches) => searches.resolve(owner),
             #[cfg(not(test))]
             Self::Warning(text) => ee_base::error::debug_out(text.as_bytes()),
             #[cfg(not(test))]
@@ -119,8 +116,9 @@ impl WorldFixup {
             Self::Technologies(lists) => restore_technologies(world, &lists),
             Self::Player(saved) => saved.apply(world),
             Self::ClearTowns => world.pending_towns = None,
-            Self::Path(call) => return Some(OutsideWorld::Path(call)),
-            Self::ResolveGraphs => return crate::astar::request::resolve_saved(world).map(OutsideWorld::Graphs),
+            Self::PathRunning => pm::apply_saved_running(world),
+            Self::PathSearches => return pm::SavedSearches::take(world).map(OutsideWorld::Searches),
+            Self::ResolveGraphs => return crate::astar::request::resolve_saved(world).map(OutsideWorld::Searches),
             #[cfg(not(test))]
             Self::Schedule(saved) => return world.ai_schedule.restore(saved).err().map(OutsideWorld::Warning),
             #[cfg(not(test))]

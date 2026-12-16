@@ -330,7 +330,7 @@ impl AirHost for ClsGame<'_> {
     }
     fn mesh_z(&mut self, x: i32, y: i32) -> f32 {
         let map = self.queries.map();
-        self.queries.mesh_z(map, x, y)
+        crate::units::uu_host::ee_units_uu_host_mesh_z(self.owner, map, x, y)
     }
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
         self.queries.tile_line(capture, from, to, true, false)

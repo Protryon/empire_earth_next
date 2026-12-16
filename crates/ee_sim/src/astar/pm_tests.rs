@@ -455,7 +455,7 @@ fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    use crate::world::game_hooks::WorldFixup;
+    use crate::world::game_hooks::RestoreRecord;
     let a = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let b = TestOwner(std::sync::Mutex::new(crate::World::new()));
     let owner: &dyn GameWorld = &a;
@@ -465,9 +465,14 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     }
     call(other, PathCall::AddPending { unit: 42, tile: (8, 9) });
     let fixups = owner.inspect(|world| world.shared.fixups.clone());
-    let run_fixups = || fixups.run_for(owner, |_| unreachable!());
+    let run_fixups = || {
+        fixups.run_for(owner, |record| {
+            let RestoreRecord::Terrain(tile) = record else { unreachable!() };
+            call(owner, PathCall::AddPending { unit: 3, tile: (tile[0], tile[1]) });
+        })
+    };
     request::queue_resolve(owner, None);
-    fixups.queue(WorldFixup::Path(PathCall::AddPending { unit: 3, tile: (1, 2) }));
+    fixups.restore(RestoreRecord::Terrain(vec![1, 2]));
     crate::astar::request::await_request(
         owner,
         27,

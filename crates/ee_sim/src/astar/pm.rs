@@ -1861,29 +1861,45 @@ pub(crate) fn with_manager<R>(
     .flatten()
 }
 
-/// The resolve fixup already owns the world. Take the manager and its
-/// waiting owners together, leaving the wait list alone if no manager is
-/// available. References and group callbacks run only in the continuation.
-pub(crate) struct GraphRestore {
+/// A first-tick path operation takes the manager while the world is
+/// borrowed. Any lookup or callback happens after releasing that borrow.
+pub(crate) struct SavedSearches {
     running: Running,
     closest_tile: ClosestTile,
     recording: Arc<crate::app::capture::Recording>,
-    waiting: std::collections::BTreeMap<i64, request::Attach>,
+    graphs: Option<std::collections::BTreeMap<i64, request::Attach>>,
 }
 
-pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<GraphRestore>> {
-    let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
-    let manager = slot.lock().unwrap().take()?;
-    let running = Running { slot, manager };
-    let waiting = request::begin_resolve(world);
-    Some(Box::new(GraphRestore { running, closest_tile, recording, waiting }))
+pub(crate) fn apply_saved_running(world: &crate::World) {
+    if let Some(installed) = &world.path_manager {
+        if let Some(manager) = installed.slot.lock().unwrap().as_mut() {
+            manager.apply_running();
+        }
+    }
 }
 
-impl GraphRestore {
+impl SavedSearches {
+    pub(crate) fn take(world: &crate::World) -> Option<Box<Self>> {
+        let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+        let manager = slot.lock().unwrap().take()?;
+        let running = Running { slot, manager };
+        Some(Box::new(Self { running, closest_tile, recording, graphs: None }))
+    }
+
     pub(crate) fn resolve(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         let mut host = PathServices { owner, closest_tile: self.closest_tile, recording: self.recording };
-        self.running.manager.resolve_graphs(owner, &mut host, self.waiting);
+        match self.graphs {
+            Some(waiting) => self.running.manager.resolve_graphs(owner, &mut host, waiting),
+            None => self.running.manager.restore_searches(&mut host),
+        }
     }
+}
+
+/// Leave waiting owners in place if the manager is absent or busy.
+pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<SavedSearches>> {
+    let mut searches = SavedSearches::take(world)?;
+    searches.graphs = Some(request::begin_resolve(world));
+    Some(searches)
 }
 
 /// The physics tick supplies its own world. Take only the manager and
@@ -1970,10 +1986,6 @@ pub enum PathCall {
         unit: u32,
         tile: (i32, i32),
     },
-    /// the loaded running state put back (the loaded game's first tick)
-    ApplyRunning,
-    /// the loaded tile searches back in their queue (the loaded game's first tick)
-    RestoreSearches,
 }
 
 /// A call's answer.
@@ -2029,8 +2041,6 @@ impl PathManager {
                 self.request_unit_path(host, unit, from, to, unlimited, revs, graph, modifier, arg8)
             }
             C::AddPending { unit, tile } => self.pending.push(Pending { unit, x: tile.0, y: tile.1 }),
-            C::ApplyRunning => self.apply_running(),
-            C::RestoreSearches => self.restore_searches(host),
         }
         PathReply::Done
     }
@@ -2088,12 +2098,13 @@ pub fn load_part(
     if r != 0 {
         return Err(r);
     }
+    use crate::world::game_hooks::WorldFixup;
     let restore = match part {
-        SavedPart::Running => PathCall::ApplyRunning,
-        SavedPart::Searches => PathCall::RestoreSearches,
+        SavedPart::Running => WorldFixup::PathRunning,
+        SavedPart::Searches => WorldFixup::PathSearches,
         SavedPart::GraphSearches => return Ok(()),
     };
-    fixups.queue(crate::world::game_hooks::WorldFixup::Path(restore));
+    fixups.queue(restore);
     Ok(())
 }
 
