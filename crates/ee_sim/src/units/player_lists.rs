@@ -138,8 +138,6 @@ pub enum ListOp {
     Has(u64),
     /// the first match out, its reference released (`Remove`; the plain lists' `erase(find)`): whether it was there
     Remove(u64),
-    /// Erase only the first match. The caller drops its reference even on a miss.
-    EraseFirst(u64),
     /// `UReferenceContainer::Replace(old, new)`: the first `old`'s slot gets `new`, its reference moved
     Replace(u64, u64),
     /// emptied; `release`: each entry's reference released ([`EeUnitsPlayerLists::clear`])
@@ -197,12 +195,6 @@ impl EeUnitsPlayerLists {
                 }
                 None => 0,
             },
-            ListOp::EraseFirst(value) => {
-                if let Some(i) = l.iter().position(|&entry| entry == value) {
-                    l.remove(i);
-                }
-                0
-            }
             ListOp::Replace(old, new) => match l.iter().position(|&x| x == old) {
                 Some(i) => {
                     l[i] = new;
@@ -359,7 +351,7 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 /// A list insertion and its reference belong to the same generation.
 /// A replacement releases first, so the incoming reference must be taken
 /// after the old object's destructor has finished.
-enum ListEdit {
+pub(super) enum ListEdit {
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(u64, OffMapOp),
     RegisterSite(u64),
@@ -397,29 +389,35 @@ impl ListEdit {
         }
     }
 
+    /// Commit references in order until the first reentrant release.
+    pub(super) fn begin(self, world: &mut crate::World) -> (u64, ListDrain) {
+        let mut changes = Vec::new();
+        let result = self.apply(world, &mut changes);
+        let mut drain = ListDrain { changes: changes.into_iter(), pending: None };
+        drain.advance(world);
+        (result, drain)
+    }
+}
+
+pub(super) struct ListDrain {
+    changes: std::vec::IntoIter<RefChange>,
+    pending: Option<ListRelease>,
+}
+
+impl ListDrain {
+    pub(super) fn advance(&mut self, world: &mut crate::World) {
+        debug_assert!(self.pending.is_none());
+        self.pending = advance_references(world, &mut self.changes);
+    }
+
     #[cfg(not(test))]
-    fn commit(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        let mut edit = Some(self);
-        let mut result = 0;
-        let mut changes = Vec::new().into_iter();
-        loop {
-            let release = owner.update(|world| {
-                if let Some(edit) = edit.take() {
-                    let mut references = Vec::new();
-                    result = edit.apply(world, &mut references);
-                    changes = references.into_iter();
-                }
-                advance_references(world, &mut changes)
-            });
-            match release {
-                Some(ListRelease::Unit(release)) => release.finish(owner),
-                Some(ListRelease::Patrol(group)) => super::patrol_group::game_dereference(owner, group),
-                None => return result,
-            }
-            if changes.as_slice().is_empty() {
-                return result;
-            }
+    pub(super) fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        match self.pending.take() {
+            Some(ListRelease::Unit(release)) => release.finish(owner),
+            Some(ListRelease::Patrol(group)) => super::patrol_group::game_dereference(owner, group),
+            None => return false,
         }
+        !self.changes.as_slice().is_empty()
     }
 }
 
@@ -719,26 +717,25 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: u64) -> Option<()
     Some(())
 }
 
-/// Additions retain the unit immediately. Removals can reenter on release.
-#[cfg(not(test))]
-pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, op: OffMapOp) {
-    ListEdit::OffMap(p, op).commit(owner);
+/// A move affects at most one reference. Finish any final release before
+/// looking up the unit again for collision and visibility.
+pub(super) fn move_off_map(
+    world: &mut crate::World,
+    player: u64,
+    op: OffMapOp,
+) -> Option<super::cu_records::FinalRelease> {
+    assert!(!matches!(op, OffMapOp::Clear));
+    let (_, drain) = ListEdit::OffMap(player, op).begin(world);
+    debug_assert!(drain.changes.as_slice().is_empty());
+    match drain.pending? {
+        ListRelease::Unit(release) => Some(release),
+        ListRelease::Patrol(_) => unreachable!(),
+    }
 }
 
-#[cfg(not(test))]
-pub(super) fn register_site(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    ListEdit::RegisterSite(unit).commit(owner);
-}
-
-/// One [`ListOp`] on player `p`'s list `list` in `owner`.
-#[cfg(not(test))]
-pub fn player_op_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: impl Into<super::player::PlayerLookup>,
-    list: PlayerList,
-    op: ListOp,
-) -> u64 {
-    ListEdit::Entry(p.into(), list, op).commit(owner)
+pub(super) fn register_site(world: &mut crate::World, unit: u64) {
+    let (_, drain) = ListEdit::RegisterSite(unit).begin(world);
+    debug_assert!(drain.pending.is_none());
 }
 
 /// ReplacePlayer appends the new handle after removing the first matching

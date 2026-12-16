@@ -105,14 +105,19 @@ impl UhHost for Mock {
         self.created = Some(ground_transform([x + 1., y + 2., 7.]));
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
+    fn pg_new_with_point(&mut self, player: u64, _: [i32; 2]) -> u64 {
         self.rust.push("new");
-        let id = self.record(Trace::PlayerId, player, 0, 0, 0) as u32;
-        self.pg_add_point(70, at[0] as f32, at[1] as f32, id);
+        self.record(Trace::PlayerId, player, 0, 0, 0);
+        self.rust.push("add");
+        self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
         70
     }
-    fn pg_add_point(&mut self, _group: u64, _x: f32, _y: f32, _player: u32) {
+    fn pg_goal_point(&mut self, player: u64, goal: u64, _: [i32; 2]) {
+        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0);
+        self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
+        let group = self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64;
+        self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
     fn pg_dereference(&mut self, _group: u64) {
         self.rust.push("deref");
@@ -413,17 +418,11 @@ impl OrderRecords for &mut Mock {
     fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
         self.record(Trace::TechClass, player, 0, technology, 0) as u64
     }
-    fn patrol_group(&mut self, goal: u64) -> u64 {
-        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
-    }
     fn transport_class(&mut self, _: u64) -> u64 {
         0
     }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.record(Trace::PlayerId, player, 0, 0, 0) as u32
     }
     fn resolve_unit(&mut self, unit: u32) -> u64 {
         self.record(Trace::Complex, unit as u64, 0, 0, 0) as u64
@@ -486,9 +485,6 @@ impl UnitOrders for Mock {
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
         let point = self.record(Trace::TownPatrolPoint, unit.into(), town, 0, 0);
         (point != 0).then_some(point as u32)
-    }
-    fn add_patrol_group(&mut self, player: u64, group: u64) {
-        self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);
