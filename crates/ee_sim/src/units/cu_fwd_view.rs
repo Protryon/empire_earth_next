@@ -355,9 +355,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn reset_rts(&mut self, unit: u64) {
         eu_more::Lifecycle::rts_reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
-    fn generated_count(&mut self, unit: u64) -> usize {
-        self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAreaEffects.len()))
-    }
     fn reset_unit(&mut self, unit: u64) {
         eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
@@ -420,10 +417,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
         self.is_land_building(part)
     }
-    fn affecting_count(&mut self, unit: u64) -> usize {
-        self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAffectingAreaEffects.len()))
-    }
-
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
