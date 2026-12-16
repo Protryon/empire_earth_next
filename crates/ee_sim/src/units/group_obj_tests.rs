@@ -1226,16 +1226,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn pulse_unit(&mut self, unit: u64, sight: f32) {
-        self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
-        let delta = sight - f32::from_bits(self.answer("line_of_sight") as u32);
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body set_sight {unit:#x} {} 0", delta.to_bits()));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body sight_zero {unit:#x} 0 0"));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
@@ -1598,32 +1588,6 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
             format!("list clear {:?} false", PlayerList::Media),
         ]
     );
-}
-
-#[test]
-fn the_sight_pulse_raises_then_drops_each_units_sight() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    let u = w.unit(0x10, 7, 9, 0);
-    w.body_answers.insert("line_of_sight", [2.5f32.to_bits() as i64].into());
-    pulse_sight(&mut w, PLAYER, true, 10.0, 7);
-    let s = 7.5f32.to_bits();
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            format!("body line_of_sight {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body set_sight {u:#x} {s} 0"),
-            format!("body sight_on {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body sight_zero {u:#x} 0 0"),
-            format!("body sight_on {u:#x} 0 0"),
-        ]
-    );
-    // no unit of the id: nothing
-    w.log.clear();
-    pulse_sight(&mut w, PLAYER, true, 10.0, 8);
-    assert!(bodies(&w.log).is_empty());
 }
 
 impl crate::units::player_body::MapRules for World {
