@@ -163,6 +163,7 @@ pub trait UnitProperties {
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64);
     fn approach_attach(&mut self, unit: u64);
     fn model_frame(&mut self, unit: u64) -> u32;
+    #[cfg(test)]
     fn unit_player(&mut self, unit: u64) -> u64;
     #[cfg(test)]
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
@@ -1883,13 +1884,32 @@ impl RecordQuery for NextNotice {
     }
 }
 
-pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
-    let player = h.unit_player(unit);
-    let node = h.class_tech_node(unit, player);
-    if node == 0 {
-        return;
+#[derive(Clone, Copy)]
+struct InsuranceQuote;
+impl RecordQuery for InsuranceQuote {
+    type Value = Option<(u64, u64, Balances)>;
+    fn resolve(self, world: &crate::World, handle: u64) -> Self::Value {
+        use super::player::PlayerQuery;
+        let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
+        let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
+        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32).read(world, player)?;
+        Some((player, node.to_raw(), RefundBalances(player).resolve(world, handle)))
     }
-    let before = h.read_record(0, RefundBalances(player));
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::Trace;
+        let player = read(Trace::UnitPlayer, 0, 0) as u64;
+        let node = read(Trace::ClassTechNode, player, 0) as u64;
+        (node != 0).then(|| (player, node, RefundBalances(player).recorded(peer, read)))
+    }
+}
+
+pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
+    let Some((player, node, before)) = h.read_record(unit, InsuranceQuote) else { return };
     h.refund_technology(unit, node, fraction);
     #[cfg(not(test))]
     let player = {
