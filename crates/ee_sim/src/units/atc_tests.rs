@@ -175,7 +175,7 @@ fn queue_request(p: AtcRef, w: &mut World, airport: Unit, unit: Unit, kind: i32)
     w.run(p, Request::new(airport, unit, Some(kind)))
 }
 fn clear_airport_queue(p: AtcRef, w: &mut World, airport: Unit, kind: i32) -> bool {
-    w.run(p, Departures { mode: Cancel::Idle { airport, kind }, pending: None })
+    w.run(p, Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
 }
 fn candidates(p: AtcRef, w: &World, airport: Unit) -> Vec<Candidate> {
     crate::world::game_hooks::with_world(|world| p.control(world).candidates_in(world, w, airport))

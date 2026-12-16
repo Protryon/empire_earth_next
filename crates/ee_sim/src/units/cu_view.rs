@@ -448,7 +448,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         });
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        atc::clear_airport_queue(self.world_owner(), unit, queue as u32 as i32);
+        atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into());
     }
     fn approach_attach(&mut self, unit: u64) {
         crate::units::uu_fill::approach_attach_point(

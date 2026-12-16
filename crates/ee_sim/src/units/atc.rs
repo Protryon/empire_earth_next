@@ -512,11 +512,33 @@ impl Phase for Request {
     }
 }
 
+/// Unit goal queues select which idle aircraft lose takeoff clearance.
+#[derive(Clone, Copy)]
+pub(super) enum DepartureFilter {
+    All,
+    Fighters,
+    Bombers,
+    AtomicBombers,
+    None,
+}
+
+impl From<i32> for DepartureFilter {
+    fn from(index: i32) -> Self {
+        match index {
+            0 => Self::All,
+            1 => Self::Fighters,
+            2 => Self::Bombers,
+            3 => Self::AtomicBombers,
+            _ => Self::None,
+        }
+    }
+}
+
 /// Takeoff cancellation revokes clearance before release. Clearing an idle
 /// departure also clears the passenger that is still leaving after release.
 enum Cancel {
     First(Unit),
-    Idle { airport: Unit, kind: i32 },
+    Idle { airport: Unit, filter: DepartureFilter },
 }
 struct Departures {
     mode: Cancel,
@@ -553,13 +575,15 @@ impl Phase for Departures {
         };
         let mut i = start;
         while let Some(unit) = t.item(s, true, i) {
-            if let Cancel::Idle { kind, .. } = self.mode {
-                let matched = match kind {
-                    0 => true,
-                    1 => matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER),
-                    2 => t.planes.family(t.world, unit) == FAMILY_BOMBER,
-                    3 => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
-                    _ => false,
+            if let Cancel::Idle { filter, .. } = self.mode {
+                let matched = match filter {
+                    DepartureFilter::All => true,
+                    DepartureFilter::Fighters => {
+                        matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER)
+                    }
+                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == FAMILY_BOMBER,
+                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
+                    DepartureFilter::None => false,
                 };
                 if !matched || t.planes.command_type(t.world, unit) != ACTION_IDLE {
                     i += 1;
@@ -1158,12 +1182,12 @@ pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64) {
     run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None });
 }
 #[cfg(not(test))]
-pub(super) fn clear_airport_queue(owner: &dyn GameWorld, unit: u64, kind: i32) {
+pub(super) fn clear_airport_queue(owner: &dyn GameWorld, unit: u64, filter: DepartureFilter) {
     let airport = super::host_fwd::p(unit);
     run(
         owner,
         Controller::Airport { unit, traffic: None },
-        Departures { mode: Cancel::Idle { airport, kind }, pending: None },
+        Departures { mode: Cancel::Idle { airport, filter }, pending: None },
     );
 }
 
@@ -1178,7 +1202,7 @@ pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64) {
 }
 
 pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
-    run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, kind }, pending: None })
+    run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
 }
 pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> bool {
     let control = AtcRef(p);
