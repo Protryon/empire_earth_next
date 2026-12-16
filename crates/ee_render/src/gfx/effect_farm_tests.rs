@@ -8,6 +8,8 @@ use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 struct Host {
     calls: Vec<String>,
+    farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
+    session: ee_sim::world::game_hooks::SharedWorld,
     unit: EeGfxFarmUnit,
     drop_site: Option<(i32, i32)>,
     doppelganger: i32,
@@ -18,6 +20,8 @@ impl Default for Host {
     fn default() -> Host {
         Host {
             calls: Vec::new(),
+            farm: None,
+            session: Default::default(),
             unit: EeGfxFarmUnit { tile_x: 10, tile_y: 20, tile_size: 2, built: false, cloaked: 0 },
             drop_site: None,
             doppelganger: -1,
@@ -97,8 +101,13 @@ impl Effect3DHost for Host {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         opacity * 0.5
     }
-    fn set_farm_model(&mut self, ground: EeGfxModel) {
-        let volumes = crate::gfx::raster_direct::bounding_volumes(ground);
+    fn with_farm<R>(
+        &mut self,
+        f: impl FnOnce(&mut Option<Box<ee_sim::geom::farm::FarmGeometry>>, &ee_sim::world::game_hooks::SharedWorld) -> R,
+    ) -> R {
+        f(&mut self.farm, &self.session)
+    }
+    fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
         self.calls.push(format!("scaled {:?}", volumes.map(|v| v.radius)));
     }
 }
@@ -197,7 +206,7 @@ fn the_field_covers_the_units_tiles() {
     // the ground copy's vertices were overwritten by the mesh
     let (ground, copy) = (x.model(a.ground).points.clone(), x.model(a.ground_copy).points.clone());
     assert_eq!(ground, copy);
-    assert_eq!(r.bounding_radius, 4.0);
+    assert_eq!(r.bounding_radius, 2.0 * ee_base::math::um::sqrt(0.5));
 }
 
 #[test]
@@ -230,8 +239,8 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(x.model(crops).points.len(), 24);
     let before = x.model(crops).points.clone();
     // 125 / 100 per tick: past 1 on the first step
-    assert_eq!(r.farm.sway_a, 0x3f);
-    assert_eq!(r.farm.sway_b, 1);
+    assert_eq!(r.farm.sway.a, 0x3f);
+    assert_eq!(r.farm.sway.b, 1);
     let after = x.model(crops).points.clone();
     assert_eq!(before, after);
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
@@ -239,9 +248,16 @@ fn a_built_farm_grows_and_sways_its_crops() {
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
-    let volumes = x.list(false).bounding_volumes(r.farm.ground);
-    assert!(volumes.is_some());
-    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", volumes.map(|v| v.radius)));
+    let store = &h.session.collision;
+    let root = h.farm.as_mut().unwrap().volumes(store).collision_model;
+    let child = store.with_model(root, |model| model.sub_models[0]).unwrap();
+    store.with_model(child, |model| assert_eq!(model.vertex_arrays[0], moved)).unwrap();
+    // LogRaster records Bounds without executing it. Check the submitted
+    // vertices directly and the radius of this flat unit square.
+    let ground = &x.model(r.farm.ground).points;
+    store.with_model(root, |model| assert_eq!(&model.vertex_arrays[0], ground)).unwrap();
+    let radius = ee_base::math::um::sqrt(0.5);
+    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", Some(radius)));
 }
 
 #[test]

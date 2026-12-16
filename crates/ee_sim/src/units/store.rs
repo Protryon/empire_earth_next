@@ -202,7 +202,7 @@ fn refresh(r: &mut EeUnitRecord, tables: RecordTables<'_>) {
         r.cloakable = flag!(p, mIsCloakable);
         r.cloaked = flag!(p, mIsCloaked);
     }
-    refresh_pointers(r, crate::world::game_hooks::is_installed(), tables);
+    refresh_pointers(r, tables);
 }
 
 /// Read class properties directly from the same class slot as the unit.
@@ -255,7 +255,7 @@ const CRUSADER_LAST: u64 = 0x2e9;
 
 /// The values derived from the unit's pointer members (the class's, the complex unit, the goal, the command, the
 /// group, the container, the herd), read from its `unit_fields` and `complex_fields` records.
-fn refresh_pointers(r: &mut EeUnitRecord, resolve_commands: bool, tables: RecordTables<'_>) {
+fn refresh_pointers(r: &mut EeUnitRecord, tables: RecordTables<'_>) {
     use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     if r.unit_fields != 0 {
         let p = r.unit_fields as usize as *const EeUnitsUnitFields;
@@ -275,13 +275,8 @@ fn refresh_pointers(r: &mut EeUnitRecord, resolve_commands: bool, tables: Record
             r.goal_kind = i32::from(kind);
             r.goal_id = id;
         }
-        let command = crate::ids::ActionHandle::opt_raw(member!(p, mCommand));
-        r.command = if command == 0 || !resolve_commands {
-            0
-        } else {
-            let kind = crate::units::script::action_kind_in(tables.scripts, command as u64);
-            i64::from(kind.unwrap_or(0))
-        };
+        let command = crate::ids::ActionHandle::opt_u64(member!(p, mCommand));
+        r.command = i64::from(crate::units::script::action_kind_in(tables.scripts, command).unwrap_or(0));
         r.active_group = u8::from(member!(p, mActiveGroup).is_some());
         r.herd = u8::from(member!(p, mHerd).is_some());
         r.container = u8::from(member!(p, mContainer).is_some());
@@ -1482,7 +1477,7 @@ mod tests {
             complex_fields: std::ptr::addr_of!(*cx) as usize as u64,
             ..Default::default()
         };
-        crate::world::game_hooks::with_world(|w| refresh_pointers(&mut r, true, w.record_tables()));
+        crate::world::game_hooks::with_world(|w| refresh_in(w, &mut r));
         assert_eq!((r.category, r.unit_type, r.domains, r.land_building, r.can_attack_ground), (6, 0x2e7, 2, 1, 1));
         assert_eq!((r.family, r.cloak_radius, r.crusader, r.paratrooper_bomber), (9, -3, 1, 1));
         assert_eq!(r.heal_threshold, 0.5f32.to_bits());
@@ -1494,9 +1489,12 @@ mod tests {
         // no class, no goal, no command, no complex unit
         unit.mUnitClass = None;
         unit.mComplexUnit = None;
-        cx.mCommand = None;
         cx.mGoalState = None;
-        crate::world::game_hooks::with_world(|w| refresh_pointers(&mut r, true, w.record_tables()));
+        // The same command handle is unknown in a world without this script.
+        refresh_in(&crate::World::new(), &mut r);
+        assert_eq!(r.command, 0);
+        cx.mCommand = None;
+        crate::world::game_hooks::with_world(|w| refresh_in(w, &mut r));
         assert_eq!((r.category, r.unit_type, r.domains, r.class_flags, r.heal_threshold), (-1, -1, 0, 0, 0));
         assert_eq!((r.complex, r.goal_kind, r.goal_id, r.command), (EE_UNIT_COMPLEX_NONE, -1, 0, 0));
         crate::units::goal_obj::dealloc(goal);

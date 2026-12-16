@@ -6,20 +6,18 @@
 use core::ffi::c_void;
 
 use crate::screens::uit_globals::sound_manager;
-use ee_sim::world::game_hooks::area_records;
+use ee_sim::tech::area_records::AreaRecords;
 
 use super::hud_views::dispatch;
-use crate::gamecpp::records::{read_unit, try_with_unit, UnitKey};
+use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_class_in, try_with_unit_in, UnitKey};
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
-use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
-use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
-use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
+use crate::screens::game_cpp::{AreaFfi, EeScreensShimText};
 
 /// A text handed in (the bytes of the call).
 fn text(t: EeScreensShimText<'_>) -> &[u8] {
@@ -83,23 +81,27 @@ pub(crate) fn cbh_civ_locked() -> bool {
     read_current_saved(|saved| saved.mCivilizationLocked)
 }
 
+fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved)) {
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        let Some(player) = screen.live.and_then(|w| w.current_player()) else { return };
+        let handle = player.handle();
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(player) = world.player_by_handle_mut(handle) {
+                change(&mut player.saved);
+            }
+        });
+    });
+}
+
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen = value`.
 pub(crate) fn cbh_set_civ_chosen(value: bool) {
-    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
-        saved.mCivilizationChosen = value;
-    });
+    edit_current_saved(|saved| saved.mCivilizationChosen = value);
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool) {
-    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
-        saved.mCivilizationLocked = value;
-    });
-}
-
-/// `gWorld.mPlayers[index]` (the civilization capture's).
-pub(crate) fn civc_player(index: i64) -> usize {
-    player_handle(index)
+    edit_current_saved(|saved| saved.mCivilizationLocked = value);
 }
 
 /// `gWorld.mNumPlayers` (the area effects' capture).
@@ -117,55 +119,38 @@ pub(crate) fn aec_next_unit(unit: usize) -> usize {
     crate::gamecpp::records::unit_next(unit)
 }
 
+fn with_screen_owner<R>(f: impl FnOnce(&crate::sim_world::WorldCell) -> Option<R>) -> Option<R> {
+    dispatch(|screen| f(screen.owner?))
+}
+
 /// `((EEComplexUnit*)unit)->mIsCloakable`.
 pub(crate) fn aec_cloakable(unit: usize) -> bool {
-    try_with_unit(unit, |u| u.complex.mIsCloakable).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloakable)).unwrap_or(false)
 }
 
 /// `((EEComplexUnit*)unit)->mIsCloaked`.
 pub(crate) fn aec_cloaked(unit: usize) -> bool {
-    try_with_unit(unit, |u| u.complex.mIsCloaked).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.complex.mIsCloaked)).unwrap_or(false)
 }
 
 /// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
 pub(crate) fn civh_first_unit(player: i32) -> usize {
     dispatch(|screen| {
+        let Some(owner) = screen.owner else { return 0 };
         screen
             .live
             .and_then(|w| w.player(player as usize))
             .and_then(|p| {
                 let head = p.player().objects.mFirstUnit.raw();
-                read_unit(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
+                read_unit_in(owner, UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize))
             })
             .unwrap_or_default()
     })
 }
 
-/// Recompute the player's area effects after changing its civilization.
-pub(crate) fn civh_recompute_area_effects(player: i32) {
-    ee_sim::units::uu_body::recompute_area_effects(
-        &mut ee_sim::units::uu_body::game::host(),
-        player_handle(player as i64) as u64,
-    );
-}
-
-/// Record the sound among this player's loaded media.
-pub(crate) fn civh_add_sound(player: i32, sound: usize) {
-    player_lists::player_op(
-        player_handle(player as i64) as u64,
-        player_lists::PlayerList::Media,
-        player_lists::ListOp::Add(sound as u64),
-    );
-}
-
 /// `unit->mNext`.
 pub(crate) fn civh_next_unit(unit: usize) -> usize {
     aec_next_unit(unit)
-}
-
-/// `unit->mUnitClass->mUnitType`.
-pub(crate) fn civh_unit_type(unit: usize) -> u64 {
-    crate::gamecpp::records::try_with_unit_class(unit, |c| c.fields.mUnitType as u64).unwrap_or(0)
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
@@ -183,144 +168,164 @@ pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
         let (p, q) = (player(a), player(b));
         let left = p.map_or(0, |p| p.handle());
         let right = q.map_or(0, |q| q.handle());
-        let relation = ee_sim::world::player_fields::relation(left, right);
+        let relation = screen
+            .owner
+            .expect("area effect needs a live world")
+            .inspect(std::panic::Location::caller(), |w| ee_sim::world::player_fields::relation(w, left, right));
         super::area_effect_host::relation_bits(left == right, relation.allied, relation.enemy)
     })
 }
 
 /// `t->mIsBuilt`.
 pub(crate) fn aeh_built(t: usize) -> bool {
-    try_with_unit(t, |u| u.complex.mIsBuilt).unwrap_or(false)
+    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.complex.mIsBuilt)).unwrap_or(false)
 }
 
 /// Copy both coordinates from the same physical-model position.
 pub(crate) fn aeh_position(t: usize, out: &mut [f32; 3]) {
-    *out = try_with_unit(t, |u| {
-        let m = &u.physical_model.location.m;
-        [m[0][3], m[1][3], m[2][3]]
+    *out = with_screen_owner(|owner| {
+        try_with_unit_in(owner, t, |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        })
     })
     .unwrap_or_default();
 }
 
 pub(crate) fn aeh_carrier(t: usize) -> usize {
-    crate::gamecpp::records::complex_of(t)
+    with_screen_owner(|owner| Some(complex_of_in(owner, t))).unwrap_or(0)
 }
 
 /// `t->mUnitClass->GetUnitType()`.
 pub(crate) fn aeh_unit_type(t: usize) -> u64 {
-    civh_unit_type(t)
+    with_screen_owner(|owner| try_with_unit_class_in(owner, t, |c| c.fields.mUnitType as u64)).unwrap_or(0)
 }
 
 /// `t->mPlanetID`.
 pub(crate) fn aeh_planet(carrier: usize) -> i32 {
-    try_with_unit(carrier, |u| u.complex.mPlanetID as i32).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, carrier, |u| u.complex.mPlanetID as i32)).unwrap_or(0)
 }
 
 /// `t->mHitPoints`.
 pub(crate) fn aeh_hit_points(t: usize) -> i32 {
-    try_with_unit(t, |u| u.unit.mHitPoints as i32).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, t, |u| u.unit.mHitPoints as i32)).unwrap_or(0)
 }
 
 /// `t->mStats->mMaxHitPoints`.
 pub(crate) fn aeh_max_hit_points(t: usize) -> i32 {
-    read_unit(UnitKey::Handle(t), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32))
-        .unwrap_or(0)
+    with_screen_owner(|owner| {
+        read_unit_in(owner, UnitKey::Handle(t), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mMaxHitPoints as i32)
+        })
+    })
+    .unwrap_or(0)
 }
 
 /// `owner->mStats->mAreaEffectScale`.
 pub(crate) fn aeh_owner_scale(owner: usize) -> f32 {
-    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale))
-        .unwrap_or(0.0)
+    with_screen_owner(|cell| {
+        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mAreaEffectScale)
+        })
+    })
+    .unwrap_or(0.0)
 }
 
 /// `owner->mStats->mLeadership`.
 pub(crate) fn aeh_leadership(owner: usize) -> f32 {
-    read_unit(UnitKey::Handle(owner), |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership))
-        .unwrap_or(0.0)
+    with_screen_owner(|cell| {
+        read_unit_in(cell, UnitKey::Handle(owner), |w, u| {
+            Some(w.upgrade(u.unit.mStats?.raw() as u64)?.fields.mLeadership)
+        })
+    })
+    .unwrap_or(0.0)
 }
 
 /// `owner->mUnitClass->mGarrisonBonus`.
 pub(crate) fn aeh_garrison_bonus(owner: usize) -> f32 {
-    crate::gamecpp::records::try_with_unit_class(owner, |c| c.fields.mGarrisonBonus).unwrap_or_default()
+    with_screen_owner(|cell| try_with_unit_class_in(cell, owner, |c| c.fields.mGarrisonBonus)).unwrap_or_default()
 }
 
 /// `((EEUnit*)unit)->mComplexUnit` (the running state's).
 pub(crate) fn aes_unit_complex(unit: usize) -> usize {
-    crate::gamecpp::records::complex_of(unit)
+    with_screen_owner(|owner| Some(complex_of_in(owner, unit))).unwrap_or(0)
 }
 
 /// `unit->GetUnitID()`.
 pub(crate) fn aes_unit_id(unit: usize) -> u64 {
-    try_with_unit(unit, |u| u.rts.mUnitID as u64).unwrap_or(0)
+    with_screen_owner(|owner| try_with_unit_in(owner, unit, |u| u.rts.mUnitID as u64)).unwrap_or(0)
 }
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
 /// `effect->mUnit`.
-pub(crate) fn aeh_owner(effect: usize) -> usize {
-    area_records().effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
+pub(crate) fn aeh_owner(records: &AreaRecords, effect: usize) -> usize {
+    records.effects.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
 /// `effect->mTemplate`.
-pub(crate) fn ae_template(effect: usize) -> usize {
-    area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
+pub(crate) fn ae_template(records: &AreaRecords, effect: usize) -> usize {
+    records.effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
 /// `effect->mTemplate->mKind`.
-pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
-    area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)
+pub(crate) fn aem_effect_kind(records: &AreaRecords, effect: usize) -> i64 {
+    records.templates.read(ae_template(records, effect), |template| template.fields.mKind as i64)
 }
 
 /// `effect->mLocation.mX`.
-pub(crate) fn aes_effect_x(effect: usize) -> f32 {
-    area_records().effects.read(effect, |e| e.fields.mLocation.x)
+pub(crate) fn aes_effect_x(records: &AreaRecords, effect: usize) -> f32 {
+    records.effects.read(effect, |e| e.fields.mLocation.x)
 }
 
 /// `effect->mLocation.mY`.
-pub(crate) fn aes_effect_y(effect: usize) -> f32 {
-    area_records().effects.read(effect, |e| e.fields.mLocation.y)
+pub(crate) fn aes_effect_y(records: &AreaRecords, effect: usize) -> f32 {
+    records.effects.read(effect, |e| e.fields.mLocation.y)
 }
 
 /// `effect->mLocation.mX = v`.
-pub(crate) fn aes_set_x(effect: usize, v: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation.x = v);
+pub(crate) fn aes_set_x(records: &AreaRecords, effect: usize, v: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation.x = v);
 }
 
 /// `effect->mLocation.mY = v`.
-pub(crate) fn aes_set_y(effect: usize, v: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation.y = v);
+pub(crate) fn aes_set_y(records: &AreaRecords, effect: usize, v: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation.y = v);
 }
 
 /// `effect->mLocation = GE2DPoint(x, y)`.
-pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
-    area_records().effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
+pub(crate) fn ael_set_location(records: &AreaRecords, effect: usize, x: f32, y: f32) {
+    records.effects.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
-pub(crate) fn aec_checksum(effect: usize) -> i64 {
-    let e = area_records().effects.read(effect, |e| e.fields);
+pub(crate) fn aec_checksum(records: &AreaRecords, effect: usize) -> i64 {
+    let e = records.effects.read(effect, |e| e.fields);
     let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 
 /// `gAEManager.ClearEffects()`.
-pub(crate) fn aes_clear_effects() {
-    crate::screens::area_effect_obj::clear_effects(&mut Ffi, Ffi.aem_manager());
+pub(crate) fn aes_clear_effects(owner: Option<&crate::sim_world::WorldCell>, records: &AreaRecords) {
+    crate::screens::area_effect_obj::clear_effects(
+        &mut AreaFfi { owner, records },
+        super::ae_direct::aem_manager(records),
+    );
 }
 
 /// `gAEManager.mEffects.Add(effect)`.
-pub(crate) fn aes_add_active(effect: usize) {
-    Ffi.aem_effects_add(Ffi.aem_manager(), effect);
+pub(crate) fn aes_add_active(records: &AreaRecords, effect: usize) {
+    super::ae_direct::aem_effects_add(records, super::ae_direct::aem_manager(records), effect);
 }
 
 /// `gAEManager.mTemplates.size()`.
-pub(crate) fn aec_template_count() -> usize {
-    Ffi.aem_templates_count(Ffi.aem_manager())
+pub(crate) fn aec_template_count(records: &AreaRecords) -> usize {
+    super::ae_direct::aem_templates_count(records, super::ae_direct::aem_manager(records))
 }
 
 /// `gAEManager.mTemplates[index]`.
-pub(crate) fn aec_template_at(index: usize) -> usize {
-    Ffi.aem_template_at(Ffi.aem_manager(), index)
+pub(crate) fn aec_template_at(records: &AreaRecords, index: usize) -> usize {
+    super::ae_direct::aem_template_at(records, super::ae_direct::aem_manager(records), index)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
@@ -371,35 +376,12 @@ pub(crate) fn civf_scenario_game() -> bool {
     read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
 }
 
-/// `gUnitClassTable[kind] != NULL`.
-pub(crate) fn civh_class_listed(kind: i64) -> bool {
-    usize::try_from(kind).ok().and_then(|i| crate::gamecpp::records::with_class_at(i, |_| ())).is_some()
-}
-
-/// `node->mIsResearched` (false for none).
-pub(crate) fn civh_node_researched(node: usize) -> bool {
-    crate::tech_tree::objects::node_of_handle(node).is_some_and(|n| crate::tech_tree::objects::nf(n).mIsResearched)
-}
-
-/// `node->mIsAllowed = value` (nothing for none).
-pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
-    if let Some(n) = crate::tech_tree::objects::node_of_handle(node) {
-        crate::tech_tree::objects::set_allowed(n, value);
-    }
-}
-
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
-    ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
-}
-
-/// The loaded media count reported by the capture.
-pub(crate) fn civc_media_count(player: usize) -> u64 {
-    if player == 0 {
-        0
-    } else {
-        player_lists::player_op(player as u64, player_lists::PlayerList::Media, player_lists::ListOp::Len)
-    }
+    with_screen_owner(|owner| {
+        Some(ee_sim::units::UnitMembership { unit: t as u64, index: set as u32 as usize }.read_for(owner))
+    })
+    .unwrap_or(false)
 }
 
 // ---- the communications, the sound manager, a unit set's types and a node's kind
@@ -456,7 +438,8 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if let Some(editor) = owner {
         return f(&editor.lock().unwrap());
     }
-    ee_sim::units::player_objects::with_player_civ(c as u64, |_, civ| f(civ)).unwrap_or_default()
+    ee_sim::units::player_objects::with_player_civ(crate::sim_world::cell(), c as u64, |_, civ| f(civ))
+        .unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.
@@ -474,101 +457,29 @@ pub(crate) fn cbh_civ_max(c: usize) -> i32 {
     civ(c, |v| v.mMaxPoints as i32 as i32)
 }
 
-/// `civ->mAvailablePoints` (the civilization capture's).
-pub(crate) fn civc_civ_available(c: usize) -> u32 {
-    civ(c, |v| v.mAvailablePoints as u32)
-}
-
-/// `civ->mMaxPoints`.
-pub(crate) fn civc_civ_max(c: usize) -> u32 {
-    civ(c, |v| v.mMaxPoints as u32)
-}
-
-/// `civ->mNoPointsAdded`.
-pub(crate) fn civc_civ_no_points(c: usize) -> bool {
-    civ(c, |v| v.mNoPointsAdded)
-}
-
-/// `civ->mUnchanged`.
-pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
-    civ(c, |v| v.mUnchanged)
-}
-
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
 
-/// `player->mUnitClassUpgrades[kind]` (unchecked, as the C++'s `operator[]`).
-fn class_upgrade(player: usize, kind: i64) -> usize {
-    ee_sim::units::player_upgrades::at(player as u64, kind as i32 as usize) as usize
-}
-
-/// `player->mUnitClassUpgrades[kind]` (the civilization capture's).
-pub(crate) fn civc_class_upgrade(player: usize, kind: i64) -> usize {
-    class_upgrade(player, kind)
-}
-
-/// `gWorld.mPlayers[player]->GetTechTree()`.
-fn player_tree(player: i32) -> usize {
-    // SAFETY: a live player of the world's table
-    ee_sim::tech::tree_objects::player_tree(player_handle(player as i64))
-}
-
-/// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
-pub(crate) fn civh_research(player: i32, kind: i64) {
-    use ee_sim::tech::nodes::EeTechTreeOp;
-    // SAFETY: the player's live tree
-    ee_sim::tech::tree_objects::walk_tree(player_tree(player), EeTechTreeOp::Research, kind as i32 as i32, 0, None);
-}
-
-/// `tree->Get(id)` (its handle; 0: none).
-fn tree_get(tree: usize, id: i64) -> usize {
-    crate::tech_tree::objects::handle_of(ee_sim::tech::tree_objects::tree_get(tree, id as i32))
-}
-
-/// `gWorld.mPlayers[player]->GetTechTree()->Get(kind)`.
-pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
-    tree_get(player_tree(player), kind)
-}
-
-/// `node->ResearchNode(NULL)`.
-pub(crate) fn civh_node_research(node: usize) {
-    use ee_sim::tech::nodes::EeTechNodeOp;
-    ee_sim::tech::tree_objects::walk_node(crate::tech_tree::objects::live(node), EeTechNodeOp::Research, 0, false, 0);
-}
-
-/// `node->SetObsolete(true, false)`.
-pub(crate) fn civh_node_set_obsolete(node: usize) {
-    use ee_sim::tech::nodes::EeTechNodeOp;
-    let node = crate::tech_tree::objects::live(node);
-    ee_sim::tech::tree_objects::walk_node(node, EeTechNodeOp::SetObsolete, 1, false, 0);
-}
-
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
 pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
-    let technology = crate::gamecpp::records::try_with_unit_class(t, |c| c.fields.mTechnology as i64).unwrap_or(0);
-    crate::tech_tree::objects::node_of_handle(civh_node(player, technology))
-        .and_then(|n| ee_sim::tech::tree_objects::with_node_data(n, |data| data.fields.mKind as i64))
-        .unwrap_or_default()
-}
-
-/// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.
-pub(crate) fn civh_pulse_sight(player: i32, radius: f32, kind: i64) {
-    ee_sim::units::player_body::pulse_sight(
-        &mut ee_sim::units::group_host::GameGroups,
-        player_handle(player as i64) as u64,
-        false,
-        radius,
-        kind as i32,
-    );
-}
-
-/// `gWorld.mPlayers[player]->EnableCamouflagePower()`.
-pub(crate) fn civh_camouflage(player: i32) {
-    ee_sim::units::player_body::camouflage(
-        &mut ee_sim::units::group_host::GameGroups,
-        player_handle(player as i64) as u64,
-        true,
-    );
+    let caller = std::panic::Location::caller();
+    dispatch(|screen| {
+        let index = usize::try_from(player).ok()?;
+        let handle = screen.live.and_then(|w| w.player(index))?.handle();
+        let owner = screen.owner?;
+        owner.inspect(caller, |world| {
+            let technology = world
+                .units()
+                .get_by_handle(t as u64)
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| world.class(id))
+                .map_or(0, |c| c.fields.mTechnology);
+            let tree = ee_sim::tech::nodes::active_tree(world, handle)?;
+            let node = world.tech().tree_get(tree, technology)?;
+            Some(world.tech().node_data(node)?.fields.mKind as i64)
+        })
+    })
+    .unwrap_or_default()
 }
 
 /// `gWorld.PauseGame()`.
@@ -581,63 +492,17 @@ pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::ee_gamecpp_world_pause(false) as i32
 }
 
-/// `gFreeCamera`.
-pub(crate) fn cbh_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
-}
-
-/// Player keys are resolved on demand, including during the civilization capture.
+/// Player keys are resolved on demand.
 pub(crate) fn cbh_player_civ(player: usize) -> usize {
     player
 }
 
-pub(crate) fn civc_civ(player: usize) -> usize {
-    cbh_player_civ(player)
-}
-
-/// Keep the list borrow scoped to the civilization that owns its backing store.
-fn civ_list(c: &EeGameCivFields, which: usize) -> &[u32] {
-    if which == 0 {
-        c.mPurchasedUpgrades.as_slice()
-    } else {
-        c.mDeferredUpgrades.as_slice()
-    }
-}
-
-fn civ_list_len(c: usize, which: usize) -> usize {
-    civ(c, |v| civ_list(v, which).len())
-}
-
-fn civ_list_at(c: usize, which: usize, i: usize) -> u32 {
-    civ(c, |v| civ_list(v, which)[i])
-}
-
 /// `civ->GetPurchasedUpgrades().size()`.
 pub(crate) fn cbh_civ_purchased_count(c: usize) -> u32 {
-    civ_list_len(c, 0) as u32
+    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32)
 }
 
 /// `civ->GetPurchasedUpgrades()[i]`.
 pub(crate) fn cbh_civ_purchased(c: usize, i: u32) -> u32 {
-    civ_list_at(c, 0, i as usize)
-}
-
-/// `civ->mPurchasedUpgrades.size()`.
-pub(crate) fn civc_civ_purchased_count(c: usize) -> usize {
-    civ_list_len(c, 0)
-}
-
-/// `civ->mPurchasedUpgrades[i]`.
-pub(crate) fn civc_civ_purchased_at(c: usize, i: usize) -> u32 {
-    civ_list_at(c, 0, i)
-}
-
-/// `civ->mDeferredUpgrades.size()`.
-pub(crate) fn civc_civ_deferred_count(c: usize) -> usize {
-    civ_list_len(c, 1)
-}
-
-/// `civ->mDeferredUpgrades[i]`.
-pub(crate) fn civc_civ_deferred_at(c: usize, i: usize) -> u32 {
-    civ_list_at(c, 1, i)
+    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize])
 }

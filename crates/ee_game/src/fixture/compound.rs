@@ -5,7 +5,7 @@
 //!
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
-use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimPortOffset, gPlatSimSeed, gPlatSimSeedSet};
+use ee_base::plat_core::sim::{gPlatSimPortOffset, gPlatSimSeed, gPlatSimSeedSet};
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
@@ -41,8 +41,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             if i[0] == 0 {
                 gPlatSimSeed.set(i[1] as u32);
                 gPlatSimSeedSet.set(1);
-            } else if i[0] == 1 {
-                gPlatSimNoHumanDefeat.set(i[1] as i32);
             } else {
                 gPlatSimPortOffset.set(i[1] as i32);
             }
@@ -209,11 +207,12 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             let town = go(Op::FxNearestTown, c.h, &[]) as u64;
             let route = if town != 0 { go(Op::FxTownPatrolGroup, town, &[]) as u64 } else { 0 };
             let point = if route != 0 {
-                let (x, y) = (
-                    (crate::gamecpp::records::rts(c.h as usize).mTileX as i64),
-                    (crate::gamecpp::records::rts(c.h as usize).mTileY as i64),
-                );
-                ee_sim::units::patrol_group::ee_units_pg_nearest(route, (x as i32, y as i32))
+                use crate::gamecpp::records::{read_unit_in, UnitKey};
+                read_unit_in(crate::sim_world::cell(), UnitKey::Handle(c.h as usize), |world, unit| {
+                    let route = world.patrol_groups().get_raw(route)?;
+                    Some(route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]))
+                })
+                .unwrap_or(0)
             } else {
                 0
             };
@@ -238,33 +237,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
                     0
                 }
             }
-        }
-        Op::CalamityClass => {
-            let class = go(Op::FxCalamityClassAt, 0, &[i[0]]) as u64;
-            if class == 0 {
-                0
-            } else {
-                c.i[1] = go(Op::FxCalamityClassEnum, class, &[]);
-                c.i[2] = go(Op::FxCalamityClassTarget, class, &[]);
-                1
-            }
-        }
-        Op::CalamityCast => {
-            let kind = match i[3] {
-                0 => Op::FxCastAtUnit,
-                1 => Op::FxCastAtLocation,
-                _ => Op::FxCastGlobal,
-            };
-            go(kind, 0, &[i[0], i[1], i[2], i[4], i[5]])
-        }
-        Op::CalamityAlive => {
-            let mut alive = -1;
-            for k in 0..go(Op::FxCalamityCount, 0, &[]) {
-                if go(Op::FxCalamityEnumAt, 0, &[k]) as u32 == i[0] as u32 {
-                    alive = go(Op::FxCalamityTimeAlive, 0, &[k]);
-                }
-            }
-            alive
         }
         Op::BuildQueue => {
             for k in 0..go(Op::FxBuildQueueSize, c.h, &[]) {

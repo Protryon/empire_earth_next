@@ -146,7 +146,6 @@ mod live {
     };
     use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
     use crate::units::{self, rec};
-    use crate::world::game_hooks::world_unit;
     use ee_base::math::transform::RotationOrder;
     use ee_base::math::types::Ge3DPoint;
 
@@ -159,7 +158,8 @@ mod live {
         }
         fn take_off_map(&mut self, id: u32) {
             let s = self.ctx.run_state_mut().expect("effect run");
-            let building = views::write_world(|world| {
+            let scene = self.scene;
+            let building = scene.owner().update(|world| {
                 let handle = units::uu_cases::world_unit_in(world, id);
                 let Some((_, cid)) =
                     views::unit_id_in(world, handle).and_then(|uid| views::complex_of_id_in(world, uid))
@@ -187,17 +187,14 @@ mod live {
             });
             depart(
                 building,
-                || leave_airport(id),
+                || leave_airport(scene, id),
                 || {
                     units::cu_misc::take_off_map(
-                        &mut units::cu_body::game::Game::default(),
-                        rec::complex_handle(world_unit(id)),
+                        &mut units::cu_body::game::Game::for_owner(scene.owner()),
+                        scene.complex_unit(id),
                     );
-                    let handle = world_unit(id);
-                    views::write_world(|world| {
-                        let Some((complex, cid)) =
-                            views::unit_id_in(world, handle).and_then(|id| views::complex_of_id_in(world, id))
-                        else {
+                    scene.owner().update(|world| {
+                        let Some((complex, cid)) = views::ScenarioUnit::PlayerBucket(id).complex_in(world) else {
                             return;
                         };
                         let player = world.units().get(cid).and_then(|u| u.rts.mPlayer);
@@ -214,26 +211,34 @@ mod live {
         }
         fn place_in_area(&mut self, id: u32) {
             let run = self.ctx.run_mut().expect("effect run");
-            let Some(effect) =
-                ScenarioElementId::from_raw(run.ctx.effect as u64).and_then(|e| store::with_effect(e, |e| e.mFields))
-            else {
+            let scene = self.scene;
+            let Some((object, area, saved)) = scene.owner().update(|world| {
+                let store = world.scenario_mut();
+                let effect = store.element(ScenarioElementId::from_raw(run.ctx.effect as u64)?)?.as_effect()?.mFields;
+                let lists = store::ScenarioLists::new(store, scene.manager());
+                let object = *lists.list(ScenarioElementKind::Objects).get(effect.mObject as usize)?;
+                let filter = AreaFilter { check: 1, area: effect.mTaskArea, near: 0 };
+                let saved = filter.replace(&mut store.element_mut(object)?.as_object_mut()?.mFields);
+                Some((object, effect.mTaskArea, saved))
+            }) else {
                 return;
             };
-            let Some(object) = entry::current_element(ScenarioElementKind::Objects, effect.mObject as usize) else {
-                return;
-            };
-            let filter = AreaFilter { check: 1, area: effect.mTaskArea, near: 0 };
-            let Some(saved) = store::with_object_mut(object, |o| filter.replace(&mut o.mFields)) else {
-                return;
-            };
+            // Finding a location can re-enter scenario code and change the area.
             let off_map = || {
-                entry::current_element(ScenarioElementKind::Areas, effect.mTaskArea as usize)
-                    .and_then(|a| store::with_area(a, |area| area.mFields.is_off_map()))
-                    .unwrap_or(false)
+                scene.owner().inspect(|world| {
+                    store::ScenarioLists::new(world.scenario(), scene.manager())
+                        .area(area as usize)
+                        .is_some_and(|area| area.mFields.is_off_map())
+                })
             };
             let s = &mut run.state;
             if off_map() || {
-                let kind = rec::with_unit_class(world_unit(id), |_, k| k.fields.mUnitType).unwrap_or_default();
+                let kind = scene
+                    .saved_unit(id as i32, |world, handle| {
+                        let unit = world.units().get_by_handle(handle)?;
+                        Some(world.class(unit.unit.mUnitClass?)?.fields.mUnitType)
+                    })
+                    .unwrap_or_default();
                 entry::ee_scenario_en_find_placement::<G>(
                     self.scene,
                     core::ptr::with_exposed_provenance_mut(object.to_raw() as usize),
@@ -243,15 +248,18 @@ mod live {
                     true,
                 )
             } {
-                place(id, s, off_map());
+                place(scene, id, s, off_map());
             }
-            store::with_object_mut(object, |o| saved.replace(&mut o.mFields));
+            scene.owner().update(|world| {
+                if let Some(o) = world.scenario_mut().element_mut(object).and_then(|e| e.as_object_mut()) {
+                    saved.replace(&mut o.mFields);
+                }
+            });
         }
     }
 
-    fn airport(id: u32, add: bool) {
-        let handle = world_unit(id);
-        let controller = views::read_world(|w| {
+    fn airport(scene: views::ScenarioContext<'_>, id: u32, add: bool) {
+        let controller = scene.saved_unit(id as i32, |w, handle| {
             let uid = views::unit_id_in(w, handle)?;
             let kind = w.class(w.units().get(uid)?.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
             let (complex, cid) = views::complex_of_id_in(w, uid)?;
@@ -265,53 +273,60 @@ mod live {
         if let Some((complex, atc)) = controller {
             let airport = core::ptr::with_exposed_provenance_mut(complex as usize);
             if add {
-                units::atc::host_add_airport(atc, airport);
+                units::atc::host_add_airport(scene.owner(), atc, airport);
             } else {
-                units::atc::ee_units_atc_remove_airport(atc, airport);
+                units::atc::ee_units_atc_remove_airport(scene.owner(), atc, airport);
             }
         }
     }
 
-    fn leave_airport(id: u32) {
-        airport(id, false);
-        if units::player_units::UnitQuery::ComplexById(id).locally_selected() {
-            if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+    fn leave_airport(scene: views::ScenarioContext<'_>, id: u32) {
+        airport(scene, id, false);
+        if let Some(owner) = units::player_units::UnitQuery::ComplexById(id).selected_panel_owner(scene.owner()) {
+            if let Some(ui) = owner.ui.current() {
                 ui.icon_bar_once();
             }
         }
     }
 
-    fn is_air(handle: u64) -> bool {
-        rec::with_unit_class(handle, |_, k| k.fields.mDomains & kMovementAir as u8 != 0).unwrap_or(false)
-    }
-
-    fn place(id: u32, s: &mut EeScenarioRunState, off_map: bool) {
+    fn place(scene: views::ScenarioContext<'_>, id: u32, s: &mut EeScenarioRunState, off_map: bool) {
         use crate::terrain::ground::{terrain_tilt, SlopeAxis};
         let (handle, (pitch, roll)) =
-            views::read_saved_unit(id as i32, |world, handle| (handle, begin_placement(world, handle, s, off_map)));
+            scene.saved_unit(id as i32, |world, handle| (handle, begin_placement(world, handle, s, off_map)));
         if s.mTransformation.m[0][3] == -10000.0 {
             return;
         }
         s.reset_ground();
         if pitch {
-            s.mPitch = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Pitch);
+            s.mPitch = terrain_tilt(scene.owner(), rec::MapSource::Active(0), &s.mGround, SlopeAxis::Pitch);
         }
         if roll {
-            s.mRoll = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Roll);
+            s.mRoll = terrain_tilt(scene.owner(), rec::MapSource::Active(0), &s.mGround, SlopeAxis::Roll);
         }
-        let (cx, unit_id, container) = views::read_complex(handle, |world, cx, u| {
-            let t = &u.physical_model.location;
-            let yaw = um_arctan2(t.m[1][0], t.m[0][0]);
-            s.mTransformation.set_orientation(RotationOrder::Ypr, yaw, s.mPitch, s.mRoll);
-            (cx, u.rts.mUnitID, u.complex.mContainer.map(|owner| world.units().handle_of(owner).unwrap_or(0)))
-        })
-        .unwrap_or((0, 0, Some(0)));
+        let (cx, unit_id, container) = scene
+            .complex(handle, |world, cx, u| {
+                let t = &u.physical_model.location;
+                let yaw = um_arctan2(t.m[1][0], t.m[0][0]);
+                s.mTransformation.set_orientation(RotationOrder::Ypr, yaw, s.mPitch, s.mRoll);
+                (cx, u.rts.mUnitID, u.complex.mContainer.map(|owner| world.units().handle_of(owner).unwrap_or(0)))
+            })
+            .unwrap_or((0, 0, Some(0)));
         if let Some(container) = container {
-            units::cu_body::game::unload_cargo_by_id_matrix(container, i64::from(unit_id), &s.mTransformation.m);
+            units::cu_body::game::unload_cargo_by_id_matrix(
+                scene.owner(),
+                container,
+                i64::from(unit_id),
+                &s.mTransformation.m,
+            );
         } else {
-            units::u12a_small::game::ee_units_cu_set_transformation(cx, &s.mTransformation.m, true);
+            units::u12a_small::set_transformation(
+                &mut units::cu_body::game::Game::for_owner(scene.owner()),
+                cx,
+                &s.mTransformation.m,
+                true,
+            );
         }
-        let (handle, size) = views::read_saved_unit(id as i32, |world, handle| {
+        let (handle, size) = scene.saved_unit(id as i32, |world, handle| {
             let size = crate::world::UnitView::from_world_handle(world, handle)
                 .and_then(|u| u.class_in(world))
                 .map_or(0, |k| k.tile_size() as i32);
@@ -321,61 +336,56 @@ mod live {
             let offset = size as f32 * 0.5;
             s.mTransformation.m[0][3] += offset;
             s.mTransformation.m[1][3] += offset;
-            views::mutate_complex(handle, |u| u.physical_model.location = s.mTransformation);
+            scene.edit_complex(handle, |u| u.physical_model.location = s.mTransformation);
         }
-        airport(id, true);
-        let (cx, action) = views::read_saved_unit(id as i32, |world, handle| {
-            let unit = crate::world::UnitView::from_world_handle(world, handle)?;
-            let complex = unit.complex_unit_in(world)?;
-            let action = unit.class_in(world).map_or(5000, |k| {
-                placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
-                    world.units().handle_of_opt(complex.home_base_id()) != 0
-                })
-            });
-            Some((complex.handle(), action))
-        })
-        .unwrap_or((0, 5000));
-        units::cu_body::start_action(&mut units::cu_body::game::Game::default(), cx, action);
-        let (cx, class) = views::read_saved_unit(id as i32, |world, handle| {
-            let complex = crate::world::UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
-            Some((complex.handle(), complex.class_in(world).map_or(0, |k| k.handle())))
-        })
-        .unwrap_or_default();
-        units::uck_kinds::game::action_changed(class, cx);
+        airport(scene, id, true);
+        let (cx, action) = scene
+            .saved_unit(id as i32, |world, handle| {
+                let unit = crate::world::UnitView::from_world_handle(world, handle)?;
+                let complex = unit.complex_unit_in(world)?;
+                let action = unit.class_in(world).map_or(5000, |k| {
+                    placement_action(k.category() as u32, complex.complex_fields().mFlightTime as i64, || {
+                        world.units().handle_of_opt(complex.home_base_id()) != 0
+                    })
+                });
+                Some((complex.handle(), action))
+            })
+            .unwrap_or((0, 5000));
+        units::cu_body::start_action(&mut units::cu_body::game::Game::for_owner(scene.owner()), cx, action);
+        let (cx, class) = scene
+            .saved_unit(id as i32, |world, handle| {
+                let complex = crate::world::UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;
+                Some((complex.handle(), complex.class_in(world).map_or(0, |k| k.handle())))
+            })
+            .unwrap_or_default();
+        units::uck_kinds::game::action_for_owner(scene.owner(), class, cx);
     }
 
     fn is_wall(scene: views::ScenarioContext<'_>, player: i32, class: u64) -> bool {
-        use crate::tech::tree_objects as tree;
-        let tech = rec::with_class(class, |k| k.unit_class().fields.mTechnology).unwrap_or(0);
-        let owner = scene.player(player as usize).unwrap_or_default() as usize;
-        tree::tree_get(tree::player_tree(owner), tech)
-            .and_then(|n| tree::with_node_data(n, |d| d.fields.mKind == 6))
-            .unwrap_or(false)
+        use crate::units::player::PlayerQuery;
+        scene.owner().inspect(|world| {
+            let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
+            let owner = scene.player(player as usize).unwrap_or_default();
+            crate::tech::nodes::PlayerTechnology(tech)
+                .read(world, owner)
+                .and_then(|n| world.tech().node_data(n))
+                .is_some_and(|d| d.fields.mKind == 6)
+        })
     }
 
-    fn finish_building<G: ScenarioGame>(unit: u64) {
-        units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
-            G::unit_action(units::uu_body::UnitAction::Replant { unit_id });
-        });
+    fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        units::cu_body::game::complete_building(owner, unit, false, true);
     }
 
-    fn create_wall<G: ScenarioGame>(
-        scene: views::ScenarioContext<'_>,
-        run: &mut EeScenarioRun,
-        class: u64,
-        player: i32,
-    ) -> u64 {
+    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, player: i32) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
-        units::uu_ffi::plan_wall(
-            point.x,
-            point.y,
-            point.x,
-            point.y,
-            class,
-            scene.player(player as usize).unwrap_or_default(),
-            units::uu_world::WallPlacement::Complete(&mut finish_building::<G>),
+        units::uu_ffi::plan_wall_in(
+            scene.owner(),
+            ([point.x, point.y], [point.x, point.y]),
+            (class, scene.player(player as usize).unwrap_or_default()),
+            units::uu_world::WallPlacement::Complete(&mut |u| finish_building(scene.owner(), u)),
             true,
             &mut run.wall_pieces,
         );
@@ -384,17 +394,17 @@ mod live {
         wall
     }
 
-    fn initialize_aircraft(unit: u64, s: &mut EeScenarioRunState) {
-        let (size, transform) = views::write_world(|w| {
+    fn initialize_aircraft(scene: views::ScenarioContext<'_>, unit: u64, s: &mut EeScenarioRunState) {
+        let (size, transform, handle) = scene.owner().update(|w| {
             let size = crate::world::WorldView::from_world(w).and_then(|v| v.map()).map_or(0., |map| map.size() as f32);
             let Some(uid) = views::unit_id_in(w, unit) else {
-                return (size, None);
+                return (size, None, 0);
             };
-            let Some((_, cid)) = views::complex_of_id_in(w, uid) else {
-                return (size, None);
+            let Some((handle, cid)) = views::complex_of_id_in(w, uid) else {
+                return (size, None, 0);
             };
             let Some(u) = w.units().get(uid) else {
-                return (size, None);
+                return (size, None, 0);
             };
             let fuel = u.unit.mStats.and_then(|h| w.upgrade(h.raw() as u64)).map(|stats| stats.fields.mFlightTime);
             let ammo = u.unit.mUnitClass.and_then(|id| w.class(id)).map(|k| k.fields.mAmmunition as u32);
@@ -406,24 +416,27 @@ mod live {
                     complex.complex.mAmmunition = value;
                 }
             }
-            (size, views::unit_transform(w, unit))
+            (size, views::unit_transform(w, unit), handle)
         });
         let heading = heading_to_center(size, s.mCreateLocation);
         if let Some(t) = transform {
             s.mCreateTransform = t;
         }
         s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
-        units::u12a_small::game::ee_units_cu_set_transformation(rec::complex_handle(unit), &s.mCreateTransform.m, true);
+        units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
     }
 
-    fn set_initial_power(unit: u64) {
-        views::write_world(|w| {
+    fn set_initial_power(scene: views::ScenarioContext<'_>, unit: u64) {
+        scene.owner().update(|w| {
             let Some(uid) = views::unit_id_in(w, unit) else {
                 return;
             };
             let Some((_, cid)) = views::complex_of_id_in(w, uid) else {
                 return;
             };
+            if !w.units().get(uid).is_some_and(|unit| unit.rts.mTileNode.is_some()) {
+                return;
+            }
             let power = |id| {
                 w.units().get(id)?.unit.mStats.and_then(|h| w.upgrade(h.raw() as u64)).map(|stats| stats.fields.mPower)
             };
@@ -446,7 +459,7 @@ mod live {
         use crate::world::unit_arrays::VecMember;
         let run = host.ctx.run_mut().expect("effect run");
         let object = ScenarioElementId::from_raw(run.ctx.object as u64);
-        let class = views::read_world(|world| match copy_from {
+        let class = host.scene.owner().inspect(|world| match copy_from {
             Some(index) => {
                 let id = object
                     .and_then(|oid| {
@@ -474,45 +487,77 @@ mod live {
             return;
         }
         let unit = if is_wall(host.scene, player, class) {
-            create_wall::<G>(host.scene, run, class, player)
+            create_wall(host.scene, run, class, player)
         } else {
-            units::uck_dispatch::game::create_unit(class, 0, [point.x as i32, point.y as i32], player, false) as u64
+            units::uck_dispatch::game::create_unit(
+                host.scene.owner(),
+                class,
+                0,
+                [point.x as i32, point.y as i32],
+                player,
+                false,
+            ) as u64
         };
-        let placed = || views::read_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false);
-        if placed() {
-            finish_building::<G>(rec::complex_handle(unit));
+        let scene = host.scene;
+        let initial = scene.owner().inspect(|world| {
+            let uid = views::unit_id_in(world, unit)?;
+            world.units().get(uid)?.rts.mTileNode?;
+            Some(views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle))
+        });
+        if let Some(complex) = initial {
+            finish_building(scene.owner(), complex);
         }
-        if is_air(unit) {
-            initialize_aircraft(unit, &mut run.state);
+        let air = scene.owner().inspect(|world| {
+            let class =
+                world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+            class.is_some_and(|k| k.fields.mDomains & kMovementAir as u8 != 0)
+        });
+        if air {
+            initialize_aircraft(scene, unit, &mut run.state);
         }
-        if placed() {
-            set_initial_power(unit);
-        }
-        units::player_units::add_pending_units(host.scene.player(player as usize).unwrap_or_default(), false, true);
-        units::placement::flush();
-        units::cu_more::game::place_unit_on_ground(unit);
-        if let Some(o) =
-            object.and_then(|id| store::with_object(id, |o| o.mFields)).filter(|o| o.mHasAttributeCheck != 0)
+        set_initial_power(scene, unit);
+        units::player_units::add_pending_units(
+            scene.owner(),
+            host.scene.player(player as usize).unwrap_or_default(),
+            false,
+            true,
+        );
+        units::placement::flush_in(scene.owner());
+        units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
+        if let Some(o) = scene
+            .owner()
+            .inspect(|world| Some(world.scenario().element(object?)?.as_object()?.mFields))
+            .filter(|o| o.mHasAttributeCheck != 0)
         {
             entry::ee_scenario_en_change_unit::<G>(
-                o.mAttribute,
-                o.mIsAttributePercent,
-                core::ptr::with_exposed_provenance_mut(unit as usize),
-                o.mAttributeMin as i32,
+                host.scene,
+                unit,
+                crate::scenario::effect_types::AttributeChange {
+                    attribute: o.mAttribute,
+                    percent: o.mIsAttributePercent,
+                    amount: o.mAttributeMin as i32,
+                    mode: crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
+                },
                 o.mAttributeMax,
                 o.mHasAttributeCheck == 2,
-                crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
             );
         }
+        // Attribute changes can remove a unit. Resolve its id, owner and
+        // creation sound together only after those callbacks have finished.
+        let (id, sound, owner) = host.scene.owner().inspect(|world| {
+            let Some(u) = world.units().get_by_handle(unit) else { return (0, 0, None) };
+            let sound =
+                u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
+            let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
+            (u.rts.mUnitID, sound, owner)
+        });
         if copy_from.is_none() {
-            let id = views::read_unit(unit, |u| u.rts.mUnitID).unwrap_or_default();
             run.state.lists().created.push(id);
         }
-        let sound = rec::with_unit_upgrade(unit, |u| u.links.mCreationSound.raw()).unwrap_or(0);
         if sound != 0
-            && views::with_read(|t| crate::world::UnitView::of(t, unit)?.player().map(|p| p.id())).is_some_and(
-                |owner| owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32,
-            )
+            && owner.is_some_and(|owner| {
+                owner == crate::scenario::player_effects::PlayerEffects::current_player(host) as u32
+            })
         {
             G::play_creation_sound(sound as u64);
         }

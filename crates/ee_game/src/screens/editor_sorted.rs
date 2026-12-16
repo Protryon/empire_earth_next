@@ -79,16 +79,26 @@ fn technology_rows<'a>(
 }
 
 #[cfg(not(test))]
-pub(crate) fn technologies(kept: &[i32], condition: bool) -> Vec<(i32, Vec<u8>)> {
-    use crate::tech_tree::objects::{get, global_tree, nd};
-    let classes = ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot();
-    let tree = global_tree();
+pub(crate) fn technologies(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    kept: &[i32],
+    condition: bool,
+    classes: &ee_sim::units::uc_rest::ScenarioUnitCatalog,
+) -> Vec<(i32, Vec<u8>)> {
+    let tree = owner
+        .inspect(|world| world.tech().existing_global_tree())
+        .unwrap_or_else(|| owner.update(|world| world.tech_mut().global_tree()));
     technology_rows(
         kept,
         condition,
-        || crate::tech_tree::host::node_ids(tree),
-        ee_sim::tech::tech_ids::ee_tech_epoch_count(),
-        |id| get(tree, id).map(nd),
+        || owner.inspect(|world| world.tech().node_keys(tree, None).collect()),
+        ee_sim::tech::tech_ids::epoch_count_in(owner),
+        |id| {
+            owner.inspect(|world| {
+                let node = world.tech().tree_get(tree, id)?;
+                Some(world.tech().node_data(node).expect("a loaded tech node's data").fields)
+            })
+        },
         |slot| classes.class_name(slot),
         |id| super::hud_direct::resource_string(id as u32 as i64).unwrap_or_default(),
     )

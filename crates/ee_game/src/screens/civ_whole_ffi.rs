@@ -1,6 +1,7 @@
 //! Entry points for the civilization builder, file application, and area effects.
 
 use core::ffi::c_void;
+use ee_sim::world::game_hooks::{LoadQueue, RestoreRecord};
 
 use crate::screens::civ_builder_model::{form_op, FormOp};
 use crate::screens::civ_whole::{self, CbHost, EeScreensCbOut};
@@ -78,30 +79,38 @@ fn delete_selected_file(form: i64) -> i64 {
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
 /// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
-pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
+pub(crate) fn apply_civilization_file(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    name: &[u8],
+    player: usize,
+) -> i32 {
     use crate::screens::civ_file_calls::{Application, CivFileContext};
+    let mut ctx = CivFileContext::new(owner, player, name);
+    let files = ctx.files.clone();
     let result = {
-        let mut ctx = CivFileContext::new(player, name);
         let mut app = Application { c: &mut crate::screens::game_cpp::Ffi, ctx: &mut ctx };
-        ee_sim::tech::civ_file::apply_file(&mut app, name)
+        ee_sim::tech::civ_file::apply_file(&mut app, name, files.tables())
     };
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
+    if files.recording().active() {
+        files.commit(b"CVAF", &super::civ_capture::apply_file(name, player, result));
+    }
     result
 }
 
 /// Copy the player's file name before loading can change its civilization.
-pub(crate) fn apply_player_civilization(player: usize) {
+pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: usize) {
     if player == 0 {
         return;
     }
     let names = ee_sim::units::player_objects::names_of(player as u64);
     let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
-    apply_civilization_file(&name, player);
+    apply_civilization_file(owner, &name, player);
 }
 
 use super::area_effect_lists::EffectList;
+use crate::screens::game_cpp::AreaFfi;
 use ee_sim::tech::area_effect::UnitEffectList;
+use ee_sim::tech::area_records::AreaRecords;
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
 struct AesFileIo(crate::gamecpp::persistent::Pf);
@@ -134,30 +143,45 @@ impl ee_sim::tech::calamity_record::CalamityIo for AesFileIo {
 }
 
 /// `EEAEManager::Load(file)` on the manager -> its result (`area_effect_running.rs`).
-pub fn ee_screens_aes_load_templates(file: *mut c_void) -> i32 {
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::area_effect_running::load_templates(ffi, crate::screens::ae_direct::aem_manager(), file as usize)
+pub fn ee_screens_aes_load_templates(records: &AreaRecords, file: *mut c_void) -> i32 {
+    let ffi = &mut AreaFfi { owner: None, records };
+    crate::screens::area_effect_running::load_templates(
+        ffi,
+        crate::screens::ae_direct::aem_manager(records),
+        file as usize,
+    )
 }
 
 /// `EEAESaveRunningState`: written to the `FSFile` `file`.
-pub fn ee_screens_aes_save(file: *mut c_void) {
+pub(crate) fn ee_screens_aes_save(owner: &crate::sim_world::WorldCell, records: &AreaRecords, file: *mut c_void) {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::save(&mut crate::screens::game_cpp::Ffi, &mut io)
+    crate::screens::area_effect_running::save(&mut AreaFfi { owner: Some(owner), records }, &mut io)
 }
 
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
-pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
+pub(crate) fn ee_screens_aes_load(file: *mut c_void, fixups: &LoadQueue) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::load(&mut io, |state| {
-        crate::physics::after_load_rust(Box::new(move || {
-            crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, &state);
-        }));
-    })
+    crate::screens::area_effect_running::load(&mut io, |state| fixups.restore(RestoreRecord::Areas(state)))
 }
 
-pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
+pub(crate) fn restore_areas(
+    owner: &crate::sim_world::WorldCell,
+    state: &ee_sim::tech::area_effect_save::EeAreaEffectRunning,
+) {
+    crate::screens::area_effect_running::restore(
+        &mut AreaFfi { owner: Some(owner), records: &owner.shared().areas },
+        state,
+    );
+}
+
+pub(crate) fn ee_screens_ael_remove(
+    owner: &crate::sim_world::WorldCell,
+    records: &AreaRecords,
+    unit: usize,
+    kind: i32,
+) -> bool {
     crate::screens::area_effect_lists::remove(
-        &mut crate::screens::game_cpp::Ffi,
+        &mut AreaFfi { owner: Some(owner), records },
         EffectList(unit, UnitEffectList::Generated),
         kind as i64,
     )
@@ -165,19 +189,10 @@ pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
 
 // ---- the builder's entry points
 
-/// `CivBuilderEditCivilization`.
-pub fn ee_screens_cb_edit_civilization() -> i32 {
-    civ_whole::edit_civilization(&mut Host::default())
-}
-
-/// `CivBuilderCreateCivilization(civ, reload)` (`civ` an `EECivilization*`).
-pub fn ee_screens_cb_create_civilization(civ: usize, reload: bool) -> i32 {
-    civ_whole::create_civilization(&mut Host::default(), civ, reload)
-}
-
 /// `EEProcessTimerExpired`.
 pub fn ee_screens_cb_timer_expired() -> i32 {
-    civ_whole::process_timer_expired(&mut Host::default())
+    let Some(manager) = super::ui_objects::manager() else { return 0 };
+    civ_whole::process_timer_expired(&mut Host::default(), &manager.session.camera)
 }
 
 /// `EESetCivBuilderButtonBlinking`.

@@ -7,11 +7,11 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
-use crate::gfx::effect_store::EffectStore;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::farm::FarmTerrain;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::volcano::{self, EeGfxVolcanoArea, EeGfxVolcanoBuilt, VolcanoTerrain};
+use ee_sim::world::effect_store::EffectStore;
 
 /// The terrain under a farm field, as callbacks over `context` (the `GETerrainMesh`).
 #[derive(Clone, Copy)]

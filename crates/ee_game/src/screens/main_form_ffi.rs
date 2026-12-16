@@ -18,7 +18,7 @@ impl Host<'_, '_> {
 
 impl main_form::StatusHost for Host<'_, '_> {
     fn wonder_countdowns(&mut self) -> Vec<(i64, u32)> {
-        crate::civilization::wonder_countdowns()
+        self.0.owner.map(crate::civilization::wonder_countdowns).unwrap_or_default()
     }
 }
 
@@ -33,9 +33,7 @@ impl FormHost for Host<'_, '_> {
                 _ => {}
             }
         }
-        if let Some(Some(value)) = super::main_form_fields::with_fields(self.form() as usize, |fields| {
-            super::main_form_fields::op(fields, op, a, b)
-        }) {
+        if let Some(Some(value)) = self.0.with_fields(|fields| super::main_form_fields::op(fields, op, a, b)) {
             return value;
         }
         if let Some(r) = crate::screens::hud_views::main_form(self.0.scope, op, a) {

@@ -83,6 +83,10 @@ fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCom
 /// far, nose along the arc (a meteor straight at its top speed, without gravity).
 pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
     let input = h.launch_arc(obj);
+    launch_projectile(h, obj, input);
+}
+
+pub(super) fn launch_projectile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatArcIn) {
     let arc = combat_arc(h, &input);
     let (start, yaw) = h.launch_origin(obj);
     let flight =
@@ -181,16 +185,22 @@ impl crate::units::step::UnitStep<'_> {
 /// `EEPMMissile::Step0`: boost straight ahead while the flight timer is
 /// positive, then turn toward the drop point before each tile update.
 pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let (tag, target) =
-        if h.begin_flight(obj) > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
+    let time = h.begin_flight(obj);
+    launch_missile(h, obj, time);
+}
+
+pub(super) fn launch_missile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, time: i32) {
+    let (tag, target) = if time > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
     let (input, out) = h.move_missile(obj, target);
     capture(h, tag, &input, &out);
     h.update_tile(obj, &out.matrix);
 }
 
 /// Trample distance squared comes from row 79. Before the table loads the model uses 0.5.
-pub fn trample_min() -> f32 {
-    ee_data::tables::world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
+pub(super) fn trample_min(world: &crate::World) -> f32 {
+    world
+        .data
+        .world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
         .map_or(0.5, |entry| entry.mFloatValue)
 }
 
@@ -552,7 +562,7 @@ mod tests {
 
     #[test]
     fn the_trample_minimum_starts_at_a_half() {
-        assert_eq!(trample_min(), 0.5);
+        assert_eq!(trample_min(&crate::World::new()), 0.5);
     }
 
     #[test]

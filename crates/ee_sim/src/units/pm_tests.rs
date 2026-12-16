@@ -51,6 +51,7 @@ struct World {
     trampled: Vec<(u64, u64)>,
     gate_walk: Option<(u64, Vec<u64>)>,
     routed: Vec<u64>,
+    ripples: Vec<(bool, Ge3DPoint)>,
     tick: EeUnitsPmTick,
 }
 
@@ -133,12 +134,14 @@ impl World {
 }
 
 impl PmHost for World {
-    fn tick(&mut self) -> EeUnitsPmTick {
-        self.tick
-    }
-    fn random(&mut self) -> f32 {
-        self.draws += 1;
-        self.randoms.remove(0)
+    fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
+        let original = self.location(obj);
+        let class = self.class(obj);
+        let pose = crate::units::pm_ground::collapse_pose(original, class.unit_type, step, epsilon, || {
+            self.draws += 1;
+            self.randoms.remove(0)
+        });
+        (pose, class.category == CATEGORY_GATE)
     }
     fn noting(&mut self) -> bool {
         true
@@ -362,15 +365,16 @@ impl PmHost for World {
             push_x: unit.cx.mPushVelocityX,
             push_y: unit.cx.mPushVelocityY,
         };
-        let result =
-            self.mirror.with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.reads, id, obj, &input));
+        let result = self
+            .mirror
+            .with_unit_store_ctx(|s, d| crate::units::motion::step_push(s, &mut d.unit_notes().reads, id, obj, &input));
         (input, result)
     }
     fn level_roll(&mut self, obj: u64, before: f32, elapsed: f32) -> f32 {
         let id = self.u(obj).rts.mUnitID;
-        let roll = self
-            .mirror
-            .with_unit_store_ctx(|s, d| crate::units::motion::step_roll(s, &mut d.reads, id, obj, before, elapsed));
+        let roll = self.mirror.with_unit_store_ctx(|s, d| {
+            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, id, obj, before, elapsed)
+        });
         self.u(obj).cx.mRoll = roll;
         roll
     }
@@ -434,7 +438,12 @@ impl PmHost for World {
     fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn land_ripple(&mut self, _p: Ge3DPoint) {}
+    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+        self.u(obj).cx.mHasArrived = arrived;
+        if let Some(at) = ripple {
+            self.ripples.push((arrived, at));
+        }
+    }
     fn home_base(&mut self, obj: u64) -> HomeBase {
         let carrier = self.u(obj).home;
         if carrier == 0 {
@@ -512,7 +521,7 @@ fn live_motion_reads_the_owner_and_records_unmirrored_members() {
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
-    assert_eq!(world.unit_diagnostics.reads.unrecorded, 2);
+    assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 2);
 }
 
 #[test]
@@ -535,6 +544,30 @@ fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
     unit.complex.mAngularVelocity.yaw = 0.01;
     let moving = StepInputs::from_unit(&unit);
     assert!(moving.after_step_pending && !moving.stationary);
+}
+
+#[test]
+fn only_step_zero_captures_flight_contact_before_dispatch() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    world.collision_period = 7;
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.physical_model.location.m[0][3] = 4.;
+    u.complex.mFlightTime = 123;
+    let (id, handle) = world.units_mut().insert(u, false);
+    let step = UnitStep::new(&mut world, handle, false);
+    let StepStart::Movement(tick) = StepStart::prepare(step, Kind::Projectile, 2) else { panic!("unexpected launch") };
+    assert_eq!(tick.collision_period, 7);
+    assert_eq!(tick.trample_min, 0.5);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 0.);
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Projectile, 0);
+    let StepStart::Projectile(arc) = start else { panic!("expected launch") };
+    assert_eq!(arc.flight_time_ms, 123);
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 4.);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 5.;
+    let start = StepStart::prepare(UnitStep::new(&mut world, handle, false), Kind::Missile, 0);
+    assert!(matches!(start, StepStart::Missile(123)));
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.x, 5.);
 }
 
 #[test]
@@ -755,6 +788,23 @@ fn the_bank_follows_the_turn_rate_beyond_a_tenth() {
     // the helicopter rolls only when its class does; the others never
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Helicopter, view, 1.0), 0.0);
     assert_eq!(compute_roll(&mut w.ctx(), Kind::Land, view, 1.0), 0.0);
+}
+
+#[test]
+fn sea_animal_dives_emit_once_at_the_surface_after_arrival() {
+    let mut w = World::new();
+    let obj = w.add(at(3., 3., 0.01, 0.), 1.);
+    let u = w.u(obj);
+    u.arrived_within = 0.1;
+    u.waypoints.push(Ge3DPoint { x: 3., y: 3., z: -0.01 });
+    let view = w.view_of(obj);
+    for _ in 0..2 {
+        step0(&mut w.ctx(), Kind::SeaAnimal, view);
+    }
+    assert_eq!(w.ripples.len(), 1);
+    let (arrived, position) = w.ripples[0];
+    assert!(arrived);
+    assert_eq!(position.z, 0.);
 }
 
 #[test]

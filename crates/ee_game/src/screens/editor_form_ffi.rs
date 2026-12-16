@@ -9,16 +9,63 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
+    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange) {
+        if unit == 0 {
+            return;
+        }
+        crate::gamecpp::records::with_unit_mut_in(form.owner, unit, |u| {
+            u.rts.mIsEditorSelected = change == SelectionChange::Select;
+        });
+        match change {
+            SelectionChange::Select => crate::gamecpp::unit_reference(form.owner, unit),
+            SelectionChange::Unmark => {}
+            SelectionChange::Release => crate::gamecpp::unit_dereference(form.owner, unit),
+        }
+    }
+
+    fn open_world(
+        &mut self,
+        camera: &ee_sim::world::camera_targets::CameraTargets,
+        players: usize,
+        scroll: usize,
+    ) -> [f32; 4] {
+        super::editor_sefmx::open_world(&mut super::editor_sefmx::cpp, camera, players, scroll)
+    }
     fn new_scroll(&mut self) -> usize {
         super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
 
+    fn preview_placement(
+        &mut self,
+        owner: &'static crate::sim_world::WorldCell,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
+        crate::gamecpp::ghost_preview::preview_at(
+            owner,
+            session,
+            ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
+        );
+    }
+    fn load_thread(
+        &mut self,
+        owner: &'static crate::sim_world::WorldCell,
+        session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) -> usize {
+        super::editor_selt_direct::new(owner, session)
+    }
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
         super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)
     }
 
-    fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8> {
-        super::editor_sefmx::scenario_text(&mut super::editor_sefmx::cpp, list, index, description).unwrap_or_default()
+    fn scenario_text(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        list: i32,
+        index: usize,
+        description: bool,
+    ) -> Vec<u8> {
+        super::editor_sefmx::scenario_text(owner, &mut super::editor_sefmx::cpp, list, index, description)
+            .unwrap_or_default()
     }
 
     fn write_trigger_report(&mut self, text: &[u8]) {
@@ -66,17 +113,21 @@ impl SeplHost for Host {
         if op >= 800 {
             return super::editor_sefmx::compose(&mut super::editor_sefmx::cpp, op, p, i, f);
         }
-        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
+        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(None, op, p, i, f))
     }
 }
 
 static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
 
 /// Publish the editor before building the tabs that access its model.
-pub(crate) fn construct_editor(form: *mut c_void) {
+pub(crate) fn construct_editor(
+    form: *mut c_void,
+    owner: &'static crate::sim_world::WorldCell,
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+) {
     let shell = form as usize;
     construct(&mut super::editor_sefmx::cpp, shell, || {
-        let editor = EDITORS.register(shell);
+        let editor = EDITORS.register(shell, owner, session);
         super::camera_ffi::ee_screens_camera_grab_reset(1);
         editor.build(&mut Host);
     });
@@ -92,6 +143,13 @@ pub(crate) fn building_model(shell: usize) -> SharedEditorModel {
     read_editor(shell, |form| form.model.clone()).expect("editor registered before building its controls")
 }
 
+pub(super) fn building_tab(
+    shell: usize,
+) -> (SharedEditorModel, &'static crate::sim_world::WorldCell, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+    read_editor(shell, |form| (form.model.clone(), form.owner, form.session.clone()))
+        .expect("editor registered before building the tab")
+}
+
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
 pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::MapMode) {
     update_model(shell, |model| model.map_mode = mode);
@@ -100,6 +158,18 @@ pub(crate) fn select_map_mode(shell: usize, mode: crate::screens::editor_map::Ma
 /// Edit one form's state without accessing its controls. Do not call the host from the edit.
 pub(crate) fn update_model(shell: usize, edit: impl FnOnce(&mut EditorModel)) {
     read_editor(shell, |form| edit(&mut form.model.lock()));
+}
+
+/// Capture the placement owner alongside the model edit. Rotation itself can reenter the editor.
+pub(super) fn rotate_units(
+    shell: usize,
+    input: super::editor_unit::RotationInput,
+) -> Option<(f32, &'static crate::sim_world::WorldCell, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>)> {
+    read_editor(shell, |form| {
+        let angle = form.model.lock().unit_rotation.input(input)?;
+        Some((angle, form.owner, form.session.clone()))
+    })
+    .flatten()
 }
 
 /// Resolve localized slider text outside the model lock and retain it for Store.
@@ -223,6 +293,20 @@ pub(crate) fn player_civ(shell: usize, row: usize) -> crate::screens::editor_pla
 
 pub(crate) fn player_engine(shell: usize, row: usize) -> crate::screens::editor_players::engine::EngineChoice {
     read_editor(shell, |form| form.model.lock().player_engines[row]).unwrap_or_default()
+}
+
+pub(crate) fn epoch_lines(
+    shell: usize,
+    field: crate::screens::editor_players::epochs::EpochField,
+    text: impl FnMut(u32) -> String,
+) -> Vec<String> {
+    let Some((row, titles)) = read_editor(shell, |form| {
+        let model = form.model.lock();
+        (model.player_epochs[field.row], model.epoch_titles.clone())
+    }) else {
+        return Vec::new();
+    };
+    field.lines(row, &titles, text)
 }
 
 pub(crate) fn player_epochs(shell: usize, row: usize) -> crate::screens::editor_players::epochs::EpochRange {
@@ -446,8 +530,8 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
             editor.open(&mut Host);
             0
         }),
-        Slot::Close => EDITORS.dispatch(world.address(), |_| {
-            super::editor_sefmx::close(&mut super::editor_sefmx::cpp);
+        Slot::Close => EDITORS.dispatch(world.address(), |editor| {
+            super::editor_sefmx::close(&mut super::editor_sefmx::cpp, &editor.session.camera);
             0
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
@@ -488,6 +572,23 @@ pub(crate) fn selected_unit_id(index: u32) -> u32 {
     EDITORS.current().map_or(u32::MAX, |editor| editor.selected_id(index as usize))
 }
 
+/// The selected ID and its registry belong to the same editor, even if
+/// another form becomes active before the caller acts on the selection.
+pub(super) fn selected_unit(index: u32) -> usize {
+    let Some(editor) = EDITORS.current() else { return 0 };
+    let id = editor.selected_id(index as usize);
+    editor.owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
+}
+
+pub(crate) fn editor_owner(shell: usize) -> Option<&'static crate::sim_world::WorldCell> {
+    if shell != 0 {
+        if let Some(owner) = read_editor(shell, |form| form.owner) {
+            return Some(owner);
+        }
+    }
+    EDITORS.current().map(|editor| editor.owner)
+}
+
 /// Hold the active editor through callbacks that can synchronously change tabs.
 pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) -> i32 {
     let Some(f) = EDITORS.current() else { return 0 };
@@ -503,7 +604,7 @@ pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) ->
         EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
         EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
         EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect.copied().unwrap_or_default(), a != 0),
-        EE_SCREENS_SEFM_SAVE_TRIGGERS => return save_triggers(),
+        EE_SCREENS_SEFM_SAVE_TRIGGERS => return EditorForm::save_triggers(f.owner, h),
         _ => {}
     }
     0
@@ -512,5 +613,5 @@ pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) ->
 /// The trigger-only save (Ctrl+S): the scenario saved to ScenarioTriggers.scn, the report written; the open's
 /// result.
 pub(crate) fn save_triggers() -> i32 {
-    EditorForm::save_triggers(&mut Host)
+    sefm_call(EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
 }

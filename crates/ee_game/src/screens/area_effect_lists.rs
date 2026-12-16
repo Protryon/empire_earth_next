@@ -1,6 +1,6 @@
 //! Unit list operations re-resolve each handle after callbacks.
 
-use crate::screens::game_cpp::Cpp;
+use crate::screens::game_cpp::AreaCpp;
 use ee_sim::tech::area_effect::UnitEffectList;
 
 /// The unit and list kind are resolved on each access. No address into a
@@ -15,7 +15,7 @@ impl std::fmt::Debug for EffectList {
 }
 
 /// `Remove(kind)`: the first effect of the kind removed; whether there was one.
-pub(crate) fn remove<C: Cpp + ?Sized>(c: &mut C, list: EffectList, kind: i64) -> bool {
+pub(crate) fn remove<C: AreaCpp + ?Sized>(c: &mut C, list: EffectList, kind: i64) -> bool {
     let mut i = 0;
     while i < c.ael_count(list) {
         let effect = c.ael_at(list, i);
@@ -29,7 +29,7 @@ pub(crate) fn remove<C: Cpp + ?Sized>(c: &mut C, list: EffectList, kind: i64) ->
 }
 
 /// Move and update each effect in list order.
-pub(crate) fn move_and_update<C: Cpp + ?Sized>(c: &mut C, list: EffectList, x: f32, y: f32, value: f32) {
+pub(crate) fn move_and_update<C: AreaCpp + ?Sized>(c: &mut C, list: EffectList, x: f32, y: f32, value: f32) {
     let mut i = 0;
     while i < c.ael_count(list) {
         let effect = c.ael_at(list, i);
@@ -39,7 +39,7 @@ pub(crate) fn move_and_update<C: Cpp + ?Sized>(c: &mut C, list: EffectList, x: f
     }
 }
 
-pub(crate) fn tick<C: Cpp + ?Sized>(c: &mut C, list: EffectList, unit: usize, elapsed: f32) {
+pub(crate) fn tick<C: AreaCpp + ?Sized>(c: &mut C, list: EffectList, unit: usize, elapsed: f32) {
     let mut i = 0;
     while i < c.ael_count(list) {
         let effect = c.ael_at(list, i);

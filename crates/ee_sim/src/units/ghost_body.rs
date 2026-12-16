@@ -455,40 +455,20 @@ pub mod game {
         fn ground(&self) -> (bool, [f32; 3]);
         fn pick_unit(&self) -> u64;
         fn tile(&self, out: &mut [i32; 2]);
-        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
     }
 
-    /// Creation, animation and persistence have no placement cursor.
-    pub(crate) struct NoCursor;
-    impl PlacementQueries for NoCursor {
-        fn in_view(&self) -> bool {
-            false
-        }
-        fn ground(&self) -> (bool, [f32; 3]) {
-            (false, [0.; 3])
-        }
-        fn pick_unit(&self) -> u64 {
-            0
-        }
-        fn tile(&self, _: &mut [i32; 2]) {}
-        fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
-            false
-        }
-    }
-
-    pub(crate) type Game = Preview<NoCursor>;
-
-    pub struct Preview<C> {
+    pub struct Preview<'a, C> {
+        pub(crate) preview: &'a crate::app::ghosts::GhostPreview,
         pub(crate) queries: C,
+        pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
     }
-    impl Default for Preview<NoCursor> {
-        fn default() -> Self {
-            Self::new(NoCursor)
-        }
-    }
-    impl<C> Preview<C> {
-        pub fn new(queries: C) -> Self {
-            Self { queries }
+    impl<'a, C> Preview<'a, C> {
+        pub fn new(
+            queries: C,
+            owner: &'a dyn crate::world::game_hooks::GameWorld,
+            preview: &'a crate::app::ghosts::GhostPreview,
+        ) -> Self {
+            Self { queries, preview, owner }
         }
     }
 }

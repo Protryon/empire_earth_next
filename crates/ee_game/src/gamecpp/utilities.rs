@@ -53,16 +53,6 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
-pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
-    if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
-        let Some(s) = crate::preload_media::sound_obj(sound as usize) else { return u32::MAX };
-        let sm = super::globals::get!(gSoundManager) as usize;
-        return ee_audio::sound::managerobj::ee_sound_manager_play(sm, s.sample(), s.fields().mVolume, 0.0, 1.0, false);
-    }
-    u32::MAX
-}
-
 /// Populates `checksum_handle` (a `*mut *mut EeErrorChecksum`) with `gWorld.Checksum` + UI random seed.
 pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
@@ -323,7 +313,12 @@ pub fn ee_gamecpp_play_animation_sound(
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
-pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
+pub fn ee_gamecpp_order_at_cursor(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    screen: *const c_void,
+    unit: *mut c_void,
+) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
     let mut tile: P = 0;
     ee_gamecpp_point_unit_or_tile(
@@ -332,21 +327,30 @@ pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
         core::ptr::from_mut(&mut point).cast::<c_void>(),
         true,
     );
-    ee_gamecpp_make_click_effect(core::ptr::from_ref(&point).cast::<c_void>(), unit);
+    ee_gamecpp_make_click_effect(owner, session, core::ptr::from_ref(&point).cast::<c_void>(), unit);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
-pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
+pub fn ee_gamecpp_make_click_effect(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    location: *const c_void,
+    unit: *mut c_void,
+) {
     let u = unit as P;
     let mut at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
     let graphic = if u == 0 {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+        let graphic = session.graphic_effects.get(EFFECT_CLICK_NO_UNIT as u32);
         at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+        let graphic = session.graphic_effects.get(EFFECT_CLICK_UNIT as u32);
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
+            crate::gamecpp::gameops_direct::un_position(
+                crate::gamecpp::records::complex_of_in(owner, u),
+                &[ptr(&mut at)],
+                &[],
+            );
         } else {
             crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }

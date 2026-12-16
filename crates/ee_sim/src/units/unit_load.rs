@@ -21,12 +21,12 @@ use crate::world::Unit;
 
 /// Safe scoped access to a unit record field block so no `&mut` borrow is held across host callbacks.
 pub trait RecordAccess<T> {
-    fn get_with<R>(&self, f: impl FnOnce(&T) -> R) -> R;
+    fn get_with<R>(&mut self, f: impl FnOnce(&T) -> R) -> R;
     fn set_with(&mut self, f: impl FnOnce(&mut T));
 }
 
 impl RecordAccess<EeUnitsRtsUnitFields> for EeUnitsRtsUnitFields {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsRtsUnitFields) -> R) -> R {
+    fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsRtsUnitFields) -> R) -> R {
         f(self)
     }
     fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsRtsUnitFields)) {
@@ -35,7 +35,7 @@ impl RecordAccess<EeUnitsRtsUnitFields> for EeUnitsRtsUnitFields {
 }
 
 impl RecordAccess<EeUnitsUnitFields> for EeUnitsUnitFields {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsUnitFields) -> R) -> R {
+    fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsUnitFields) -> R) -> R {
         f(self)
     }
     fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsUnitFields)) {
@@ -44,7 +44,7 @@ impl RecordAccess<EeUnitsUnitFields> for EeUnitsUnitFields {
 }
 
 impl RecordAccess<EeUnitsComplexUnitFields> for EeUnitsComplexUnitFields {
-    fn get_with<R>(&self, f: impl FnOnce(&EeUnitsComplexUnitFields) -> R) -> R {
+    fn get_with<R>(&mut self, f: impl FnOnce(&EeUnitsComplexUnitFields) -> R) -> R {
         f(self)
     }
     fn set_with(&mut self, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
@@ -53,7 +53,7 @@ impl RecordAccess<EeUnitsComplexUnitFields> for EeUnitsComplexUnitFields {
 }
 
 impl<T, A: RecordAccess<T> + ?Sized> RecordAccess<T> for &mut A {
-    fn get_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+    fn get_with<R>(&mut self, f: impl FnOnce(&T) -> R) -> R {
         (**self).get_with(f)
     }
     fn set_with(&mut self, f: impl FnOnce(&mut T)) {
@@ -95,14 +95,23 @@ impl UnitBlock for EeUnitsComplexUnitFields {
     }
 }
 
-struct ArenaUnit(u64);
+struct ArenaUnit<'a, O> {
+    records: &'a mut O,
+    handle: u64,
+}
 
-impl<T: UnitBlock> RecordAccess<T> for ArenaUnit {
-    fn get_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        crate::units::rec::with_unit(self.0, |unit| f(T::get(unit))).expect("live unit")
+impl<T: UnitBlock, O: super::eu_more::UnitRecords> RecordAccess<T> for ArenaUnit<'_, O> {
+    fn get_with<R>(&mut self, f: impl FnOnce(&T) -> R) -> R {
+        self.records.records(|world| {
+            let unit = super::rec::unit_in(world, self.handle).expect("live unit");
+            f(T::get(unit))
+        })
     }
     fn set_with(&mut self, f: impl FnOnce(&mut T)) {
-        crate::units::rec::with_unit_mut(self.0, |unit| f(T::get_mut(unit))).expect("live unit");
+        self.records.records(|world| {
+            let unit = super::rec::unit_mut_in(world, self.handle).expect("live unit");
+            f(T::get_mut(unit));
+        });
     }
 }
 
@@ -367,12 +376,17 @@ pub fn rts_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>>(host: &mut H, 
 
 /// `EEUnit::Load`: the base unit, the resource type, the hit points' saved fraction (its bits held in `mHitPoints`
 /// until `FinishLoad`), the amount and an unused word. The first read error.
+#[cfg(test)]
 pub fn unit_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAccess<EeUnitsUnitFields>>(
     host: &mut H,
     rts: A,
-    mut unit: U,
+    unit: U,
 ) -> i32 {
-    let mut r = rts_load(host, rts);
+    let base = rts_load(host, rts);
+    unit_load_rest(host, unit, base)
+}
+
+fn unit_load_rest<H: SaveIo, U: RecordAccess<EeUnitsUnitFields>>(host: &mut H, mut unit: U, mut r: i32) -> i32 {
     if r == 0 {
         let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0, running: false };
         r = rd_ulong!(rd, unit, mResourceType);
@@ -398,6 +412,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     mut cx: C,
     inp: &EeUnitsUnitSaveIn,
     base: i32,
+    initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
     let mut rd =
         R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor, running: inp.running_state != 0 };
@@ -405,7 +420,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     let mut r = base;
     if r == 0 {
         // (a failed read goes on at LoadFlags, whose first read starts a new result)
-        load_to_flags(&mut rd, &mut cx);
+        load_to_flags(&mut rd, &mut cx, initial_behavior);
         // LoadFlags:
         r = chain!(
             rd_ulong!(rd, cx, mConversionStartTime),
@@ -560,9 +575,13 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
 
 /// From the build queue to the times updated: the part a failed read leaves for `LoadFlags` (whose first read
 /// starts a new result).
-fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R<'_, H>, cx: &mut C) -> i32 {
+fn load_to_flags<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
+    rd: &mut R<'_, H>,
+    cx: &mut C,
+    initial_behavior: Option<crate::ids::BehaviorId>,
+) -> i32 {
     put!(cx, mInitialContactHeading, EE_UNITS_UNSET_HEADING);
-    rd.host.edit(UnitEdit::Behavior(crate::world::unit_fields::behavior_id_from_index(5)));
+    rd.host.edit(UnitEdit::Behavior(initial_behavior));
     // each section's count read starts a new result: the build queue's, the citizen queue's and the cargo's errors
     // are not tested
     use crate::units::dop_load as dl;
@@ -741,15 +760,24 @@ fn load_to_late<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(rd: &mut R
 }
 
 /// Load the depth's record types against the live unit.
-pub(super) fn load_with<H: Loader>(host: &mut H, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
+pub(super) fn load_with<H: Loader>(
+    host: &mut H,
+    records: &mut impl super::eu_more::UnitRecords,
+    handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
+    let mut unit = ArenaUnit { records, handle };
+    let base = rts_load(host, &mut unit);
     if depth < 1 {
-        return rts_load(host, ArenaUnit(unit_handle));
+        return base;
     }
-    let r = unit_load(host, ArenaUnit(unit_handle), ArenaUnit(unit_handle));
+    let r = unit_load_rest(host, &mut unit, base);
     if depth < 2 {
         return r;
     }
-    complex_load_rest(host, ArenaUnit(unit_handle), inp, r)
+    let behavior = unit.records.records(|world| crate::world::unit_fields::behavior_id_from_index(world, 5));
+    complex_load_rest(host, unit, inp, r, behavior)
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and
