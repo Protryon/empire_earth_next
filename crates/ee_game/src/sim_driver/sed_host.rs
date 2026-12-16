@@ -550,12 +550,16 @@ fn scenario(
     f: &[f32; 4],
     s: Option<&CStr>,
 ) -> Option<i64> {
+    use crate::screens::editor_records::{Edit, Fields, RecordText};
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::lists::{self, ScenarioElementKind};
-    use ee_sim::world::unit_arrays::VecMember;
     let index = a[0] as usize;
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
     let bytes = || s.map_or(&[][..], CStr::to_bytes);
+    let commit = |edit: Edit<'_>| {
+        edit.commit(owner, elem_id());
+        0
+    };
     let mgr_id = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let at = |list| {
         owner.inspect(std::panic::Location::caller(), |world| {
@@ -609,52 +613,17 @@ fn scenario(
             }
             0
         }),
-        O::TriggerSetIsOn
-        | O::TriggerSetIsLooping
-        | O::TriggerSetConditionDuration
-        | O::TriggerSetName
-        | O::TriggerSetText => {
-            owner.update(std::panic::Location::caller(), |world| {
-                let Some(tr) = world.scenario_mut().element_mut(elem_id()).and_then(|e| e.as_trigger_mut()) else {
-                    return;
-                };
-                match op {
-                    O::TriggerSetIsOn => tr.mFields.mIsOn = a[0] != 0,
-                    O::TriggerSetIsLooping => tr.mFields.mIsLooping = a[0] != 0,
-                    O::TriggerSetConditionDuration => tr.mFields.mConditionDuration = a[0] as u32,
-                    O::TriggerSetName => tr.mName.assign_bytes(bytes()),
-                    _ => tr.mText.assign_bytes(bytes()),
-                }
-            });
-            0
-        }
-        O::ConditionSetChatText => {
-            owner.update(std::panic::Location::caller(), |world| {
-                if let Some(c) = world.scenario_mut().element_mut(elem_id()).and_then(|e| e.as_condition_mut()) {
-                    c.mChatText.assign_bytes(bytes());
-                }
-            });
-            0
-        }
-        O::EffectSetDescription
-        | O::EffectSetMessage
-        | O::EffectSetNewName
-        | O::EffectClearObjects
-        | O::EffectPushObject => {
-            owner.update(std::panic::Location::caller(), |world| {
-                let Some(ef) = world.scenario_mut().element_mut(elem_id()).and_then(|e| e.as_effect_mut()) else {
-                    return;
-                };
-                match op {
-                    O::EffectSetDescription => ef.mDescription.assign_bytes(bytes()),
-                    O::EffectSetMessage => ef.mMessage.assign_bytes(bytes()),
-                    O::EffectSetNewName => ef.mNewName.assign_bytes(bytes()),
-                    O::EffectClearObjects => ef.mObjects.assign(&[]),
-                    _ => ef.mObjects.push(a[0] as u32),
-                }
-            });
-            0
-        }
+        O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0)),
+        O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0)),
+        O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32)),
+        O::TriggerSetName => commit(Edit::Text(RecordText::TriggerName, bytes())),
+        O::TriggerSetText => commit(Edit::Text(RecordText::TriggerText, bytes())),
+        O::ConditionSetChatText => commit(Edit::Text(RecordText::ConditionChat, bytes())),
+        O::EffectSetDescription => commit(Edit::Text(RecordText::EffectDescription, bytes())),
+        O::EffectSetMessage => commit(Edit::Text(RecordText::EffectMessage, bytes())),
+        O::EffectSetNewName => commit(Edit::Text(RecordText::EffectNewName, bytes())),
+        O::EffectClearObjects => commit(Edit::Objects(&[])),
+        O::EffectPushObject => commit(Edit::AddObject(a[0] as u32)),
         O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => {
             owner.inspect(std::panic::Location::caller(), |world| {
                 let Some(row) = world.scenario().element(elem_id()) else { return 0 };
@@ -671,77 +640,51 @@ fn scenario(
             })
         }
         O::AreaSelectMode | O::AreaHasRectangle | O::AreaHasAnchor | O::AreaAnchorX | O::AreaAnchorY => {
-            owner.inspect(std::panic::Location::caller(), |world| {
-                let Some(area) = world.scenario().element(elem_id()).and_then(|e| e.as_area()) else { return 0 };
-                let fields = &area.mFields;
-                match op {
-                    O::AreaSelectMode => fields.mSelectMode as i64,
-                    O::AreaHasRectangle => fields.mHasRectangle as i64,
-                    O::AreaHasAnchor => fields.mHasAnchor as i64,
-                    O::AreaAnchorX => fields.mAnchor.mX as i64,
-                    _ => fields.mAnchor.mY as i64,
-                }
-            })
+            let Some(fields) = Fields::read(owner, elem_id()).and_then(Fields::area) else { return Some(0) };
+            match op {
+                O::AreaSelectMode => fields.mSelectMode as i64,
+                O::AreaHasRectangle => fields.mHasRectangle as i64,
+                O::AreaHasAnchor => fields.mHasAnchor as i64,
+                O::AreaAnchorX => fields.mAnchor.mX as i64,
+                _ => fields.mAnchor.mY as i64,
+            }
         }
-        O::AreaSetRectangle | O::AreaSetAnchor => {
-            owner.update(std::panic::Location::caller(), |world| {
-                let area =
-                    world.scenario_mut().element_mut(elem_id()).and_then(|e| e.as_area_mut()).expect("live area");
-                if op == O::AreaSetRectangle {
-                    area.set_rectangle(*f);
-                } else {
-                    area.set_anchor(a[0] as i32, a[1] as i32);
-                }
-            });
-            0
-        }
+        O::AreaSetRectangle => commit(Edit::Rectangle(*f)),
+        O::AreaSetAnchor => commit(Edit::Anchor([a[0] as i32, a[1] as i32])),
         _ => return None,
     })
 }
 
 /// Finish reading text before any fallback to another fixture operation.
 fn scenario_text(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64) -> Option<Vec<u8>> {
+    use crate::screens::editor_records::RecordText;
     use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
-    match op {
-        O::SmImportError | O::SmExportFileName => owner.inspect(std::panic::Location::caller(), |world| {
-            let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
-            Some(if op == O::SmImportError {
-                manager.data.mImportErrors.items[a as usize].bytes_vec()
-            } else {
-                manager.data.mExportFileName.bytes_vec()
+    let text = match op {
+        O::SmImportError | O::SmExportFileName => {
+            return owner.inspect(std::panic::Location::caller(), |world| {
+                let manager = world.scenario().manager(ScenarioManagerId::from_raw(p as u64)?)?;
+                Some(if op == O::SmImportError {
+                    manager.data.mImportErrors.items[a as usize].bytes_vec()
+                } else {
+                    manager.data.mExportFileName.bytes_vec()
+                })
             })
-        }),
-        O::ConditionName
-        | O::ConditionText
-        | O::ConditionChatText
-        | O::EffectName
-        | O::EffectText
-        | O::EffectMessage
-        | O::EffectNewName
-        | O::EffectFileName
-        | O::EffectDescription
-        | O::ObjectName
-        | O::AreaName
-        | O::AreaText => owner.inspect(std::panic::Location::caller(), |world| {
-            let row = world.scenario().element(ScenarioElementId::from_raw(p as u64)?)?;
-            let text = match op {
-                O::ConditionName => &row.as_condition()?.mName,
-                O::ConditionText => &row.as_condition()?.mText,
-                O::ConditionChatText => &row.as_condition()?.mChatText,
-                O::EffectName => &row.as_effect()?.mName,
-                O::EffectText => &row.as_effect()?.mText,
-                O::EffectMessage => &row.as_effect()?.mMessage,
-                O::EffectNewName => &row.as_effect()?.mNewName,
-                O::EffectFileName => &row.as_effect()?.mFileName,
-                O::EffectDescription => &row.as_effect()?.mDescription,
-                O::ObjectName => &row.as_object()?.mName,
-                O::AreaName => &row.as_area()?.mName,
-                _ => &row.as_area()?.mText,
-            };
-            Some(text.bytes_vec())
-        }),
-        _ => None,
-    }
+        }
+        O::ConditionName => RecordText::ConditionName,
+        O::ConditionText => RecordText::ConditionText,
+        O::ConditionChatText => RecordText::ConditionChat,
+        O::EffectName => RecordText::EffectName,
+        O::EffectText => RecordText::EffectText,
+        O::EffectMessage => RecordText::EffectMessage,
+        O::EffectNewName => RecordText::EffectNewName,
+        O::EffectFileName => RecordText::EffectFile,
+        O::EffectDescription => RecordText::EffectDescription,
+        O::ObjectName => RecordText::ObjectName,
+        O::AreaName => RecordText::AreaName,
+        O::AreaText => RecordText::AreaText,
+        _ => return None,
+    };
+    text.read(owner, ScenarioElementId::from_raw(p as u64)?)
 }
 
 /// An operation with integer arguments.
@@ -766,7 +709,9 @@ pub fn hsa(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], s: &
 
 /// A text the object holds (its bytes).
 pub fn htb_s(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
-    scenario_text(owner, op, p, a).or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
+    scenario_text(owner, op, p, a)
+        .or_else(|| crate::test_fixture::sed_direct_text(owner, op, p, a, s))
+        .unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).
@@ -1068,18 +1013,22 @@ pub fn sm() -> usize {
 }
 
 /// The scenario manager's name list `which` (GetNames).
-pub fn sm_names(owner: &crate::sim_world::WorldCell, which: ee_sim::scenario::lists::NameList) -> Vec<String> {
+pub fn sm_names(
+    store: &mut ee_sim::scenario::store::ScenarioStore,
+    manager: ee_sim::ids::ScenarioManagerId,
+    which: ee_sim::scenario::lists::NameList,
+) -> Vec<String> {
     #[cfg(test)]
     {
-        let _ = (owner, which);
+        let _ = (store, manager, which);
         Vec::new()
     }
     #[cfg(not(test))]
     {
-        use ee_sim::scenario::lists::names_in;
-        let mid = ee_sim::ids::ScenarioManagerId::from_raw(sm() as u64).expect("live manager");
-        let names = owner.update(std::panic::Location::caller(), |world| names_in(world.scenario_mut(), mid, which));
-        names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
+        ee_sim::scenario::lists::names_in(store, manager, which)
+            .iter()
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .collect()
     }
 }
 

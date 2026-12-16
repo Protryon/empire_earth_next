@@ -150,7 +150,7 @@ pub struct Turn<'a, T> {
     session: Arc<Session>,
     player: CpHandle,
     profile: Option<T>,
-    update: Option<crate::cp::player_game::Update>,
+    update: Option<crate::cp::player_game::Update<'a>>,
     scripts: ScriptInputs<'a>,
 }
 
@@ -167,7 +167,7 @@ impl<T: FnOnce() -> i64> Turn<'_, T> {
                 let schedule = &w.ai_schedule;
                 let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
                 let active = if let Some(turn) = &mut update {
-                    if let Some(action) = turn.advance_in(w, time, bonus) {
+                    if let Some(action) = turn.advance_in(w, time, bonus, scripts) {
                         return Some(action);
                     }
                     let p = w.player_by_handle_mut(player.0).expect("registered player");

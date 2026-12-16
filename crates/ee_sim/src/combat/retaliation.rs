@@ -126,7 +126,7 @@ pub(super) fn can_attack_in(world: &World, unit: u64, target: u64) -> bool {
 
 #[cfg(not(test))]
 pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWorldHost<'_>>, unit: u64) -> u32 {
-    use super::{cg_context, cg_query, cg_world, leaves, world_views};
+    use super::{cg_context, cg_query, cg_world, leaves};
     use crate::units::{cu_body::game::Game, cu_small};
     let owner = h.host.query.owner;
     let (response, sight) = h.read_records(|w| Retaliation::begin(w, unit));
@@ -166,7 +166,11 @@ pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWo
     if let Some(previous) = h.read_records(|w| attacker_in(w, unit)) {
         crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
     }
-    world_views::write_unit_for(owner, unit, |u| u.complex.mLastAttacker = None);
+    crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+        if let Some(u) = step.combat_unit() {
+            u.complex.mLastAttacker = None;
+        }
+    });
     response.attacker_id
 }
 

@@ -76,8 +76,19 @@ pub trait GoalHost {
     /// the goal's `SetPathAttempts(0)`; the unit's `StartAction(a)` and its class's `ActionChanged`
     fn reset_path_attempts(&mut self, goal: u64);
     fn start_action(&mut self, unit: u64, action: i64);
-    /// the world's unit of an id: its complex unit (`EEUnitCast<EEComplexUnit>`) or any unit (0: none)
-    fn find_unit(&mut self, id: u32, complex: bool) -> u64;
+    /// Resolve and retain the same registry entry. Live lookups exclude
+    /// invalidated units while held references can still name them.
+    fn retain_saved_unit(&mut self, id: u32, lookup: super::ffi::UnitLookup) -> u64 {
+        use super::step::{StepUnit, UnitStep};
+        let key = match lookup {
+            super::ffi::UnitLookup::Live => StepUnit::Live(id),
+            super::ffi::UnitLookup::Held => StepUnit::Held(id),
+        };
+        UnitStep::for_owner(self.world_owner(), key, |mut step| {
+            step.retain();
+            step.handle
+        })
+    }
     /// a unit's `GetPosition`; the map's `GetTileLocation(x, y)`
     fn unit_position(&mut self, unit: u64) -> [f32; 3];
     fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3];
@@ -660,13 +671,6 @@ impl GoalHost for OpHost<'_> {
         self.begin_action(unit, action);
         super::world::WorldHost::action_changed(self, unit);
     }
-    fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-        self.owner.inspect(|w| {
-            let lookup =
-                if complex { crate::units::ffi::UnitLookup::Live } else { crate::units::ffi::UnitLookup::Held };
-            w.unit_ids.resolve(id, lookup) as u64
-        })
-    }
     fn unit_position(&mut self, unit: u64) -> [f32; 3] {
         read_unit_for(self.owner, unit, |world, _| crate::units::unit_geom::position_of_in(world, unit))
     }
@@ -1118,8 +1122,24 @@ impl ExploreHost for OpHost<'_> {
 }
 
 impl crate::units::world::WorldHost for OpHost<'_> {
-    fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
-        crate::units::uu_direct::units_in_radius(self.owner, center[0], center[1], radius)
+    fn build_area(&mut self, unit: u64, range: super::world::BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
+        #[cfg(not(test))]
+        return super::uu_cases::read_records_in(self.owner, |records| {
+            let world = records.0;
+            let record = if unit == 0 {
+                EeUnitsBuildUnit::default()
+            } else {
+                let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+                build_unit_in(world, &view, false)
+            };
+            let (center, radius) = range.circle(&record);
+            (record, super::uu_ffi::units_in_radius_in(world, center, radius))
+        });
+        #[cfg(test)]
+        {
+            let _ = (unit, range);
+            unreachable!("live region query")
+        }
     }
     fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
         crate::units::uu_direct::footprint_tiles(self.owner, unit).into_iter().map(|t| (t[0], t[1])).collect()
@@ -2772,14 +2792,18 @@ mod work_site_tests {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (_, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let before = world.units().holders(key).unwrap();
         world.unit_ids.register(9, handle as usize);
         assert!(world.unit_ids.unregister(9, handle as usize));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert_eq!(host.find_unit(9, true), 0);
-        assert_eq!(host.find_unit(9, false), handle);
+        use crate::units::ffi::UnitLookup;
+        assert_eq!(host.retain_saved_unit(9, UnitLookup::Live), 0);
+        assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(before));
+        assert_eq!(host.retain_saved_unit(9, UnitLookup::Held), handle);
+        assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(before + 1));
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.tile_screen(handle, (3, 4), false));
         assert!(matches!(

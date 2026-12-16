@@ -125,6 +125,59 @@ pub(super) fn cloaked_enemy(owner: &dyn crate::world::game_hooks::GameWorld, uni
     owner.inspect(|world| world.units().get_by_handle(unit).is_some_and(|u| cloaked_from_viewer(world, u)))
 }
 
+/// Return the published slot's lead unit, preserving the distinct
+/// sentinels for an empty slot (-1) and an unresolved live handle (0).
+pub fn current_lead_unit_id(world: &crate::World) -> i64 {
+    let Some(view) = crate::world::WorldView::from_world(world) else { return -1 };
+    let Some(player) = usize::try_from(view.current_player_index())
+        .ok()
+        .and_then(|index| view.rts().get().mPlayers.get(index).copied())
+        .map(|handle| handle as u64)
+        .filter(|&handle| handle != 0)
+    else {
+        return -1;
+    };
+    let Some(p) = world.player_by_handle(player) else { return 0 };
+    let unit_id = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
+    let first = world
+        .groups()
+        .get_raw(p.objects.mSelectedGroup.raw() as u64)
+        .and_then(|g| g.units.first())
+        .map(|&u| unit_id(u));
+    let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
+    lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
+}
+
+/// A volcano clears the footprint before installation. For an even size,
+/// the positive side has one fewer tile. Preserve the original sort's tie order.
+pub struct VolcanoSite {
+    pub area: [f32; 4],
+    pub(super) square: [i32; 4],
+}
+
+impl VolcanoSite {
+    pub fn new([x, y]: [i32; 2], size: i32) -> Self {
+        let half = size / 2;
+        let left = x.wrapping_sub(half);
+        let top = y.wrapping_sub(half);
+        let extent = half - i32::from(size % 2 == 0);
+        Self {
+            area: [left as f32, top as f32, x.wrapping_add(extent) as f32, y.wrapping_add(extent) as f32],
+            square: [left, top, size, size],
+        }
+    }
+    pub(super) fn order_ring(&self, tiles: &mut [[i32; 2]]) {
+        let [left, top, size, _] = self.square;
+        let right = left.wrapping_add(size).wrapping_sub(1);
+        let distance = |&[x, y]: &[i32; 2]| {
+            let dx = right.wrapping_sub(x);
+            let dy = top.wrapping_sub(y);
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+        };
+        super::msvc_sort::sort_by(tiles, |a, b| distance(a) < distance(b));
+    }
+}
+
 /// `EEGetLeadUnitID`: the viewed unit's id, else the selected group's first unit's (None: -1).
 pub fn lead_unit_id(group_first: Option<u32>, viewed: Option<u32>) -> Option<u32> {
     viewed.or(group_first)
@@ -279,7 +332,18 @@ mod tests {
     }
 
     #[test]
+    fn volcano_footprints_sort_from_the_upper_right_tile() {
+        let site = VolcanoSite::new([4, 5], 4);
+        assert_eq!(site.area, [2., 3., 5., 6.]);
+        assert_eq!(VolcanoSite::new([4, 5], 3).area, [3., 4., 5., 6.]);
+        let mut tiles = [[1, 7], [6, 4], [5, 2], [2, 2]];
+        site.order_ring(&mut tiles);
+        assert_eq!(tiles, [[5, 2], [6, 4], [2, 2], [1, 7]]);
+    }
+
+    #[test]
     fn cloaked_enemies_and_the_lead_unit() {
+        assert_eq!(current_lead_unit_id(&crate::World::new()), -1);
         assert!(is_cloaked_enemy(true, true, true, false, true));
         assert!(!is_cloaked_enemy(true, false, true, false, true));
         assert!(!is_cloaked_enemy(true, true, true, true, true));

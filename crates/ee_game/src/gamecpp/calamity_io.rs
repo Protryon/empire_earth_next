@@ -8,7 +8,7 @@ use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamity
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor};
 use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
-use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update};
+use ee_sim::tech::{calamity_start, calamity_update, calamity_views};
 
 use super::calamity::{calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
@@ -192,6 +192,37 @@ pub struct CalHost {
     pub scratch: Vec<u64>,
 }
 
+struct ClassRun<'a> {
+    owner: &'a crate::sim_world::WorldCell,
+    env: &'a ee_sim::world::environment::Environment,
+    host: CalHost,
+}
+
+impl calamity_update::CalamityHost for ClassRun<'_> {
+    fn call(&mut self, state: &mut EeCalamityState, call: &EeCalamityCall) -> calamity_update::EeCalamityReply {
+        use calamity_update::EeCalamityOp;
+        use calamity_views::Subject;
+        if let Some(subject) = calamity_views::subject(call.op) {
+            let op = match subject {
+                Subject::Target => Some(EeCalamityOp::TargetHandle),
+                Subject::Caster => Some(EeCalamityOp::CasterHandle),
+                Subject::Tile => None,
+            };
+            // Handle discovery synchronizes the running state and can reenter
+            // the game. No callback may run inside the world read.
+            let handle = op.map_or(0, |op| {
+                calamity_call(self.owner, self.env, &mut self.host, state, &EeCalamityCall::new(op)).key
+            });
+            if let Some(reply) =
+                self.owner.inspect(std::panic::Location::caller(), |world| calamity_views::answer(world, handle, call))
+            {
+                return reply;
+            }
+        }
+        calamity_call(self.owner, self.env, &mut self.host, state, call)
+    }
+}
+
 /// The active phase owns its input, including the time step only for updates.
 pub fn class_run(
     owner: &crate::sim_world::WorldCell,
@@ -203,17 +234,17 @@ pub fn class_run(
     sounds: [P; 2],
 ) -> i32 {
     use ee_sim::tech::calamity_class::Phase;
-    let mut host =
+    let host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-    let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(owner, env, &mut host, s, c);
+    let mut run = ClassRun { owner, env, host };
     let r = match phase {
-        Phase::Start => ee_calamity_start(owner, params, &mut state, call) as i32,
+        Phase::Start => calamity_start::start(&mut run, &mut state, params) as i32,
         Phase::Stop => {
-            ee_calamity_stop(owner, params, &mut state, call);
+            calamity_start::stop(&mut run, &mut state, params);
             0
         }
-        Phase::Update { elapsed } => ee_calamity_update(owner, params, &mut state, elapsed, call) as i32,
+        Phase::Update { elapsed } => calamity_update::update(&mut run, &mut state, params, elapsed) as i32,
     };
     ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
     r

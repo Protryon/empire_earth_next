@@ -1,9 +1,9 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
-use crate::combat::world_views::write_unit_for;
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
+use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
 use crate::world::UnitView;
 
@@ -170,10 +170,18 @@ pub trait GoalHost {
         rec::with_unit_in(self.session(), unit, |u| u.complex.mNumAttackers).unwrap_or_default()
     }
     fn add_attacker(&mut self, unit: u64) {
-        write_unit_for(self.session(), unit, |u| u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1));
+        UnitStep::for_owner(self.session(), unit, |step| {
+            if let Some(u) = step.combat_unit() {
+                u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
+            }
+        });
     }
     fn remove_attacker(&mut self, unit: u64) {
-        write_unit_for(self.session(), unit, |u| u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1));
+        UnitStep::for_owner(self.session(), unit, |step| {
+            if let Some(u) = step.combat_unit() {
+                u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1);
+            }
+        });
     }
     fn attack_activity(&mut self, attacker: u64, target: u64, activity: AttackActivity) {
         crate::units::step::UnitStep::for_owner(self.session(), attacker, |step| {
@@ -271,8 +279,25 @@ pub trait GoalHost {
     fn dereference(&mut self, unit: u64) {
         self.unit_host().dereference(unit);
     }
-    fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-        self.unit_host().find_unit(id, complex)
+    fn restore_attacker(&mut self, id: u32, target: u64, live: bool) -> u64 {
+        use crate::units::step::{StepUnit, UnitStep};
+        UnitStep::for_owner(self.session(), StepUnit::Live(id), |step| {
+            if let Some(key) = step.key {
+                AttackActivity::Restore { live }.apply(step.world, key, target);
+            }
+            step.handle
+        })
+    }
+    fn restore_heal_target(&mut self, id: u32) -> u64 {
+        use crate::units::step::{StepUnit, UnitStep};
+        UnitStep::for_owner(self.session(), StepUnit::Held(id), |step| {
+            let Some(complex) = step.key.and_then(|key| step.world.units().get(key)?.unit.mComplexUnit) else {
+                return 0;
+            };
+            let mut target = UnitStep::retained(step.world, complex);
+            target.retain();
+            target.handle
+        })
     }
     fn restore_target(&mut self, id: u32) -> u64 {
         crate::units::gather::GatherHost::restore_target(&mut self.unit_host(), id, false)

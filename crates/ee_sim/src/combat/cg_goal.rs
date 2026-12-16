@@ -29,9 +29,9 @@ pub(crate) mod game {
         cg_view,
         goals::{self, Actions, CombatGoal, Triggers},
         store,
-        world_views::{stats_in, write_unit_for},
+        world_views::stats_in,
     };
-    use crate::units::{cu_body::game::Game, ucn_noted};
+    use crate::units::{cu_body::game::Game, step::UnitStep, ucn_noted, unit_queries::UnitQueries};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
 
@@ -61,13 +61,9 @@ pub(crate) mod game {
         impact: u64,
     }
 
-    fn class_of(w: &crate::World, unit: u64) -> Option<u64> {
-        UnitView::from_world_handle(w, unit)?.class_in(w).map(|k| k.handle())
-    }
-
     impl Context<'_> {
-        fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-            self.owner.inspect(f)
+        fn actor(&self) -> UnitQueries {
+            UnitQueries { unit: self.unit, class: self.class }
         }
 
         fn target_in(&self, w: &crate::World) -> u64 {
@@ -80,32 +76,40 @@ pub(crate) mod game {
         }
 
         fn target(&self) -> u64 {
-            self.inspect(|w| self.target_in(w))
+            crate::combat::goal_objects::read_goal(self.owner, self.goal, |goal| {
+                if self.kind == CombatGoal::Heal {
+                    goal.heal().target
+                } else {
+                    goal.attack().target
+                }
+            })
         }
 
         fn faces_target(&self, moving: bool, tolerance: bool) -> bool {
-            let pair = self.inspect(|w| {
+            let aim = self.actor().inspect_target_for(self.owner, |source| {
+                let w = source.world;
                 let target = self.target_in(w);
                 let target = if moving {
                     UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w))
                 } else {
                     target
                 };
-                Some((class_of(w, self.unit)?, target))
+                let class = source.view()?.class_in(w)?.handle();
+                Some(Aim::read(w, (class, self.unit), source.unit()?, AimAt::Target(target)))
             });
-            pair.is_some_and(|(class, target)| {
-                ucn_noted::ee_units_ucn_faces_target(self.owner, class, self.unit, target, tolerance)
-            })
+            aim.is_some_and(|aim| aim.faces(tolerance))
         }
     }
 
     impl Triggers for Context<'_> {
         fn line_of_sight(&mut self) -> f32 {
-            self.inspect(|w| {
-                let u = UnitView::from_world_handle(w, self.unit)?;
-                Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
-            })
-            .unwrap_or_default()
+            self.actor()
+                .inspect_target_for(self.owner, |source| {
+                    let w = source.world;
+                    let u = source.view()?;
+                    Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
+                })
+                .unwrap_or_default()
         }
         fn in_range_to_hit(&mut self) -> bool {
             let unit = self.unit;
@@ -123,12 +127,11 @@ pub(crate) mod game {
             )
         }
         fn seen(&mut self) -> bool {
-            let (player, target) = self.inspect(|w| {
-                let player =
-                    UnitView::from_world_handle(w, self.unit).and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
-                (player, self.target_in(w))
-            });
-            is_seen_by_for(self.owner, target, player, self.kind == CombatGoal::Heal)
+            self.actor().inspect_target_for(self.owner, |source| {
+                let w = source.world;
+                let player = source.view().and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
+                crate::combat::leaves::seen_by_in(w, self.target_in(w), Some(player), self.kind == CombatGoal::Heal)
+            })
         }
         fn faces_arch(&mut self) -> bool {
             self.faces_target(false, true)
@@ -141,9 +144,10 @@ pub(crate) mod game {
         }
         fn distance_squared(&mut self) -> f32 {
             use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
-            self.inspect(|w| {
+            self.actor().inspect_target_for(self.owner, |source| {
+                let w = source.world;
                 let target = self.target_in(w);
-                let from = physical_xy(w.units().get_by_handle(self.unit));
+                let from = physical_xy(source.unit());
                 distance_squared_y_first(from, target_xy(w, w.units().get_by_handle(target)))
             })
         }
@@ -154,7 +158,9 @@ pub(crate) mod game {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target())
         }
         fn gate_closed(&mut self) -> bool {
-            self.inspect(|world| crate::combat::reads::gate_closed(world, self.unit, self.goal))
+            crate::combat::goal_objects::read_goal(self.owner, self.goal, |goal| {
+                crate::combat::reads::gate_closed(goal, self.unit)
+            })
         }
         fn still_reachable(&mut self) -> bool {
             still_reachable_for(self.owner, self.unit, self.goal)
@@ -166,7 +172,11 @@ pub(crate) mod game {
             match self.kind {
                 CombatGoal::Heal => i32::from(heal_location_condition(
                     self.event,
-                    || self.inspect(|w| GeTransformation { m: cg_view::location_in(w, self.unit) }),
+                    || {
+                        self.actor().inspect_target_for(self.owner, |source| GeTransformation {
+                            m: source.view().map_or([[0.; 4]; 4], |u| u.transform_in(source.world)),
+                        })
+                    },
                     |m| cg_view::cg_set_transformation(self.owner, self.unit, m),
                 )),
                 CombatGoal::Torpedo => condition_for_owner(
@@ -193,19 +203,23 @@ pub(crate) mod game {
             crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y)
         }
         fn faces_point(&mut self) -> bool {
-            self.inspect(|w| {
-                let class = class_of(w, self.unit)?;
-                let point = crate::combat::goal_objects::GroundGoal::read(w, self.goal).point();
-                Some((class, point))
-            })
-            .is_some_and(|(class, p)| ucn_noted::ee_units_ucn_faces_point(self.owner, class, self.unit, p.x, p.y, true))
+            self.actor()
+                .inspect_target_for(self.owner, |source| {
+                    let w = source.world;
+                    let class = source.view()?.class_in(w)?.handle();
+                    let p = crate::combat::goal_objects::GroundGoal::read(w, self.goal).point();
+                    Some(Aim::read(w, (class, self.unit), source.unit()?, AimAt::Point([p.x, p.y])))
+                })
+                .is_some_and(|aim| aim.faces(true))
         }
         fn heal_in_range(&mut self) -> bool {
             heal_in_range_for(self.owner, self.unit, self.target())
         }
         fn repairable(&mut self) -> bool {
-            self.inspect(|w| {
-                let u = UnitView::from_world_handle(w, self.target_in(w))?;
+            crate::combat::goal_objects::read_goal(self.owner, self.goal, |goal| {
+                let w = goal.world;
+                let target = if self.kind == CombatGoal::Heal { goal.heal().target } else { goal.attack().target };
+                let u = UnitView::from_world_handle(w, target)?;
                 let hp = u.hit_points();
                 Some(hp > 0 && hp < stats_in(w, &u)?.max_hit_points() && u.is_built())
             })
@@ -222,7 +236,10 @@ pub(crate) mod game {
             self.impact != 0
         }
         fn targetable(&mut self) -> bool {
-            self.inspect(|world| crate::combat::reads::targetable_in(world, self.unit, self.impact))
+            crate::units::rec::with_world_unit_in(self.owner, self.impact, |world, _, _| {
+                crate::combat::reads::targetable_in(world, self.unit, self.impact)
+            })
+            .unwrap_or(false)
         }
         fn ground_impact(&mut self) -> bool {
             crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)
@@ -233,14 +250,18 @@ pub(crate) mod game {
     }
     impl Actions for Context<'_> {
         fn physics_action(&mut self, action: i32) {
-            write_unit_for(self.owner, self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                if let Some(u) = step.combat_unit() {
+                    u.complex.mCurrentPhysicsAction = action as u32;
+                }
+            });
         }
         fn faces(&mut self) -> bool {
             self.faces_target(false, false)
         }
         fn animation(&mut self) -> i32 {
-            self.inspect(|w| {
-                UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.complex_fields().mAnimation as i32)
+            self.actor().inspect_target_for(self.owner, |source| {
+                source.view().map_or(0, |u| u.complex_fields().mAnimation as i32)
             })
         }
         fn set_animation(&mut self, index: i32) {
@@ -264,8 +285,9 @@ pub(crate) mod game {
             );
         }
         fn shot_frames(&mut self, source: goals::ShotSource) -> (i32, i32) {
-            let (set, model) = self.inspect(|w| {
-                let u = w.units().get_by_handle(self.unit);
+            let (set, model) = self.actor().inspect_target_for(self.owner, |source_unit| {
+                let w = source_unit.world;
+                let u = source_unit.unit();
                 let set = match source {
                     goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
                     goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
@@ -279,10 +301,15 @@ pub(crate) mod game {
             (set, sound)
         }
         fn frame(&mut self) -> i32 {
-            self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.model_frame_in(w) as i32))
+            self.actor().inspect_target_for(self.owner, |source| {
+                source.view().map_or(0, |u| u.model_frame_in(source.world) as i32)
+            })
         }
         fn fire_shot(&mut self) {
-            if let Some(class) = self.inspect(|w| class_of(w, self.unit)) {
+            if let Some(class) = self
+                .actor()
+                .inspect_target_for(self.owner, |source| Some(source.view()?.class_in(source.world)?.handle()))
+            {
                 ucn_noted::ee_units_ucn_fire_shot(self.owner, class, self.unit);
             }
         }
@@ -294,7 +321,8 @@ pub(crate) mod game {
             );
         }
         fn search_timer(&mut self, time: i32) {
-            write_unit_for(self.owner, self.unit, |u| {
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                let Some(u) = step.combat_unit() else { return };
                 if u.complex.mTargetSearchTimer != time {
                     u.complex.mTargetSearchTimer = time;
                 }

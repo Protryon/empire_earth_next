@@ -3,9 +3,8 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
-use crate::units::player::{PlayerBacking, PlayerQuery, WonderFactors};
-use crate::units::player_upgrades::{UpgradeAt, UpgradeLink};
-use crate::units::player_views::{InSet, PlayerAt, Players};
+use crate::units::player::{PlayerBacking, PlayerQuery};
+use crate::units::player_views::{PlayerAt, Players};
 use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy)]
@@ -124,63 +123,35 @@ impl Change {
 
 enum Walk {
     Start(Change),
-    Health(HitPoints),
     Sight(Enemies),
+    Finished,
 }
 
 enum Callback {
-    Health { slot: usize, up: u64, ty: i64, amount: f32 },
+    Health(crate::units::uu_body::WonderHealth),
     Sight(u64),
 }
 
 impl Walk {
-    /// Keep the zero count visible throughout callbacks. In particular,
-    /// decide that there are no more enemies only after sharing returns.
+    /// Keep the zero count visible throughout callbacks. Recheck enemies
+    /// after sharing and finish health changes before removing the count.
     fn next(&mut self, world: &mut crate::World, player: u64, cleanup: &mut Option<i32>) -> Option<Callback> {
         if let Self::Start(change) = self {
             let (power, kind) = change.apply(world, player)?;
             *cleanup = (!power.add).then_some(kind);
-            *self = if power.kind == 2 {
-                Self::Health(HitPoints { set: power.set, next: 0 })
-            } else {
-                Self::Sight(Enemies::default())
-            };
+            if power.kind == 2 {
+                *self = Self::Finished;
+                return Some(Callback::Health(crate::units::uu_body::WonderHealth { set: power.set, next: 0 }));
+            }
+            *self = Self::Sight(Enemies::default());
         }
-        let callback = match self {
-            Self::Start(_) => unreachable!(),
-            Self::Health(scan) => scan.read(world, player),
-            Self::Sight(scan) => scan.read(world, player).map(Callback::Sight),
-        };
-        if callback.is_none() {
-            if let Some(kind) = cleanup.take() {
-                world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState.counts.remove(&kind);
+        if let Self::Sight(scan) = self {
+            if let Some(other) = scan.read(world, player) {
+                return Some(Callback::Sight(other));
             }
         }
-        callback
-    }
-}
-
-struct HitPoints {
-    set: i32,
-    next: usize,
-}
-
-impl PlayerQuery for &mut HitPoints {
-    type Output = Option<Callback>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        while let Some(kind) = UpgradeAt(self.next).read(world, player) {
-            let slot = self.next;
-            self.next += 1;
-            if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
-                let (factor, bonus) = WonderFactors(ty).read(world, player);
-                let (up, kind) = UpgradeLink(slot).read(world, player);
-                return Some(Callback::Health {
-                    slot,
-                    up,
-                    ty: kind.map_or(0, |id| i64::from(id.raw())),
-                    amount: (factor + 1.) * bonus,
-                });
-            }
+        if let Some(kind) = cleanup.take() {
+            world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState.counts.remove(&kind);
         }
         None
     }
@@ -236,17 +207,18 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let mut cleanup = None;
                 while let Some(call) = owner.update(|world| walk.next(world, *player, &mut cleanup)) {
                     match call {
-                        Callback::Health { slot, up, ty, amount } => {
-                            let amount = if add { amount } else { -amount };
+                        Callback::Health(scan) => {
                             #[cfg(not(test))]
-                            {
-                                let _ = slot;
-                                crate::units::uu_body::upgrade_hit_points(owner, up, ty, amount, *player);
-                            }
+                            scan.apply(owner, *player, add);
                             #[cfg(test)]
                             {
-                                let _ = (up, ty);
-                                self.h.upgrade_hit_points(slot, amount);
+                                let mut scan = scan;
+                                while let Some((_, _, amount)) = self.h.live().read(&mut scan) {
+                                    self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
+                                }
+                            }
+                            if cleanup.is_none() {
+                                break;
                             }
                         }
                         Callback::Sight(other) => self.h.request_sharing(owner, other, add),

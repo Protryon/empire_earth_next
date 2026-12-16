@@ -72,9 +72,8 @@ impl GhostHost for Preview<'_> {
             .load(self.owner, class, player, no_media)
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
-        let mut flag = false;
-        let part = ee_sim::units::ucb_release::game::ee_units_ucb_wall_piece_part(index, &mut flag);
-        (part as usize, flag)
+        let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));
+        (part as usize, corner)
     }
     fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32) -> bool {
         ee_sim::units::uu_adapt::can_place_at(

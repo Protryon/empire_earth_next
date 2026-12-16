@@ -76,8 +76,8 @@ impl CaptureWorld for Table {
     }
 
     type Files = Files;
-    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
-        (crate::scenario::world_views::fixture_scene(None).owner(), &mut self.files)
+    fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
+        (crate::scenario::world_views::fixture_scene(None), &mut self.files)
     }
 
     fn seed(&mut self) -> u32 {
@@ -107,8 +107,8 @@ impl CaptureWorld for Table {
 }
 
 fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
-    let (owner, files) = w.source();
-    let record = owner.update(|world| round_save_in(world, files, manager, version));
+    let (scene, files) = w.source();
+    let record = scene.owner().update(|world| round_save_in(world, files, manager, version));
     w.commit(record);
 }
 
@@ -726,4 +726,32 @@ fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
     assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
     assert_eq!(&words(&w.committed[0])[..2], &[1, 0]);
     assert_eq!(&record.data[8..], &w.committed[0].data[8..]);
+}
+
+#[test]
+fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
+    let (manager, pending) = write_world(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let pending = store.new_element(ScenarioElementKind::Effects);
+        store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        store.element_mut(pending).unwrap().as_effect_mut().unwrap().mFields.mID = 17;
+        (manager, pending)
+    });
+    let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
+    tokens(&mut table, b"raw", b"text", 7);
+    effect(&mut table, pending.to_raw(), false, 8, (0, 0));
+    player_attribute(&mut table, -1, 1, 2, 3, 9, (0, 0));
+    let tags: Vec<_> = table.committed.iter().map(|r| r.tag).collect();
+    assert_eq!(tags, [tag(b"SMTK"), tag(b"SMEX"), tag(b"SMEW"), tag(b"SMPA")]);
+    assert_eq!(&words(&table.committed[0])[4..], &[7, 91]);
+    assert_eq!(words(&table.committed[1])[0], 17);
+    assert_eq!(words(&table.committed[2])[0], 17);
+    assert_eq!(&words(&table.committed[3])[..8], &[u32::MAX, 1, 2, 3, 9, 91, 0, 1]);
+    assert!(matches!(table.files.saved.as_slice(), [
+        CaptureSave::Element(ScenarioElementKind::Effects, first),
+        CaptureSave::Element(ScenarioElementKind::Effects, second)
+    ] if *first==pending && *second==pending));
+    assert_eq!((table.files.made, table.files.freed), (2, 2));
+    write_world(|world| world.scenario_mut().remove_manager(manager));
 }
