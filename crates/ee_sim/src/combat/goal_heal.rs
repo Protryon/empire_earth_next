@@ -237,17 +237,8 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     if x.target == 0 {
         return 0;
     }
-    let mut result = 3;
-    let unit = h.find_unit(x.target as u32, false);
-    if unit != 0 {
-        x.target = h.complex(unit);
-        if x.target != 0 {
-            h.reference(x.target);
-            result = 0;
-        }
-    } else {
-        x.target = 0;
-    }
+    x.target = h.restore_heal_target(x.target as u32);
+    let result = if x.target == 0 { 3 } else { 0 };
     crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::Heal(x));
     result
 }

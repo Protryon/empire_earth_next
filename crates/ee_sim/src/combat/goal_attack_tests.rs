@@ -108,11 +108,15 @@ impl GoalHost for World {
             e.0 += 1;
         }
     }
-    fn find_unit(&mut self, id: u32, _: bool) -> u64 {
-        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(handle, _)| *handle)
+    fn restore_attacker(&mut self, id: u32, target: u64, live: bool) -> u64 {
+        let unit = self.restore_target(id);
+        if unit != 0 {
+            self.attack_activity(unit, target, AttackActivity::Restore { live });
+        }
+        unit
     }
     fn restore_target(&mut self, id: u32) -> u64 {
-        self.find_unit(id, false)
+        self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(handle, _)| *handle)
     }
     fn velocity(&mut self, u: u64) -> f32 {
         self.unit(u).velocity

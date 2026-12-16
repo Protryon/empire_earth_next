@@ -1083,10 +1083,9 @@ pub fn repair(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i3
     let mut b = state(host, goal);
     let mut result = 3;
     if b.target.saved_id() != u32::MAX {
-        let t = host.find_unit(b.target.saved_id(), false);
+        let t = host.retain_saved_unit(b.target.saved_id(), super::ffi::UnitLookup::Held);
         b.target = Held::of(t);
         if t != 0 {
-            host.reference(t);
             b.player = host.build_unit_basic(t).player;
             take_target(&mut b, t, host);
             result = if b.technology != TECH_NONE { 0 } else { 3 };
@@ -1265,7 +1264,24 @@ pub(crate) mod tests {
         }
     }
 
+    impl World {
+        pub(crate) fn find_unit(&mut self, id: u32, _complex: bool) -> u64 {
+            if id == 0x0100_0001 {
+                B
+            } else {
+                0
+            }
+        }
+    }
+
     impl GoalHost for World {
+        fn retain_saved_unit(&mut self, id: u32, lookup: crate::units::ffi::UnitLookup) -> u64 {
+            let unit = self.find_unit(id, matches!(lookup, crate::units::ffi::UnitLookup::Live));
+            if unit != 0 {
+                self.reference(unit);
+            }
+            unit
+        }
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
@@ -1292,13 +1308,7 @@ pub(crate) mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, _complex: bool) -> u64 {
-            if id == 0x0100_0001 {
-                B
-            } else {
-                0
-            }
-        }
+
         fn unit_position(&mut self, u: u64) -> [f32; 3] {
             self.positions.get(&u).copied().unwrap_or([0.0; 3])
         }
