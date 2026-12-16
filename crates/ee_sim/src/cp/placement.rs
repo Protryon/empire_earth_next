@@ -501,37 +501,40 @@ pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32,
     result
 }
 
-/// `HasBuilderFor`: one of the player's living citizens on the map could build the class at the tile (the site's path
-/// area, or for the site classes and towers a shore of its continent touching the footprint).
-pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) -> bool {
-    let area = h.path_area_at(t);
-    let layout = h.layout();
-    let edge = layout.map_flags.is_some() && h.is_edge(t);
-    for u in h.own_units() {
-        let i = h.unit(u);
+/// The footprint is relevant only when a live citizen cannot walk to
+/// the site. A shore counts for docks and other site classes, or the
+/// current epoch's tower.
+pub(super) struct BuilderSite {
+    tile: Tile,
+    shore_size: Option<i32>,
+}
+
+impl BuilderSite {
+    pub(super) fn new(tile: Tile, class: i32, layout: &super::place_host::Layout, size: impl FnOnce() -> i32) -> Self {
+        Self { tile, shore_size: (is_site_class(class) || class == tower_class(layout.epoch)).then(size) }
+    }
+
+    pub(super) fn accepts(
+        &self,
+        i: super::place_host::EeCpUnitInfo,
+        connected: impl FnOnce(u64) -> bool,
+        shore_at: impl FnOnce(Tile) -> Vec<Tile>,
+    ) -> bool {
         if i.complex == 0
             || i.category != CP_CATEGORY_LAND_CITIZEN
             || i.hit_points <= 0
             || i.complex_tile[0] == CP_NO_TILE
         {
-            continue;
+            return false;
         }
-        if edge || h.unit_path_area(i.complex) == area {
+        if connected(i.complex) {
             return true;
         }
-        if is_site_class(class) || class == tower_class(layout.epoch) {
-            let size = h.building(class).size.unwrap_or_default();
-            let shore = h.shore_at(i.complex_tile);
-            for x in t[0]..t[0] + size {
-                for y in t[1]..t[1] + size {
-                    if shore.contains(&[x, y]) {
-                        return true;
-                    }
-                }
-            }
-        }
+        let Some(size) = self.shore_size else { return false };
+        let shore = shore_at(i.complex_tile);
+        let [x, y] = self.tile;
+        (x..x + size).any(|a| (y..y + size).any(|b| shore.contains(&[a, b])))
     }
-    false
 }
 
 // ---- the finders
@@ -909,7 +912,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
             continue;
         }
         result = can_build_at(h, continent, class, site, size, false, true, town);
-        if result && has_builder_for(h, site, class) {
+        if result && h.has_builder_for(site, class) {
             *out = site;
         } else {
             result = false;
@@ -986,7 +989,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         } else {
             h.space_dock_open(site)
         };
-        if result && !has_builder_for(h, site, class) {
+        if result && !h.has_builder_for(site, class) {
             result = false;
         }
         if !result {
