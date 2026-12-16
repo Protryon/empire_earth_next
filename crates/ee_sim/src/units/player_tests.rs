@@ -618,12 +618,13 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
     assert_eq!(improvement::Progress(order).read(&w, player), None);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
-    assert!(matches!(EconomyEdit::run(&owner, player, |edit| edit.advance(2)), improvement::Advance::Missing));
+    assert!(matches!(PlayerEdit::run(&owner, player, |edit| edit.advance(2)), improvement::Advance::Missing));
 }
 
 #[test]
 fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
     let offer = Offer {
+        class: 17,
         tech: 1,
         level: 1,
         points: i32::MAX,
@@ -707,9 +708,12 @@ fn live_cancellation_and_queue_repair_each_publish_once() {
         assert_eq!(current()[&2], (3., vec![1, 2]));
         p.remove_queued(&owner, 2, 1, false);
         assert_eq!(current()[&2], (0., vec![2]));
+        // A prepaid order still checks availability before touching the queue.
+        p.queue_improvement(2, 5, true, None);
+        assert_eq!(current()[&2], (0., vec![2]));
         // Neither class exists in the newly loaded database.
         p.requeue();
         assert!(current().is_empty());
     });
-    assert_eq!(owner.writes.load(Ordering::Relaxed), 3);
+    assert_eq!(owner.writes.load(Ordering::Relaxed), 4);
 }
