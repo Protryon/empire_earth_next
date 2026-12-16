@@ -351,6 +351,11 @@ fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m:
 #[cfg(not(test))]
 use crate::screens::game_cpp::{Cpp, Ffi};
 
+#[cfg(not(test))]
+pub(crate) fn execute_local_civ_request(m: P) {
+    civ_upgrades_requested(crate::sim_world::cell(), m);
+}
+
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
 pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {

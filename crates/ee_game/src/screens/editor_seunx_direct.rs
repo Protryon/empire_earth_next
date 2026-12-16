@@ -216,7 +216,6 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
-    let player = || g_player(i[0] as usize);
     match op {
         x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
             crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);

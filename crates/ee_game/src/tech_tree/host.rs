@@ -73,7 +73,7 @@ fn media(
         }
         Media::Epoch => {
             // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
-            ee_sim::units::player_kind::epoch_media(owner, player as u64, id, load);
+            ee_sim::units::player_kind::epoch_media(owner, player as u64, id as i32, load);
             return;
         }
         Media::Sleep => {

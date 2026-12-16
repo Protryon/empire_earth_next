@@ -759,7 +759,7 @@ shims! {
     fn civ_request_new() -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
-    fn civ_request_execute(message: usize) = crate::gamecpp::message::civ_upgrades_requested;
+    fn civ_request_execute(message: usize) = crate::gamecpp::message::execute_local_civ_request;
     fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
     fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
