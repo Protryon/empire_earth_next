@@ -756,9 +756,16 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(plane, true);
+    let mut queue = Controller::Airport { unit, traffic: None };
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
     let mut request = Controller::Aircraft(unit);
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
     world.class_mut(slot).unwrap().fields.mAirTrafficType = 2;
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
     assert_eq!(Some(Controller::Aircraft(unit).resolve(&world).unwrap().id()), controls[1]);
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
+    let mut remove = Controller::Airport { unit, traffic: Some(3) };
+    assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
+    let mut invalid = Controller::Airport { unit, traffic: Some(0) };
+    assert!(invalid.resolve(&world).is_none());
 }
