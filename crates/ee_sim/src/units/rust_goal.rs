@@ -2483,10 +2483,9 @@ pub enum GoalAction {
     },
     /// Allocate an empty attack record for a saved game.
     AttackNewEmpty,
-    /// `SetTarget(a)`, `RetargetGatePart`, `UpdateTargetTile`
+    /// `SetTarget(a)`, `RetargetGatePart`
     SetTarget,
     RetargetGate,
-    UpdateTile,
     /// Heal unit `a`.
     NewHeal,
     /// Allocate an empty heal record for a saved game.
