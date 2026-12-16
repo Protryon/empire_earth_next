@@ -188,7 +188,6 @@ mod game_host {
     use super::*;
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::{RawGx, RawHost};
-    use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, ScreenShell, SurfaceShell, TextureShell};
     use crate::ge::texobj::EeGeTextureManager;
 
@@ -231,8 +230,7 @@ mod game_host {
             surface(s).surface().parent as usize
         }
         fn surface_allocated_size(&self, s: usize) -> u32 {
-            // SAFETY: the live surface
-            unsafe { EeDx7Surface::allocated_size(surface(s).surface_ptr()) }
+            surface(s).allocated_size()
         }
         fn surface_logical_shift(&self, s: usize) -> u32 {
             surface(s).logical_shift()
@@ -262,31 +260,10 @@ mod game_host {
             (s.logical_size(false), s.logical_size(true))
         }
         fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
-            // SAFETY: the live surfaces
-            unsafe {
-                EeDx7Surface::copy_with_filter(
-                    surface(from).surface_ptr(),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                );
-            }
+            surface(from).copy_with_filter(surface(to), copy.source, copy.destination);
         }
         fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
-            // SAFETY: the live surfaces
-            unsafe {
-                EeDx7Surface::copy_to(
-                    surface(from).surface_ptr(),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                    false,
-                )
-            }
+            surface(from).copy_to(surface(to), copy.source, copy.destination)
         }
         fn create_surface(&self, screen_handle: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
             let shell = screen(screen_handle);

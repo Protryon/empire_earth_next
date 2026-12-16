@@ -8,7 +8,6 @@ use core::ffi::{c_char, c_void};
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{ScreenShell, SurfaceShell};
 
 use crate::gamecpp::rast::screen_clear_rect;
@@ -123,12 +122,7 @@ pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    let source_object = surface_shell(from).surface_ptr();
-    surface_shell(to);
-    // SAFETY: both surfaces remain live until the synchronous blit completes.
-    unsafe {
-        EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
-    }
+    surface_shell(from).copy_to(surface_shell(to), source, destination)
 }
 
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
