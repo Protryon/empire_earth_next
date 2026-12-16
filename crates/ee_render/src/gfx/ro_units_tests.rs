@@ -126,7 +126,7 @@ fn the_media_are_loaded_and_released() {
         0
     });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
-    assert!(command_texture(0).is_none());
+    assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
 }
 
 #[test]
