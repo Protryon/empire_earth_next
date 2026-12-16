@@ -22,7 +22,7 @@ pub struct SharedWorld {
     pub recording: Arc<Recording>,
     pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
     /// Diagnostic identity while UpdateUnits is stepping a unit.
-    pub stepping_unit: std::sync::atomic::AtomicU32,
+    pub stepping_unit: Arc<std::sync::atomic::AtomicU32>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
     pub fixups: Arc<LoadQueue>,
     pub restorables: super::restore::Restorables,
@@ -54,6 +54,13 @@ impl SharedWorld {
 
     pub fn data(&self) -> Arc<ee_data::tables::SimulationData> {
         self.data.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Pair this stream only with its own clock and unit. The diagnostic
+    /// holds weak references and never keeps the session alive.
+    pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
+        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time(), &self.stepping_unit);
+        self.random.set_draw_trace(Some(trace));
     }
 
     /// Signal the end of this session before running teardown callbacks.

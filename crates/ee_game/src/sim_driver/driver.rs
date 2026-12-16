@@ -1530,7 +1530,7 @@ impl Driver {
             out.recording = std::sync::Arc::downgrade(&shared.recording);
         }
         if let Some((ms, path)) = &self.process.rng_trace {
-            super::stdio::rng_trace(shared, *ms, path);
+            shared.trace_draws(path.into(), *ms);
         }
         let hold = {
             let o = self.opt();
