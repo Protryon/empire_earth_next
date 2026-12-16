@@ -458,14 +458,14 @@ mod tests {
 
     /// A host logging each op, answering an entry (a scenario store effect of type `ty`) and a combo box selection.
     struct Log {
+        owner: &'static crate::sim_world::WorldCell,
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
         effect: ee_sim::ids::ScenarioElementId,
     }
 
     impl Drop for Log {
         fn drop(&mut self) {
-            crate::sim_world::cell()
-                .update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(self.effect));
+            self.owner.update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(self.effect));
         }
     }
 
@@ -489,19 +489,19 @@ mod tests {
         }
     }
 
-    fn log(ty: u32) -> Log {
-        let effect = crate::sim_world::cell().update(std::panic::Location::caller(), |world| {
+    fn log(owner: &'static crate::sim_world::WorldCell, ty: u32) -> Log {
+        let effect = owner.update(std::panic::Location::caller(), |world| {
             let store = world.scenario_mut();
             let effect = store.new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
             let e = store.element_mut(effect).unwrap().as_effect_mut().unwrap();
             e.mFields = EeScenarioEffectFields { mType: ty, ..Default::default() };
             effect
         });
-        Log { ops: Vec::new(), effect }
+        Log { owner, ops: Vec::new(), effect }
     }
 
     fn effect_type(h: &Log) -> u32 {
-        crate::sim_world::cell()
+        h.owner
             .inspect(std::panic::Location::caller(), |world| {
                 world.scenario().element(h.effect).and_then(|element| element.as_effect()).map(|e| e.mFields.mType)
             })
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.ops.clear();
@@ -566,7 +566,7 @@ mod tests {
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
         let screen = EffectScreen { ty: AtomicU32::new(0), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(4);
+        let mut h = log(screen.owner, 4);
         screen.call(&mut h, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(effect_type(&h), 0);
@@ -589,7 +589,7 @@ mod tests {
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let owner = crate::sim_world::cell();
         let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
-        let mut h = log(3);
+        let mut h = log(screen.owner, 3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
         {
@@ -610,13 +610,13 @@ mod tests {
     fn change_type_does_nothing_for_the_shown_type() {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(h.ops.len(), 1);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 1);
     }
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn effect_load_publishes_the_builtin_type() {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
         assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
@@ -647,7 +647,7 @@ mod tests {
             owner: crate::sim_world::cell(),
             types: Default::default(),
         };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
         assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));
