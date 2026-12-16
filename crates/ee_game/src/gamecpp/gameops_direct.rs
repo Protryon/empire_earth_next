@@ -1225,7 +1225,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn node_reference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::objects::ee_sound_node_reference(p);
+        ee_audio::sound::objects::node_reference(p);
         0
     }
 
@@ -1233,7 +1233,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn node_dereference(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::objects::ee_sound_node_dereference(p);
+        ee_audio::sound::objects::node_dereference(p);
         0
     }
 

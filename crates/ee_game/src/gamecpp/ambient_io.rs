@@ -19,7 +19,7 @@ use crate::app::ambient::{
 use ee_audio::sound::managerobj::{
     ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node, ee_sound_manager_stop_node,
 };
-use ee_audio::sound::objects::ee_sound_node_dereference;
+use ee_audio::sound::objects::node_dereference;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::random::EeURandom;
 
@@ -172,7 +172,7 @@ impl AmbientHost for AmbientIoHost {
         let s = sound_at(self.0, slot as u32);
         ee_sound_manager_stop_node(sound_manager(), snd(s).mInstance, true);
         if snd(s).mInstance != 0 {
-            ee_sound_node_dereference(snd(s).mInstance);
+            node_dereference(snd(s).mInstance);
         }
         snd(s).mInstance = 0;
     }

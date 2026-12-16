@@ -230,10 +230,10 @@ impl MusicHost for Playback<'_> {
         self.state.instance = i
     }
     fn reference(&mut self, i: Instance) {
-        objects::ee_sound_node_reference(i)
+        objects::node_reference(i)
     }
     fn dereference(&mut self, i: Instance) {
-        objects::ee_sound_node_dereference(i)
+        objects::node_dereference(i)
     }
     fn stop(&mut self, i: Instance) {
         sound::ee_sound_manager_stop_node(self.manager, i, false);

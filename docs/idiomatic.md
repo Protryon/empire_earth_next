@@ -58,7 +58,7 @@ The counts include tests and generated Rust. The last column summarizes the samp
 | `ee_base` | 49,073 | 136 | Mostly idiomatic with platform-specific low-level code. |
 | `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. |
 | `ee_data` | 19,499 | 0 | Layout-driven records alongside Rust conversion code. |
-| `ee_audio` | 13,248 | 0 | Mixer APIs still expose status codes and output parameters. |
+| `ee_audio` | 13,248 | 0 | Mixer, conductor and sound objects are typed; the sound manager still uses status codes. |
 | `ee_net` | 12,665 | 0 | Typed hosts coexist with integer operation dispatch. |
 | `ee_iced` | 9,664 | 0 | Strong use of Rust UI types. |
 | `ee_lobby_api` | 3,194 | 0 | Typed protocol events and errors. |
@@ -165,8 +165,26 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `Result<(), MixerError>` (`NotFound`, `Failed`, `Invalid`, `ModuleWalk`). Per-mixer calls are
   `MixerId` methods that return `None` for a removed mixer, and `process_message` takes a
   `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
-  tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
-  `ee_sound_*` handle and status-code calls.
+  tests cover invalid and removed mixers.
+- Done: the [music conductor](../crates/ee_audio/src/sound/conductorobj.rs) is a non-reused
+  `ConductorId` (`MixerId::conductor` returns `Option<ConductorId>`) held by one `Conductors`
+  owner. Its calls are `ConductorId` methods: value reads return `Option` (`fields`, `playing`,
+  `score`, `score_id`, `music_folder`), `load_score` returns the id as `Result<i32, _>`, and
+  every status call returns `Result<(), ConductorError>`. The decision layer
+  ([`conductor.rs`](../crates/ee_audio/src/sound/conductor.rs)) returns the same type. The
+  engine's distinct codes stay distinct variants: `Music` (1), `NotFound` (3), `Busy` (5,
+  retried by the song unload), `Secondary` (9, queueing a secondary score) and `Invalid` (9, a
+  destroyed handle). `result_code` gives the code back where a caller passes it on (the game
+  view's `u32` dispatch, the media table's load result) and for the C++-derived goldens. The
+  startup's old "OK or 2" test is plain success: the conductor never answers 2.
+- Done: the [sound objects](../crates/ee_audio/src/sound/objects.rs) are `Node`, `Sample`
+  and `Score` handle methods with no `ee_sound_` prefix. Reads return `Option` for a missing
+  object, the field stores (`store_*`, `store_wave`) are separate from the calls that go
+  through the sample's mixer (`set_volume`, `set_pan`, ...; these still return the
+  plug-in's code), and a sample's file name has no trailing NUL. Nodes that game records
+  hold as raw values go through `node_reference` and `node_dereference`. Slots are still
+  reused. Still to do: the sound manager's (`managerobj.rs`) `ee_sound_manager_*` handle
+  and status-code calls.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
   operation. The queues' host is `QueueServices`: record-file statuses as
   `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the
