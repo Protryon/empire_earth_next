@@ -204,3 +204,28 @@ reads. Round 97 moved six direct reads for this exercise into the driver.
 They still acquire the World. The same review applies to UI queries and
 game-owned outputs. Check the game diff alongside the simulation census
 and keep gameplay decisions on the simulation side.
+
+## Gameplay impacts in the effects pass
+
+A standalone driver must account for shot and tracer impacts even when it
+draws nothing. In `ee_game/src/physics.rs`, physics runs the graphics
+manager after the player and unit step and before calamity updates.
+`a_shot_hit` and `a_tracer_hit` in `ee_render/src/gfx/effect_obj.rs` call
+`ee_sim::units::cls_status::notify_damage` during that step. A shot places
+its linked effect first. A tracer uses its target.
+
+For a living space unit with a positive maximum linear speed, the damage
+roll consumes two draws from the session's gameplay random stream. The
+first chooses the direction and the second selects the amount. The result
+changes the complex unit's roll, clamped to ±0.2. Skipping that call can
+shift every subsequent gameplay draw. The space-unit regression in
+`units/cls_status.rs` checks the resulting seed and roll.
+
+Move impact scheduling into the simulation or supply ordered impact inputs
+at this exact phase while the old driver still owns scheduling. Preserve
+the generation check and interleaving with other random draws. Verify
+identical per-tick seeds and unit fields with presentation enabled and
+disabled, including dead targets and targets retired during the step.
+Passing captures through the game driver alone leaves standalone parity
+unproven. Rendering snapshots can be introduced independently once these
+gameplay inputs are explicit.
