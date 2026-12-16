@@ -925,7 +925,12 @@ pub trait UcHost {
     }
     fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(not(test))]
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        crate::units::goals::unit_set_goal_in(
+            self.action_owner(),
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+            false,
+        );
         #[cfg(test)]
         panic!("unexpected goal {goal} on {unit}");
     }
@@ -1221,7 +1226,11 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected queue of goal {goal} for unit {unit}");
         #[cfg(not(test))]
-        crate::units::goals::ee_units_unit_queue_goal(unit, goal, 0);
+        crate::units::goals::unit_queue_goal_in(
+            self.action_owner(),
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+        );
     }
     fn clear_goal_queue(&mut self, unit: u64) {
         #[cfg(not(test))]
