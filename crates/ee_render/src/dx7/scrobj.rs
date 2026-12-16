@@ -43,7 +43,9 @@ pub struct EeDx7Screen {
     pub texture32: bool,
 }
 
-/// `sScreens`: the C++ screens (`DX7Screen*`) in creation order.
+/// `sScreens`: the screens (their owners) in creation order. Nothing in the game reads the list: only the tests and
+/// the replays check it.
+#[cfg(test)]
 static SCREENS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sScreensCaptured` and `sFirstCaptureWasAttachedToDesktop`.
 static CAPTURE: Mutex<CaptureState> = Mutex::new(CaptureState { captured: 0, first_attached: false });
@@ -55,11 +57,13 @@ unsafe fn sc<'a>(p: *mut EeDx7Screen) -> &'a mut EeDx7Screen {
 }
 
 /// `sScreens[index]` (NULL past the list).
+#[cfg(test)]
 pub fn screen_at(index: usize) -> H {
     SCREENS.lock().unwrap().get(index).map_or(NULL, |s| *s as H)
 }
 
 /// `sScreens.size()`.
+#[cfg(test)]
 pub fn screen_count() -> usize {
     SCREENS.lock().unwrap().len()
 }
@@ -220,6 +224,7 @@ impl EeDx7Screen {
         } else {
             screen::test_32bit_support(gx, host, &mut probe, dd);
         }
+        #[cfg(test)]
         SCREENS.lock().unwrap().push(owner as usize);
     }
 
@@ -228,9 +233,11 @@ impl EeDx7Screen {
     /// # Safety
     /// The host and device must still be live and all borrowed screen handles released.
     pub unsafe fn destroy<G: Gx>(self, gx: &mut G) {
-        let (objects, name, owner, dd) = (self.objects, self.name, self.owner as usize, self.dd);
+        let (objects, name, dd) = (self.objects, self.name, self.dd);
         objects.name_delete(name);
+        #[cfg(test)]
         {
+            let owner = self.owner as usize;
             let mut screens = SCREENS.lock().unwrap();
             if let Some(i) = screens.iter().position(|s| *s == owner) {
                 screens.remove(i);
