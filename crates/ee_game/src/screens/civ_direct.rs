@@ -198,7 +198,7 @@ pub(crate) fn aeh_carrier(t: usize) -> usize {
 
 /// `t->mUnitClass->GetUnitType()`.
 pub(crate) fn aeh_unit_type(t: usize) -> u64 {
-    civh_unit_type(t)
+    with_screen_owner(|owner| try_with_unit_class_in(owner, t, |c| c.fields.mUnitType as u64)).unwrap_or(0)
 }
 
 /// `t->mPlanetID`.

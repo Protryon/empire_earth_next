@@ -68,7 +68,7 @@ impl UnitOrders for Orders<'_, '_> {
         unit_calls::game::kill_for(self.owner, unit, true, false, false);
     }
 
-    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
+    fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool {
         let Some(free_camera) = self.owner.inspect(|world| {
             world.map()?.tile(tile[0], tile[1])?;
             Some(world.shared.camera.free())
@@ -78,7 +78,7 @@ impl UnitOrders for Orders<'_, '_> {
         uu_adapt::can_place_at(
             self.owner,
             free_camera,
-            (player, kind as i32),
+            (player, unit_type as i32),
             [at[0] as f32, at[1] as f32, 0.0],
             [tile[0] as i32, tile[1] as i32],
             false,

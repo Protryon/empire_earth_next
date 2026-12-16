@@ -1082,7 +1082,7 @@ pub(super) trait UnitOrders: Sized {
     fn can_delete(&mut self, unit: u64) -> bool;
     fn delete_refund(&mut self, unit: u64);
     fn kill(&mut self, unit: u64);
-    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
+    fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn replace(&mut self, request: Replacement, unpack_for: Option<u64>);
     fn lock_gate(&mut self, unit: u64, locked: bool);
     fn toggle_jit(&mut self, unit: u64);
@@ -1156,8 +1156,8 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
     fn kill(&mut self, unit: u64) {
         self.h.kill(unit);
     }
-    fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool {
-        self.h.can_place(player, kind, at, tile)
+    fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool {
+        self.h.can_place(player, i64::from(unit_type), at, tile)
     }
     fn replace(&mut self, request: Replacement, unpack_for: Option<u64>) {
         let Replacement { unit, class, player: player_id } = request;
@@ -1248,7 +1248,7 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
                             return;
                         };
                         if let Some((x, y)) = at {
-                            if can_unpack(b, class, p, x, y) {
+                            if can_unpack(b, class, p, [x, y]) {
                                 b.replace(Replacement { unit: u, class, player: id }, Some(p));
                             } else {
                                 no_room = true;
@@ -1373,8 +1373,8 @@ fn delete_unit(b: &mut impl UnitOrders, u: u64) {
 }
 
 /// `CanUnpack` (0x4c259d): the class fits for the player on every tile of its footprint around (x, y).
-fn can_unpack(b: &mut impl UnitOrders, class: u64, player: u64, x: i64, y: i64) -> bool {
-    let (kind, mut size) = b.inspect(|v| (i64::from(v.class_type(class)), i64::from(v.tile_size(class))));
+fn can_unpack(b: &mut impl UnitOrders, class: u64, player: u64, [x, y]: [i64; 2]) -> bool {
+    let (kind, mut size) = b.inspect(|v| (v.class_type(class), i64::from(v.tile_size(class))));
     let (start_x, start_y);
     if size <= 1 {
         (start_x, start_y) = (x, y);
@@ -2770,7 +2770,7 @@ mod tests {
         let mut h = Script::default().on(Question::Class(ClassField::TileSize), 3).on(Question::CanPlace, 1);
         let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
         let mut b = Body { h: &mut h, message: 0, slot: 0, m: Record::new(t::PACK_UNPACK, &mut r), list: &[] };
-        assert!(can_unpack(&mut b, 0x90, 0x50, 10, 10));
+        assert!(can_unpack(&mut b, 0x90, 0x50, [10, 10]));
         let tiles = &h.tiles;
         assert_eq!(tiles.len(), 16);
         assert_eq!((tiles[0], tiles[15]), ((9, 9), (12, 12)));

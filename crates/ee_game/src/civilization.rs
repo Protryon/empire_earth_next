@@ -76,6 +76,7 @@ pub fn ee_gamecpp_civ_can_afford_all(
 }
 
 /// The cost is needed even for a refused purchase.
+#[cfg(not(test))]
 pub(crate) fn price(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) -> (bool, u32) {
     let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return (false, 0) };
     budget.quote(upgrade, allow_custom())
@@ -93,6 +94,7 @@ fn buy(
     true
 }
 
+#[cfg(not(test))]
 pub(crate) fn buy_for_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) {
     buy(owner, player, upgrade, None, Some(allow_custom()));
 }

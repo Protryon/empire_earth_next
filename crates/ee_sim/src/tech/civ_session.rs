@@ -193,8 +193,8 @@ impl CivHost for Session<'_> {
     }
     fn area_effects(&mut self, player: i32) {
         crate::units::uu_body::recompute_area_effects(self.0, self.player(player));
-        if let Some(group) = self.read(player, |p| Some(p.objects.mSelectedGroup.raw())) {
-            crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.0), group as *mut _);
+        if let Some(group) = self.read(player, |p| Some(p.objects.mSelectedGroup)) {
+            crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.0), group.cast());
         }
     }
     fn research(&mut self, player: i32, tech: i64) {
