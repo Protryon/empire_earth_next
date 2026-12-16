@@ -94,21 +94,42 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl SearchHost for World {
-    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
-        Vec::new()
+    fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R {
+        read(self)
     }
-
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).location
     }
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
+}
+
+impl SearchTerrain for World {
+    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
+        Vec::new()
+    }
+
     fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
         1
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
+    fn linked(&mut self, _a: u64, _b: u64) -> bool {
+        false
+    }
+    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
+        self.continent_at(x, y)
+    }
+    fn connected_for(&mut self, unit: u64, [a, b]: [u64; 2]) -> bool {
+        self.are_connected_for_unit(unit, a, b)
+    }
+    fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
+        a == b
+    }
+    fn unit_point(&mut self, obj: u64) -> [f32; 3] {
+        self.position(obj)
+    }
+    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
+        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }
 
@@ -202,17 +223,11 @@ impl UuHost for World {
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
     }
-    fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
-        a == b
-    }
     fn are_connected_for_unit(&mut self, _unit: u64, a: u64, b: u64) -> bool {
         a == b
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
-    }
-    fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
     }
     fn tile_line(
         &mut self,

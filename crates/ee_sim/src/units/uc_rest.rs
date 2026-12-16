@@ -158,7 +158,7 @@ pub trait PriestPath: UcHost {
 }
 
 /// Resolve container approach tiles and their continents in the same session.
-pub trait ContainerHost: UcHost {
+pub trait ContainerHost {
     fn target_continent(&mut self, target: u64) -> u64;
     fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
@@ -787,40 +787,40 @@ pub mod game {
         }
     }
 
-    impl ContainerHost for crate::units::uc_body::game::SessionGame<'_> {
+    impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: u64) -> u64 {
-            self.records.owner.inspect(|world| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
-            })
+            let world = self.0;
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+            crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("registered continent manager")
+                .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
-            self.map_records(|world| {
-                use crate::units::rec::MapSource;
-                let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
-                    return 0;
-                };
-                let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                let map = MapSource::Active(published).select(world);
-                let candidates = tiles.into_iter().rev().map(|[x, y]| {
-                    let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
-                    let tile = map.and_then(|m| m.tile(x.into(), y.into()));
-                    let usable = continent != 0
-                        && tile.is_some_and(|tile| {
-                            crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
-                                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
-                                && tile.terrain_type() != TERRAIN_CLIFF
-                        });
-                    (continent, usable)
-                });
-                choose_approach(target, candidates)
-            })
+            let world = self.0;
+            use crate::units::rec::MapSource;
+            let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                return 0;
+            };
+            let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+            let map = MapSource::Active(published).select(world);
+            let candidates = tiles.into_iter().rev().map(|[x, y]| {
+                let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
+                let tile = map.and_then(|m| m.tile(x.into(), y.into()));
+                let usable = continent != 0
+                    && tile.is_some_and(|tile| {
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
+                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                            && tile.terrain_type() != TERRAIN_CLIFF
+                    });
+                (continent, usable)
+            });
+            choose_approach(target, candidates)
         }
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-            crate::units::uu_host::surrounding_tiles_of(self.records.owner, class, unit, 1)
+            let mut tiles = Vec::new();
+            crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
+            tiles
         }
     }
 
