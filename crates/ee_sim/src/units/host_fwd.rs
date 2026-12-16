@@ -238,7 +238,6 @@ enum ModelSource {
     Scaled(u64),
     Animation,
     Part(u64, usize),
-    Graphic(u64),
     Foundation,
 }
 
@@ -275,7 +274,6 @@ impl super::cu_records::RecordQuery for ModelSource {
                 u.complex.mAnimation as usize,
             ),
             Self::Part(graphic, part) => ModelAsset::Part(graphic, part),
-            Self::Graphic(graphic) => ModelAsset::Part(graphic, u.complex.mAnimation as usize),
             Self::Foundation => {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
@@ -286,7 +284,14 @@ impl super::cu_records::RecordQuery for ModelSource {
 impl ModelSource {
     fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
-        let Some(ModelTarget { id, handle, current, asset, assets }) = self.live_in(owner, unit) else { return };
+        if let Some(target) = self.live_in(owner, unit) {
+            target.install(owner, change);
+        }
+    }
+}
+impl ModelTarget {
+    fn install(self, owner: &dyn crate::world::game_hooks::GameWorld, change: ModelChange) {
+        let Self { id, handle, current, asset, assets } = self;
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
@@ -654,8 +659,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_foundation_model(&mut self, unit: u64) {
         ModelSource::Foundation.place(self.world_owner(), unit, ModelChange::Placement);
     }
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        ModelSource::Graphic(graphic).place(self.world_owner(), unit, ModelChange::Placement);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<super::cu_body::AnimationModel> {
+        let owner = self.world_owner();
+        let target = ModelSource::Animation.live_in(owner, unit)?;
+        let ModelAsset::Part(handle, _) = target.asset else { return None };
+        let model = super::cu_body::AnimationModel { handle, assets: target.assets.clone() };
+        target.install(owner, ModelChange::Placement);
+        Some(model)
     }
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
         let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
@@ -694,10 +704,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         )
     }
 
-    fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
-        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
-        super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
     fn report_unload_failure(&mut self, unit: u64, transport: bool) {
         use super::eu_more::{Game, UnitRecords};
         use super::player_events::{EventBatch, UnitAlert};
@@ -735,10 +741,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0
-    }
-    fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
-        let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), other);
-        model.assets.graphics.turret_count(model.handle)
     }
     fn graphic_num_parts(&mut self, _unit: u64, other: &super::cu_body::AnimationModel) -> usize {
         other.assets.graphics.turret_count(other.handle)

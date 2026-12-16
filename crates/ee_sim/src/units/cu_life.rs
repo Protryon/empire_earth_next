@@ -296,6 +296,11 @@ impl CopyPair<'_> {
             step.apply_in(dst.world, [dst.handle, self.source]);
         }
     }
+    fn parts(&self, unit: u64) -> usize {
+        let world = &*self.destination.world;
+        let model = AnimationModel::read(world, unit);
+        world.shared.graphics.turret_count(model.handle)
+    }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source]
             .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, 0).unwrap_or(0))
@@ -392,6 +397,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         handle
     }
 
+    fn parts(&mut self, unit: u64) -> usize {
+        self.host.unit_model_parts(self.pair[0], unit)
+    }
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -433,14 +441,10 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    let angles = if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
-        let src_parts = s.h.unit_model_parts(s.unit, other);
-        Some(if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 })
-    } else {
-        None
-    };
     let playing = copy_records(s.h, pair, |records| {
-        if let Some(turrets) = angles {
+        if records.read(Query::SameType(other)) != 0 {
+            let source = records.parts(other);
+            let turrets = if source > 0 { source.min(records.parts(unit)) } else { 0 };
             records.copy(CopyStep::Angles { turrets });
         }
         records.read(Query::Sound) != 0

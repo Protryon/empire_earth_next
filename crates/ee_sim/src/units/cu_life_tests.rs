@@ -762,6 +762,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
         let mut records =
             CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
         assert_eq!(records.upgrades(), [43, 89]);
+        assert_eq!(records.parts(src), 0);
         assert_ne!(records.read(Query::SameTileSize(src)), 0);
         records.transform();
         records.copy(CopyStep::State { same_size: true });
