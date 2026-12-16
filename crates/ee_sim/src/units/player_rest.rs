@@ -939,6 +939,13 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
     }
 }
 
+pub(super) fn death_series(world: &crate::World, unit: u64) -> i32 {
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return 0 };
+    let Some(c) = u.class_in(world) else { return 0 };
+    let velocity = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
+    dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
+}
+
 pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
     world
         .player_by_handle(player)
