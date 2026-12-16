@@ -68,6 +68,56 @@ pub enum GraphicKind {
     Marching,
     Single,
 }
+/// Each object member is resolved after the preceding graphic has been delivered.
+#[derive(Clone, Copy)]
+pub enum GraphicPlacement {
+    Tile(i32, i32),
+    Object { object: u32, kind: GraphicKind },
+}
+
+pub(super) enum GraphicTarget {
+    Point(ee_base::math::types::Ge3DPoint),
+    Unit(u64),
+    Between([u64; 2]),
+}
+
+impl GraphicPlacement {
+    pub(super) fn next(
+        self,
+        records: &super::world_views::ScenarioRecords<'_>,
+        index: &mut usize,
+    ) -> Option<GraphicTarget> {
+        use super::world_views::placement_point;
+        match self {
+            Self::Tile(x, y) => {
+                let point = records.geography().tile(x, y).map_or_else(
+                    || placement_point(x, y, 0., 0),
+                    |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
+                );
+                Some(GraphicTarget::Point(point))
+            }
+            Self::Object { object, kind } => {
+                let members = &records.current_lists().object(object as usize).expect("live object").mUnits.items;
+                while let Some(&id) = members.get(*index) {
+                    *index += 1;
+                    let Some((unit, complex)) = records.saved(id).graphic_source() else { continue };
+                    if kind == GraphicKind::Marching || (kind == GraphicKind::Pair && complex) {
+                        // Pair only adjacent live entries. The second member is also the
+                        // first candidate after the callback, even if the list changed.
+                        if let Some(&next) = members.get(*index) {
+                            if let Some((next, _)) = records.saved(next).graphic_source() {
+                                return Some(GraphicTarget::Between([unit, next]));
+                            }
+                        }
+                    }
+                    return Some(GraphicTarget::Unit(unit));
+                }
+                None
+            }
+        }
+    }
+}
+
 impl GraphicKind {
     pub(super) fn from_id(effect_id: i32) -> Self {
         match effect_id {
@@ -458,7 +508,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
                     if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
-                        h.place_graphic(graphic, (x, y));
+                        h.place_graphic(graphic, GraphicPlacement::Tile(x, y));
                     }
                 }
             }
@@ -466,30 +516,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         let object = e.mPlaceObject;
         if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) {
-            let mut i = 0;
-            while i < count(h, object) {
-                let id = unit_at(h, object, i);
-                if !exists(h, id) {
-                    i += 1;
-                    continue;
-                }
-                let next = if i + 1 < count(h, object) {
-                    let n = unit_at(h, object, i + 1);
-                    exists(h, n).then_some(n)
-                } else {
-                    None
-                };
-                let pair = kind == GraphicKind::Pair && unit(h, id).complex();
-                match next {
-                    Some(n) if pair || kind == GraphicKind::Marching => {
-                        h.graphic_between(graphic, [id as u32, n as u32]);
-                    }
-                    _ => {
-                        h.graphic_on_unit(graphic, id as u32);
-                    }
-                }
-                i += 1;
-            }
+            h.place_graphic(graphic, GraphicPlacement::Object { object, kind });
         }
     }
     h.unload_graphic(graphic);

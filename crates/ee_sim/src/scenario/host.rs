@@ -172,9 +172,7 @@ pub trait Host {
     }
     fn unload_graphic(&mut self, _graphic: usize) {}
     fn weather(&mut self, _graphic: usize, _tiles: &[[i32; 2]]) {}
-    fn place_graphic(&mut self, _graphic: usize, _tile: (i32, i32)) {}
-    fn graphic_between(&mut self, _graphic: usize, _ids: [u32; 2]) {}
-    fn graphic_on_unit(&mut self, _graphic: usize, _id: u32) {}
+    fn place_graphic(&mut self, _graphic: usize, _placement: super::effect::GraphicPlacement) {}
     fn effect_unit(&mut self, _id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         None
     }
@@ -352,23 +350,20 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn weather(&mut self, graphic: usize, tiles: &[[i32; 2]]) {
         G::weather(tiles, graphic)
     }
-    fn place_graphic(&mut self, graphic: usize, (x, y): (i32, i32)) {
-        use crate::scenario::world_views::placement_point;
-        let point = self.scene.records(|records| {
-            records.geography().tile(x, y).map_or_else(
-                || placement_point(x, y, 0., 0),
-                |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
-            )
-        });
-        self.ctx.run_state_mut().expect("effect run").mPoint = point;
-        G::placed(&point, graphic);
-    }
-    fn graphic_between(&mut self, graphic: usize, ids: [u32; 2]) {
-        let units = self.scene.records(|records| records.endpoints(ids.map(Some)));
-        G::between(units, graphic)
-    }
-    fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
-        G::on_unit(self.scene.records(|records| records.saved(id).handle), graphic)
+    fn place_graphic(&mut self, graphic: usize, placement: super::effect::GraphicPlacement) {
+        use super::effect::GraphicTarget;
+        let mut index = 0;
+        while let Some(target) = self.scene.records(|records| placement.next(&records, &mut index)) {
+            match target {
+                GraphicTarget::Point(point) => {
+                    self.ctx.run_state_mut().expect("effect run").mPoint = point;
+                    G::placed(&point, graphic);
+                    break;
+                }
+                GraphicTarget::Between(units) => G::between(units, graphic),
+                GraphicTarget::Unit(unit) => G::on_unit(unit, graphic),
+            }
+        }
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
         self.scene.records(|records| records.saved(id).effect())

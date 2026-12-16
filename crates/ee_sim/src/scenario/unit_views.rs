@@ -41,6 +41,12 @@ impl<'a> SavedUnit<'a> {
         Some((self.handle, [u.rts.mTileX, u.rts.mTileY]))
     }
 
+    /// A graphic needs only the current part and whether it can originate a pair.
+    pub(super) fn graphic_source(&self) -> Option<(u64, bool)> {
+        let unit = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        Some((self.handle, unit.complex_unit_in(self.world).is_some()))
+    }
+
     pub(super) fn can_gather(&self, worker: u64) -> bool {
         let Some((unit, [x, y])) = self.target_tile() else { return false };
         crate::units::eu_body::gather_class_in(self.world, (worker, unit), (i64::from(x), i64::from(y)), (true, false))
