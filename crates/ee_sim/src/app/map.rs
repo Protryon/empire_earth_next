@@ -73,11 +73,7 @@ pub trait MapHost {
 
 /// The simulation's sight changes, separated from terrain painting and asset loading.
 pub(crate) trait SightMap {
-    /// Pin the terrain and sample local visibility once. None disables sight.
-    fn local_visibility(&mut self, shared: bool) -> Option<bool>;
-    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>);
-    /// A water tile may lack an RTS tile, which is still captured with handle zero.
-    fn water_tile(&mut self, at: [i32; 2]) -> Option<u64>;
+    fn next_water(&mut self, scan: &mut SightScan) -> Option<(u64, [i32; 2])>;
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool);
     /// Notify the minimap before changing the terrain reference count.
     fn show(&mut self, at: [i32; 2], on: bool);
@@ -155,16 +151,42 @@ pub fn fill_base_terrain(h: &mut impl MapHost, d: &EeAppMapDims) {
     }
 }
 
+/// Keep the local visibility decision and ordered tile list across callbacks.
+/// Only resolve the next water tile after the previous sight change returns.
+pub(crate) struct SightScan {
+    center: [f32; 2],
+    radius: f32,
+    shared: bool,
+    visible: bool,
+    remaining: Option<std::vec::IntoIter<[i32; 2]>>,
+}
+
+impl SightScan {
+    /// None disables the scan before emitting a tiles-near capture.
+    pub(crate) fn prepare(
+        &mut self,
+        start: impl FnOnce([f32; 2], f32, bool) -> Option<(bool, Vec<[i32; 2]>)>,
+    ) -> Option<()> {
+        if self.remaining.is_none() {
+            let (visible, tiles) = start(self.center, self.radius, self.shared)?;
+            self.visible = visible;
+            self.remaining = Some(tiles.into_iter());
+        }
+        Some(())
+    }
+    /// A valid water tile can lack an RTS tile, in which case its handle is zero.
+    pub(crate) fn next_water(&mut self, mut water: impl FnMut([i32; 2]) -> Option<u64>) -> Option<(u64, [i32; 2])> {
+        self.remaining.as_mut()?.find_map(|at| water(at).map(|tile| (tile, at)))
+    }
+}
+
 /// `AddSight` (`add`) / `RemoveSight`: the player's own or shared sight of the mesh-flagged tiles near a point; the
 /// mini map's counts and the mesh's references too when the local player sees through it.
 pub(crate) fn sight(h: &mut impl SightMap, x: f32, y: f32, radius: f32, shared: bool, add: bool) {
-    let Some(visible) = h.local_visibility(shared) else { return };
-    let mut tiles = Vec::new();
-    h.tiles_near(x, y, radius, &mut tiles);
-    for at in tiles {
-        let Some(tile) = h.water_tile(at) else { continue };
+    let mut scan = SightScan { center: [x, y], radius, shared, visible: false, remaining: None };
+    while let Some((tile, at)) = h.next_water(&mut scan) {
         h.sight_at(tile, at, add, shared);
-        if visible {
+        if scan.visible {
             h.show(at, add);
         }
     }

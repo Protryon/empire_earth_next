@@ -37,6 +37,7 @@ enum Resume {
 }
 
 pub(crate) enum Action {
+    Select(crate::units::player_objects::SelectedGroupHandle, u64),
     Unit {
         player: u64,
         group: u64,
@@ -168,6 +169,11 @@ impl Orders {
 
     pub(crate) fn apply(&mut self, owner: &dyn GameWorld, action: Action) {
         match action {
+            Action::Select(group, unit) => crate::units::group_obj::add(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                group.cast(),
+                unit,
+            ),
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, player, group, order);

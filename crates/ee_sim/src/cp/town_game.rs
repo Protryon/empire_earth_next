@@ -48,9 +48,11 @@ pub fn remove_unit_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
     with_town_in(owner, town, |t| t.remove_unit(unit))
 }
 
-/// `EETown::CanTake`.
-pub fn can_take_in(owner: &dyn GameWorld, town: u64, unit: u64) -> bool {
-    with_town_in(owner, town, |t| t.can_take(unit))
+/// Candidate checks never change counters or start a patrol.
+pub(crate) fn can_take(world: &mut crate::World, town: u64, unit: u64) -> bool {
+    let mut fields = world.towns().get(town).map(|t| t.town).unwrap_or_default();
+    let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+    Town::new(&mut phase, &mut fields).can_take(unit)
 }
 
 /// `EETown::Merge` snapshots both towns in `owner` before entering the simulation.

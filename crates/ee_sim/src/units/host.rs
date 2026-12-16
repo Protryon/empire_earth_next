@@ -13,7 +13,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use crate::units::commands::{CastCheck, Eligibility};
+use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
@@ -117,10 +117,8 @@ pub trait Host {
     fn command_unit_type(&mut self, unit: u32) -> i64 {
         self.command_unit(unit, None).unit_type
     }
-    /// `group->mIsQueued = queued`
-    fn group_set_queued(&mut self, group: HostRef, queued: bool);
-    /// `EEActiveGroup::SpreadAroundResource(target)`
-    fn group_spread_around_resource(&mut self, group: HostRef, target: u32);
+    /// Set the queue flag and snapshot IDs after any resource spread.
+    fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>);
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
     fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64);
     /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `mHasShiftQueuedBuild = true`
@@ -210,8 +208,8 @@ pub trait Host {
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
     fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
-    /// `class->CanCastAt(unit, location, x, y, true, target (EE_UNIT_ID_NONE: NULL))`: 0 when it can
-    fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
+    /// Check the target and the selected caster before issuing the order.
+    fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool;
     /// Resolve the caster, technology and optional power requirement before dispatch.
     fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility>;
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
@@ -446,24 +444,28 @@ pub mod game {
 
     use crate::units::uh_body::{self as uh, game::UhGame};
 
+    /// Freeze IDs before an order can change membership, preserving holes.
+    fn member_ids(world: &crate::World, group: HostRef, out: &mut Vec<u32>) {
+        out.clear();
+        if let Some(group) = world.groups().get_raw(grp(group) as u64) {
+            out.extend(group.units.iter().map(|&member| {
+                if member == 0 {
+                    u32::MAX
+                } else {
+                    world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+                }
+            }));
+        }
+    }
+
     impl Host for GameHost<&dyn GameWorld> {
         fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
             self.owner.inspect(|world| world.command_unit(id, viewer))
         }
         type Draw = std::sync::Arc<ee_base::random::RandomStream>;
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw {
-            // Freeze all IDs before an order can change membership.
-            out.clear();
             self.owner.inspect(|world| {
-                if let Some(group) = world.groups().get_raw(grp(group) as u64) {
-                    out.extend(group.units.iter().map(|&member| {
-                        if member == 0 {
-                            u32::MAX
-                        } else {
-                            world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
-                        }
-                    }));
-                }
+                member_ids(world, group, out);
                 world.shared.random.clone()
             })
         }
@@ -574,19 +576,25 @@ pub mod game {
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
         }
-        fn group_set_queued(&mut self, group: HostRef, queued: bool) {
-            self.owner.update(|world| {
-                go::GroupOrder { group: group.0 as usize as u64, queued: Some(queued), ..Default::default() }
-                    .apply_in(world)
+        fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
+            let target = GameGroups::for_owner(self.owner).update_world(|world| {
+                go::GroupOrder { group: group.0 as u64, queued: Some(queued), ..Default::default() }.apply_in(world);
+                if let Some(id) = resource {
+                    Some(uh::Order::new(world, id).handle)
+                } else {
+                    member_ids(world, group, out);
+                    None
+                }
             });
-        }
-        fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            let target = UhGame(self.owner).inspect_order(target, |order| order.handle);
-            crate::units::ag::spread_around_resource(
-                &mut AgGame { owner: self.owner, markers: self.markers },
-                group.0 as u64,
-                target,
-            )
+            if let Some(target) = target {
+                crate::units::ag::spread_around_resource(
+                    &mut AgGame { owner: self.owner, markers: self.markers },
+                    group.0 as u64,
+                    target,
+                );
+                // Spreading can remove members that cannot reach the resource.
+                self.group_ids(group, out);
+            }
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
             crate::units::ag::spread_around_tile(
@@ -798,8 +806,8 @@ pub mod game {
                 uh::calamity_of(&mut UhGame(self.owner), player.0 as usize as u64, technology);
             (class != 0).then_some((href(class), class_enum, all))
         }
-        fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-            uh::calamity_can_cast_at(&mut UhGame(self.owner), class.0 as usize as u64, unit, x, y, target)
+        fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
+            crate::units::player::ee_units_player_refs(self.owner, player.0).read(request)
         }
         fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
             crate::units::player::ee_units_player_refs(self.owner, player.0).read(crate::units::commands::Caster {
@@ -921,13 +929,12 @@ pub mod game {
             )
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
-            // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
-            crate::units::goals::change_timer_in(
-                self.owner,
-                UhGame(self.owner).inspect_order(unit, |order| order.handle),
-                queue as usize,
-                crate::units::goals::TimerUpdate::Restart { delay: ms as i32 },
-            );
+            use crate::units::{
+                goal_obj::GoalMutation,
+                goals::{QueueCommand, TimerUpdate},
+            };
+            let update = TimerUpdate::Restart { delay: ms as i32 };
+            (unit, QueueCommand::Timer { index: queue as usize, update }).commit_for(self.owner);
         }
         fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
             // mGoalState->Clone()
@@ -973,9 +980,8 @@ pub mod game {
             }
         }
         fn unit_refresh_goals(&mut self, unit: u32) {
-            // RefreshGoals, then RefreshActiveGoal (goals.rs)
-            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            crate::units::goals::refresh_both_for(self.owner, object);
+            use crate::units::{goal_obj::GoalMutation, goals::QueueCommand};
+            (unit, QueueCommand::Refresh).commit_for(self.owner);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
             crate::units::cu_world::clear_build_targets(
@@ -1347,6 +1353,19 @@ pub(crate) mod tests {
         pub map_size: i64,
     }
 
+    impl crate::units::commands::CastChecks for MockHost {
+        type Player = HostRef;
+        fn target_matches(&mut self, request: CastRequest) -> bool {
+            let unit = request.unit;
+            let [x, y] = request.tile;
+            self.calls.push(Call::CanCast(unit, x, y, request.target));
+            self.cast_at.get(&unit).copied().unwrap_or(1) == 0
+        }
+        fn eligible(&mut self, player: HostRef, caster: crate::units::commands::Caster) -> bool {
+            self.caster(player, caster.technology, caster.unit, caster.check).is_some_and(|status| status.allowed())
+        }
+    }
+
     impl Host for MockHost {
         type Draw = ();
         fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
@@ -1481,18 +1500,18 @@ pub(crate) mod tests {
             self.calls.push(Call::ObjectType(unit));
             self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
         }
-        fn group_set_queued(&mut self, group: HostRef, queued: bool) {
+        fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
             self.calls.push(Call::Queued(group, queued));
-        }
-        fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            // the spread keeps the ids in `mobile` when it is set (a unit that cannot reach the resource leaves)
-            if !self.mobile.is_empty() {
-                let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                    ids.retain(|id| mobile.contains(id));
+            if let Some(target) = resource {
+                if !self.mobile.is_empty() {
+                    let mobile = self.mobile.clone();
+                    if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+                        ids.retain(|id| mobile.contains(id));
+                    }
                 }
+                self.calls.push(Call::SpreadResource(group, target));
             }
-            self.calls.push(Call::SpreadResource(group, target));
+            self.group_ids(group, out);
         }
         fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
             self.calls.push(Call::SpreadTile(group, x, y));
@@ -1663,9 +1682,8 @@ pub(crate) mod tests {
             self.calls.push(Call::CalamityOf(technology));
             self.calamity.map(|(class, class_enum, all)| (HostRef(class as *mut c_void), class_enum, all))
         }
-        fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-            self.calls.push(Call::CanCast(unit, x, y, target));
-            self.cast_at.get(&unit).copied().unwrap_or(1)
+        fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
+            request.allowed(self, player)
         }
         fn caster(&mut self, _player: HostRef, _technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
             let kind = if matches!(check, CastCheck::Split(_)) {

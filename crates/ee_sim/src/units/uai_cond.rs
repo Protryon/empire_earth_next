@@ -27,10 +27,36 @@ const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const CATEGORY_BUILDING_PRIEST: u32 = 0x1e;
 const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
-/// Read before the random draw. A blocked unit neither consumes a draw nor clears the collision count.
-pub enum ObstacleState {
-    Blocked,
-    Waiting { goal: u64, random: f32 },
+/// Keep the goal identity across the random draw. Its observer may change the
+/// unit, its class or the goal, so read motion and goal kind afterwards.
+struct ObstacleWait {
+    goal: Option<crate::ids::GoalId>,
+    stream: std::sync::Arc<ee_base::random::RandomStream>,
+}
+impl ObstacleWait {
+    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+        let record = super::rec::unit_in(world, unit);
+        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
+            return None;
+        }
+        Some(Self { goal: record.and_then(|u| u.complex.mActiveGoal), stream: world.shared.random.clone() })
+    }
+
+    fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        let random = self.stream.generate() * (1.25 - 0.75) + 0.75;
+        super::step::UnitStep::for_owner(owner, unit, |step| step.finish_obstacle_wait(self.goal, random))
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct ReadWait;
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for ReadWait {
+    type Value = Option<ObstacleWait>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        ObstacleWait::read(world, unit)
+    }
 }
 
 /// Current motion sampled after the wait draw, before any collision count reset.
@@ -229,7 +255,6 @@ pub trait UaiHost {
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision;
-    fn obstacle_state(&mut self, unit: u64) -> ObstacleState;
     fn new_attack(&mut self, unit: u64, target: u64) -> u64;
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool);
     fn notice_foreign(&mut self, unit: u64, target: u64);
@@ -240,7 +265,6 @@ pub trait UaiHost {
     fn in_space(&mut self, unit: u64) -> bool;
     fn stray(&mut self, unit: u64) -> bool;
 
-    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool;
     fn ground_point(&mut self, point: [f32; 3]) -> f32;
     fn has_queued_build(&mut self, unit: u64) -> bool;
     fn pop_build_target(&mut self, unit: u64) -> u64;
@@ -290,9 +314,30 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
 
 /// Blocked, or the collision count past a random wait (shorter for a melee attacker,
 /// longer for a citizen going to build); the count cleared when it is.
-pub(super) fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let ObstacleState::Waiting { goal, random } = h.obstacle_state(unit) else { return true };
-    h.finish_obstacle_wait(unit, goal, random)
+#[cfg(not(test))]
+pub(super) fn obstacle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    use super::cu_records::RecordQuery;
+    ReadWait.live_in(owner, unit).is_none_or(|wait| wait.finish(owner, unit))
+}
+
+impl super::step::UnitStep<'_> {
+    fn finish_obstacle_wait(self, goal: Option<crate::ids::GoalId>, random: f32) -> bool {
+        let Some(key) = self.key else { return false };
+        let Some(u) = self.world.units().get(key) else { return false };
+        let cls = u.unit.mUnitClass.and_then(|id| self.world.class(id));
+        let motion = Motion {
+            melee: cls.is_some_and(|c| c.fields.mIsMelee),
+            category: cls.map_or(0, |c| c.fields.mCategory),
+            velocity: u.complex.mVelocity,
+            collisions: u.complex.mCollisionResolutionCount,
+        };
+        let kind = goal.and_then(|g| self.world.goals().get(g)).map_or(0, |g| g.kind);
+        if !motion.wait_expired(kind, random) {
+            return false;
+        }
+        self.world.units_mut().get_mut(key).unwrap().complex.mCollisionResolutionCount = 0.;
+        true
+    }
 }
 
 impl Motion {

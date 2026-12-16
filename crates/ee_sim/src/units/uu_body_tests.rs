@@ -34,10 +34,6 @@ struct Mock {
     classes: BTreeMap<u64, ClassSummary>,
     class_ids: BTreeMap<i64, u64>,
     unit_classes: BTreeMap<u64, u64>,
-    profile: TargetProfile,
-    influence: Vec<(u32, [i32; 4])>,
-    region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
-    list_search: Option<(u64, [i32; 2])>,
     source: Purchases,
     recipient: Purchases,
     grants: Vec<(u64, u32, usize)>,
@@ -147,24 +143,11 @@ impl ConstructionHost for Mock {
     }
 }
 
-impl TargetSearchHost for Mock {
-    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-        self.profile.search(tile, scale, |player, area| {
-            self.influence.push((player, area));
-            true
-        })
-    }
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
-        self.region_search = Some((unit, area, tile, scale));
-        99
-    }
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-        self.list_search = Some((unit, tile));
-        88
-    }
-}
-
 impl SiteData for Mock {
+    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
+        self.cast
+    }
+
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
         if site.previous == 0 && site.next == 0 {
@@ -301,10 +284,6 @@ impl UbHost for Mock {
 
     fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
         !self.excluded.contains(&part)
-    }
-
-    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
-        self.cast
     }
 
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
@@ -534,27 +513,23 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
 
 #[test]
 fn find_target_near_searches_the_ceiling_radius_when_enemies_are_near() {
-    let mut h = Mock {
-        profile: TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() },
-        ..Default::default()
-    };
-    assert_eq!(find_target_near(&mut h, UNIT, [10, 20], 1.), 99);
-    assert_eq!(h.influence, [(7, [23, 7, 13, 17])]);
-    assert_eq!(h.region_search, Some((UNIT, [23, 7, 13, 17], [10, 20], 1.)));
+    let profile = TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() };
+    let plan = profile.search(Some([10, 20]), 1., |player, area| {
+        assert_eq!((player, area), (7, [23, 7, 13, 17]));
+        true
+    });
+    assert_eq!(plan, Some(TargetSearch::Regions { tile: [10, 20], area: [23, 7, 13, 17], scale: 1. }));
+    assert_eq!(profile.search(Some([10, 20]), 1., |_, _| false), None);
 }
 
 #[test]
 fn a_unit_without_attack_searches_nothing() {
-    let mut h = Mock::default();
-    h.profile.range = 2.;
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 1], 1.), 0);
-    assert!(h.influence.is_empty());
-    assert!(h.region_search.is_none());
+    let profile = TargetProfile { range: 2., ..Default::default() };
+    assert_eq!(profile.search(Some([1, 1]), 1., |_, _| panic!("no influence lookup")), None);
 }
 
 #[test]
 fn anti_air_search_uses_the_list_only_for_nearby_queries() {
-    let mut h = Mock::default();
     let mut class = crate::world::UnitClass::new();
     class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
     class.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
@@ -562,12 +537,12 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     u.rts.mTileX = 10;
     u.rts.mTileY = 20;
     u.complex.mSight = 2.;
-    h.profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
-    assert_eq!(find_nearby_target(&mut h, UNIT), 88);
-    assert_eq!(h.list_search, Some((UNIT, [10, 20])));
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 2], 1.), 99);
-    assert_eq!(h.region_search, Some((UNIT, [2, 1, 1, 2], [1, 2], 1.)));
-    assert!(h.influence.is_empty());
+    let profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
+    assert_eq!(profile.search(None, 1., |_, _| panic!("no influence lookup")), Some(TargetSearch::AlongList([10, 20])));
+    assert_eq!(
+        profile.search(Some([1, 2]), 1., |_, _| panic!("no influence lookup")),
+        Some(TargetSearch::Regions { tile: [1, 2], area: [2, 1, 1, 2], scale: 1. })
+    );
 }
 
 #[test]
@@ -854,6 +829,7 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
     h.cast = Some(Cast { target: [2., 4., 7.], origin: [2., -14., 7.], range: 10 });
     helicopter_priest_destination(&mut h, UNIT, &mut out);
     assert_eq!(out, [2., -5., 7.]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]

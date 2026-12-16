@@ -186,7 +186,6 @@ pub fn queue_time_left(world: &crate::World, unit: &crate::world::Unit, index: u
 pub(super) enum QueueChange {
     Insert { index: usize, at: usize, goal: u64 },
     Empty(usize),
-    Timer { index: usize, update: TimerUpdate },
     Restore(usize, EeUnitsGoalQueue),
 }
 
@@ -194,11 +193,8 @@ impl RecordUpdate for QueueChange {
     type Output = Option<u64>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Option<u64> {
         let index = match &self {
-            Self::Insert { index, .. } | Self::Empty(index) | Self::Timer { index, .. } | Self::Restore(index, _) => {
-                *index
-            }
+            Self::Insert { index, .. } | Self::Empty(index) | Self::Restore(index, _) => *index,
         };
-        let now = if matches!(self, Self::Timer { .. }) { game_time(world) } else { 0 };
         let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
         match self {
             Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
@@ -206,16 +202,49 @@ impl RecordUpdate for QueueChange {
                 queue.goals.clear();
                 queue.timer = GoalTimer::default();
             }
-            Self::Timer { update, .. } => match update {
-                TimerUpdate::Restart { delay } => {
-                    queue.reset_timer();
-                    queue.add_time(delay, now);
-                }
-                TimerUpdate::Extend { delay } => queue.add_time(delay, now),
-            },
             Self::Restore(_, loaded) => *queue = loaded,
         }
         Some(queue.unit)
+    }
+}
+
+/// Commands name units by saved ID. Resolve the live unit during the
+/// mutation so the queue and its links always use the same generation.
+pub(super) enum QueueCommand {
+    Timer { index: usize, update: TimerUpdate },
+    Refresh,
+}
+
+impl RecordUpdate for QueueCommand {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        let Self::Timer { index, update } = self else {
+            refresh_both_in(world, unit);
+            return true;
+        };
+        let now = game_time(world);
+        let Some(queue) = crate::units::rec::unit_mut_in(world, unit).and_then(|u| u.owned_goal_queue_mut(index))
+        else {
+            return false;
+        };
+        let delay = match update {
+            TimerUpdate::Restart { delay } => {
+                queue.reset_timer();
+                delay
+            }
+            TimerUpdate::Extend { delay } => delay,
+        };
+        queue.add_time(delay, now);
+        true
+    }
+}
+
+impl goal_obj::GoalMutation for (u32, QueueCommand) {
+    type Pending = bool;
+    fn prepare_in(self, world: &mut crate::World) -> bool {
+        let (id, command) = self;
+        let handle = super::uh_body::Order::new(world, id).handle;
+        command.apply(world, handle)
     }
 }
 
@@ -225,7 +254,7 @@ pub fn change_timer_in(
     index: usize,
     update: TimerUpdate,
 ) -> bool {
-    owner.update(|world| QueueChange::Timer { index, update }.apply(world, unit)).is_some()
+    QueueCommand::Timer { index, update }.commit_in(owner, unit)
 }
 
 #[cfg(test)]
@@ -387,17 +416,16 @@ pub trait GoalQueueHost {
     fn read_u32(&mut self, value: &mut u32) -> i32;
     fn read_u8(&mut self, value: &mut u8) -> i32;
     fn read_bool(&mut self, value: &mut bool) -> i32;
-    /// `theGoal->Save(...)` of the goal object `goal`
-    fn save_goal(&mut self, goal: u64) -> i32;
+    type Entry;
+    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry);
+    fn save_goal(&mut self, entry: Self::Entry) -> i32;
     /// `CreateGoal(kind)` and its `Load`: the status and the goal (deleted by the host on a failure: 0)
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32;
-    /// the goal's `mKind` (0 for none/stale)
-    fn goal_kind(&mut self, goal: u64) -> u8;
 }
 
 /// `EEGoalQueueContainer::Save` (0x6059ea): the goal count, each goal's kind (a byte) and its own record, then the
 /// timer. The first failing status ends it.
-pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
+pub fn save(q: &EeUnitsGoalQueue, host: &mut (impl GoalQueueHost + ?Sized)) -> i32 {
     let mut result = host.write_u32(q.goals.len() as u32);
     if result != 0 {
         return result;
@@ -406,10 +434,10 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
         if result != 0 {
             return result;
         }
-        let kind = if *goal != 0 { host.goal_kind(*goal) } else { 0 };
+        let (kind, entry) = host.prepare_entry(*goal);
         result = host.write_u8(kind);
         if result == 0 {
-            result = host.save_goal(*goal);
+            result = host.save_goal(entry);
         }
     }
     if result != 0 {
@@ -429,7 +457,7 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
 /// `EEGoalQueueContainer::Load` (0x60588b): the queue cleared, the count, each goal's kind and record (a failed
 /// kind read skips to the next turn, which ends the loop), then the timer's three fields (each read gets the field's
 /// value in).
-pub fn load(q: &mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) -> i32 {
+pub fn load(q: &mut EeUnitsGoalQueue, host: &mut (impl GoalQueueHost + ?Sized), w: &mut dyn GoalWorld) -> i32 {
     q.clear_owned(w);
     let mut count = 0u32;
     let mut result = host.read_u32(&mut count);
@@ -469,15 +497,12 @@ pub fn load(q: &mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &mut dyn 
     result
 }
 
-/// The goals' own records in a queue's file (`theGoal->Save(...)`, `CreateGoal(kind)` and its `Load`, `delete
-/// theGoal`): goal bodies in the owning world, or a fake in the tests.
+/// Create, load and clean up a goal from a queue file.
 pub trait GoalRecords {
     /// `EEUnitGoal::CreateGoal(kind)`: an empty goal (0 for an unknown kind)
     fn create(&mut self, kind: u8) -> u64;
     /// `theGoal->Load(major, minor, file)`
     fn load(&mut self, goal: u64) -> i32;
-    /// `theGoal->Save(major, minor, file)`
-    fn save(&mut self, goal: u64) -> i32;
     /// `delete theGoal`
     fn delete(&mut self, goal: u64);
 }
@@ -506,23 +531,13 @@ struct FileRecords<'a> {
     version: (u32, u32),
 }
 
-impl FileRecords<'_> {
-    fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
-        let (major, minor) = self.version;
-        goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
-    }
-}
-
 impl GoalRecords for FileRecords<'_> {
     fn create(&mut self, kind: u8) -> u64 {
         crate::units::goal_calls::goal_create_in(self.owner, kind)
     }
     fn load(&mut self, goal: u64) -> i32 {
-        self.body(GoalAction::Load, goal)
-    }
-    fn save(&mut self, goal: u64) -> i32 {
-        self.body(GoalAction::Save, goal)
+        let (_, entry) = goal_obj::GoalCall::queue_entry(self.owner, goal, GoalAction::Load);
+        entry.archive_in(self.owner, self.file, self.version)
     }
     fn delete(&mut self, goal: u64) {
         goal_obj::delete_goal_in(self.owner, goal);
@@ -552,14 +567,15 @@ impl GoalQueueHost for FileRecords<'_> {
         *value = byte != 0;
         result
     }
-    fn save_goal(&mut self, goal: u64) -> i32 {
-        self.save(goal)
+    type Entry = goal_obj::GoalCall;
+    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
+        goal_obj::GoalCall::queue_entry(self.owner, goal, GoalAction::Save)
+    }
+    fn save_goal(&mut self, entry: Self::Entry) -> i32 {
+        entry.archive_in(self.owner, self.file, self.version)
     }
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32 {
         load_goal_record(self, kind, goal)
-    }
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        self.owner.inspect(|world| goal_obj::goal_kind_at_in(world, goal as usize))
     }
 }
 
@@ -903,7 +919,7 @@ pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
 
 #[cfg(not(test))]
 pub(crate) fn refresh_both_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    owner.update(|world| refresh_both_in(world, unit));
+    QueueCommand::Refresh.commit_in(owner, unit);
 }
 
 /// `GetQueuedGoal(inIndex)` in `owner`.
@@ -1037,6 +1053,30 @@ mod tests {
     }
 
     #[test]
+    fn queue_commands_follow_the_live_id_after_reload() {
+        use super::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let mut make_unit = || {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            grow_unit_goal_queues(&mut unit, 1);
+            world.units_mut().insert(unit, false).1
+        };
+        let (old, new) = (make_unit(), make_unit());
+        let timer = || (7, QueueCommand::Timer { index: 0, update: TimerUpdate::Extend { delay: 9 } });
+        assert!(!timer().prepare_in(&mut world));
+        world.unit_ids.register(7, old as usize);
+        world.unit_ids.register(7, new as usize);
+        assert!(timer().prepare_in(&mut world));
+        let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
+        assert_eq!((read(old), read(new)), (0, 9));
+        let goal = world.goals_mut().alloc(4, false, 0);
+        world.units_mut().get_by_handle_mut(new).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(goal.to_raw());
+        (7, QueueCommand::Refresh).prepare_in(&mut world);
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
+        assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);
+    }
+
+    #[test]
     fn queue_changes_retain_owner_and_distinguish_timer_reset_from_extension() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -1049,7 +1089,7 @@ mod tests {
             world.shared.clock.update(|p| p.mGameTime = now as i32);
             world.shared.clock.publish();
             let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
-            QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
+            assert!(QueueCommand::Timer { index: 0, update }.apply(&mut world, unit));
             let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
             assert_eq!(current.time_left(now), remaining);
             let owner = world.units().get(id).unwrap();
@@ -1148,11 +1188,13 @@ mod tests {
     struct File {
         words: Vec<u32>,
         at: usize,
+        kind_status: i32,
     }
 
     impl GoalQueueHost for File {
-        fn goal_kind(&mut self, goal: u64) -> u8 {
-            goal_obj::goal_base(goal).map_or(0, |base| base.kind)
+        type Entry = u64;
+        fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
+            (goal_obj::goal_base(goal).map_or(0, |base| base.kind), goal)
         }
         fn write_u32(&mut self, value: u32) -> i32 {
             self.words.push(value);
@@ -1160,7 +1202,7 @@ mod tests {
         }
         fn write_u8(&mut self, value: u8) -> i32 {
             self.words.push(u32::from(value));
-            0
+            self.kind_status
         }
         fn write_bool(&mut self, value: bool) -> i32 {
             self.words.push(u32::from(value));
@@ -1430,10 +1472,6 @@ mod tests {
                 0
             }
         }
-        fn save(&mut self, goal: u64) -> i32 {
-            self.log.push(format!("save {goal}"));
-            0
-        }
         fn delete(&mut self, goal: u64) {
             self.log.push(format!("delete {goal}"));
         }
@@ -1450,6 +1488,15 @@ mod tests {
         assert_eq!(load_goal_record(&mut r, 0xff, &mut goal), ee_base::fs::status::FAILED);
         assert_eq!(goal, 0);
         assert_eq!(r.log, ["create 4", "load 504", "create 3", "load 503", "delete 503", "create 255"]);
+    }
+
+    #[test]
+    fn a_failed_kind_write_skips_the_body_and_timer() {
+        let goal = goal_obj::goal_new(9, false);
+        let mut file = File { kind_status: 17, ..Default::default() };
+        assert_eq!(save(&queue(1, &[goal, 0]), &mut file), 17);
+        assert_eq!(file.words, [2, 9]);
+        goal_obj::dealloc(goal);
     }
 
     #[test]

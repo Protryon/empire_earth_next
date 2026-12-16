@@ -36,43 +36,62 @@ pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_
 pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 impl super::uu::SearchHost for Session<'_> {
-    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
-        // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
-        // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
-        self.0.inspect(|world| {
-            let class = rec::unit_class_handle_in(world, target);
-            let mut tiles = Vec::new();
-            if virtual_call {
-                super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
-            } else {
-                super::uc_rest::game::base_ring(world, (class, target), 1, false, &mut tiles);
-            }
-            tiles
-        })
+    fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn super::uu::SearchTerrain) -> R) -> R {
+        super::uu_cases::read_records_in(self.0, |view| read(view))
     }
-
     fn position(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_for(self.0, obj)
     }
     fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
         crate::units::uu_world::line_blocked(self, x1, y1, x2, y2).0
     }
-    fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
-        let Some((cls, cx)) = self.0.inspect(|w| {
-            let (u, class) = rec::unit_and_class_in(w, container)?;
-            Some((class.map_or(0, |c| c.as_handle()), w.units().handle_of_opt(u.unit.mComplexUnit)))
-        }) else {
-            return 0;
-        };
-        crate::units::uc_rest::container_continent(
-            &mut crate::units::uc_body::game::Game::for_owner(self.0),
-            cls,
-            cx,
-            unit,
-        )
+}
+
+impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
+    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
+        // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
+        // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
+        let world = self.0;
+        let class = rec::unit_class_handle_in(world, target);
+        let mut tiles = Vec::new();
+        if virtual_call {
+            super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
+        } else {
+            super::uc_rest::game::base_ring(world, (class, target), 1, false, &mut tiles);
+        }
+        tiles
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        self.0.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
+
+    fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
+        let Some((u, class)) = rec::unit_and_class_in(self.0, container) else { return 0 };
+        let cls = class.map_or(0, |c| c.as_handle());
+        let cx = self.0.units().handle_of_opt(u.unit.mComplexUnit);
+        crate::units::uc_rest::container_continent(self, cls, cx, unit)
+    }
+    fn linked(&mut self, a: u64, b: u64) -> bool {
+        let number =
+            |continent| crate::astar::objects::inspect_continent_in(self.0, continent, |c| c.id).unwrap_or(0) as usize;
+        let row = number(a);
+        let column = number(b);
+        RegisteredManager::in_world(self.0).record().is_some_and(|r| r.adjacent(row, column))
+    }
+    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
+        let Some(r) = RegisteredManager::in_world(self.0).record() else { return 0 };
+        let id = r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y });
+        r.continent_of_id(id)
+    }
+    fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool {
+        crate::astar::cm_unit::connected_for_unit_in(self.0, unit, pair[0], pair[1])
+    }
+    fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
+        crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
+    }
+    fn unit_point(&mut self, obj: u64) -> [f32; 3] {
+        crate::units::unit_geom::position_of_in(self.0, obj)
+    }
+    fn crosses_trees(&mut self, actor: UnitQueries) -> bool {
+        let t = actor.resolve(self.0);
+        t.dispatch().is_some_and(|d| crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), 0xe))
     }
 }
 
@@ -155,15 +174,9 @@ impl UuHost for Session<'_> {
             r.continent_of_id(id)
         })
     }
-    fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        self.manager(|w, _| crate::astar::cm_queries::are_connected(w, a, b, flags))
-    }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
         self.manager(|w, _| crate::astar::cm_unit::connected_for_unit_in(w, unit, a, b))
-    }
-    fn continent_link(&mut self, row: u16, column: u16) -> bool {
-        self.manager(|_, m| m.record().is_some_and(|r| r.adjacent(row as usize, column as usize)))
     }
     fn tile_line(
         &mut self,
@@ -431,30 +444,9 @@ impl UuWorld for Session<'_> {
     fn deposit_effect(&mut self, target: Self::DepositTarget) {
         target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
-    fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-        crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
+    fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
+        super::host_fwd::deposit_resource(self.0, container, unit, credit);
     }
-    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32) {
-        self.0.update(|world| {
-            if series != 0 {
-                let stats = super::player_stats::series(super::player_units::Roster::OwnerOf(container), series);
-                stats.raise_in(world, amount);
-            }
-            super::cu_view::UnitEdit::ResourceAmount(0).apply_in(world, unit);
-        });
-    }
-}
-
-/// Returns a fresh surrounding-tile list, including for recursive searches.
-pub(crate) fn surrounding_tiles_of(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    corners: i32,
-) -> Vec<Tile> {
-    let mut tiles = Vec::new();
-    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(owner, class, unit, &mut tiles, corners, false);
-    tiles
 }
 
 /// Return the camera position for a visible source. A spectator still needs a

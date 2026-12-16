@@ -310,9 +310,6 @@ impl PmHost for World {
     fn flies_over(&mut self, _unit: u64) -> bool {
         false
     }
-    fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
-        distance < self.u(obj).arrived_within
-    }
     fn is_swimming(&mut self, _obj: u64) -> bool {
         false
     }
@@ -428,11 +425,8 @@ impl PmHost for World {
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
         Ge3DPoint { z: 0.0, ..p }
     }
-    fn terrain_pitch(&mut self, _t: &GeTransformation) -> f32 {
-        0.0
-    }
-    fn terrain_roll(&mut self, _t: &GeTransformation) -> f32 {
-        0.0
+    fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
+        (0.0, 0.0)
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         [Ge3DPlane::default(); 4]
@@ -444,7 +438,8 @@ impl PmHost for World {
     fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
+        let arrived = distance < self.u(obj).arrived_within;
         self.u(obj).cx.mHasArrived = arrived;
         if let Some(at) = ripple {
             self.ripples.push((arrived, at));

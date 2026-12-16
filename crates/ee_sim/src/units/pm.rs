@@ -501,7 +501,6 @@ pub trait PmHost {
     fn flies_over(&mut self, unit: u64) -> bool;
     /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
     /// `GetHeightAt(unit, p)`
-    fn has_arrived(&mut self, obj: u64, distance: f32) -> bool;
     fn is_swimming(&mut self, obj: u64) -> bool;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
@@ -581,8 +580,7 @@ pub trait PmHost {
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint;
-    fn terrain_pitch(&mut self, t: &GeTransformation) -> f32;
-    fn terrain_roll(&mut self, t: &GeTransformation) -> f32;
+    fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
     fn edge_planes(&mut self) -> [Ge3DPlane; 4];
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
@@ -592,7 +590,7 @@ pub trait PmHost {
     fn death_effect(&mut self, obj: u64);
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
-    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>);
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
     fn home_base(&mut self, obj: u64) -> HomeBase;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
@@ -834,8 +832,7 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn finish_motion(&mut self, u: EeUnitsPmUnit, distance: f32, ripple: Option<Ge3DPoint>) {
-        let flag = self.h.has_arrived(u.obj, distance);
-        self.h.record_arrival(u.obj, flag, ripple);
+        self.h.record_arrival(u.obj, distance, ripple);
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {
@@ -1348,7 +1345,7 @@ fn speed_mode_for(
     i.ticks_per_second = c.t.ticks_per_second;
     if !helicopter && i.slope_penalty < 1.0 {
         let location = c.h.location(u.obj);
-        i.terrain_pitch = c.h.terrain_pitch(&location);
+        i.terrain_pitch = c.h.terrain_slopes(&location, true, false).0;
     }
     let mode = physics::speed_mode(&i, distance, turn, helicopter);
     if c.h.noting() {

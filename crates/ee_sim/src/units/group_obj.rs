@@ -372,7 +372,7 @@ impl Membership {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn change_membership(self, change: Membership) -> Option<u64> {
+    pub(super) fn change_membership(&mut self, change: Membership) -> Option<u64> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
         }
@@ -2042,6 +2042,46 @@ pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
 
 // ---- the active group (EEActiveGroup)
 
+fn admissible(unit: &GroupUnit) -> bool {
+    unit.hit_points > 0 && unit.class != 0 && unit.unit_type != TYPE_NAVAL_MINE
+}
+
+/// A split always creates an active group, even for an ineligible first
+/// member. Only a prior group release needs to leave the arena.
+pub(super) fn join_split(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (parent, split): (u64, u64),
+    unit: u64,
+) -> u64 {
+    use super::step::UnitStep;
+    let (group, release) = UnitStep::for_owner(owner, unit, |mut step| {
+        let group = if split == 0 { new_split_group(step.world, parent) } else { split };
+        let member = step.world.snapshot(unit);
+        if !admissible(&member) {
+            return (group, None);
+        }
+        if member.active_group != group {
+            if member.active_group != 0 {
+                return (group, Some(member.active_group));
+            }
+            step.change_membership(Membership::Join(group));
+        }
+        step.append_member(group, &member, Append::Active);
+        (group, None)
+    });
+    if let Some(old) = release {
+        dereference(&mut super::group_host::GameGroups::for_owner(owner), old as G);
+        // The destructor may have changed the member. As in AddMember, the
+        // original admission decision stands but type and speeds are live.
+        UnitStep::for_owner(owner, unit, |mut step| {
+            step.change_membership(Membership::Join(group));
+            let member = step.world.snapshot(unit);
+            step.append_member(group, &member, Append::Active);
+        });
+    }
+    group
+}
+
 /// `EEComplexUnit::SetActiveGroup(group)`: the unit's group reference moves to `group`.
 pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     let old = h.unit(unit).active_group;
@@ -2075,7 +2115,7 @@ pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
 /// asked; the speeds recomputed.
 pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     let u = h.unit(unit);
-    if u.hit_points <= 0 || u.class == 0 || u.unit_type == TYPE_NAVAL_MINE {
+    if !admissible(&u) {
         return;
     }
     if remove_old {

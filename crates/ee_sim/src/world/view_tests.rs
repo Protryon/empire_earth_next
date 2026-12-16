@@ -796,21 +796,23 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.published_rts = Some(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::from(handle);
-    use crate::world::game_hooks::TestOwner;
-    let mut first = TestOwner(std::sync::Mutex::new(first));
-    let mut second = TestOwner(std::sync::Mutex::new(second));
-    let read = |owner: &TestOwner| player.read_world(owner, |t| t.view().unwrap().num_players());
-    assert_eq!(read(&first), 3);
-    assert!(player.read_world(&second, |t| t.view().is_none()));
+    let read = |world: &crate::World, cp: crate::ai::CpHandle| {
+        use crate::cp::Selection;
+        let seat = cp.select_in(world).map(|(player, _)| PlayerView::from_player(player));
+        let publication = super::view::WorldPublication::for_player(seat);
+        publication.read().view().map(|view| view.num_players())
+    };
+    assert_eq!(read(&first, player), Some(3));
+    assert_eq!(read(&second, player), None);
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    first.0.get_mut().unwrap().stage_player(slot, handle as usize);
-    assert_eq!(read(&first), 3);
-    first.0.get_mut().unwrap().install_player_from_handle(slot, handle);
-    assert_eq!(read(&first), 3);
-    second.0.get_mut().unwrap().set_player(slot, first.0.get_mut().unwrap().take_player(slot).unwrap());
-    assert_eq!(read(&second), 8);
-    assert!(player.read_world(&first, |t| t.view().is_none()));
-    assert!(crate::ai::CpHandle::default().read_world(&first, |t| t.view().is_none()));
+    first.stage_player(slot, handle as usize);
+    assert_eq!(read(&first, player), Some(3));
+    first.install_player_from_handle(slot, handle);
+    assert_eq!(read(&first, player), Some(3));
+    second.set_player(slot, first.take_player(slot).unwrap());
+    assert_eq!(read(&second, player), Some(8));
+    assert_eq!(read(&first, player), None);
+    assert_eq!(read(&first, crate::ai::CpHandle::default()), None);
 }
 
 #[test]

@@ -180,8 +180,12 @@ impl AgHost for Mock {
     fn finish(&mut self, g: u64) {
         self.say(format!("finish {g}"));
     }
-    fn set_moves_together(&mut self, g: u64) {
-        self.groups.get_mut(&g).unwrap().moves_together = true;
+    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]) {
+        if unload {
+            self.groups.get_mut(&g).unwrap().moves_together = true;
+        }
+        let group = self.group(g);
+        (group, self.goals[&group.goal].location)
     }
     fn request_all_paths(&mut self, g: u64) {
         self.say(format!("paths {g}"));
@@ -192,7 +196,16 @@ impl AgHost for Mock {
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
         self.say(format!("send {g} {target} {command:#x}"));
     }
-    fn arrange(&mut self, g: u64, center: [f32; 3], facing: FormationFacing) -> Option<Arrangement> {
+    fn arrange(
+        &mut self,
+        g: u64,
+        center: [f32; 3],
+        facing: FormationFacing,
+        scan: Option<u32>,
+    ) -> Option<FormationStep> {
+        if let Some(held) = held_aircraft(self, g, scan) {
+            return Some(held);
+        }
         let first = *self.groups[&g].units.first()?;
         let yaw = match facing {
             FormationFacing::Current => None,
@@ -218,21 +231,21 @@ impl AgHost for Mock {
                 }
             })
             .collect();
-        Some(Arrangement {
+        Some(FormationStep::Ready(Arrangement {
             slots: self.slots.clone(),
             members,
             speed: group.values[0],
             moves_together: group.moves_together,
-        })
+        }))
     }
-    fn new_group(&mut self, _g: u64) -> u64 {
-        let ng = self.obj();
-        self.groups.insert(ng, MockGroup::default());
-        self.say(format!("new group {ng}"));
-        ng
-    }
-    fn add(&mut self, g: u64, u: u64) {
-        self.groups.get_mut(&g).unwrap().units.push(u);
+    fn join_split(&mut self, (_, mut group): (u64, u64), unit: u64) -> u64 {
+        if group == 0 {
+            group = self.obj();
+            self.groups.insert(group, MockGroup::default());
+            self.say(format!("new group {group}"));
+        }
+        self.groups.get_mut(&group).unwrap().units.push(unit);
+        group
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
         self.say(format!("formation {ng} {g}"));
@@ -310,9 +323,6 @@ impl AgHost for Mock {
     }
     fn delete_goal(&mut self, goal: u64) {
         self.say(format!("delete {goal}"));
-    }
-    fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-        self.goals[&goal].location
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
         let g = self.goal(MockGoal { kind: GOAL_LOCATION, location: l.point, ..Default::default() });
@@ -501,7 +511,7 @@ fn lay_out_near_takes_the_nearest_free_slot_slowest_first() {
         Slot { position: [6.0, 5.0, 0.0], heading: 0.1, unit: 0 },
         Slot { position: [4.0, 5.0, 0.0], heading: 0.2, unit: 0 },
     ];
-    lay_out_formation(&mut m, g);
+    plan(&mut m, g);
     assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] Some(0.25)"));
     // the slow unit first: (6, 6) is nearer slot 0; the fast one takes slot 1
     assert_eq!(m.log[1], format!("place {slow} Some(0) 0"));
@@ -522,7 +532,7 @@ fn lay_out_far_orders_slots_and_units_across_the_move() {
         Slot { position: [50.0, 0.0, 0.0], ..Default::default() },
         Slot { position: [50.0, 3.0, 0.0], ..Default::default() },
     ];
-    lay_out_formation(&mut m, g);
+    plan(&mut m, g);
     // the move is along x: the slot and the unit nearer y 0 weigh less and pair
     assert!(m.has(&format!("place {b} Some(0) 0")));
     assert!(m.has(&format!("place {a} Some(1) 2")));
@@ -544,7 +554,7 @@ fn lay_out_gives_held_aircraft_both_queues_and_queued_units_paths() {
         Slot { position: [4.0, 4.0, 0.0], unit: 0, heading: 0.0 },
         Slot { position: [6.0, 6.0, 0.0], unit: 0, heading: 0.0 },
     ];
-    lay_out_formation(&mut m, g);
+    plan(&mut m, g);
     assert_eq!(m.log[0], format!("clear queue {held} 0"));
     assert_eq!(m.log[1], format!("clear queue {held} 1"));
     assert!(m.log[2].starts_with("new location"));
@@ -571,6 +581,7 @@ fn lay_out_unload_sends_the_unload_command() {
     let g = m.group_of(&[t], goal, ACTION_UNLOAD_TRANSPORT);
     m.slots = vec![Slot { position: [5.5, 4.5, 0.0], ..Default::default() }];
     plan(&mut m, g);
+    assert!(m.groups[&g].moves_together);
     // heading from the first unit's tile (10, 10) to the destination (10, 20)
     assert_eq!(m.log[0], format!("arrange {g} [5.0, 5.0, 0.0] {:?}", Some(um::um_arctan2(-0.0, 10.0))));
     assert!(m.log.iter().any(|l| l.starts_with("new unload") && l.ends_with(&format!("{t} 5 4"))));

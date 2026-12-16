@@ -32,7 +32,7 @@ pub(crate) fn unit_is_passable_by(
 pub mod game {
     use super::*;
     use crate::units::{
-        cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, cu_world, dop_more, dop_repair, eu_more,
+        cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_more, dop_repair, eu_more,
     };
 
     use crate::world::game_hooks::GameWorld;
@@ -102,13 +102,6 @@ pub mod game {
             cu_life::get_checksum(&mut Complex::for_owner(owner), unit, flags)
         } else {
             0
-        }
-    }
-    pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
-        if is_complex(owner, unit) {
-            cu_world::find_area_tile(&mut Complex::for_owner(owner), unit, land, range)
-        } else {
-            crate::units::eu_body::game::area_tile(owner, unit, land, range)
         }
     }
     pub fn kill_for(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {

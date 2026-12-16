@@ -338,16 +338,14 @@ struct Aim {
 
 #[cfg(not(test))]
 impl Aim {
-    fn read(w: &crate::World, class: u64, unit: u64) -> Self {
-        let u = crate::world::UnitView::from_world_handle(w, unit).expect("a live unit");
-        let kind = u.class_in(w).expect("a unit's class").unit_type() as i32;
+    fn read(w: &crate::World, class: u64, u: &crate::world::Unit, unit_type: u32) -> Self {
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
         Self {
             arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
-            facts: (u.transform_in(w), kind, u.complex_fields().mIsSpecialAttack),
-            model: crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)),
-            scale: crate::combat::world_views::stats_in(w, &u).map_or(0., |s| s.scale()),
-            angles: u.complex_fields().mTurretAngles.clone(),
+            facts: (u.physical_model.location.m, unit_type as i32, u.complex.mIsSpecialAttack),
+            model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
+            scale: w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mScale),
+            angles: u.complex.mTurretAngles.clone(),
         }
     }
 }
@@ -389,7 +387,11 @@ pub(crate) fn faces_point_for(
     (x, y): (f32, f32),
     use_tolerance: bool,
 ) -> bool {
-    let mut aim = owner.inspect(|w| Aim::read(w, class, unit));
+    let mut aim = crate::units::rec::with_unit_and_class_in(owner, unit, |world, row, current| {
+        let kind = current.expect("a unit's class").fields.mUnitType;
+        Aim::read(world, class, row, kind)
+    })
+    .expect("a live unit");
     faces_point(&mut aim, class, unit, x, y, use_tolerance)
 }
 
@@ -398,7 +400,6 @@ pub(crate) fn faces_point_for(
 mod game {
     use super::*;
     use crate::combat::cg_context::{with_context_for as with, with_stored_query_for};
-    use crate::combat::world_views::read_unit_for;
     use crate::world::game_hooks::GameWorld;
 
     pub struct Game<'a> {
@@ -466,7 +467,8 @@ mod game {
             crate::combat::goal_objects::read_goal(self.world, goal, |r| r.attempts as u32)
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            read_unit_for(self.world, unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
+            crate::units::rec::with_unit_in(self.world, unit, |u| u.complex.mTargetSearchTimer as u32)
+                .expect("a live unit")
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             use crate::combat::capture_units::game::{capture_read_for, ReadCapture};

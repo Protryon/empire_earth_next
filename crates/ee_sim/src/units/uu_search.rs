@@ -397,7 +397,19 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let i = EeCombatSearchIn { x, y, scale, ..h.stats(unit) };
+    let stats = h.stats(unit);
+    walk_list(h, unit, [x, y], scale, stats, walk)
+}
+
+fn walk_list<H: SrHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    [x, y]: [i32; 2],
+    scale: f32,
+    stats: EeCombatSearchIn,
+    walk: &mut Walk<'_>,
+) -> u64 {
+    let i = EeCombatSearchIn { x, y, scale, ..stats };
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -727,36 +739,58 @@ pub mod game {
         }
     }
 
-    pub fn search_target_in(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        area: [i32; 4],
-        [x, y]: [i32; 2],
-        scale: f32,
-    ) -> u64 {
-        // Snapshot stats and the current tick before any scoring callbacks.
-        // The publication and recorder survive the world read. A search without
-        // published regions still contributes its empty capture.
-        let (source, stats) = owner.inspect(|world| {
-            let source = SearchSource::read(world);
-            let mut stats = rec::unit_and_class_in(world, unit)
-                .map(|(u, cls)| {
-                    let mut stats = search_stats(world, u, cls);
+    /// Resolve influence, stats, tick and capture session before entering
+    /// candidate callbacks. A list walk does not need the region publication.
+    pub(in crate::units) enum PreparedSearch {
+        List { tile: [i32; 2], recording: Arc<Recording>, stats: EeCombatSearchIn },
+        Regions { tile: [i32; 2], area: [i32; 4], scale: f32, source: SearchSource, stats: EeCombatSearchIn },
+    }
+
+    impl PreparedSearch {
+        pub(in crate::units) fn read(
+            world: &crate::World,
+            u: &crate::world::Unit,
+            class: Option<&crate::world::UnitClass>,
+            plan: uu_body::TargetSearch,
+        ) -> Self {
+            let mut stats = search_stats(world, u, class);
+            match plan {
+                uu_body::TargetSearch::AlongList(tile) => {
+                    Self::List { tile, recording: world.shared.recording.clone(), stats }
+                }
+                uu_body::TargetSearch::Regions { tile, area: [bottom, left, right, top], scale } => {
+                    let source = SearchSource::read(world);
                     let m = &u.physical_model.location.m;
                     stats.position_x = m[0][3];
                     stats.position_y = m[1][3];
-                    stats
-                })
-                .unwrap_or_else(|| search_defaults(world));
-            stats.tick_random = source.publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
-            (source, stats)
-        });
-        let regions = rec::published_map(&source.publication).and_then(|m| m.unit_regions_ref());
-        let mut game = Game { owner, screen: None, recording: Some(source.recording) };
-        search_target(&mut game, unit, area, [x, y], regions, stats, scale, &mut |i, table, calls| {
-            let Some(table) = table else { return EeCombatSearchOut::default() };
-            crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
-        })
+                    stats.tick_random =
+                        source.publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
+                    Self::Regions { tile, area: [left, top, right, bottom], scale, source, stats }
+                }
+            }
+        }
+        pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
+            match self {
+                Self::List { tile, recording, stats } => {
+                    let mut game = Game { owner, screen: None, recording: Some(recording) };
+                    walk_list(&mut game, unit, tile, 1., stats, &mut |i, _r, calls| {
+                        crate::combat::search::search_along_list(
+                            i,
+                            unit,
+                            &mut SearchWorld { unit_regions: None, calls },
+                        )
+                    })
+                }
+                Self::Regions { tile, area, scale, source, stats } => {
+                    let regions = rec::published_map(&source.publication).and_then(|m| m.unit_regions_ref());
+                    let mut game = Game { owner, screen: None, recording: Some(source.recording) };
+                    search_target(&mut game, unit, area, tile, regions, stats, scale, &mut |i, table, calls| {
+                        let Some(table) = table else { return EeCombatSearchOut::default() };
+                        crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
+                    })
+                }
+            }
+        }
     }
 
     pub fn search_along_list_in(

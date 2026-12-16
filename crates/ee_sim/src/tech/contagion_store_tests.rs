@@ -381,6 +381,29 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
 }
 
 #[test]
+fn dead_part_removal_records_the_part_and_clears_only_its_complex_owners_helper_bit() {
+    let (arena, u) = world();
+    let mut session = ContagionSession::new(&arena, Log::default());
+    let mut helper = EeContagionHelper::new(50, 9);
+    helper.class_flags = 0x20;
+    arena.update(|w| {
+        let complex = w.units().id_of_handle(u[1]).unwrap();
+        w.units_mut().get_mut(complex).unwrap().complex.mCalamityFlags = 0x80;
+        w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mComplexUnit = Some(complex);
+    });
+    assert!(helper.add_unit(&mut session, u[0], false));
+    assert_eq!(held(&arena, u[1]).1, 0xa0);
+    arena.update(|w| w.units_mut().get_by_handle_mut(u[0]).unwrap().unit.mHitPoints = 0);
+    session.io.log.clear();
+    let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
+    helper.update(&mut session, &skip, 10., &ee_base::random::RandomStream::default());
+    assert_eq!(session.io.log, ["event 10 0 0", "update 10", "event 6 17 0", "cure 1"]);
+    assert!(helper.units.is_empty());
+    assert_eq!(held(&arena, u[0]), (1, 0));
+    assert_eq!(held(&arena, u[1]).1, 0x80);
+}
+
+#[test]
 fn held_distance_uses_the_complex_link_and_handles_missing_units() {
     let mut world = crate::World::new();
     let [source, held, near] = [99., 3., 7.].map(|x| {

@@ -11,7 +11,7 @@
 
 use std::ffi::c_void;
 
-use crate::units::commands::{CastCheck, Eligibility};
+use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef};
@@ -386,6 +386,20 @@ impl<G: SweepReads> DryHost<G> {
     }
 }
 
+impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<G> {
+    type Player = HostRef;
+    fn target_matches(&mut self, request: CastRequest) -> bool {
+        let unit = request.unit;
+        let [x, y] = request.tile;
+        // The dry sweep records the attempted cast without emitting a CCAS record.
+        self.log(&[CAN_CAST, unit, x as u32, y as u32, request.target]);
+        true
+    }
+    fn eligible(&mut self, player: HostRef, caster: crate::units::commands::Caster) -> bool {
+        self.caster(player, caster.technology, caster.unit, caster.check).is_some_and(|status| status.allowed())
+    }
+}
+
 impl<G: SweepReads> Host for DryHost<G> {
     type Draw = ();
     fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
@@ -520,11 +534,12 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn command_unit_type(&mut self, unit: u32) -> i64 {
         self.game.command_unit_type(unit)
     }
-    fn group_set_queued(&mut self, group: HostRef, queued: bool) {
+    fn queued_members(&mut self, group: HostRef, queued: bool, resource: Option<u32>, out: &mut Vec<u32>) {
         self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
-    }
-    fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-        self.log(&[SPREAD_RESOURCE, tag(group) as u32, target]);
+        if let Some(target) = resource {
+            self.log(&[SPREAD_RESOURCE, tag(group) as u32, target]);
+        }
+        self.group_ids(group, out);
     }
     fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
         self.log(&[SPREAD_TILE, tag(group) as u32, x as u32, y as u32]);
@@ -714,10 +729,8 @@ impl<G: SweepReads> Host for DryHost<G> {
         ]);
         c
     }
-    fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-        // 0 ("can") without asking: CanCastAt is the tech capture's CCAS record, which the sweep must not add
-        self.log(&[CAN_CAST, unit, x as u32, y as u32, target]);
-        0
+    fn permits_cast(&mut self, player: HostRef, request: CastRequest) -> bool {
+        request.allowed(self, player)
     }
     fn caster(&mut self, player: HostRef, technology: i32, unit: u32, check: CastCheck) -> Option<Eligibility> {
         let result = self.game.caster(player, technology, unit, check)?;

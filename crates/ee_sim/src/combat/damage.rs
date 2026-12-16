@@ -172,7 +172,9 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
     }
     fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
-        self.action_session().update(|w| hit.settle_in(w, hunt));
+        crate::units::step::UnitStep::for_owner(self.action_session(), hit.source, |step| {
+            hit.settle_in(step.world, step.key, hunt);
+        });
     }
     fn capture_hit(&mut self, unit: u64, target: u64) {
         super::world_views::capture_hit(self.action_session(), unit, target)
@@ -282,10 +284,10 @@ impl Hunt {
 impl Hit {
     /// Both combat and the damage reaction may change health or ownership.
     /// Resolve the direct target and the hunted complex unit independently.
-    fn settle_in(self, world: &mut crate::World, hunt: Option<Hunt>) {
+    fn settle_in(self, world: &mut crate::World, source: Option<crate::ids::UnitId>, hunt: Option<Hunt>) {
         use super::store::unit_of_in;
         if unit_of_in(world, self.target).is_none_or(|u| u.hit_points <= 0) {
-            if let Some(u) = world.units_mut().get_by_handle_mut(self.source) {
+            if let Some(u) = source.and_then(|key| world.units_mut().get_mut(key)) {
                 u.complex.mExperience = u.complex.mExperience.wrapping_add(1);
             }
         }

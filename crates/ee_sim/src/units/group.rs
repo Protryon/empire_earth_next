@@ -299,9 +299,7 @@ pub fn gather(host: &mut impl Host, player: HostRef, selection: HostRef, target_
     let group = host.active_group_new(player);
     host.group_fill(group, selection, 0, 0);
     host.pending_push(player, group);
-    host.group_set_queued(group, queued);
-    host.group_spread_around_resource(group, target_id);
-    host.group_ids(group, &mut ids);
+    host.queued_members(group, queued, Some(target_id), &mut ids);
     if ids.is_empty() {
         return;
     }
@@ -439,8 +437,7 @@ pub fn attack_unit(
     for slot in 1..6 {
         let group = host.active_group_new(player);
         host.group_fill(group, selection, 1, slot);
-        host.group_set_queued(group, queued);
-        host.group_ids(group, &mut ids);
+        host.queued_members(group, queued, None, &mut ids);
         if ids.is_empty() {
             host.group_release(group);
             continue;

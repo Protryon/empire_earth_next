@@ -229,6 +229,10 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
 /// Apply a contagion to the complex part, if the held unit has one.
 pub fn mark(units: &mut crate::world::unit::Units, handle: u64, flags: u32, on: bool) {
     let Some(cx) = units.get_by_handle(handle).and_then(|unit| unit.unit.mComplexUnit) else { return };
+    mark_complex(units, cx, flags, on);
+}
+
+pub(super) fn mark_complex(units: &mut crate::world::unit::Units, cx: crate::ids::UnitId, flags: u32, on: bool) {
     if let Some(unit) = units.get_mut(cx) {
         if on {
             unit.complex.mCalamityFlags |= flags;
@@ -476,14 +480,18 @@ impl EeContagionHelper {
             let functor = w.io.functor(self.functor);
             #[cfg(not(test))]
             let cast = w.io.cast(self.calamity);
-            let (alive, tick) = owner.update(|world| {
-                let row = unit_in(world, unit);
-                let tag = if row.alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
-                w.capture_in(world, ContagionEvent { tag, unit: row.id as i32, ..Default::default() });
-                if row.alive {
-                    (true, functor.apply_in(world, unit))
+            let (alive, tick) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                let row = step.key.and_then(|key| step.world.units().get(key));
+                let alive = row.is_some_and(|unit| unit.unit.mHitPoints > 0);
+                let complex = row.and_then(|unit| unit.unit.mComplexUnit);
+                let tag = if alive { EE_CONTAGION_EVENT_APPLY } else { EE_CONTAGION_EVENT_REMOVE };
+                w.capture_in(step.world, ContagionEvent { tag, unit: step.id as i32, ..Default::default() });
+                if alive {
+                    (true, functor.apply_step(step))
                 } else {
-                    mark(world.units_mut(), unit, self.class_flags, false);
+                    if let Some(cx) = complex {
+                        mark_complex(step.world.units_mut(), cx, self.class_flags, false);
+                    }
                     (false, None)
                 }
             });

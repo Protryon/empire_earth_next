@@ -314,13 +314,6 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     }
 }
 
-#[cfg(not(test))]
-pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    if is_computer(owner, player) {
-        cp::epoch_reached_in(owner, player, epoch);
-    }
-}
-
 /// Keep the initial ally order across reentrant event callbacks.
 #[cfg(not(test))]
 pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
@@ -335,8 +328,10 @@ pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u
 }
 
 #[cfg(not(test))]
-pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if is_computer(owner, player) {
+pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use crate::units::cu_records::RecordQuery;
+    let (player, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_stranded_in(owner, player, unit);
     }
 }
@@ -376,7 +371,8 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
 pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    super::player_rest::TownRefresh::Normal.run(owner, player);
+    use super::player_areas::Areas;
+    super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
 }
 
 /// `UnitGoalDone(unit)`.

@@ -4,12 +4,16 @@ use super::aivar::{EeScenarioAiWrite, EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW, 
 use super::effect_types::{AiToggle, Favorite};
 use crate::cp::fields::EeCpFields;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
-use crate::tech::nodes::{active_tree, ActiveTree, BoundTree};
-use crate::units::player::PlayerQuery;
+use crate::tech::nodes::{active_tree, BoundTree};
+
+#[derive(Clone, Copy)]
+pub enum TechnologyChange {
+    Grant,
+    Remove,
+}
 
 pub trait TechnologyEffects {
-    fn add_technology(&mut self, player: i32);
-    fn remove_technology(&mut self, player: i32);
+    fn change_technology(&mut self, player: i32, change: TechnologyChange);
     fn queue_technology_effect(&mut self);
     fn player_is_human(&mut self, player: i32) -> bool;
     fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool);
@@ -101,43 +105,65 @@ fn queue_for_player(
 }
 
 #[derive(Clone, Copy)]
-enum AddPhase {
-    Begin,
+pub(super) enum TechnologyPhase {
+    Begin(TechnologyChange),
+    Replaced,
     Extended,
     MediaLoaded,
 }
 
-enum AddAction {
+pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
     LoadMedia(i32),
     Research(BoundTree, i32),
+    ReplaceQueued(u64),
+    Obsolete(BoundTree, i32),
 }
 
-/// Only resetting the epoch range or loading class media can change the
-/// target before research. Re-resolve the effect and player after either.
-fn advance_add(
+/// Re-read the effect and player after every epoch, media or queue callback.
+/// A queued replacement can detach the entire tree before obsolescence.
+pub(super) fn advance_technology(
     world: &mut crate::World,
     player: u64,
     source: Option<ScenarioElementId>,
-    phase: AddPhase,
-) -> Option<AddAction> {
+    phase: TechnologyPhase,
+) -> Option<TechnologyAction> {
     let effect = super::effect_bindings::effect_technology(world.scenario(), source);
     let technology = effect.unwrap_or_default();
-    let id = active_tree(world, player).expect("the player's technology tree");
+    let id = active_tree(world, player);
+    let require_tree = || id.expect("the player's technology tree");
     let research = match phase {
-        AddPhase::Begin => match unlock_epoch(technology, ADD_EPOCH_BOUND, || {
+        TechnologyPhase::Begin(TechnologyChange::Remove) => {
+            let id = require_tree();
+            let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
+            let data = &world.tech().node_data(node).expect("live node data").fields;
+            if data.mMakesUnit {
+                if let Some(class) =
+                    usize::try_from(data.mUnitClass).ok().and_then(|i| world.unit_classes().handle_at(i))
+                {
+                    return Some(TechnologyAction::ReplaceQueued(class));
+                }
+            }
+            return Some(TechnologyAction::Obsolete(BoundTree::resolve(world, id)?, technology));
+        }
+        TechnologyPhase::Replaced => {
+            return Some(TechnologyAction::Obsolete(BoundTree::resolve(world, id?)?, technology))
+        }
+        TechnologyPhase::Begin(TechnologyChange::Grant) => match unlock_epoch(technology, ADD_EPOCH_BOUND, || {
+            let id = require_tree();
             let tree = world.tech().tree_fields(id);
             (BoundTree::resolve(world, id), tree.mStartEpoch, tree.mEndEpoch)
         }) {
-            Epoch::Extend(Some(tree), start, end) => return Some(AddAction::Extend(tree, start, end)),
+            Epoch::Extend(Some(tree), start, end) => return Some(TechnologyAction::Extend(tree, start, end)),
             Epoch::Research => true,
             Epoch::Available | Epoch::Extend(None, ..) => false,
         },
-        AddPhase::Extended => false,
-        AddPhase::MediaLoaded => true,
+        TechnologyPhase::Extended => false,
+        TechnologyPhase::MediaLoaded => true,
     };
+    let id = require_tree();
     let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
-    if matches!(phase, AddPhase::MediaLoaded) {
+    if matches!(phase, TechnologyPhase::MediaLoaded) {
         world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true;
     } else {
         crate::tech::nodes::grant_scenario_node(world, node, research);
@@ -147,82 +173,48 @@ fn advance_add(
         effect.expect("the running effect");
         let media = crate::tech::tree_objects::needed_unit_media(world, node);
         if let Some(class) = media.filter(|_| !world.tech().fields(node).mIsUnitMediaLoaded) {
-            return Some(AddAction::LoadMedia(class));
+            return Some(TechnologyAction::LoadMedia(class));
         }
     }
     let store = world.tech_mut();
     let kind = store.node_data(node).expect("live node data").fields.mKind;
     allow_wonders(store.tree_fields_mut(id), kind);
-    Some(AddAction::Research(BoundTree::resolve(world, id)?, technology))
+    Some(TechnologyAction::Research(BoundTree::resolve(world, id)?, technology))
 }
 
-fn add_technology(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+fn change_technology(
+    scene: super::world_views::ScenarioContext<'_>,
     source: Option<ScenarioElementId>,
-    player: impl Fn() -> u64,
+    slot: i32,
+    change: TechnologyChange,
     load_media: impl Fn(u64, i32),
+    replace_queued: impl Fn(u64, u64),
 ) {
-    let mut phase = AddPhase::Begin;
-    loop {
-        let handle = player();
-        let Some(action) = owner.update(|world| advance_add(world, handle, source, phase)) else { return };
+    let owner = scene.owner();
+    let mut phase = TechnologyPhase::Begin(change);
+    while let Some((handle, action)) = scene.edit(|edit| edit.change_technology(slot, source, phase)) {
         phase = match action {
-            AddAction::Extend(tree, start, end) => {
+            TechnologyAction::Extend(tree, start, end) => {
                 tree.walk_in(owner).reset_epoch_range(start, end);
-                AddPhase::Extended
+                TechnologyPhase::Extended
             }
-            AddAction::LoadMedia(class) => {
+            TechnologyAction::LoadMedia(class) => {
                 load_media(handle, class);
-                AddPhase::MediaLoaded
+                TechnologyPhase::MediaLoaded
             }
-            AddAction::Research(tree, technology) => {
+            TechnologyAction::ReplaceQueued(class) => {
+                replace_queued(handle, class);
+                TechnologyPhase::Replaced
+            }
+            TechnologyAction::Obsolete(tree, technology) => {
+                tree.walk_in(owner).make_obsolete(technology);
+                return;
+            }
+            TechnologyAction::Research(tree, technology) => {
                 tree.walk_in(owner).research(technology, None);
                 return;
             }
         };
-    }
-}
-
-enum Removal {
-    ReplaceQueued(u64),
-    Obsolete(BoundTree, i32),
-}
-
-/// Only a queued unit replacement can change the tree before obsolescence.
-fn remove_technology(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    source: Option<ScenarioElementId>,
-    player: impl Fn() -> u64,
-    replace_queued: impl FnOnce(u64, u64),
-) {
-    let mut replace = Some(replace_queued);
-    loop {
-        let handle = player();
-        let action = owner.inspect(|world| {
-            let technology = super::effect_bindings::effect_technology(world.scenario(), source).unwrap_or_default();
-            if replace.is_some() {
-                let p = crate::world::PlayerView::from_world_handle(world, handle).expect("a scenario player");
-                let tree = p.player().objects.mTechnologies.expect("the player's technology tree");
-                let node = world.tech().tree_get(tree, technology).expect("the tree's tech node");
-                let data = &world.tech().node_data(node).expect("live node data").fields;
-                if data.mMakesUnit {
-                    if let Some(class) =
-                        usize::try_from(data.mUnitClass).ok().and_then(|i| world.unit_classes().handle_at(i))
-                    {
-                        return Some(Removal::ReplaceQueued(class));
-                    }
-                }
-            }
-            Some(Removal::Obsolete(ActiveTree.read(world, handle)?, technology))
-        });
-        match action {
-            Some(Removal::ReplaceQueued(class)) => replace.take().expect("first queued replacement")(handle, class),
-            Some(Removal::Obsolete(tree, technology)) => {
-                tree.walk_in(owner).make_obsolete(technology);
-                return;
-            }
-            None => return,
-        }
     }
 }
 
@@ -231,15 +223,15 @@ mod live {
     use super::*;
     use crate::cp::player_game::{set_active_in, set_next_attack_time_in};
     use crate::scenario::{entry, host::EeScenarioHost};
-    use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
 
     impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
-        fn add_technology(&mut self, player: i32) {
+        fn change_technology(&mut self, player: i32, change: TechnologyChange) {
             let owner = self.scene.owner();
-            add_technology(
-                owner,
+            change_technology(
+                self.scene,
                 entry::opt_elem_id(self.ctx.host().effect),
-                || self.scene.player(player as usize).unwrap_or_default(),
+                player,
+                change,
                 |handle, class| {
                     crate::units::upgrade_media::game::player_slot(
                         owner,
@@ -248,14 +240,6 @@ mod live {
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     )
                 },
-            );
-        }
-        fn remove_technology(&mut self, player: i32) {
-            let owner = self.scene.owner();
-            remove_technology(
-                owner,
-                entry::opt_elem_id(self.ctx.host().effect),
-                || self.scene.player(player as usize).unwrap_or_default(),
                 |handle, class| {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
@@ -269,11 +253,14 @@ mod live {
 
         fn queue_technology_effect(&mut self) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    s.add_pending_copy(manager, source);
+                }
+            });
         }
         fn player_is_human(&mut self, player: i32) -> bool {
-            let handle = self.scene.player(player as usize).unwrap_or_default();
-            self.scene.owner().inspect(|w| kind_of(w, handle)) == EeUnitsPlayerKindTag::Human
+            self.scene.records(|records| records.human(player))
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {
@@ -301,7 +288,11 @@ mod live {
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| queue_for_player(s, manager, source, player_choice));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    queue_for_player(s, manager, source, player_choice);
+                }
+            });
         }
     }
 }
@@ -310,11 +301,12 @@ mod live {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> TechnologyEffects for T {
-    fn add_technology(&mut self, player: i32) {
-        self.record(Trace::TechAdd, &[i64::from(player)]);
-    }
-    fn remove_technology(&mut self, player: i32) {
-        self.record(Trace::TechRemove, &[i64::from(player)]);
+    fn change_technology(&mut self, player: i32, change: TechnologyChange) {
+        let trace = match change {
+            TechnologyChange::Grant => Trace::TechAdd,
+            TechnologyChange::Remove => Trace::TechRemove,
+        };
+        self.record(trace, &[i64::from(player)]);
     }
     fn queue_technology_effect(&mut self) {
         self.record(Trace::AddPending, &[]);
@@ -429,10 +421,20 @@ mod tests {
             w.set_player(slot, p);
             (w.player_handle(slot), source, class, trees)
         });
-        add_technology(
-            &owner,
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        owner.update(|world| {
+            header.rts.mPlayers[1] = std::ptr::from_mut(world.player_mut(slot).unwrap()).cast();
+        });
+        let scene = super::super::world_views::ScenarioContext {
+            view: Some(crate::world::WorldView::fixture(&header)),
+            ..owner.scene()
+        };
+        change_technology(
+            scene,
             Some(source),
-            || player,
+            1,
+            TechnologyChange::Grant,
             |handle, index| {
                 assert_eq!((handle, index), (player, 1));
                 owner.update(|w| {
@@ -443,6 +445,7 @@ mod tests {
                     w.player_mut(slot).unwrap().objects.mTechnologies = Some(second);
                 });
             },
+            |_, _| panic!("grant replaced a queued unit"),
         );
         owner.inspect(|w| {
             assert!(!w.tech().fields(original).mIsUnitMediaLoaded);
@@ -450,10 +453,12 @@ mod tests {
             assert_eq!(w.tech().tree_fields(first).mEpochsBeforeWonders, 3);
             assert_eq!(w.tech().tree_fields(second).mEpochsBeforeWonders, 0);
         });
-        remove_technology(
-            &owner,
+        change_technology(
+            scene,
             Some(source),
-            || player,
+            1,
+            TechnologyChange::Remove,
+            |_, _| panic!("removal loaded media"),
             |handle, queued| {
                 assert_eq!((handle, queued), (player, class));
                 owner.update(|w| w.player_mut(slot).unwrap().objects.mTechnologies = None);

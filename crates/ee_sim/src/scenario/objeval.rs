@@ -24,9 +24,75 @@ pub enum ObjectEdit<'a> {
     FinishRebuild,
 }
 
+impl ObjectEdit<'_> {
+    /// Resolve the source before mutating the destination. The parent may
+    /// refer to the same object, and creation can retire its destination.
+    pub(super) fn apply(
+        self,
+        world: &mut crate::World,
+        view: Option<crate::world::WorldView<'_>>,
+        id: crate::ids::ScenarioElementId,
+        shuffled: Option<Vec<u32>>,
+    ) {
+        use crate::world::unit_arrays::VecMember;
+        let source = match self {
+            Self::CopyParent(index) => {
+                let lists = super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world));
+                lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
+            }
+            Self::Rebuild(players, filter) => super::world_views::matching_player_units(world, view, players, filter),
+            _ => Vec::new(),
+        };
+        let Some(obj) = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()) else {
+            assert!(matches!(self, Self::Created(_)), "live object");
+            return;
+        };
+        match self {
+            Self::Created(items) => obj.mUnits.assign(items),
+            Self::CopyParent(_) | Self::Rebuild(..) => obj.mUnits.items = source,
+            Self::FinishRebuild => {
+                let mut items = shuffled.expect("shuffled object list");
+                finish_rebuild(&mut obj.mFields, &mut items);
+                obj.mUnits.items = items;
+            }
+            Self::Clear => obj.mUnits.clear(),
+            Self::Erase(index) => obj.mUnits.remove(index),
+        }
+    }
+}
+
 /// `kActionResourcesRotting`, `kActionUnitRotting`, `kActionDead`, `kActionResourcesDepleting`: states whose units
 /// are dead (the dead are included).
 const EE_SCENARIO_DEAD_STATES: [u32; 4] = [6001, 6002, 6003, 6004];
+
+/// Only the inputs read before evaluation cross the first callback.
+/// Later filters resolve the element again, including after recursion.
+pub(crate) struct Start {
+    pub id: crate::ids::ScenarioElementId,
+    pub fields: EeScenarioObjectFields,
+    pub before: Option<super::sm_capture::EeScenarioCapObjectBefore>,
+}
+
+impl Start {
+    pub(super) fn at(lists: &super::store::ScenarioLists<'_>, index: u32, seed: Option<u32>) -> Option<Self> {
+        let id = *lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize)?;
+        Some(Self::read(lists, id, seed))
+    }
+
+    pub(super) fn read(
+        lists: &super::store::ScenarioLists<'_>,
+        id: crate::ids::ScenarioElementId,
+        seed: Option<u32>,
+    ) -> Self {
+        let object = lists.object_by_id(id);
+        let fields = object.map(|o| o.mFields).unwrap_or_default();
+        let before = seed.map(|seed| {
+            let units = object.map_or(&[][..], |o| o.mUnits.items.as_slice());
+            super::sm_capture::object_before(units, seed)
+        });
+        Self { id, fields, before }
+    }
+}
 
 /// Each read resolves the active object again after any nested evaluation.
 pub trait ObjectHost: Host {

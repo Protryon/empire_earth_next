@@ -810,12 +810,6 @@ impl UpgradePlan {
         }
     }
 
-    pub fn prepare_in(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: EeTechCivUpgrade) -> Self {
-        // Rules and database tables are immutable during play. Release the
-        // world borrow before calling the class, sight and research services.
-        super::store::with_in(owner, |_, world| Self::in_world(world, upgrade))
-    }
-
     #[cfg(test)]
     pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
         // Rules and database tables are immutable during play. Release the

@@ -1,7 +1,7 @@
 //! Civilization upgrades in a single simulation session. Each effect re-resolves
 //! the player and releases the world before calling a unit or technology service.
 
-use super::capture_rec::CivilizationFiles;
+use super::capture_rec::{CivilizationFiles, UpgradeRecord};
 use super::civ::UpgradePlan;
 use super::civ_apply::{self, EeTechCivStats, PlayerChange, StatStep, UpgradeChange};
 use super::civilization::cost_now;
@@ -22,11 +22,11 @@ enum Charge {
 }
 
 impl Charge {
-    fn prepare(self, world: &mut crate::World, player: u64, upgrade: u32) -> Option<(u32, UpgradePlan)> {
+    fn prepare(self, world: &mut crate::World, player: u64, upgrade: u32) -> Option<u32> {
         let allow = match self {
             Self::Free => {
                 let id = world.player_by_handle(player)?.rts.mPlayerID;
-                return Some((id, UpgradePlan::in_world(world, upgrade)));
+                return Some(id);
             }
             Self::Purchase { allow_custom } => allow_custom,
             Self::Adapt => {
@@ -47,8 +47,7 @@ impl Charge {
         }
         civ.mAvailablePoints = civ.mAvailablePoints.wrapping_sub(cost);
         civ.mPurchasedUpgrades.push(upgrade);
-        let id = buyer.rts.mPlayerID;
-        Some((id, UpgradePlan::in_world(world, upgrade)))
+        Some(buyer.rts.mPlayerID)
     }
 }
 
@@ -56,16 +55,29 @@ impl Charge {
 /// The game can record its premade files before the first effect runs.
 #[must_use]
 pub struct Upgrade<'a> {
-    owner: &'a dyn GameWorld,
+    session: Session<'a>,
     buyer: Option<u64>,
     target: i32,
-    upgrade: u32,
     plan: UpgradePlan,
+    before: Option<UpgradeRecord>,
 }
 
 impl<'a> Upgrade<'a> {
     pub fn replay(owner: &'a dyn GameWorld, upgrade: u32, target: i32) -> Self {
-        Self { owner, buyer: None, target, upgrade, plan: UpgradePlan::prepare_in(owner, upgrade) }
+        super::store::with_in(owner, |_, world| Self::bind(owner, world, None, target, upgrade))
+    }
+
+    /// Snapshot the paid balance and the plan's class IDs together. The game
+    /// records its premade files before apply commits the completed CVAP.
+    fn bind(owner: &'a dyn GameWorld, world: &crate::World, buyer: Option<u64>, target: i32, upgrade: u32) -> Self {
+        let plan = UpgradePlan::in_world(world, upgrade);
+        let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
+        let session = Session {
+            owner,
+            #[cfg(not(test))]
+            assets: world.shared.clone(),
+        };
+        Self { session, buyer, target, plan, before }
     }
 
     /// Only charged purchases change the budget. Even an invalid effect
@@ -91,8 +103,10 @@ impl<'a> Upgrade<'a> {
         if player == 0 {
             return None;
         }
-        let (id, plan) = owner.update(|world| charge.prepare(world, player, upgrade))?;
-        Some(Self { owner, buyer: Some(player), target: target.unwrap_or(id as i32), upgrade, plan })
+        owner.update(|world| {
+            let id = charge.prepare(world, player, upgrade)?;
+            Some(Self::bind(owner, world, Some(player), target.unwrap_or(id as i32), upgrade))
+        })
     }
 
     pub fn capture(&self) -> Option<&CivilizationFiles> {
@@ -101,20 +115,14 @@ impl<'a> Upgrade<'a> {
 
     #[cfg(not(test))]
     pub fn apply(self) -> bool {
-        use super::capture_rec::UpgradeRecord;
-        let Self { owner, buyer, target, upgrade, plan } = self;
-        let (assets, before) = owner.inspect(|w| {
-            let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(w, upgrade, target, plan.unit_types()));
-            (w.shared.clone(), before)
-        });
-        let result = plan.apply(&mut Session { owner, assets }, target);
-        let capture = plan.capture.as_ref().zip(before);
-        if let Some((files, before)) = capture {
-            let bytes = owner.inspect(|w| before.finish(w, result));
+        let Self { mut session, buyer, target, plan, before } = self;
+        let result = plan.apply(&mut session, target);
+        if let Some((files, before)) = plan.capture.as_ref().zip(before) {
+            let bytes = session.slot(target, |w, handle| before.finish(w, handle, result));
             files.commit(b"CVAP", &bytes);
         }
         if let Some(player) = buyer {
-            crate::units::player_objects::with_player_civ_mut(owner, player, |_, civ| civ.mUnchanged = false);
+            crate::units::player_objects::with_player_civ_mut(session.owner, player, |_, civ| civ.mUnchanged = false);
         }
         result
     }
@@ -208,9 +216,12 @@ impl Session<'_> {
 
     /// Rebind the published slot for each effect. Never retain the player
     /// across a callback, even when several effects name the same slot.
+    fn slot<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R) -> R {
+        self.owner.inspect(|world| f(world, Roster::Slot(index as usize).resolve(world)))
+    }
+
     fn read<R: Default>(&self, index: i32, f: impl FnOnce(&crate::World, &Player) -> R) -> R {
-        self.owner.inspect(|world| {
-            let handle = Roster::Slot(index as usize).resolve(world);
+        self.slot(index, |world, handle| {
             world.player_by_handle(handle).map(|player| f(world, player)).unwrap_or_default()
         })
     }
@@ -244,30 +255,25 @@ impl Session<'_> {
     }
 
     fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
-        let player = self.player(player);
-        let mut current = 0;
-        // A sight callback can relink the list. Scan only to the next
-        // matching unit, then resume from its live successor.
-        while let Some(next) = self.owner.inspect(|w| {
-            let mut previous = current;
-            loop {
-                let handle = crate::units::player_units::next_unit_in(w, player, previous)?;
-                if handle == 0 {
-                    return None;
-                }
-                let kind = w
-                    .units()
-                    .get_by_handle(handle)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .map_or(0, |c| c.fields.mUnitType);
+        use crate::units::player_units::UnitQuery;
+
+        let matching = |w: &crate::World, mut handle: u64| {
+            while let Some(row) = w.units().get_by_handle(handle) {
+                let kind = row.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
                 if kind == unit as u32 {
                     return Some(handle);
                 }
-                previous = handle;
+                handle = w.units().handle_of_opt(row.rts.mNext);
             }
-        }) {
-            visit(next);
-            current = next;
+            None
+        };
+        // Resolve the slot and scan the head together. Sight callbacks can
+        // relink the list, so follow the live successor only after each visit.
+        let (player, mut next) =
+            self.read(player, |w, p| (p.as_handle(), matching(w, p.objects.mFirstUnit.raw() as u64)));
+        while let Some(previous) = next {
+            visit(previous);
+            next = UnitQuery::Next { player, previous }.read_for(self.owner, matching).flatten();
         }
     }
 
@@ -319,8 +325,11 @@ impl CivHost for Session<'_> {
         crate::units::player::refs_of(self.owner, self.player(player)).map_or(0, |p| p.population_limit(self.owner))
     }
     fn area_effects(&mut self, player: i32) {
-        crate::units::uu_body::recompute_area_effects(self.owner, self.player(player));
-        if let Some(group) = self.read(player, |_, p| Some(p.objects.mSelectedGroup)) {
+        use crate::units::player::PlayerQuery;
+        if let Some(group) = self.read(player, |world, p| {
+            crate::units::uu_body::GeneratedEffects.read(world, p.as_handle());
+            Some(p.objects.mSelectedGroup)
+        }) {
             crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast());
         }
     }
@@ -421,6 +430,18 @@ mod tests {
     }
 
     #[test]
+    fn replay_holds_the_before_record_only_while_capturing() {
+        let cell = TestOwner::default();
+        let owner: &dyn GameWorld = &cell;
+        assert!(Upgrade::replay(owner, 0x10002, 20).before.is_none());
+        owner.inspect(|w| w.shared.recording.attach(Vec::<u8>::new(), &[]).unwrap());
+        let pending = Upgrade::replay(owner, 0x10002, 20);
+        assert!(pending.capture().is_some());
+        let bytes = pending.session.slot(pending.target, |w, handle| pending.before.unwrap().finish(w, handle, true));
+        assert_eq!(&bytes[..8], &[2, 0, 1, 0, 20, 0, 0, 0]);
+    }
+
+    #[test]
     fn adaptation_funds_the_live_price_before_committing_the_purchase() {
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
@@ -435,8 +456,8 @@ mod tests {
         });
         assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
         let pending = adaptation(owner, player, 1).unwrap();
-        assert_eq!((pending.target, pending.buyer, pending.upgrade), (2, Some(player), 1));
-        with_player_civ(pending.owner, player, |_, civ| {
+        assert_eq!((pending.target, pending.buyer, pending.plan.index), (2, Some(player), 1));
+        with_player_civ(pending.session.owner, player, |_, civ| {
             assert_eq!(civ.mMaxPoints, 119);
             assert_eq!(civ.mAvailablePoints, 90);
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);

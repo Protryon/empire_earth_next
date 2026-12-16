@@ -144,8 +144,8 @@ impl EvHost for Fake {
         self.of_type.clone()
     }
     type Records = Self;
-    fn read_records<R>(&mut self, read: impl FnOnce(&Self) -> R) -> R {
-        read(self)
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self>) -> R) -> R {
+        read(EventTargets::new(self))
     }
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
         edit(self)
@@ -601,6 +601,25 @@ fn roster_resolves_the_snapshot_and_first_record_under_the_same_world_guard() {
         let unit = snapshot.next(world).unwrap();
         assert_eq!((unit.handle, unit.state.view.hit_points), (f.soldier_addr as u64, 43));
     });
+}
+
+#[test]
+fn event_targets_sample_current_units_between_capture_steps() {
+    let owner = crate::scenario::world_views::TestOwner::new();
+    let (id, handle) = owner.update(|world| {
+        let mut u = Box::new(crate::world::Unit::new(false));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        u.unit.mHitPoints = 18;
+        world.units_mut().insert(u, false)
+    });
+    let sample = || owner.scene().records(|r| r.event_targets().state(handle).view.hit_points);
+    assert_eq!(sample(), 18);
+    owner.update(|world| world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 9);
+    assert_eq!(sample(), 9);
+    owner.update(|world| {
+        world.units_mut().remove(id).unwrap();
+    });
+    assert_eq!(sample(), 0);
 }
 
 #[test]

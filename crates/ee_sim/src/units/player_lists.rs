@@ -356,7 +356,6 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 enum ListEdit {
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(u64, OffMapOp),
-    Reason(u64, i32),
     RegisterSite(u64),
 }
 
@@ -379,7 +378,6 @@ impl ListEdit {
                 });
                 0
             }
-            Self::Reason(unit, reason) => u64::from(set_reason_in(world, unit, reason).is_some()),
             Self::RegisterSite(unit) => {
                 with_player_mut_in(world, super::player_units::Roster::OwnerOf(unit), |pl| {
                     let lists = pl.lists.as_deref_mut().expect("live player lists");
@@ -419,6 +417,18 @@ impl ListEdit {
             }
         }
     }
+}
+
+/// Stranded additions never release an existing entry. Keep the duplicate
+/// check and every successful retain in the same edit as the roster walk.
+pub(crate) fn append_stranded(world: &mut crate::World, player: u64, units: Vec<u64>) {
+    let mut changes = Vec::new();
+    for unit in units {
+        ListEdit::Entry(player.into(), PlayerList::Stranded, ListOp::Add(unit)).apply(world, &mut changes);
+    }
+    let mut changes = changes.into_iter();
+    retain_prefix(world, &mut changes);
+    debug_assert!(changes.as_slice().is_empty());
 }
 
 fn retain_prefix(world: &mut crate::World, changes: &mut std::vec::IntoIter<RefChange>) {
@@ -592,29 +602,20 @@ pub(super) fn first_town_patrol(
     owner.inspect(|w| FirstPatrol.read(w, player))
 }
 
-/// Take a copy of the group handle before any operation that can re-enter the world.
-pub fn active_group(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-) -> super::player_objects::SelectedGroupHandle {
-    owner
-        .inspect(|w| super::player::with_player_in(w, p, |pl| pl.objects.mActiveGroup))
+/// Resolve a published group through the player table, including staged players.
+pub fn active_group(world: &crate::World, player: u64) -> super::player_objects::SelectedGroupHandle {
+    super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup)
         .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most
 /// recent matching record using the same generation of the player table.
-pub(super) fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
+pub fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
     let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
     let player = world.player_handle(id);
     let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
     lists.off_map_find(unit)?.mReason = reason;
     Some(())
-}
-
-#[cfg(not(test))]
-pub fn set_off_map_reason(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
-    ListEdit::Reason(unit, reason).commit(owner);
 }
 
 /// One exclusive borrow covers the saved ID walk, arena retains and list

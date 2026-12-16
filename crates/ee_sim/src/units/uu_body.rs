@@ -469,13 +469,6 @@ pub enum Removal {
     Replaced,
 }
 
-/// Target searches release the profile read before walking the candidate lists.
-pub trait TargetSearchHost {
-    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
-}
-
 /// The recorder and source identity captured together before a utility
 /// can mutate its inputs. The stream is entered after releasing the read.
 pub struct UtilityInput {
@@ -508,6 +501,7 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
@@ -527,6 +521,19 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast> {
+        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
+        let (target, technology) = match goal.record.map(|record| &record.state) {
+            Some(crate::world::GoalKind::Calamity(cast))
+                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
+            {
+                (cast.goal_location_in(self), cast.technology())
+            }
+            _ => ([0.; 3], 0),
+        };
+        let caster = super::tech_cases::Caster::read_in(self, unit, technology)?;
+        Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
+    }
     fn target_site(&self, unit: u64) -> TargetSite {
         TargetSite::read(self, unit)
     }
@@ -660,7 +667,6 @@ pub trait UbHost {
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
     fn can_target_part(&mut self, unit: u64, part_and_class: (u64, u64)) -> bool;
-    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
@@ -1129,12 +1135,13 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let (note, source_id) = h.read_site(|r| r.utility_input(unit)).begin(UtilityOperation::PriestDestination);
+    let (input, cast) = h.read_site(|r| (r.utility_input(unit), r.calamity_cast(unit)));
+    let (note, source_id) = input.begin(UtilityOperation::PriestDestination);
     note.i(source_id);
     if note.on() {
         note.p(*out);
     }
-    if let Some(Cast { target, origin, range }) = h.calamity_cast(unit) {
+    if let Some(Cast { target, origin, range }) = cast {
         let mut direction =
             ee_base::math::types::GeVector::new(origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
         direction.normalize();
@@ -1345,13 +1352,6 @@ impl HealthWalk {
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub fn recompute_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    use super::player::PlayerQuery;
-    if player != 0 {
-        owner.inspect(|w| GeneratedEffects.read(w, player));
-    }
-}
-
 pub(crate) struct GeneratedEffects;
 impl super::player::PlayerQuery for GeneratedEffects {
     type Output = ();
@@ -1431,25 +1431,14 @@ pub(super) fn linked_graphic(
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
-    search(h, unit, Some(tile), scale)
+#[cfg(not(test))]
+pub(crate) fn find_target_near(h: &mut game::Search<'_>, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
+    h.execute(unit, Some(tile), scale, false)
 }
 
-pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    search(h, unit, None, 1.)
-}
-
-fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
-    let plan = h.target_search(unit, tile, scale);
-    search_prepared(h, unit, plan)
-}
-
-fn search_prepared<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, plan: Option<TargetSearch>) -> u64 {
-    match plan {
-        Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
-        Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
-        None => 0,
-    }
+#[cfg(not(test))]
+pub(crate) fn find_nearby_target(h: &mut game::Search<'_>, unit: u64) -> u64 {
+    h.execute(unit, None, 1., false)
 }
 
 #[cfg(not(test))]
@@ -1672,21 +1661,9 @@ pub mod game {
     /// Transfer only the garrison above the receiving class's initial count,
     /// then empty the source after the receiver has applied its capacity limit.
     pub(crate) fn take_over_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) {
-        use crate::units::{cu_body, cu_cargo, rec};
-        let (amount, population) = rec::with_unit_and_class_in(owner, unit, |w, _, class| {
-            let (count, pop) =
-                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-            (count - initial, pop)
-        })
-        .unwrap_or_default();
-        cu_cargo::add_garrison(
-            &mut cu_body::game::Game::for_owner(owner),
-            unit,
-            i64::from(amount),
-            i64::from(population),
-        );
-        crate::units::uu_cases::clear_garrison_in(owner, other);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::units::cu_cargo::take_over_load(step, other)
+        });
     }
 
     fn board(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, conversion: bool) {
@@ -1877,27 +1854,6 @@ pub mod game {
             !uck_dispatch::game::part_left_out(self.owner, class, part)
                 && !cu_small::is_target_ignored(&mut game, unit, part, false)
         }
-        fn calamity_cast(&self, unit: u64) -> Option<Cast> {
-            use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
-            let owner = self.owner;
-            let goal = super::super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-                let goal = target.current_goal();
-                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) {
-                    goal.handle
-                } else {
-                    0
-                }
-            });
-            let mut target = [0.; 3];
-            goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut target, true);
-            let tech_cases::Caster { origin, class, .. } = {
-                let tech = goal_calls::calamity_type_in(owner, goal);
-                owner.inspect(|w| tech_cases::Caster::read_in(w, unit, tech))?
-            };
-            let range = class.map_or(0, |row| row.range as u32);
-            Some(Cast { target, origin, range })
-        }
-
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
             self.inspect_world(|w| Producers(class).query_in(w, player))
@@ -1958,43 +1914,26 @@ pub mod game {
 
     impl Search<'_> {
         pub(crate) fn exploration_target(&mut self, unit: u64) -> u64 {
-            let plan = self.prepare(unit, None, 1., true);
-            search_prepared(self, unit, plan)
+            self.execute(unit, None, 1., true)
         }
-        fn prepare(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> Option<TargetSearch> {
-            self.0.inspect(|world| {
+
+        pub(super) fn execute(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> u64 {
+            let prepared = self.0.inspect(|world| {
                 if require_other && world.units().len() <= 1 {
                     return None;
                 }
-                let u = crate::units::rec::unit_in(world, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
+                let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
+                let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
                     let Some((table, size)) =
                         crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
                     else {
                         return false;
                     };
                     influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-                })
-            })
-        }
-    }
-    impl TargetSearchHost for Search<'_> {
-        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            self.prepare(unit, tile, scale, false)
-        }
-        fn search_regions(
-            &mut self,
-            unit: u64,
-            [bottom, left, right, top]: [i32; 4],
-            tile: [i32; 2],
-            scale: f32,
-        ) -> u64 {
-            let area = [left, top, right, bottom];
-            crate::units::uu_search::game::search_target_in(self.0, unit, area, tile, scale)
-        }
-        fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uu_search::game::search_along_list_in(self.0, unit, tile, 1.)
+                })?;
+                Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
+            });
+            prepared.map_or(0, |search| search.run(self.0, unit))
         }
     }
 

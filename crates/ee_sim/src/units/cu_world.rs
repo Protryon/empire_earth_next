@@ -407,11 +407,6 @@ pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) 
 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
 /// wanted kind the first tile around it on one. (x, y).
-#[cfg(not(test))]
-pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
-    super::eu_body::area_tile(h.world_owner(), unit, land, range, true)
-}
-
 #[cfg(test)]
 pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, range: i64) -> (i64, i64) {
     let s = &mut S { h, unit };
@@ -550,17 +545,12 @@ impl ContactMove {
 }
 
 #[cfg(not(test))]
-enum AfterContacts {
-    Height { class: u64, point: [f32; 3] },
-    Animation(Option<(bool, i64)>),
-}
-#[cfg(not(test))]
 fn swim_animation(world: &crate::World, unit: u64) -> Option<(bool, i64)> {
     Some((super::pm_host::swim_state(world, unit)?, Query::Animation.get(world, unit)))
 }
 #[cfg(not(test))]
 impl ContactMove {
-    fn after_contacts(self, step: super::step::UnitStep<'_>) -> AfterContacts {
+    fn after_contacts(self, step: super::step::UnitStep<'_>) -> Option<(bool, i64)> {
         let unit = step.handle;
         let world = step.world;
         if self.moved {
@@ -570,16 +560,18 @@ impl ContactMove {
         if tile != self.old_tile {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
-                    return AfterContacts::Height { class: super::rec::unit_class_handle_in(world, unit), point };
+                    let class = super::rec::unit_class_handle_in(world, unit);
+                    let height = super::ucn_noted::height_at_in(world, class, unit, point);
+                    super::uc_body::UnitEdit::Height(height).apply_in(world, unit);
                 }
             }
         }
-        AfterContacts::Animation(swim_animation(world, unit))
+        swim_animation(world, unit)
     }
 }
 
-/// `MoveToLocation`: contact release and flight height callbacks may each
-/// replace the route. Read the current animation only after both finish.
+/// Contact release can replace the route. Resolve the live waypoint, flight
+/// height and animation together once all contact callbacks have returned.
 pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
     #[cfg(test)]
     let old_tile = h.unit_tile(unit);
@@ -609,21 +601,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         super::cu_body::find_contacts(h, unit);
     }
     #[cfg(not(test))]
-    let animation = {
-        use super::step::UnitStep;
-        let owner = h.world_owner();
-        match UnitStep::for_owner(owner, unit, |step| movement.after_contacts(step)) {
-            AfterContacts::Animation(animation) => animation,
-            AfterContacts::Height { class, point } => {
-                let height =
-                    super::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
-                UnitStep::for_owner(owner, unit, |step| {
-                    super::uc_body::UnitEdit::Height(height).apply_in(step.world, unit);
-                    swim_animation(step.world, unit)
-                })
-            }
-        }
-    };
+    let animation = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| movement.after_contacts(step));
     #[cfg(test)]
     let animation = {
         h.follow_waypoint(unit, movement.old_tile);
@@ -1071,7 +1049,7 @@ pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// A detached list still owns each peer reference. We can unlink its
 /// first reciprocal contact immediately, but releasing either reference
 /// may change every later peer, even recursively clearing a pending list.
-struct ContactDrain {
+pub(super) struct ContactDrain {
     first: u64,
     reciprocal: bool,
     pending: std::vec::IntoIter<u64>,
@@ -1088,14 +1066,14 @@ impl ContactDrain {
 impl crate::units::step::UnitStep<'_> {
     // A handle can remain allocated after its player has removed it from
     // the ID bucket. Check membership immediately before detaching.
-    fn detach_loaded_contacts(self, saved_id: u32) -> Option<ContactDrain> {
+    fn detach_loaded_contacts(mut self, saved_id: u32) -> Option<ContactDrain> {
         if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
             return None;
         }
         self.detach_contacts()
     }
 
-    fn detach_contacts(self) -> Option<ContactDrain> {
+    pub(super) fn detach_contacts(&mut self) -> Option<ContactDrain> {
         let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
         ContactDrain::begin(peers, |peer| {
             self.world.units_mut().get_by_handle_mut(peer).is_some_and(|other| other.remove_contact(self.handle))
@@ -1106,7 +1084,7 @@ impl crate::units::step::UnitStep<'_> {
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.detach_contacts());
+    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| step.detach_contacts());
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
@@ -1120,7 +1098,7 @@ pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWo
     release_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, drain);
 }
 
-fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
+pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
         h.dereference(first, unit);

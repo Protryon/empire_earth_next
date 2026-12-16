@@ -109,9 +109,9 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn is_town_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    use crate::cp::{LiveUnit, Selection};
-    LiveUnit(unit.into()).read_for(owner, is_town_unit).unwrap_or(false)
+pub(crate) fn town_tile(world: &crate::World, unit: u64) -> Option<(i32, i32)> {
+    // FindAreaTile runs again after the eligibility check, including its hull captures.
+    crate::cp::read_unit_in(world, unit, |w, u| is_town_unit(w, u).then(|| area_tile(w, u).1)).flatten()
 }
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};

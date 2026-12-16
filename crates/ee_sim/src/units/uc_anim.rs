@@ -361,39 +361,54 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// `TurnTurretsBack(unit)`: each turret of a living unit turned back toward straight ahead.
-pub fn turn_turrets_back<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    turn_turrets_toward(h, unit, false, 0.0, 0.0);
+#[derive(Debug, PartialEq)]
+pub(super) enum TurretAim {
+    Rest,
+    Point([f32; 2]),
+    Location(u64),
 }
 
-/// `TurnTurrets(unit)`: each turret turned toward the unit's attack, heal or calamity target; else back.
-pub fn turn_turrets<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let goal = h.current_goal(unit);
-    let kind = if goal != 0 { h.goal_type(goal) } else { 0 };
-    if goal == 0
-        || (kind != GOAL_ATTACK_UNIT
-            && kind != GOAL_ATTACK_GROUND
-            && kind != GOAL_CAST_CALAMITY
-            && kind != GOAL_HEAL_UNIT)
-    {
-        turn_turrets_back(h, class, unit);
-        return;
-    }
-    let mut target = [0.0f32; 3];
-    if kind == GOAL_ATTACK_UNIT {
-        let attacked = h.attack_unit_target(goal);
-        let complex = h.complex_handle(attacked);
-        if complex != 0 {
-            target = h.physical_position(complex);
-        } else {
-            let [x, y] = h.tile_coords(attacked);
-            target[0] = x as f32;
-            target[1] = y as f32;
+impl TurretAim {
+    pub(super) fn read(world: &crate::World, unit: Option<&crate::world::Unit>) -> Self {
+        let Some(id) = unit.and_then(|u| u.complex.mGoalState) else {
+            return Self::Rest;
+        };
+        let Some(goal) = world.goals().get(id) else {
+            return Self::Rest;
+        };
+        match goal.kind {
+            GOAL_ATTACK_UNIT => {
+                let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+                    return Self::Point([0.; 2]);
+                };
+                let complex = crate::units::rec::complex_handle_in(world, attack.target);
+                if let Some(target) = crate::units::rec::unit_in(world, complex) {
+                    let matrix = &target.physical_model.location.m;
+                    Self::Point([matrix[0][3], matrix[1][3]])
+                } else {
+                    Self::Point(
+                        crate::units::rec::unit_in(world, attack.target)
+                            .map_or([0.; 2], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]),
+                    )
+                }
+            }
+            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id.to_raw()),
+            _ => Self::Rest,
         }
-    } else {
-        h.read_goal_location(goal, &mut target);
     }
-    turn_turrets_toward(h, unit, true, target[0], target[1]);
+
+    /// Resolve dynamic locations only after the model has confirmed it has turrets.
+    pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64) {
+        match self {
+            Self::Rest => turn_turrets_toward(h, unit, false, 0., 0.),
+            Self::Point([x, y]) => turn_turrets_toward(h, unit, true, x, y),
+            Self::Location(goal) => {
+                let mut target = [0.; 3];
+                h.read_goal_location(goal, &mut target);
+                turn_turrets_toward(h, unit, true, target[0], target[1]);
+            }
+        }
+    }
 }
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.

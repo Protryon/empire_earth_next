@@ -36,9 +36,9 @@ const SPARE_PATH_MACHINES: usize = 0x23;
 const SPARE_GRAPH_MACHINES: usize = 0x19;
 /// A search's first step budget per pass, and the one it grows to (`UpdatePaths`).
 const STEP_LIMIT: i64 = 0xf;
-const STEP_BUDGET: i64 = 0x20;
+pub(super) const STEP_BUDGET: i64 = 0x20;
 
-use crate::astar::graph_search::{GraphStart, GraphTarget};
+use crate::astar::graph_search::{GraphSpec, GraphStart, GraphTarget};
 use crate::astar::path_search::TileStart;
 /// Time-related values sampled at one boundary. Refresh after callbacks
 /// that can advance or change the simulation.
@@ -193,7 +193,7 @@ impl PathManager {
         if unit == 0 {
             EE_PATH_NO_UNIT
         } else {
-            host.path_unit_id(unit)
+            host.path_unit_id(unit, false)
         }
     }
 
@@ -216,25 +216,18 @@ impl PathManager {
 
     fn set_unit(&mut self, host: &mut dyn PathHost, n: u32, unit: u64) {
         self.release_unit(host, n);
-        self.node_mut(n).unit = Self::unit_id(host, unit);
-        if unit != 0 {
-            host.unit_reference(unit, true);
-        }
+        self.node_mut(n).unit = if unit == 0 { EE_PATH_NO_UNIT } else { host.path_unit_id(unit, true) };
     }
 
     fn release_request(&mut self, host: &dyn PathHost, n: u32) {
-        let r = self.node(n).request;
-        if r != 0 {
-            request::dereference(host.session(), r);
-            self.node_mut(n).request = 0;
-        }
+        self.set_request(host, n, 0);
     }
 
     fn set_request(&mut self, host: &dyn PathHost, n: u32, request: u64) {
-        self.release_request(host, n);
-        if request != 0 {
+        let previous = self.node(n).request;
+        if previous != 0 || request != 0 {
+            request::replace_reference(host.session(), previous, request);
             self.node_mut(n).request = request;
-            request::reference(host.session(), request);
         }
     }
 
@@ -291,24 +284,16 @@ impl PathManager {
 
     /// `NewGraphMachine`
     fn new_graph_machine(&mut self, host: &mut dyn PathHost, kind: i64) -> u64 {
-        let count = host.sub_sectors() + 1;
-        let mut machine = 0;
+        let count = (host.sub_sectors() + 1) as i32;
         while let Some(&back) = self.spare_graphs.back() {
-            if host.graph_count(back) == count {
-                machine = back;
-            } else {
-                self.during_callback(|| host.delete_graph(back));
+            if host.reuse_graph(back, GraphSpec { kind: kind as i32, count }) {
+                self.spare_graphs.pop_back();
+                return back;
             }
+            self.during_callback(|| host.delete_graph(back));
             self.spare_graphs.pop_back();
-            if machine != 0 {
-                break;
-            }
         }
-        if machine == 0 {
-            machine = host.new_graph(kind as i32, count as i32);
-        }
-        host.set_graph_kind(machine, kind);
-        machine
+        host.new_graph(kind as i32, count)
     }
 
     /// `NewPathMachine`: a spare one built for the map, else a new one; the modifier and type of `kind`.
@@ -531,18 +516,6 @@ impl PathManager {
         self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, unit));
     }
 
-    /// `SetGraphRevs`
-    fn set_graph_revs(&mut self, host: &mut dyn PathHost, machine: u64, from: (i32, i32), to: (i32, i32)) {
-        let (distance, allowed, citizen) = host.graph_budget(machine, [from, to]);
-        let mut time = host.clock().time;
-        if time > 4000 {
-            time -= 4000;
-        }
-        let repeated = citizen != EE_PATH_NO_UNIT && self.record.repeated(citizen as i32, to.0, to.1, time);
-        let revs = crate::astar::path_splice::graph_revs(distance, allowed, repeated);
-        host.graph_max_revs(machine, revs);
-    }
-
     /// `RequestPath`: a new request with the next id, its graph search started; the request (one reference, the
     /// caller's).
     #[allow(clippy::too_many_arguments)]
@@ -596,12 +569,8 @@ impl PathManager {
                 },
             )
         });
-        if revs <= 0 {
-            self.set_graph_revs(host, machine, from, to);
-        } else {
-            host.graph_max_revs(machine, revs as i32);
-        }
-        let started = self.during_callback(|| host.run_graph(machine));
+        host.set_graph_budget(machine, [from, to], revs, &self.record);
+        let started = self.during_callback(|| host.run_graph(machine, false)).0;
         if started {
             let n = self.new_node(host);
             self.set_request(host, n, request);
@@ -668,17 +637,13 @@ impl PathManager {
             let n = self.new_node(host);
             let machine = self.new_path_machine(host, kind, map);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
-            // (SetPathRevs between the rev limit and the node: pure reads of the unit and the continents)
-            let max_revs = if revs <= 0 { i64::from(host.path_budget(unit, from, to)) } else { revs };
+            let max_revs = (revs > 0).then_some(revs as i32);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
             self.during_callback(|| {
-                host.start_tile(
-                    machine,
-                    TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs: max_revs as i32 },
-                )
+                host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
             });
             if self.during_callback(|| host.run_tile(machine)) {
                 self.node_mut(n).passes = 1;
@@ -753,36 +718,34 @@ impl PathManager {
             Queue::Tile => manager.node(n).path_machine,
             Queue::Graph => manager.node(n).graph_machine,
         };
-        let set_limit = |host: &mut dyn PathHost, value| match queue {
-            Queue::Tile => host.set_tile_limit(machine, value),
-            Queue::Graph => host.set_graph_limit(machine, value),
+        let (running, steps) = match queue {
+            Queue::Tile => {
+                if complete {
+                    host.set_tile_limit(machine, -1);
+                }
+                let running = manager.during_callback(|| host.run_tile(machine));
+                (running, if complete { 0 } else { host.tile_progress(machine).0 })
+            }
+            Queue::Graph => manager.during_callback(|| host.run_graph(machine, complete)),
         };
-        if complete {
-            set_limit(host, -1);
-        }
-        let running = manager.during_callback(|| match queue {
-            Queue::Tile => host.run_tile(machine),
-            Queue::Graph => host.run_graph(machine),
-        });
         let spent = if complete {
             0
         } else {
             let node = manager.node_mut(n);
             node.passes = node.passes.wrapping_add(1);
-            match queue {
-                Queue::Tile => host.tile_progress(machine).0,
-                Queue::Graph => host.graph_progress(machine).0,
-            }
+            steps
         };
         let resume = running && !complete;
         if queue.entries(manager).contains(&n) {
             if resume {
-                let current = match queue {
-                    Queue::Tile => host.tile_limit(machine),
-                    Queue::Graph => host.graph_limit(machine),
-                };
-                if (current as u32) < STEP_BUDGET as u32 {
-                    set_limit(host, current + 1);
+                match queue {
+                    Queue::Tile => {
+                        let current = host.tile_limit(machine);
+                        if (current as u32) < STEP_BUDGET as u32 {
+                            host.set_tile_limit(machine, current + 1);
+                        }
+                    }
+                    Queue::Graph => host.grow_graph_limit(machine),
                 }
             } else if queue == Queue::Graph {
                 manager.finish_graph_path(host, n);
@@ -1781,14 +1744,7 @@ impl PathHost for PathServices<'_> {
 
     fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         #[cfg(not(test))]
-        {
-            let player = owner.inspect(|w| {
-                crate::world::UnitView::from_world_handle(w, unit)
-                    .and_then(|u| u.player_in(w))
-                    .map_or(0, |p| p.handle())
-            });
-            crate::units::player_kind::unit_stranded(owner, player, unit);
-        }
+        crate::units::player_kind::unit_stranded(owner, unit);
         #[cfg(test)]
         let _ = (owner, unit);
     }
@@ -2124,19 +2080,20 @@ pub(super) mod tests;
 pub fn dump_text(owner: &dyn crate::world::game_hooks::GameWorld, dump: PathDump) -> String {
     // Read the queues, bounded machine, sector table and units from one
     // generation. No host callback or capture delivery runs under the slot.
-    let (text, missing) = owner
-        .inspect(|world| {
-            let slot = world.path_manager.as_ref()?.slot.lock().unwrap();
-            let m = slot.as_ref()?;
-            Some(match dump {
-                PathDump::Sim => (m.dump(world) + &dump_bounded(world), None),
-                PathDump::OutOfSynch => m.dump_out_of_synch(world),
-            })
-        })
-        .unwrap_or_default();
-    if let Some(handle) = missing {
-        super::pm_host::report_missing(owner, handle);
-    }
+    let Some((text, missing)) = owner.update(|world| {
+        let slot = world.path_manager.as_ref()?.slot.lock().unwrap();
+        let m = slot.as_ref()?;
+        let (text, missing) = match dump {
+            PathDump::Sim => (m.dump(world) + &dump_bounded(world), None),
+            PathDump::OutOfSynch => m.dump_out_of_synch(world),
+        };
+        drop(slot);
+        let notice = super::pm_host::MissingUnit::record(world, missing);
+        Some((text, notice))
+    }) else {
+        return String::new();
+    };
+    missing.emit();
     text
 }
 

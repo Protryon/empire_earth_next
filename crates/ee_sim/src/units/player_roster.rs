@@ -6,22 +6,18 @@ use crate::units::player_objects::{EeRtsUnitBucket, UnitPtrHandle};
 use crate::world::unit::Units;
 use crate::World;
 
-struct PlayerUnitIds;
-impl super::player::PlayerQuery for PlayerUnitIds {
-    type Output = Vec<u32>;
-    fn read(self, w: &World, player: u64) -> Self::Output {
-        let Some(owner) = w.player_by_handle(player) else {
-            return Vec::new();
-        };
-        crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.id()).collect()
-    }
+/// The published slot can refer to a staged player while loading. Its
+/// header must be resolved in the same world as the saved owner chain.
+fn player_at(w: &World, index: u32) -> Option<&crate::world::Player> {
+    let header = crate::world::WorldView::from_world(w)?;
+    let handle = header.player(index as usize)?.handle();
+    w.player_by_handle(handle)
 }
 
-/// Snapshot the player chain before writing the save, without retaining
-/// the world over any file operations.
-pub fn unit_ids(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Vec<u32> {
-    use super::player::PlayerQuery;
-    owner.inspect(|w| PlayerUnitIds.read(w, player))
+/// Copy only IDs so the driver releases its borrow before writing the file.
+pub fn unit_ids(w: &World, index: u32) -> Vec<u32> {
+    let Some(owner) = player_at(w, index) else { return Vec::new() };
+    crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.id()).collect()
 }
 
 pub(super) struct PlayerOrder {
@@ -71,59 +67,37 @@ pub(super) fn restored_order(
     Ok(Some(PlayerOrder { units, heads }))
 }
 
-struct RestoreOrder<'a> {
-    player: u64,
-    ids: &'a [u32],
-}
-
-impl RestoreOrder<'_> {
-    fn restore(self, w: &mut World) -> bool {
-        let Some(owner) = w.player_by_handle(self.player) else {
-            return true;
-        };
-        let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.handle()).collect();
-        let Ok(order) = restored_order(
-            &current,
-            self.ids,
-            |id| super::player_units::find_bucket_unit(w.units(), owner.buckets[id as usize & 0x7f], id) as u64,
-            |handle| w.units().get_by_handle(handle).expect("live player unit").rts.mUnitID,
-        ) else {
-            return false;
-        };
-        let Some(order) = order else {
-            return true;
-        };
-        // Publish links, endpoints and bucket heads in one mutation. No
-        // file or debug calls can see the partially reconstructed roster.
-        let ids: Vec<_> =
-            order.units.iter().map(|&unit| w.units().id_of_handle(unit).expect("live player unit")).collect();
-        for (index, &id) in ids.iter().enumerate() {
-            let unit = &mut w.units_mut().get_mut(id).unwrap().rts;
-            unit.mPrevious = index.checked_sub(1).map(|i| ids[i]);
-            unit.mNext = ids.get(index + 1).copied();
-        }
-        let owner = w.player_by_handle_mut(self.player).unwrap();
-        owner.objects.mFirstUnit = UnitPtrHandle::from_raw(order.units[0] as usize);
-        owner.objects.mLastUnit = UnitPtrHandle::from_raw(*order.units.last().unwrap() as usize);
-        for (index, head) in order.heads {
-            owner.buckets[index].first = head as usize;
-        }
-        true
+/// Publish one complete saved roster after the file read has finished.
+pub fn restore_order(w: &mut World, index: u32, ids: &[u32]) -> bool {
+    let Some(owner) = player_at(w, index) else { return true };
+    let player = owner.as_handle();
+    let current: Vec<_> = crate::world::PlayerView::from_player(owner).units_in(w).map(|u| u.handle()).collect();
+    let Ok(order) = restored_order(
+        &current,
+        ids,
+        |id| super::player_units::find_bucket_unit(w.units(), owner.buckets[id as usize & 0x7f], id) as u64,
+        |handle| w.units().get_by_handle(handle).expect("live player unit").rts.mUnitID,
+    ) else {
+        return false;
+    };
+    let Some(order) = order else {
+        return true;
+    };
+    // Publish links, endpoints and bucket heads in one mutation. No
+    // file or debug calls can see the partially reconstructed roster.
+    let ids: Vec<_> = order.units.iter().map(|&unit| w.units().id_of_handle(unit).expect("live player unit")).collect();
+    for (index, &id) in ids.iter().enumerate() {
+        let unit = &mut w.units_mut().get_mut(id).unwrap().rts;
+        unit.mPrevious = index.checked_sub(1).map(|i| ids[i]);
+        unit.mNext = ids.get(index + 1).copied();
     }
-}
-
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for RestoreOrder<'_> {
-    type Output = bool;
-    fn apply_in(self, w: &mut World) -> bool {
-        self.restore(w)
+    let owner = w.player_by_handle_mut(player).unwrap();
+    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(order.units[0] as usize);
+    owner.objects.mLastUnit = UnitPtrHandle::from_raw(*order.units.last().unwrap() as usize);
+    for (index, head) in order.heads {
+        owner.buckets[index].first = head as usize;
     }
-}
-
-#[cfg(not(test))]
-pub fn restore_order(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, ids: &[u32]) -> bool {
-    use super::player_native::PlayerMutation;
-    owner.update(|w| RestoreOrder { player, ids }.apply_in(w))
+    true
 }
 
 fn detach(units: &mut Units, unit: u64) {
@@ -425,9 +399,16 @@ mod tests {
 
     #[test]
     fn restore_saved_order_rebuilds_both_directions_and_keeps_unlisted_bucket_members() {
-        use crate::units::player::PlayerQuery;
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
         let mut w = World::new();
-        let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
+        let mut header = FakeWorld::default();
+        let mut staged = Box::new(crate::world::Player::new());
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(staged.as_mut()).cast();
+        let player = w.register_unplaced_player(staged);
+        // Slot one already has an installed player, but the save refers to the staged owner.
+        w.set_player(crate::ids::PlayerId::new(1).unwrap(), Box::new(crate::world::Player::new()));
+        GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
         let [a, b, c] = [1, 2, 129].map(|id| {
             let mut u = Box::new(crate::world::Unit::new(false));
             u.rts.mUnitID = id;
@@ -435,9 +416,11 @@ mod tests {
             insert(&mut w, player, unit, SavedUnitId::new(id));
             unit
         });
-        assert_eq!(PlayerUnitIds.read(&w, player), [1, 129, 2]);
-        assert!(RestoreOrder { player, ids: &[2, 2, 999, 129] }.restore(&mut w));
-        assert_eq!(PlayerUnitIds.read(&w, player), [2, 129, 1]);
+        assert!(unit_ids(&w, 0).is_empty());
+        assert!(restore_order(&mut w, 0, &[129]));
+        assert_eq!(unit_ids(&w, 1), [1, 129, 2]);
+        assert!(restore_order(&mut w, 1, &[2, 2, 999, 129]));
+        assert_eq!(unit_ids(&w, 1), [2, 129, 1]);
         let p = w.player_by_handle(player).unwrap();
         assert_eq!(p.buckets[1].first, c as usize);
         assert_eq!(p.buckets[1].count, 2);

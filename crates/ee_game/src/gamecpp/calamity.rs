@@ -291,7 +291,9 @@ fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
 
 fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
     ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    ee_sim::units::player_lists::set_off_map_reason(owner, cx as u64, reason as i32);
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_lists::set_reason_in(world, cx as u64, reason as i32);
+    });
 }
 
 /// Transformation for the warp or teleport near the requested tile.
@@ -599,9 +601,15 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
             }
             let mut tr = location(cx);
             let mut at = Ge3DPoint::new(t[0] as f32 + 0.5, t[1] as f32 + 0.5, tr.z());
-            let class = unit_class(cx);
-            if ucf(class).mDomains & k::CAL_C_MOVEMENT_AIR != 0 {
-                at.z = crate::gamecpp::gameops_direct::uc_height_at_f(class, &[pa(cx), cptr(&at)], &[]) as f32;
+            let flight_height = run.owner.inspect(std::panic::Location::caller(), |world| {
+                let unit = world.units().get_by_handle(cx as u64).expect("displaced unit");
+                let class = world.class(unit.unit.mUnitClass.expect("displaced unit class")).expect("live class");
+                (class.fields.mDomains & k::CAL_C_MOVEMENT_AIR != 0).then(|| {
+                    ee_sim::units::ucn_noted::height_at_in(world, class.as_handle(), cx as u64, [at.x, at.y, at.z])
+                })
+            });
+            if let Some(height) = flight_height {
+                at.z = height;
             } else if mesh_valid(tx, ty) {
                 at.z = mesh_z(at.x, at.y);
             }

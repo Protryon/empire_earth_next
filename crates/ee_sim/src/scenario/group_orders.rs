@@ -12,7 +12,7 @@ pub struct GroupSlot {
 }
 
 impl GroupSlot {
-    fn read(world: &crate::World, group: group_obj::G, index: u32) -> Self {
+    pub(super) fn read(world: &crate::World, group: group_obj::G, index: u32) -> Self {
         let members = group_obj::members(world, group);
         let id = members.get(index as usize).and_then(|&unit| world.units().get_by_handle(unit)).map(|u| u.rts.mUnitID);
         Self { count: members.len() as u32, id }
@@ -230,7 +230,7 @@ pub(crate) fn clear_group_goal(owner: &dyn crate::world::game_hooks::GameWorld, 
 impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::host::EeScenarioHost<'_, G> {
     fn group_slot(&mut self, index: u32) -> GroupSlot {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        self.scene.owner().inspect(|world| GroupSlot::read(world, group, index))
+        self.scene.records(|records| records.group_slot(group, index))
     }
     fn group_keep_mobile(&mut self) {
         ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
@@ -320,12 +320,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();
         let state = self.ctx.run_state_mut().expect("effect run");
-        let (unit, patrol) = self
-            .scene
-            .complex(views::ScenarioUnit::PlayerBucket(target), |_, c, u| {
-                (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
-            })
-            .unwrap_or_default();
+        let (unit, patrol) = self.scene.records(|records| {
+            records
+                .complex(views::ScenarioUnit::PlayerBucket(target))
+                .map(|(handle, unit)| (handle, unit.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw)))
+                .unwrap_or_default()
+        });
         state.mGroupGoal = goals::patrol_in(self.scene.owner(), true, patrol, unit);
         clear_group_goal(self.scene.owner(), state);
         plan_group(self.scene.owner(), state, Action::kActionMoveToNextPatrolPoint as i32);

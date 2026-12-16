@@ -119,8 +119,32 @@ fn save_and_load_round_trip_and_stop_at_the_first_error() {
 }
 
 #[test]
+fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
+    let mut host = Mock::default();
+    let (key, parent, part) = host.session().update(|w| {
+        let (key, parent) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut part = Box::new(crate::world::Unit::new(false));
+        part.rts.mUnitID = 91;
+        part.rts.mTileX = -2;
+        part.rts.mTileY = 7;
+        part.unit.mComplexUnit = Some(key);
+        let (_, part) = w.units_mut().insert(part, false);
+        (key, parent, part)
+    });
+    assert_eq!(host.complex(part), parent);
+    assert_eq!(host.unit_id(part), 91);
+    assert_eq!(host.tile(part), [-2, 7]);
+    host.session().update(|w| {
+        w.units_mut().remove(key).unwrap();
+        w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    });
+    assert_eq!(host.complex(part), 0);
+    assert_eq!(host.unit_id(0), 0);
+}
+
+#[test]
 fn part_flags_follow_the_owning_world_and_reject_removed_links() {
-    use crate::world::{Unit, UnitView};
+    use crate::world::Unit;
     let mut w = crate::World::new();
     let (prev, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let (next, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -129,7 +153,7 @@ fn part_flags_follow_the_owning_world_and_reject_removed_links() {
     middle.complex.mNextPart = Some(next);
     middle.complex.mPreviousPart = Some(prev);
     let (_, handle) = w.units_mut().insert(middle, false);
-    let flags = |world: &crate::World| linked_parts(world, &UnitView::from_world_handle(world, handle).unwrap());
+    let flags = |world: &crate::World| linked_parts(world, world.units().get_by_handle(handle).unwrap());
     assert_eq!(flags(&w), 3);
     w.units_mut().remove(next).unwrap();
     assert_eq!(flags(&w), 2);

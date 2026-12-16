@@ -146,18 +146,11 @@ pub trait UuWorld: SearchHost {
     /// `AddResource(kind, amount)` (the trace of a computer player's deposit with it); its statistics'
     /// `Reset(series, amount)`
     fn deposit_effect(&mut self, target: Self::DepositTarget);
-    fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32);
-    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32);
+    fn credit_deposit(&mut self, container: u64, unit: u64, credit: DepositCredit);
 }
 
 fn view<H: UuHost + ?Sized>(h: &mut H, obj: u64) -> UuView {
     UuView(h.unit(obj))
-}
-
-fn tile_units<H: UuHost + ?Sized>(h: &mut H, tile: u64) -> Vec<u64> {
-    let mut out = Vec::new();
-    h.tile_units(tile, &mut out);
-    out
 }
 
 fn vec3(p: [f32; 3]) -> Ge3DPoint {
@@ -1006,38 +999,51 @@ pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, 
 /// `height`: its rise (`wall_rise`; one tile without the model when `bare` or unplaced) on the tile's height. With
 /// `bare`, a tile without a wall is never above. The wall found (0: none) goes back with the answer.
 pub fn tile_top_above<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let tile = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        reader.tile_handle(map, [x, y])
-    });
-    top_above(h, tile, height, bare)
+    let top = h.read_placement(|reader| TileTop::read(reader, [x, y]));
+    top.above(h, height, bare)
 }
 
-pub(super) fn top_above<H: UuWorld + ?Sized>(h: &mut H, tile: u64, height: f32, bare: bool) -> (bool, u64) {
-    let mut wall = 0;
-    if tile == 0 {
-        return (false, wall);
+/// Resolve occupants and passability before touching graphics. A model
+/// lookup may take the asset locks and must run outside the world borrow.
+#[derive(Default)]
+pub(super) struct TileTop {
+    ground: Option<f32>,
+    pub wall: u64,
+    placed: bool,
+}
+
+impl TileTop {
+    pub(super) fn read(reader: &mut dyn PlacementReader, at: Tile) -> Self {
+        let map = reader.map_handle();
+        let tile = reader.tile_handle(map, at);
+        if tile == 0 {
+            return Self::default();
+        }
+        let ground = Some(reader.height(tile));
+        for wall in reader.occupants(map, at) {
+            if wall == 0 {
+                continue;
+            }
+            let unit = reader.record(wall);
+            if unit.class().is_wall() && !reader.passable(wall, 0) {
+                return Self { ground, wall, placed: unit.on_map() };
+            }
+        }
+        Self { ground, ..Default::default() }
     }
-    let mut top = h.tile_height(tile);
-    for u in tile_units(h, tile) {
-        if wall != 0 {
-            break;
-        }
-        wall = u;
-        if u == 0 {
-            continue;
-        }
-        let v = view(h, u);
-        if !v.class().is_wall() || h.passable_by(u, 0) {
-            wall = 0;
-        } else if !bare && v.on_map() {
-            top += h.wall_rise(u);
-        } else {
-            top += 1.0;
-        }
+    fn bare_above(&self, height: f32) -> bool {
+        self.wall != 0 && self.ground.is_some_and(|ground| ground + 1.0 > height)
     }
-    let above = (!bare || wall != 0) && top > height;
-    (above, wall)
+    pub(super) fn above(self, h: &mut (impl UuWorld + ?Sized), height: f32, bare: bool) -> (bool, u64) {
+        if bare {
+            return (self.bare_above(height), self.wall);
+        }
+        let Some(mut top) = self.ground else { return (false, 0) };
+        if self.wall != 0 {
+            top += if self.placed { h.wall_rise(self.wall) } else { 1.0 };
+        }
+        (top > height, self.wall)
+    }
 }
 
 /// `EEIsLineBlocked` (0x24dd2e): whether a wall blocks the tile line (thin, without its ends) from the first tile at
@@ -1077,45 +1083,50 @@ impl LineEndpoints {
 
 pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
     let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
-    let mut last_y = 0;
-    let mut last_x = 0;
-    let mut blocked = false;
-    let mut blocker = None;
     if from == 0 || to == 0 {
-        return (blocked, blocker, last_x, last_y);
+        return (false, None, 0, 0);
     }
     let line = h.tile_line(&capture, [x1, y1], [x2, y2], false, true);
-    last_y = y1;
-    let height = h.tile_height(from);
-    let mut above = |h: &mut H, x: i32, y: i32| {
-        let (a, w) = tile_top_above(h, x, y, height, true);
-        blocker = Some(w);
-        a
+    h.read_placement(|reader| scan_line(reader, [x1, y1], [x2, y2], from, &line))
+}
+
+fn scan_line(
+    reader: &mut dyn PlacementReader,
+    [x1, y1]: Tile,
+    [x2, y2]: Tile,
+    from: u64,
+    line: &[Tile],
+) -> (bool, Option<u64>, i32, i32) {
+    let mut last_y = y1;
+    let mut blocked = false;
+    let mut blocker = None;
+    let height = reader.height(from);
+    let mut above = |x, y| {
+        let tile = TileTop::read(reader, [x, y]);
+        blocker = Some(tile.wall);
+        tile.bare_above(height)
     };
     let mut cx = x1;
-    let mut i = 0;
-    loop {
-        last_x = cx;
-        if !(!line.is_empty() && i < line.len()) || blocked {
-            break;
-        }
-        let [x, y] = line[i];
+    for &[x, y] in line {
         let dx = x.wrapping_sub(cx);
         let dy = y.wrapping_sub(last_y);
-        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(h, x, last_y) && above(h, cx, y) {
+        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(x, last_y) && above(cx, y) {
             blocked = true;
         } else {
-            blocked = above(h, x, y);
+            blocked = above(x, y);
             last_y = y;
         }
         cx = x;
-        i += 1;
+        if blocked {
+            break;
+        }
     }
+    let mut last_x = cx;
     if !blocked
         && x2.wrapping_sub(cx).unsigned_abs() == 1
         && y2.wrapping_sub(last_y).unsigned_abs() == 1
-        && above(h, x2, last_y)
-        && above(h, cx, y2)
+        && above(x2, last_y)
+        && above(cx, y2)
     {
         blocked = true;
         last_x = x2;
@@ -1283,19 +1294,50 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 
 pub trait DepositReader: PlacementReader {
     type Target;
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit);
+    fn deposit_site(&mut self, container: u64) -> DepositSite;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target);
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
 }
 
 /// No actor or world borrow survives into effect emission or the resource update.
 pub struct Deposit<T> {
-    amount: i32,
-    carried: i32,
-    near: bool,
-    bonus: f32,
     effect: Option<T>,
-    series: i32,
+    credit: DepositCredit,
+    stream: Option<super::notes::NoteStream<128>>,
+}
+
+pub struct DepositSite {
+    pub factor: f32,
+    pub unit: super::uu::EeUnitsUuUnit,
+    pub stream: Option<super::notes::NoteStream<128>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct DepositCredit {
+    pub amount: i32,
+    pub carried: i32,
+    pub near: bool,
+    pub bonus: f32,
+    pub series: i32,
+}
+
+impl DepositCredit {
+    /// Re-resolve ownership and the resource type after emitting the bonus
+    /// effect, which can change either participant.
+    pub(super) fn credit(self, world: &mut crate::World, container: u64, carrier: u64) -> (u64, u32) {
+        let player = super::player_units::Roster::OwnerOf(container).resolve(world);
+        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
+        super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+        (player, resource)
+    }
+
+    pub(super) fn finish(self, world: &mut crate::World, container: u64, carrier: u64) {
+        if self.series != 0 {
+            super::player_stats::series(super::player_units::Roster::OwnerOf(container), self.series)
+                .raise_in(world, self.amount);
+        }
+        super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(world, carrier);
+    }
 }
 
 /// `EEDepositLoad` (0x245284): the unit's load into the container's player's stock (the variant's factor; stone,
@@ -1310,7 +1352,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let kind = load.resource_type();
     // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
-    let (factor, c) = h.deposit_site(container);
+    let DepositSite { factor, unit: c, stream } = h.deposit_site(container);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;
@@ -1379,14 +1421,14 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         UU_RESOURCE_IRON => 0xb,
         _ => 0,
     };
-    Deposit { amount, carried, near, bonus, effect, series }
+    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect, stream }
 }
 
 pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
-    let Deposit { amount, carried, near, bonus, effect, series } = deposit;
+    let Deposit { credit, effect, stream } = deposit;
     if let Some(target) = effect {
         h.deposit_effect(target);
     }
-    h.add_resource(container, unit, amount, carried, near, bonus);
-    h.finish_deposit(container, unit, series, amount);
+    super::uu_note::event(stream, [credit.amount, i32::from(credit.near), 3]);
+    h.credit_deposit(container, unit, credit);
 }

@@ -167,11 +167,7 @@ pub fn ee_units_ucn_unload_tiles(
 }
 
 /// `GetHeightAt` (note 11).
-pub fn ee_units_ucn_height_at_in(owner: &dyn GameWorld, class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
-    owner.inspect(|world| height_at_in(world, class, unit, [x, y, z]))
-}
-
-pub(crate) fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+pub fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
     let mut n = note(world, CaptureTag::GetHeightAt);
     if n.is_on() {
         n.c(world, class).u(world, unit).p(point);
@@ -190,17 +186,6 @@ pub(crate) fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [
 }
 
 /// `GetSurroundingTiles` (note 31) records the caller’s tiles before and after the body.
-pub fn ee_units_ucn_surrounding_tiles(
-    owner: &dyn GameWorld,
-    class: u64,
-    unit: u64,
-    tiles: &mut Vec<[i32; 2]>,
-    corners: i32,
-    append: bool,
-) {
-    owner.inspect(|world| surrounding_tiles_in(world, (class, unit), tiles, corners, append));
-}
-
 pub(super) fn surrounding_tiles_in(
     world: &crate::World,
     (class, unit): (u64, u64),
@@ -218,14 +203,12 @@ pub(super) fn surrounding_tiles_in(
 }
 
 /// `HasArrived` (note 7).
-pub fn ee_units_ucn_has_arrived(owner: &dyn GameWorld, unit: u64, value: f32) -> bool {
-    owner.inspect(|world| {
-        let mut n = note(world, CaptureTag::HasArrived);
-        let arrived = k::game::has_arrived(world, unit, value, &mut n);
-        n.i(i64::from(arrived));
-        n.commit();
-        arrived
-    })
+pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> bool {
+    let mut n = note(world, CaptureTag::HasArrived);
+    let arrived = k::game::has_arrived(world, unit, value, &mut n);
+    n.i(i64::from(arrived));
+    n.commit();
+    arrived
 }
 
 /// `HasRoom` (note 10).
@@ -469,28 +452,36 @@ fn building_query<R: Into<i64> + Copy>(
     result
 }
 
-pub fn dock_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::DockFacing, |world, n| {
-        n.i(i64::from(x)).i(i64::from(y));
-        super::cls_building::dock_facing(world, x as u32, y as u32)
-    })
+pub(super) fn dock_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
+    let mut n = note(world, CaptureTag::DockFacing);
+    n.i(i64::from(x)).i(i64::from(y));
+    let result = super::cls_building::dock_facing(world, x as u32, y as u32);
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
-pub fn navy_yard_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::NavyYardFacing, |world, n| {
-        n.i(i64::from(x)).i(i64::from(y));
-        super::cls_building::navy_yard_facing(world, x as u32, y as u32)
-    })
+pub(super) fn navy_yard_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
+    let mut n = note(world, CaptureTag::NavyYardFacing);
+    n.i(i64::from(x)).i(i64::from(y));
+    let result = super::cls_building::navy_yard_facing(world, x as u32, y as u32);
+    n.i(i64::from(result));
+    n.commit();
+    result
+}
+
+fn quarter(world: &crate::World, n: &mut Note, [x, y]: [i32; 2]) -> i32 {
+    n.i(i64::from(x)).i(i64::from(y));
+    super::cls_building::facing_quarter(world, x, y)
 }
 
 pub fn facing_quarter(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    owner.inspect(|world| facing_quarter_in(world, x, y))
+    building_query(owner, CaptureTag::FacingQuarter, |world, n| quarter(world, n, [x, y]))
 }
 
 pub(crate) fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
     let mut n = note(world, CaptureTag::FacingQuarter);
-    n.i(i64::from(x)).i(i64::from(y));
-    let result = super::cls_building::facing_quarter(world, x, y);
+    let result = quarter(world, &mut n, [x, y]);
     n.i(i64::from(result));
     n.commit();
     result
@@ -517,14 +508,17 @@ pub fn ee_units_ucn_wall_gate_fit(
     unit_type: u32,
     units: &mut Vec<u64>,
 ) -> bool {
-    let mut n = owner.inspect(|world| note(world, CaptureTag::DoesWallGateFit));
-    n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
-    let r = crate::units::ucb_gate::game::fit(owner, [x, y], direction, unit_type, units);
-    n.i(i64::from(r));
-    finish(owner, n, |n, w| {
-        n.ul(w, units);
-    });
-    r
+    super::uu_cases::read_records_in(owner, |reader| {
+        let mut n = note(reader.0, CaptureTag::DoesWallGateFit);
+        n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
+        let fits = super::ucb_gate::wall_gate_fit(reader, [x, y], direction, unit_type as i32, units);
+        n.i(i64::from(fits));
+        if n.is_on() {
+            n.ul(reader.0, units);
+        }
+        n.commit();
+        fits
+    })
 }
 
 /// `GetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
@@ -562,13 +556,23 @@ pub fn ee_units_ucn_gate_near(owner: &dyn GameWorld, class: u64, unit: u64, pass
 
 /// `AreTilesLevel` (note 26) over a tile list.
 pub(crate) fn tiles_level(owner: &dyn GameWorld, tiles: &[[i32; 2]]) -> bool {
-    building_query(owner, CaptureTag::AreTilesLevel, |world, n| {
-        n.i(tiles.len() as i64);
-        for t in tiles {
-            n.t(*t);
-        }
-        super::cls_building::tiles_level(world, tiles)
-    })
+    building_query(owner, CaptureTag::AreTilesLevel, |world, n| level(world, n, tiles))
+}
+
+fn level(world: &crate::World, n: &mut Note, tiles: &[[i32; 2]]) -> bool {
+    n.i(tiles.len() as i64);
+    for t in tiles {
+        n.t(*t);
+    }
+    super::cls_building::tiles_level(world, tiles)
+}
+
+pub(super) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
+    let mut n = note(world, CaptureTag::AreTilesLevel);
+    let result = level(world, &mut n, tiles);
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
 // ---- EEUnitClass.cpp: the facing test's host-read record

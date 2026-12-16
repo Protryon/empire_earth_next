@@ -14,19 +14,16 @@ use crate::combat::world::*;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 
-/// `object` read through the world views (a live unit the query was handed).
-fn unit<R>(owner: &dyn GameWorld, object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
-    owner.inspect(|w| f(w, &UnitView::from_world_handle(w, object)?))
-}
+use crate::units::rec;
 
 pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    unit(owner, object, side_part_in)
+    rec::with_world_unit_in(owner, object, |w, id, _| side_part_in(w, &UnitView::from_world_id(w, id)?))?
 }
 
 pub(crate) use crate::combat::reads::side_part_in;
 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    owner.inspect(|w| super::retaliation::Behavior::read(w, w.units().get_by_handle(object)?).map(|b| b.moves_freely))
+    rec::with_world_unit_in(owner, object, |w, _, u| super::retaliation::Behavior::read(w, u).map(|b| b.moves_freely))?
 }
 
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
@@ -53,8 +50,8 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
     let action = start_action(owner, clone);
-    if unit(owner, helper, |world, u| {
-        Some(crate::units::script::class_action(world, u.class_in(world)?.unit_class(), action))
+    if rec::with_unit_and_class_in(owner, helper, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, action))
     })
     .unwrap_or(0)
         == 0
@@ -73,7 +70,7 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
         start_action(owner, clone) as i64,
     );
     // The goal or action may have changed the helper's class.
-    if let Some(class) = unit(owner, helper, |w, u| Some(u.class_in(w)?.handle())) {
+    if let Some(class) = rec::with_unit_class_in(owner, helper, |_, class| class.as_handle()) {
         crate::units::uck_kinds::game::action_for_owner(owner, class, helper);
     }
 }

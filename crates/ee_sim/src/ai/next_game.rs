@@ -447,16 +447,31 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 }
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
-pub(crate) fn retire_scripts_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, reason: Retirement) {
-    use crate::units::player_native::PlayerMutation;
-    let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
-    let (s, released) = owner.update(|world| crate::ai::units_state::DetachInterpreter(&retire).apply_in(world));
-    if !s.is_null() {
-        // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
-        unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
-        drop(owner.update(|world| retire.apply_in(world)));
+pub(crate) fn retire_scripts_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    reason: Retirement,
+) -> bool {
+    use crate::ai::units_state::{Pause, RetirePlayer};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut retire = match reason {
+        Retirement::Reset => RetirePlayer::Detach(reason),
+        Retirement::Destroy => RetirePlayer::Delete,
+    };
+    loop {
+        match owner.update(|world| retire.advance(world, me)) {
+            None => return false,
+            Some(Break(released)) => {
+                drop(released);
+                return true;
+            }
+            Some(Continue(Pause::DrainLists)) => crate::cp::player_game::release_lists_in(owner, me.0),
+            Some(Continue(Pause::Close(s))) => {
+                // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
+                unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+            }
+        }
     }
-    drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
@@ -1150,9 +1165,10 @@ use crate::ai::units_bind::tech_ops::Price;
 /// Only owned roster facts survive a placement query or a TCST callback.
 /// Resolve live unit and technology handles afresh in each World edit.
 struct ViewInputs {
+    epochs: i32,
     town: Option<(i32, i32)>,
     tree: Option<crate::ids::TechTreeId>,
-    epochs: i32,
+    saved: &'static str,
     roster: Roster,
     ready: Drops,
     centers: Vec<crate::ai::next_resources::Center>,
@@ -1437,14 +1453,40 @@ fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
     let me = g.me_ptr;
     let mut begin = true;
     let mut v = View::default();
-    let (saved, inputs) = loop {
+    use std::ops::ControlFlow::{Break, Continue};
+    enum Step<'t> {
+        Flee(reflex::Flight<'t>),
+        Population(i32),
+        Center(usize),
+        Done(&'static str),
+    }
+    let mut inputs: Option<ViewInputs> = None;
+    let mut epoch_end = 0;
+    let mut limit = 0;
+    let mut fallback = None;
+    let mut priced = false;
+    let saved = loop {
         let next = owner.update(|world| {
             let (_, state) = LiveNext::for_player(world, me);
             state.apply(|s| {
+                if let Some(facts) = &inputs {
+                    // A placement query for an empty centre can capture a tile search.
+                    // Resume that centre before inspecting any later hull or price.
+                    if !priced {
+                        if let Some(index) = facts.sites_in(world, g, s, &mut v, limit, fallback.take()) {
+                            return Continue(Step::Center(index));
+                        }
+                        if let Some(prices) = facts.prices_in(world, me, v.epoch, epoch_end) {
+                            return Break(prices);
+                        }
+                    }
+                    facts.finish_in(world, g, s, &mut v);
+                    return Continue(Step::Done(facts.saved));
+                }
                 if std::mem::take(&mut begin) {
                     let zones = me.begin_strategy(world, s, time, g.world.game_time() as u32);
                     if let Some(flight) = reflex::flight_in(world, g, zones) {
-                        return Err(flight);
+                        return Continue(Step::Flee(flight));
                     }
                 }
                 let saved = scope(session, "next");
@@ -1465,59 +1507,38 @@ fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
                 v.income = std::array::from_fn(|i| s.income_last(i));
                 v.income_total = s.income_total;
                 v.epoch = current;
-                Ok((saved, ViewInputs { town, tree, epochs: store.epoch_count(), roster: own, ready: drops, centers }))
+                let epochs = store.epoch_count();
+                inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
+                Continue(Step::Population(epochs))
             })
         });
         match next {
-            Ok(facts) => break facts,
-            Err(flight) => flight.issue(g),
-        }
-    };
-    let now = v.time as u32;
-    let epochs = inputs.epochs;
-    trace_incidents(&g.session, me, g.id(), now as i32);
-    let epoch_end = g.world.game_options().get().mEpochEnd;
-    v.player = g.id() as i32;
-    v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-    v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
-    let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
-    v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
-    v.population = crate::cp::player_world::total_population(owner, me.0, true, false) as i32;
-    v.population_cap =
-        crate::cp::player_game::population_limit_in(owner, crate::cp::player_game::PopulationSeat::Computer(me));
+            Continue(Step::Flee(flight)) => flight.issue(g),
+            Continue(Step::Population(epochs)) => {
+                trace_incidents(&g.session, me, g.id(), v.time);
+                epoch_end = g.world.game_options().get().mEpochEnd;
+                v.player = g.id() as i32;
+                v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
+                v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
+                let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
+                v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
+                v.population = crate::cp::player_world::total_population(owner, me.0, true, false) as i32;
+                v.population_cap = crate::cp::player_game::population_limit_in(
+                    owner,
+                    crate::cp::player_game::PopulationSeat::Computer(me),
+                );
 
-    // the resource centres
-    let limit = g.mining_limit();
-    use std::ops::ControlFlow::{Break, Continue};
-    // The placement query for an empty centre can capture a tile search.
-    // Resume that same centre before inspecting any later hull or price.
-    let mut fallback: Option<[i32; 2]> = None;
-    let mut priced = false;
-    loop {
-        let step = owner.update(|world| {
-            let (_, state) = LiveNext::for_player(world, me);
-            state.apply(|s| {
-                if !priced {
-                    if let Some(index) = inputs.sites_in(world, g, s, &mut v, limit, fallback.take()) {
-                        return Continue(index);
-                    }
-                    if let Some(prices) = inputs.prices_in(world, me, v.epoch, epoch_end) {
-                        return Break(Some(prices));
-                    }
-                }
-                inputs.finish_in(world, g, s, &mut v);
-                Break(None)
-            })
-        });
-        match step {
-            Continue(index) => fallback = Some(next_host::rc_center(owner, me, index)),
-            Break(None) => break,
-            Break(Some(prices)) => {
+                limit = g.mining_limit();
+            }
+            Continue(Step::Center(index)) => fallback = Some(next_host::rc_center(owner, me, index)),
+            Break(prices) => {
                 prices.record(&mut v);
                 priced = true;
             }
+            Continue(Step::Done(saved)) => break saved,
         }
-    }
+    };
+    let now = v.time as u32;
     if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
         trace_sites(g, &v);
     }
@@ -1834,7 +1855,10 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
         let distance = g.town_distance(x, y);
-        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
+        let epoch = me
+            .read_for(owner, |world, (player, _)| PlayerView::from_player(player).epoch_in(world))
+            .flatten()
+            .unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
@@ -2006,7 +2030,6 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 /// which reach the state again (the gather safety's tests).
 fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
-    with_next_mut(scripts.owner, me, |s| s.bind_manifest(scripts.catalog));
     let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
     let (module, name) =
         with_next_mut(scripts.owner, me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
@@ -2019,14 +2042,14 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>
         return false;
     }
     let restore = with_next_mut(scripts.owner, me, |s| {
-        if s.restore {
-            s.restore = false;
-            Some(std::mem::take(&mut s.restore_bytes))
+        if std::mem::take(&mut s.restore) {
+            Some((lua, std::mem::take(&mut s.restore_bytes)))
         } else {
+            s.lua = Some(lua);
             None
         }
     });
-    if let Some(bytes) = restore {
+    if let Some((mut lua, bytes)) = restore {
         if !lua.restore_memory(&bytes) {
             let (st, e) = last_error(&lua);
             with_next_mut(scripts.owner, me, |s| {
@@ -2041,7 +2064,6 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>
         });
         trace(me, NEXT, "next.script", &format!("name={name} restored=1"));
     } else {
-        with_next_mut(scripts.owner, me, |s| s.lua = Some(lua));
         trace(me, NEXT, "next.script", &format!("name={name}"));
     }
     true
@@ -2075,6 +2097,7 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
         if s.lua.is_some() || s.failed {
             return (false, true);
         }
+        s.bind_manifest(scripts.catalog);
         (true, true)
     });
     if !need_open {
@@ -2126,26 +2149,8 @@ fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value
 
 /// `EECPNextStrategyStep`
 fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scripts: ScriptInputs<'_>) {
-    let (failed, need_open) = with_next_mut(scripts.owner, me, |s| {
-        if s.script.is_empty() {
-            s.script = choose_script(session, id, s, scripts.catalog);
-            if s.script.is_empty() {
-                s.failed = true;
-                let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
-                error(session, me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
-                return (true, false);
-            }
-        }
-        (s.failed, s.lua.is_none())
-    });
-    if failed {
-        return;
-    }
-    if need_open && !open(session, me, id, scripts) {
-        with_next_mut(scripts.owner, me, |s| s.failed = true);
-        return;
-    }
-    let Some((value, mut lua, started)) = with_next_mut(scripts.owner, me, |s| {
+    use std::ops::ControlFlow::{Break, Continue};
+    let take_step = |s: &mut NextState| {
         let session = s.lua.as_ref()?.session();
         let value = next_value::to_value(view, &s.results, &mut |t| class_name(&session, t));
         s.results.clear();
@@ -2154,9 +2159,35 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
             s.started = true;
         }
         Some((value, s.lua.take()?, started))
-    }) else {
-        return;
     };
+    let ready = with_next_mut(scripts.owner, me, |s| {
+        if s.script.is_empty() {
+            s.script = choose_script(session, id, s, scripts.catalog);
+            if s.script.is_empty() {
+                s.failed = true;
+                let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
+                error(session, me, Some(s), "load", STATUS_NO_FILE, m.as_bytes());
+                return Break(None);
+            }
+        }
+        if s.failed {
+            return Break(None);
+        }
+        if s.lua.is_some() {
+            return Break(take_step(s));
+        }
+        s.bind_manifest(scripts.catalog);
+        Continue(())
+    });
+    let step = match ready {
+        Break(step) => step,
+        Continue(()) if open(session, me, id, scripts) => with_next_mut(scripts.owner, me, take_step),
+        Continue(()) => {
+            with_next_mut(scripts.owner, me, |s| s.failed = true);
+            return;
+        }
+    };
+    let Some((value, mut lua, started)) = step else { return };
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {

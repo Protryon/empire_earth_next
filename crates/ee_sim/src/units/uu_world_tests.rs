@@ -94,21 +94,42 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl SearchHost for World {
-    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
-        Vec::new()
+    fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R {
+        read(self)
     }
-
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).location
     }
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
+}
+
+impl SearchTerrain for World {
+    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
+        Vec::new()
+    }
+
     fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
         1
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
+    fn linked(&mut self, _a: u64, _b: u64) -> bool {
+        false
+    }
+    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
+        self.continent_at(x, y)
+    }
+    fn connected_for(&mut self, unit: u64, [a, b]: [u64; 2]) -> bool {
+        self.are_connected_for_unit(unit, a, b)
+    }
+    fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
+        a == b
+    }
+    fn unit_point(&mut self, obj: u64) -> [f32; 3] {
+        self.position(obj)
+    }
+    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
+        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }
 
@@ -202,17 +223,11 @@ impl UuHost for World {
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
     }
-    fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
-        a == b
-    }
     fn are_connected_for_unit(&mut self, _unit: u64, a: u64, b: u64) -> bool {
         a == b
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
-    }
-    fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
     }
     fn tile_line(
         &mut self,
@@ -382,8 +397,8 @@ impl WorldSearch for World {
 }
 
 impl DepositReader for World {
-    fn deposit_site(&mut self, container: u64) -> (f32, EeUnitsUuUnit) {
-        (1.5, self.unit(container))
+    fn deposit_site(&mut self, container: u64) -> DepositSite {
+        DepositSite { factor: 1.5, unit: self.unit(container), stream: None }
     }
     type Target = u64;
     fn last_resource(&mut self, unit: u64) -> (u64, u64) {
@@ -447,10 +462,9 @@ impl UuWorld for World {
     fn deposit_effect(&mut self, unit: u64) {
         self.acts.push(format!("effect {}", h_of(unit)));
     }
-    fn add_resource(&mut self, _container: u64, _unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
+    fn credit_deposit(&mut self, _container: u64, unit: u64, credit: DepositCredit) {
+        let DepositCredit { amount, carried, near, bonus, series } = credit;
         self.acts.push(format!("resource {amount} {carried} {near} {bonus}"));
-    }
-    fn finish_deposit(&mut self, _container: u64, unit: u64, series: i32, amount: i32) {
         if series != 0 {
             self.acts.push(format!("statistic {series} {amount}"));
         }
@@ -733,8 +747,13 @@ fn a_wall_on_the_line_blocks_it() {
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, false), (true, wall));
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, true), (false, 0));
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, false), (true, 0));
+    let reads = w.placement_reads;
     let (blocked, blocker, x, y) = line_blocked(&mut w, 1, 1, 5, 1);
     assert_eq!((blocked, blocker, x, y), (true, Some(wall), 3, 1));
+    assert_eq!(w.placement_reads - reads, 2, "endpoints and one scan after the line capture");
+    assert_eq!(tile_top_above(&mut w, 20, 1, -1., false), (false, 0));
+    assert_eq!(tile_top_above(&mut w, 3, 1, 1., true), (false, wall));
+    assert_eq!(tile_top_above(&mut w, 3, 1, 1., false), (true, wall));
     assert_eq!(line_blocked(&mut w, 1, 1, 20, 1), (false, None, 0, 0));
 }
 
@@ -779,6 +798,31 @@ fn the_sound_fades_off_screen_and_far_away() {
     assert_eq!(doppler_pitch(1.0, 0.0, &GeTransformation::IDENTITY, [0.0; 3]), None);
     // moving north towards a camera to the north: higher
     assert!(doppler_pitch(1.0, 2.0, &GeTransformation::IDENTITY, [0.0, 50.0, 0.0]).unwrap() > 1.0);
+}
+
+#[test]
+fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
+    let mut world = crate::World::new();
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 1;
+    owner.saved.mResourceCaps[2] = 0;
+    let handle = owner.as_handle();
+    world.set_player(player, owner);
+    let (_, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mResourceType = 1;
+    unit.unit.mResourceAmount = 9;
+    let (id, carrier) = world.units_mut().insert(unit, false);
+    let credit = DepositCredit { amount: 13, carried: 9, near: false, bonus: 0., series: 0 };
+    // These records can change between planning and applying the credit.
+    world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
+    world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
+    assert_eq!(credit.credit(&mut world, container, carrier), (handle, 2));
+    assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
+    credit.finish(&mut world, container, carrier);
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
 
 #[test]

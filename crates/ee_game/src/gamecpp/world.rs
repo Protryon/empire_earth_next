@@ -794,12 +794,11 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     // New games stage zeros. A loaded state must not overwrite the running
     // game's counters until this point, after the old world has been cleared.
     let ids = ee_sim::units::player_areas::AreaIds { town: sf(st).mTownIDCounter, herd: sf(st).mHerdIDCounter as u16 };
-    // Keep the pending continent block and its AI session through map
-    // initialization. The trace reset must still precede player creation.
-    let (saved_regions, ai_session, session) = owner.update(std::panic::Location::caller(), |world| {
+    // Keep the pending continent block through map initialization.
+    let (saved_regions, session) = owner.update(std::panic::Location::caller(), |world| {
         world.area_ids = ids;
         let regions = if loaded { ee_sim::astar::cm_file::take_regions(world) } else { None };
-        (regions, world.ai_session().clone(), world.shared.clone())
+        (regions, world.shared.clone())
     });
     let environment = &session.environment;
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
@@ -830,8 +829,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::app_direct_ops::w_create_minimap(&owner.shared().minimap, w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
-    ee_sim::ai::next_game::trace::ee_ai_new_game(&ai_session);
-    drop(ai_session);
+    owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::trace::ee_ai_new_game);
     world_create_players(owner, w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {
@@ -1060,10 +1058,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
 
 /// `EEUpdateLandContinents()`.
 pub(crate) fn update_land_continents(owner: &crate::sim_world::WorldCell) {
-    let mut sweep = ee_sim::units::uu_cloak::LandSweep::default();
-    while let Some(query) = owner.update(std::panic::Location::caller(), |world| sweep.next_in(world)) {
-        sweep = owner.inspect(std::panic::Location::caller(), |world| query.resolve_in(world));
-    }
+    owner.update(std::panic::Location::caller(), ee_sim::units::uu_cloak::update_land_continents);
 }
 
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
@@ -1083,15 +1078,20 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             crate::tech_tree::host::tree(tree).reset_epoch_range(start as i32, end as i32);
         }
         let mut placements = ee_sim::units::player_units::PendingPlacements::new(pl as u64);
+        let mut after_effects = None;
         loop {
             let (map, effects) = (sf(st).mMap as u64, !sf(st).mIsLoadedGame);
-            let Some(unit) =
-                owner.update(std::panic::Location::caller(), |world| placements.queue_in(world, map, effects))
-            else {
-                break;
-            };
+            let next = owner.update(std::panic::Location::caller(), |world| {
+                // Retaining the previous unit cannot reenter. Resume the
+                // live pending list only after that placement is queued.
+                if let Some(unit) = after_effects.take() {
+                    ee_sim::units::placement::queue_in(world, unit, 0);
+                }
+                placements.queue_in(world, map, effects)
+            });
+            let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), unit);
-            owner.update(std::panic::Location::caller(), |world| ee_sim::units::placement::queue_in(world, unit, 0));
+            after_effects = Some(unit);
         }
         if sf(st).mIsLoadedGame {
             rts_release_pending(owner, pl);
@@ -1110,7 +1110,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         }
         super::app_direct_ops::tech_apply_saved(tree);
         let mut start = 0;
-        while let Some(next) = ee_sim::units::player_upgrades::next_upgrade(owner, pl as u64, start) {
+        while let Some(next) = owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_upgrades::next_upgrade(world, pl as u64, start)
+        }) {
             super::app_direct::upgrade_hit_points(owner, next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
             start = next.index + 1;
         }
@@ -1298,7 +1300,8 @@ pub fn ee_gamecpp_world_set_count(
             crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
-    super::player_hosts::share_bonus(owner, false);
+    #[cfg(not(test))]
+    owner.update(|world| ee_sim::units::player_units::share_bonus_in(world, false));
 }
 
 /// EEWorld::MarkPlayerOut: observer mode, its game options entry marked out (type 2).

@@ -118,6 +118,9 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
     unit.physical_model.location.m[0][3] = 18.5;
     let (id, handle) = world.units_mut().insert(unit, true);
     let before = LaunchSnapshot::read(&world, handle);
+    let (transform, input) = projectile_input(&world, handle, [0.; 3]);
+    assert_eq!(transform, before.transform);
+    assert!(input.is_none());
     assert_eq!(before.launcher.speed, None);
     assert_eq!(position(&before.transform)[0], 18.5);
     world.units_mut().remove(id).unwrap();
@@ -134,4 +137,24 @@ fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
     assert_eq!(h.velocity_reads, [2]);
     assert_eq!(h.shots.events, [Event::Detail]);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
+}
+
+#[test]
+fn projectile_uses_its_owners_high_arc_even_without_an_upgrade() {
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mShootsHigh = true;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut launcher = Box::new(crate::world::Unit::new(true));
+    launcher.unit.mUnitClass = Some(class_id);
+    let (owner, _) = world.units_mut().insert(launcher, true);
+    let mut shot = Box::new(crate::world::Unit::new(true));
+    shot.complex.mOwner = Some(owner);
+    shot.complex.mLauncherClass = Some(class_id);
+    shot.physical_model.location.m[2][3] = 7.;
+    let (_, handle) = world.units_mut().insert(shot, true);
+    let (_, input) = projectile_input(&world, handle, [2., 3., 4.]);
+    let input = input.unwrap();
+    assert_eq!((input.high, input.speed, input.from_z, input.to_z), (1, 0., 7., 4.));
 }

@@ -318,7 +318,7 @@ pub struct ConversionWalk {
 impl ConversionWalk {
     fn next<H: EvHost + ?Sized>(&mut self, h: &mut H) -> Option<(u64, EventUnit)> {
         if self.start.is_none() && self.restore.is_none() {
-            return self.units.next().map(|unit| (unit, h.read_records(|records| records.unit_state(unit))));
+            return self.units.next().map(|unit| (unit, h.read_targets(|targets| targets.state(unit))));
         }
         h.edit_records(|records| records.advance_conversion(self))
     }
@@ -502,6 +502,59 @@ struct Rescale {
     new: i32,
 }
 
+/// The read side of an event can inspect its current targets without
+/// receiving an owner or mutable access to the roster. Only the cursor
+/// and owned values survive a media, capture or gameplay callback.
+pub struct EventTargets<'a, R>(&'a R);
+
+impl<'a, R: EventRoster> EventTargets<'a, R> {
+    pub(super) fn new(records: &'a R) -> Self {
+        Self(records)
+    }
+
+    fn state(self, unit: u64) -> EventUnit {
+        self.0.unit_state(unit)
+    }
+
+    fn next_group(self, groups: &mut std::ops::Range<usize>, target: GroupClass) -> Option<usize> {
+        groups.find(|&i| self.0.group_starts_with(target, i))
+    }
+
+    fn next_model(self, walk: &mut RosterWalk, class: u64, upgrade: StatsHandle) -> Option<u64> {
+        walk.next_model(self.0, class, upgrade)
+    }
+
+    fn next_rescale(
+        self,
+        roster: &mut RosterWalk,
+        walk: EeTechUnitWalk,
+        change: Rescale,
+        record_steps: bool,
+        capture: bool,
+    ) -> Option<(TargetUnit, effects::EeTechUnitStep)> {
+        roster.next_work(self.0, |unit| {
+            let step = effects::unit_step(walk, &unit.state.view, change.unit_type, change.old, change.new);
+            (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
+        })
+    }
+
+    fn next_refresh(
+        self,
+        walk: &mut RosterWalk,
+        refresh: Refresh,
+        unit_type: i32,
+        record_steps: bool,
+    ) -> Option<(TargetUnit, bool)> {
+        walk.next_work(self.0, |unit| {
+            let applies = match refresh {
+                Refresh::Sight(_) => effects::sight_applies(&unit.state.view, unit_type),
+                Refresh::Area => effects::area_effect_applies(&unit.state.view, unit_type),
+            };
+            (applies || record_steps).then_some(applies)
+        })
+    }
+}
+
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
@@ -666,7 +719,7 @@ struct EventKey {
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
     type Records: EventEdits + EventRoster;
-    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R;
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R;
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
@@ -942,9 +995,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             if !self.h.loading() && p == self.h.current_player() {
                 let target = GroupClass { player: p, class };
                 let mut groups = 0..20;
-                while let Some(index) =
-                    self.h.read_records(|records| groups.find(|&i| records.group_starts_with(target, i)))
-                {
+                while let Some(index) = self.h.read_targets(|targets| targets.next_group(&mut groups, target)) {
                     self.h.refresh_group(index + 1);
                 }
             }
@@ -961,7 +1012,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             self.h.class_media(slot, MediaSlot::Model, model);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
-        while let Some(complex) = self.h.read_records(|records| walk.next_model(records, class, upgrade)) {
+        while let Some(complex) = self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade)) {
             self.h.swap_graphic(complex, old, model);
         }
         0
@@ -1067,12 +1118,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             };
             loop {
                 let record_steps = self.h.capturing();
-                let next = self.h.read_records(|records| {
-                    roster.next_work(records, |unit| {
-                        let step = effects::unit_step(walk, &unit.state.view, unit_type, old, new);
-                        (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
-                    })
-                });
+                let next = self
+                    .h
+                    .read_targets(|targets| targets.next_rescale(&mut roster, walk, change, record_steps, capture));
                 let Some((TargetUnit { handle, mut state }, step)) = next else { break };
                 if !step.rescaled {
                     self.step(state, false, 0);
@@ -1081,7 +1129,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if capture {
                     let value = if flight { state.view.flight_time } else { state.view.hit_points };
                     self.h.rescale(i32::from(flight), state.id, value, old, new, step.amount);
-                    state = self.h.read_records(|records| records.unit_state(handle));
+                    state = self.h.read_targets(|targets| targets.state(handle));
                 }
                 self.step(state, step.applies, step.value);
                 if step.applies && flight {
@@ -1243,15 +1291,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut walk = RosterWalk::Snapshot { player: target.player, handles: None };
         loop {
             let record_steps = self.h.capturing();
-            let next = self.h.read_records(|records| {
-                walk.next_work(records, |unit| {
-                    let applies = match refresh {
-                        Refresh::Sight(_) => effects::sight_applies(&unit.state.view, unit_type),
-                        Refresh::Area => effects::area_effect_applies(&unit.state.view, unit_type),
-                    };
-                    (applies || record_steps).then_some(applies)
-                })
-            });
+            let next = self.h.read_targets(|targets| targets.next_refresh(&mut walk, refresh, unit_type, record_steps));
             let Some((TargetUnit { handle, state }, applies)) = next else { break };
             let complex = state.complex;
             self.step(state, applies, 0);
@@ -1726,8 +1766,8 @@ impl EvHost for EeScenarioEvGame<'_> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index)
     }
     type Records = crate::World;
-    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R {
-        self.scene.owner().inspect(read)
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R {
+        self.scene.records(|records| read(records.event_targets()))
     }
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
         self.scene.owner().update(edit)
@@ -1763,6 +1803,7 @@ pub(crate) fn ee_scenario_ev_trigger(
             view: read.view(),
             random: Some(&owner.random),
             recording: Some(&owner.recording),
+            calamities: Some(&owner.environment.calamities),
             ..Default::default()
         },
         owner: owner.clone(),

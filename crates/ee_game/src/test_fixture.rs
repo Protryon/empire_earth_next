@@ -131,15 +131,12 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 rec::world_map_rts().mSize as i64
             }
         }
-        Op::FxActiveGroup => {
-            let idx = rec::g_fields().mCurrentPlayer as usize;
-            let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
-            if cur != 0 {
-                ee_sim::units::player_lists::active_group(owner, cur as u64).raw() as i64
-            } else {
-                0
-            }
-        }
+        Op::FxActiveGroup => owner.inspect(std::panic::Location::caller(), |world| {
+            let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
+                return 0;
+            };
+            ee_sim::units::player_lists::active_group(world, player.handle()).raw() as i64
+        }),
         Op::FxGroupUnitCount => {
             if c.h == 0 {
                 0

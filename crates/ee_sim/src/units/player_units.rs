@@ -133,6 +133,7 @@ pub trait UnitChanges {
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
+    #[cfg(test)]
     fn recompute(&mut self);
     #[cfg(test)]
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -145,6 +146,23 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
     fn hit_points(&mut self, unit: u64, value: i32);
+}
+
+/// The footprint callback may have replaced the building. Resolve both
+/// the house refresh and the wall check from its new record.
+#[cfg(not(test))]
+struct CompletedFootprint(u64);
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for CompletedFootprint {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let unit = super::player_views::unit_info(world, self.0);
+        if unit.unit_type == TYPE_HOUSE {
+            super::player::PlayerQuery::read(super::uu_body::GeneratedEffects, world, player);
+        }
+        unit.wall
+    }
 }
 
 #[cfg(not(test))]
@@ -201,9 +219,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
-    }
-    fn recompute(&mut self) {
-        super::uu_body::recompute_area_effects(self.owner, self.player as u64);
     }
     fn camouflage(&mut self, on: bool) {
         super::player_body::camouflage(
@@ -529,18 +544,28 @@ pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, p
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
 pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    owner.update(|w| queue_kill_in(w, player, unit, force));
+    super::step::UnitStep::for_owner(owner, unit, |step| queue_kill_key(step.world, player, step.key?, force));
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
-    use crate::units::player_lists::PlayerList;
+    let key = world.units().id_of_handle(unit)?;
+    queue_kill_key(world, player, key, force)
+}
+
+pub(super) fn queue_kill_key(
+    world: &mut crate::World,
+    player: impl Into<Roster>,
+    key: crate::ids::UnitId,
+    force: bool,
+) -> Option<()> {
+    use super::player_lists::PlayerList;
     let player = player.into().resolve(world);
-    let pl = world.player_by_handle(player)?;
-    pl.lists.as_deref()?;
-    let fields = &mut world.units_mut().get_by_handle_mut(unit)?.rts;
-    if !fields.mIsQueuedForDelete || force {
-        fields.mIsQueuedForDelete = true;
-        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(unit);
+    world.player_by_handle(player)?.lists.as_deref()?;
+    let unit = world.units_mut().get_mut(key)?;
+    if !unit.rts.mIsQueuedForDelete || force {
+        unit.rts.mIsQueuedForDelete = true;
+        let handle = unit.as_handle();
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(handle);
     }
     Some(())
 }
@@ -750,7 +775,10 @@ enum RemovalCall {
     Camouflage,
     Town(u64),
     Herd(u64),
-    Account { site: Option<u64> },
+    Account {
+        site: Option<u64>,
+    },
+    #[cfg(test)]
     Recompute,
     Wall,
     Forest,
@@ -783,8 +811,16 @@ impl Removal {
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
             game_screen: state.is_some_and(|v| v.game_screen_active()),
         };
+        let step = if self == Self::AreaEffects {
+            if u.unit_type == TYPE_HOUSE {
+                super::uu_body::GeneratedEffects.read(world, player);
+            }
+            Self::Wall
+        } else {
+            self
+        };
         let pl = world.player_by_handle_mut(player)?;
-        let call = self.decide(info, &mut pl.saved, &mut pl.fields);
+        let call = step.decide(info, &mut pl.saved, &mut pl.fields);
         #[cfg(not(test))]
         if call == Some(RemovalCall::Forest) {
             // The wall callback can replace the tree. Clear its stock before
@@ -855,6 +891,7 @@ impl Removal {
                     return Some(RemovalCall::Account { site });
                 }
                 Self::AreaEffects => {
+                    #[cfg(test)]
                     if u.unit_type == TYPE_HOUSE {
                         return Some(RemovalCall::Recompute);
                     }
@@ -1330,6 +1367,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     self.account_unit(x, CapitolChange::Taken);
                     Removal::AreaEffects
                 }
+                #[cfg(test)]
                 RemovalCall::Recompute => {
                     self.h.changes().recompute();
                     Removal::Wall
@@ -1380,10 +1418,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         self.exploration_pulse(c, unit_type);
         self.h.changes().clear_footprint(owner, c);
-        if self.unit(c).unit_type == TYPE_HOUSE {
-            self.h.changes().recompute();
-        }
-        if self.unit(c).wall {
+        #[cfg(test)]
+        let wall = {
+            if self.unit(c).unit_type == TYPE_HOUSE {
+                self.h.changes().recompute();
+            }
+            self.unit(c).wall
+        };
+        #[cfg(not(test))]
+        let wall = self.h.live().read(CompletedFootprint(c));
+        if wall {
             self.h.changes().remove_site(owner, c);
         }
         let state = self.h.play_state();
@@ -1532,12 +1576,7 @@ pub struct ShareView {
 }
 
 /// Apply or withdraw the current wonder bonus in one player roster edit.
-#[cfg(not(test))]
-pub fn share_bonus(owner: &dyn crate::world::game_hooks::GameWorld, remove: bool) {
-    owner.update(|w| share_bonus_in(w, remove));
-}
-
-pub(super) fn share_bonus_in(world: &mut crate::World, remove: bool) {
+pub fn share_bonus_in(world: &mut crate::World, remove: bool) {
     let Some(view) = crate::world::WorldView::from_world(world) else { return };
     let players = view.num_players() as usize;
     if players == 0 {
