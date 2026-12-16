@@ -34,9 +34,12 @@ mod game {
             .unwrap_or_default();
         Ge3DPoint { x, y, z }
     }
-    pub(crate) fn wall_spot(_owner: Option<&dyn GameWorld>, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
+    pub(crate) fn wall_spot(owner: Option<&dyn GameWorld>, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         let mut p = [point.x, point.y, point.z];
-        let found = crate::units::uu_ffi::wall_spot(unit, target, &mut p);
+        let found = match owner {
+            Some(owner) => crate::units::uu_ffi::wall_spot_in(owner, unit, target, &mut p),
+            None => crate::units::uu_ffi::wall_spot(unit, target, &mut p),
+        };
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
@@ -75,7 +78,7 @@ mod game {
         let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(origin, x as i32, y as i32, size as i32, r, 0);
         let tiles = combine_rings(origin, ring(range), ring(range.wrapping_add(1)));
         let mut p = [point.x, point.y, point.z];
-        let found = crate::units::uu_ffi::pick_tile_near(&tiles, unit, target, false, &mut p);
+        let found = crate::units::uu_direct::pick_tile_near(owner, &tiles, unit, target, false, &mut p);
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }

@@ -307,6 +307,7 @@ pub trait MapGame {
 
 #[derive(Clone, Copy)]
 pub struct World<'a> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub game: &'a dyn MapGame,
     pub players: &'a [usize],
     /// the `EEMap*` (for the unit utilities' handles)
@@ -400,7 +401,7 @@ impl GameHost for PassHost<'_> {
         self.world.game.max_starting_citizens(self.world.player(player))
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let u = create_unit(class, self.world.player(owner), self.world.map, Site::Point(x, y), heading);
+        let u = create_unit(self.world, class, self.world.player(owner), Site::Point(x, y), heading);
         let complex = u.complex;
         if complex != 0 {
             self.world.game.set_built(complex);
@@ -415,7 +416,7 @@ impl GameHost for PassHost<'_> {
         -1
     }
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        create_unit(class, self.world.player(owner), self.world.map, Site::Tile(x, y), heading);
+        create_unit(self.world, class, self.world.player(owner), Site::Tile(x, y), heading);
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
         let player = self.world.player(player);
@@ -452,26 +453,26 @@ impl Site {
 }
 
 #[cfg(not(test))]
-fn create_unit(class: u32, player: usize, map: usize, site: Site, heading: f32) -> views::Placement {
+fn create_unit(world: World, class: u32, player: usize, site: Site, heading: f32) -> views::Placement {
     use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
-    let owner = &crate::astar::world_view::RegisteredWorld;
-    let kind =
-        ClassRef::at(class as usize).and_then(|key| uc_create::ClassProfile::read_for(owner, key)).unwrap_or_default();
+    let kind = ClassRef::at(class as usize)
+        .and_then(|c| uc_create::ClassProfile::read_for(world.owner, c))
+        .unwrap_or_default();
     let (point, tile) = site.coordinates();
     let unit = uc_create::place_pending_unit(
-        &mut Game::for_owner(owner),
+        &mut Game::for_owner(world.owner),
         (kind.handle, kind),
         player as u64,
         point,
         tile,
-        map as u64,
+        world.map as u64,
         heading,
     );
-    crate::units::cu_fwd_view::release_and_read_in(owner, unit, views::Placement::read).unwrap_or_default()
+    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read).unwrap_or_default()
 }
 
 #[cfg(test)]
-fn create_unit(_: u32, _: usize, _: usize, _: Site, _: f32) -> views::Placement {
+fn create_unit(_: World, _: u32, _: usize, _: Site, _: f32) -> views::Placement {
     unreachable!("unit placement requires the live simulation")
 }
 
@@ -505,8 +506,10 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
     let mut j = 0usize;
     while j < tiles.len() {
         let [x, y] = tiles[j];
-        let tile = views::tile(world.map, x as i64, y as i64);
-        if tile.is_none_or(|t| t.terrain_type == TERRAIN_CLIFF) || world.game.is_edge_tile([x, y]) {
+        let tile = world
+            .owner
+            .inspect(|w| w.map_by_handle(world.map as u64)?.tile(x.into(), y.into()).map(|t| t.terrain_type()));
+        if tile.is_none_or(|terrain| terrain == TERRAIN_CLIFF) || world.game.is_edge_tile([x, y]) {
             tiles.remove(j);
         } else {
             j += 1;
@@ -516,7 +519,10 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
     let mut units: Vec<u64> = Vec::new();
     let mut placed: Vec<Tile> = Vec::new();
     for (k, &[x, y]) in tiles.iter().enumerate() {
-        let Some((terrain, occupied)) = views::wall_site(world.map, x as i64, y as i64) else { continue };
+        let Some((terrain, occupied)) = world.owner.inspect(|w| views::wall_site(w, world.map, x as i64, y as i64))
+        else {
+            continue;
+        };
         if let Some(u) = occupied {
             let complex = u.complex;
             if u.player == player
@@ -530,21 +536,22 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
             if terrain == TERRAIN_DEEP_WATER || terrain == TERRAIN_SHALLOW_WATER {
                 continue;
             }
-            let unit = create_unit(class, player, world.map, Site::Tile(x, y), 3.1415927);
+            let unit = create_unit(world, class, player, Site::Tile(x, y), 3.1415927);
             let complex = unit.complex;
             world.game.set_built(complex);
             placed.push([x, y]);
-            let raised = crate::units::rec::MapSource::Installed(world.map as u64)
-                .read(|_, m| m.raised_corners(x as u32, y as u32))
+            let raised = world
+                .owner
+                .inspect(|w| w.map_by_handle(world.map as u64).map(|m| m.raised_corners(x as u32, y as u32)))
                 .unwrap_or(0);
-            shape_wall(complex as u64, corners.get(k).copied().unwrap_or(0), raised);
+            shape_wall(world.owner, complex as u64, corners.get(k).copied().unwrap_or(0), raised);
         }
     }
     make_wall_junctions(&units, &placed, player as u64, world.map as u64);
 }
 
 /// The unit utilities PlaceWall calls (their world is the game's): `EEPickWallPieces`, `EEMakeWallJunctions` and
-/// `ee_units_uu_shape_wall` (its note 76 with it).
+/// `shape_wall_in` (its note 76 with it).
 #[cfg(not(test))]
 mod walls {
     use crate::units::uu;
@@ -557,8 +564,8 @@ mod walls {
     pub fn make_wall_junctions(units: &[u64], placed: &[Tile], player: u64, map: u64) {
         uu::make_wall_junctions(&mut Game, units, placed, player, map)
     }
-    pub fn shape_wall(complex: u64, corner: i32, raised: i32) {
-        crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);
+    pub fn shape_wall(owner: &dyn crate::world::game_hooks::GameWorld, complex: u64, corner: i32, raised: i32) {
+        crate::units::uu_ffi::shape_wall_in(owner, complex, (corner, raised));
     }
 }
 
@@ -573,7 +580,7 @@ mod walls {
     pub fn make_wall_junctions(_: &[u64], _: &[Tile], _: u64, _: u64) {
         panic!("no C++ in the tests (make_wall_junctions)")
     }
-    pub fn shape_wall(_: u64, _: i32, _: i32) {
+    pub fn shape_wall(_: &dyn crate::world::game_hooks::GameWorld, _: u64, _: i32, _: i32) {
         panic!("no C++ in the tests (shape_wall)")
     }
 }
@@ -605,9 +612,8 @@ impl RandomMap {
         self.sc.seed = seed as u32;
         self.random.0.seed = seed;
         self.random_integers.0.seed = seed;
-        let dimensions = crate::units::rec::MapSource::Installed(world.map as u64)
-            .read(|_, m| views::dimensions(m))
-            .unwrap_or_default();
+        let dimensions =
+            world.owner.inspect(|w| w.map_by_handle(world.map as u64).map(views::dimensions)).unwrap_or_default();
         let height = i64::from(dimensions.l195610);
         self.sc.maximum_y = (height << 1) as u32;
         self.sc.maximum_x = (i64::from(dimensions.l195614) << 1) as u32;
@@ -624,8 +630,12 @@ impl RandomMap {
         self.terrain_names = world.game.terrain_names();
         // Terrain metadata comes from the game database. Finish those reads before
         // borrowing the world for the script's class and terrain bindings.
-        let grid = crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
-            .edit(|map| views::dimensions(map))
+        let grid = world
+            .owner
+            .update(|w| {
+                crate::units::rec::MapWrite::BindGenerator { installed: world.map as u64, generator: self }
+                    .edit_in(w, |map| views::dimensions(map))
+            })
             .unwrap_or_default();
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
@@ -1240,6 +1250,7 @@ mod tests {
     #[test]
     fn map_attempts_use_their_own_diplomacy_for_identical_player_handles() {
         let allied = World {
+            owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             game: &TestGame { hostile: false },
             players: &[0, 41, 52],
             map: 0,
@@ -1263,6 +1274,7 @@ mod tests {
         let fixture = crate::world::view_tests::fixture();
         let mut host = PassHost {
             world: World {
+                owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
                 game: &TestGame { hostile: false },
                 players: &[],
                 map: fixture.map_addr,

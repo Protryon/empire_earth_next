@@ -1046,7 +1046,7 @@ pub mod game {
     impl UnitRemoval for RemoveUnit<'_> {
         fn remove_from_tile(&mut self, unit: u64) {
             let class = self.0.inspect(|world| rec::unit_class_handle_in(world, unit));
-            crate::units::uck_dispatch::game::tile_membership(class, unit, false);
+            crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
         }
         fn remove_from_region(&mut self, unit: u64) {
             let class = self.0.inspect(|world| rec::unit_class_handle_in(world, unit));

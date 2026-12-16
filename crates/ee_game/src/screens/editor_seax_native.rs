@@ -376,12 +376,12 @@ pub(crate) fn native(
             };
             let mut point = SEAX_RMAP.lock().unwrap().1;
             crate::gamecpp::rmap_host::create_random_map(
+                owner.expect("creating editor random map"),
                 i(2),
                 &players,
                 i(0) as u32,
                 catalog.script_at(i(1) as u32),
-                seed,
-                map() as usize,
+                (seed, map() as usize),
                 &mut point,
             );
             SEAX_RMAP.lock().unwrap().1 = point;

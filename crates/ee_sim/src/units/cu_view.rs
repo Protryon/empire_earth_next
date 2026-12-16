@@ -50,15 +50,6 @@ impl U {
     }
 }
 
-/// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
-pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
-    let ux = x as i32 as u32 as u64 as i64;
-    let uy = y as i32 as u32 as u64 as i64;
-    crate::units::rec::MapSource::Active(0)
-        .read(|_, m| m.tile(ux, uy).map_or(0, |tile| tile.as_handle() as i64))
-        .unwrap_or(0)
-}
-
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
@@ -478,11 +469,16 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::uck_dispatch::game::cargo_population(unit, cargo, true);
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        map_tile(x, y) as u64
+        self.world_owner().inspect(|world| {
+            world
+                .map()
+                .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
+                .map_or(0, |tile| tile.as_handle())
+        })
     }
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
-        crate::units::uu_ffi::ee_units_uu_can_stand_on(x as i32, y as i32, unit) != 0
+        crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
     }
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32)) {
         let (x, y) = tile;
@@ -493,11 +489,12 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), update);
     }
     fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
-        let tile = map_tile(x, y);
-        if tile != 0 {
+        if let Some(height) =
+            self.world_owner().inspect(|w| w.map()?.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
+        {
             dest[0] = x as i32 as f32;
             dest[1] = y as i32 as f32;
-            dest[2] = rec::with_tile_mut(tile as u64, |t| t.height()).unwrap_or(0.0);
+            dest[2] = height;
         }
     }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {

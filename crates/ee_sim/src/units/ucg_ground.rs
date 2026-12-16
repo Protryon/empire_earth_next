@@ -35,9 +35,11 @@ pub trait ParatroopHost: UcHost + PathToward {
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
 }
-pub trait UcgRust {
+pub trait TileHost: UcHost {
     fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
     fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
+}
+pub trait UcgRust {
     fn initialize_health(&mut self, unit: u64);
     fn hull(&self, unit: u64) -> Hull;
     fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
@@ -48,7 +50,7 @@ pub trait PathToward {
 }
 
 /// Walk the footprint from its own tile, even for a size-zero class.
-fn footprint<H: UcHost + UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
+fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
     let tile = h.tile_at([x, y]);
     if tile != 0 {
@@ -69,7 +71,7 @@ fn footprint<H: UcHost + UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool, size
 
 /// `AmbientAddToTile(unit)` (`add`) / `AmbientRemoveFromTile(unit)`: the unit on (off) every map tile of its
 /// footprint, its own tile first.
-pub fn ambient_tiles<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
+pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
     let size = h.class_profile(class).tile_size;
     let (tile, _) = h.tile_status(unit);
     footprint(h, unit, add, size, tile);
@@ -77,7 +79,7 @@ pub fn ambient_tiles<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 
 /// `ResourceAddToTile(unit)`: the resource on every tile of its footprint (its own tile first), unless it is queued
 /// for deletion.
-pub fn resource_add<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let size = h.class_profile(class).tile_size;
     let (tile, queued) = h.tile_status(unit);
     if !queued {
@@ -206,23 +208,34 @@ pub(crate) mod game {
             .unwrap_or_default()
     }
 
-    /// Refcount changes must run after releasing the mutable tile borrow.
-    pub(crate) fn tile_membership(tile: u64, unit: u64, add: bool) {
-        use crate::units::unit_calls::shims;
-        let changed = rec::with_tile_mut(tile, |t| {
-            if add {
-                t.add_unit_raw(unit);
-                true
-            } else {
-                t.remove_unit_raw(unit)
-            }
-        })
-        .unwrap_or(false);
-        if changed && unit != 0 {
-            if add {
-                shims::reference(unit as usize);
-            } else {
-                shims::dereference(unit as usize);
+    impl TileHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
+            self.records.owner.inspect(|w| tile_status_in(w, unit))
+        }
+        fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
+            let owner = self.records.owner;
+            let changed = owner.update(|world| {
+                rec::MapWrite::Plain(rec::MapSource::Active(0))
+                    .edit_in(world, |map| {
+                        let index = map.array_index_of_handle(tile)?;
+                        let t = map.tile_by_array_index_mut(index as usize)?;
+                        Some(if add {
+                            t.add_unit_raw(unit);
+                            true
+                        } else {
+                            t.remove_unit_raw(unit)
+                        })
+                    })
+                    .flatten()
+                    .unwrap_or(false)
+            });
+            // Refcount changes may call unit teardown. Release the tile borrow first.
+            if changed && unit != 0 {
+                if add {
+                    crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
+                } else {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+                }
             }
         }
     }
@@ -252,12 +265,6 @@ pub(crate) mod game {
         }
     }
     impl UcgRust for Game {
-        fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
-            with_owner(|w| tile_status_in(w, unit))
-        }
-        fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
-            tile_membership(tile, unit, add)
-        }
         fn initialize_health(&mut self, unit: u64) {
             if let Some(max) = with_owner(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
             {

@@ -1282,7 +1282,10 @@ impl WorldHost for EeCombatWorldHost<'_> {
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         let [x, y, x2, y2] = edge;
-        crate::units::uu_ffi::ee_units_uu_is_corner_blocked(x, y, x2, y2) != 0
+        match self.world_owner() {
+            Some(owner) => crate::units::uu_ffi::is_corner_blocked_in(owner, [x, y], [x2, y2]),
+            None => crate::units::uu_ffi::ee_units_uu_is_corner_blocked(x, y, x2, y2) != 0,
+        }
     }
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {

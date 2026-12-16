@@ -336,7 +336,7 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
     }) else {
         return;
     };
-    game::tile_membership(class, unit, true);
+    game::tile_membership(owner, class, unit, true);
     let Some((tx, ty)) = owner.inspect(|w| w.units().get_by_handle(unit).map(|u| (u.rts.mTileX, u.rts.mTileY))) else {
         return;
     };

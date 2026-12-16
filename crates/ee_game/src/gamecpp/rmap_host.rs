@@ -21,18 +21,19 @@ fn startup(directory: bool) -> *const EeFsString {
 
 /// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
 pub(crate) fn create_random_map(
+    owner: &crate::sim_world::WorldCell,
     start_epoch: i32,
     players: &[usize],
     local_index: u32,
     generator: Option<&ee_sim::rmap::object::Generator>,
-    seed: u32,
-    map: usize,
+    (seed, map): (u32, usize),
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut directory = rec::ref_of(startup(false)).bytes().to_vec();
     directory.extend_from_slice(rec::ref_of(startup(true)).bytes());
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let world_arg = ee_sim::rmap::object::World {
+        owner,
         game: &RmapWorld { map, directory, inputs: Default::default() },
         players,
         map,

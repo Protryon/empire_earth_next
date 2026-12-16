@@ -61,7 +61,7 @@ pub(crate) fn seunx(
     use crate::screens::editor_unit::*;
     use crate::screens::editor_whole::*;
     use crate::screens::game_actions::{EE_SCREENS_GA_EDITOR_CLICK, EE_SCREENS_GA_EDITOR_LASSO};
-    use ee_sim::units::ucb_gate::{self, game::GameG};
+    use ee_sim::units::ucb_gate::{self, game::OwnedGate};
     let mut slot = |v: usize| *out = v;
     let mouse = || crate::gamecpp::msg_direct::mouse_position();
     match op {
@@ -69,7 +69,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS => {
             let g = unit_gate(p[0]).snapshot();
             let player = g_player(g.player as u32 as usize) as u64;
-            ucb_gate::clear_gate_highlights(&mut GameG, player, g.wall_type as i32 as i64);
+            ucb_gate::clear_gate_highlights(&mut OwnedGate(owner), player, g.wall_type as i32 as i64);
         }
         EE_SCREENS_SEUN_OP_GATE_PLAYER => {
             let g = unit_gate(p[1]).snapshot();
@@ -129,7 +129,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(owner, session, mouse()),
         EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(owner, session, mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
-            let Some(dir) = ucb_gate::find_gate_wall(&mut GameG, [i[0], i[1]]).filter(|d| *d >= 0) else {
+            let Some(dir) = ucb_gate::find_gate_wall(&mut OwnedGate(owner), [i[0], i[1]]).filter(|d| *d >= 0) else {
                 return Some(0);
             };
             i[2] = dir as i32;

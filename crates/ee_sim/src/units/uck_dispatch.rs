@@ -220,15 +220,21 @@ pub mod game {
         crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
     }
 
-    pub(crate) fn tile_membership(class: u64, unit: u64, add: bool) {
+    pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
-        match tile_placement(kinds(class), add) {
-            TilePlacement::Footprint => uu_ffi::footprint_link(unit, add),
-            TilePlacement::OwnTile => ucx_transports::space_tile(&mut Game::default(), class, unit, add),
-            TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
-            TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
-            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
-            TilePlacement::Base => uc_rest::base_tile(&mut Game::default(), unit, add),
+        let kinds = owner.inspect(|world| {
+            crate::units::rec::ClassRef::Handle(class)
+                .resolve(world)
+                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        });
+        let h = &mut Game::for_owner(owner);
+        match tile_placement(kinds, add) {
+            TilePlacement::Footprint => uu_ffi::footprint_link_in(owner, unit, add),
+            TilePlacement::OwnTile => ucx_transports::space_tile(h, class, unit, add),
+            TilePlacement::Ambient => ucg_ground::ambient_tiles(h, class, unit, add),
+            TilePlacement::Resource => ucg_ground::resource_add(h, class, unit),
+            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(h, class, unit),
+            TilePlacement::Base => uc_rest::base_tile(h, unit, add),
         }
     }
     pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {

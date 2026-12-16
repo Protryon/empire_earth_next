@@ -405,7 +405,7 @@ pub(crate) fn ee_ai_next_naval_flee(
         let refuge = if boat {
             // the own built dock farthest from the attacker (the nearest one is often where it shoots)
             let mut docks: Vec<u64> = Vec::new();
-            crate::units::uu_ffi::player_units_of_type(TYPE_DOCK as i32, g.id() as i32, &mut docks);
+            crate::units::uu_ffi::player_units_of_type_in(owner, TYPE_DOCK as i32, g.id() as i32, &mut docks);
             let (ax, ay) = xy(&attacker);
             let mut best: i32 = -1;
             let mut at = (0, 0);

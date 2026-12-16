@@ -1128,7 +1128,7 @@ impl GoalHost for OpHost<'_> {
         if self.owner.is_some() {
             return read_unit_for(self.owner, unit, |_, u| u.location());
         }
-        crate::units::uu_direct::with_game(|g| g.position(unit))
+        read_unit_for(self.owner, unit, |_, u| crate::units::unit_geom::position(u))
     }
     fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3] {
         if let Some(owner) = self.owner {
@@ -1414,7 +1414,7 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn can_stand(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
-        crate::units::uu_direct::can_stand_on(x, y, unit)
+        crate::units::uu_direct::can_stand_on(self.owner, x, y, unit)
     }
     fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
         #[cfg(not(test))]
@@ -1455,7 +1455,7 @@ impl ExploreHost for OpHost<'_> {
     }
     fn owns_lighthouse(&mut self, unit: u64) -> bool {
         let owner = read_unit_for(self.owner, unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
-        !crate::units::uu_direct::player_units_of_type(LIGHTHOUSE_AT_ALEXANDRIA, owner as i32).is_empty()
+        !crate::units::uu_direct::player_units_of_type(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, owner as i32).is_empty()
     }
 }
 
@@ -1707,22 +1707,34 @@ impl ExploreHost for ScopedExploreHost<'_> {
 
 impl crate::units::world::WorldHost for OpHost<'_> {
     fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
-        crate::units::uu_direct::units_in_radius(center[0], center[1], radius)
+        crate::units::uu_direct::units_in_radius(self.owner, center[0], center[1], radius)
     }
     fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::footprint_tiles(unit).into_iter().map(|t| (t[0], t[1])).collect()
+        crate::units::uu_direct::footprint_tiles(self.owner, unit).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn footprint_units(&mut self, unit: u64) -> Vec<u64> {
-        crate::units::uu_direct::units_on(&crate::units::uu_direct::footprint_tiles(unit))
+        crate::units::uu_direct::units_on(self.owner, &crate::units::uu_direct::footprint_tiles(self.owner, unit))
     }
     fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(player, unit_type, crate::units::uu_direct::map_tile(x, y), 2)
+        crate::units::uu_direct::tile_units_standing(
+            self.owner,
+            player,
+            unit_type,
+            crate::units::uu_direct::map_tile(self.owner, x, y),
+            2,
+        )
     }
     fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(player, unit_type, crate::units::uu_direct::map_tile(x, y), 1)
+        crate::units::uu_direct::tile_units_standing(
+            self.owner,
+            player,
+            unit_type,
+            crate::units::uu_direct::map_tile(self.owner, x, y),
+            1,
+        )
     }
     fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
-        crate::units::uu_direct::tile_unit_standing(unit, player, unit_type, false)
+        crate::units::uu_direct::tile_unit_standing(self.owner, unit, player, unit_type, false)
     }
     fn action_changed(&mut self, unit: u64) {
         self.op(GoalOp::ActionChanged, unit, 0);
@@ -1941,7 +1953,7 @@ impl LoadHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |_, u| u.location())
     }
     fn line_blocked(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
-        crate::units::uu_direct::line_blocked(from.0, from.1, to.0, to.1)
+        crate::units::uu_direct::line_blocked(self.owner, from.0, from.1, to.0, to.1)
     }
     fn transport_kind(&mut self, unit: u64) -> i64 {
         transport_kind_for(self.owner, unit)
@@ -1957,8 +1969,8 @@ impl LoadHost for OpHost<'_> {
         out.copy_from_slice(&io.f[3..6]);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
-        let tiles = crate::units::uu_direct::tiles_around(unit, container, 1, 0, false);
-        crate::units::uu_direct::pick_tile_near(&tiles, unit, container, false, out)
+        let tiles = crate::units::uu_direct::tiles_around(self.owner, unit, container, 1, 0, false);
+        crate::units::uu_direct::pick_tile_near(self.owner, &tiles, unit, container, false, out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
         let mut io = EeUnitsGoalIo { list: units.to_vec(), ..Default::default() };
@@ -2129,7 +2141,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
-        crate::units::uu_direct::find_next_free_tile(unit, target, &mut p).then_some(p)
+        crate::units::uu_direct::find_next_free_tile(self.owner, unit, target, &mut p).then_some(p)
     }
     fn cancel_foundation(&mut self, outer: u64, worker: u64, node: u64) {
         self.op_ints(GoalOp::CancelFoundation, outer, worker, &[node as i64]);
@@ -2307,7 +2319,7 @@ impl OpHost<'_> {
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
         // the farm's footprint (noted) sorted the MSVC way by EETileDistanceLess(near's tile): the nearest first
-        let mut tiles = crate::units::uu_direct::footprint_tiles(farm);
+        let mut tiles = crate::units::uu_direct::footprint_tiles(self.owner, farm);
         let (cx, cy) = read_unit_for(self.owner, near, |_, n| n.tile_xy());
         let d = |t: &[i32; 2]| {
             let dy = (cy as i32).wrapping_sub(t[1]);
@@ -2318,7 +2330,7 @@ impl GatherHost for OpHost<'_> {
         (tiles[0][0], tiles[0][1])
     }
     fn resource_spot(&mut self, unit: u64, resource: u64, out: &mut [f32; 3]) -> bool {
-        crate::units::uu_direct::find_resource_spot(unit, resource, out)
+        crate::units::uu_direct::find_resource_spot(self.owner, unit, resource, out)
     }
     fn next_resource(&mut self, unit: u64, resource: u64, kind: i32, passed: &[u64]) -> u64 {
         let mut io = EeUnitsGoalIo { list: passed.to_vec(), ..Default::default() };
@@ -2329,7 +2341,7 @@ impl GatherHost for OpHost<'_> {
         self.op_ints(GoalOp::FindStorage, unit, 0, &[i64::from(new)]) as u64
     }
     fn free_tile(&mut self, unit: u64, storage: u64, out: &mut [f32; 3]) -> bool {
-        crate::units::uu_direct::find_next_free_tile(unit, storage, out)
+        crate::units::uu_direct::find_next_free_tile(self.owner, unit, storage, out)
     }
     fn tile_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |world, u| u.tile_in(world).expect("a unit's tile").height())
@@ -2362,7 +2374,7 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::begin_gathering(self, unit, resource);
     }
     fn deposit_load(&mut self, unit: u64, storage: u64) {
-        crate::units::uu_direct::deposit_load(unit, storage);
+        crate::units::uu_direct::deposit_load(self.owner, unit, storage);
     }
     fn next_tree(&mut self, unit: u64, resource: u64) -> u64 {
         self.op(GoalOp::NextTree, unit, resource) as u64
@@ -2446,7 +2458,7 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn path_length(&mut self, unit: u64, tile: (i32, i32)) -> f32 {
-        crate::units::uu_direct::path_length_to(unit, [tile.0, tile.1], 0x10, false)
+        crate::units::uu_direct::path_length_to(self.owner, unit, [tile.0, tile.1], 0x10, false)
     }
     fn gather_work(&mut self, unit: u64, resource: u64) {
         crate::units::world::gather_work(self, unit, resource);
@@ -2762,10 +2774,10 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         self.op_ints(GoalOp::StartAction, unit, 0, &[action, 1]);
     }
     fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-        crate::units::uu_direct::farm_drop_sites(farm)
+        crate::units::uu_direct::farm_drop_sites(self.owner, farm)
     }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_direct::find_free_farm(unit, true, ring)
+        crate::units::uu_direct::find_free_farm(self.owner, unit, true, ring)
     }
     #[allow(clippy::too_many_arguments)]
     fn resource_of_kind(
@@ -2803,11 +2815,10 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::unit_geom::distance_squared_to_unit_of_for_owner(self.owner, complex, other)
     }
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::resource_spots(resource).into_iter().map(|t| (t[0], t[1])).collect()
+        crate::units::uu_direct::resource_spots(self.owner, resource).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool {
-        let mut p = [0.0f32; 3];
-        crate::units::uu_direct::place_on_tile(unit, class, x, y, 1, x, y, 1, &mut p)
+        crate::units::uu_direct::place_on_tile(self.owner, unit, class, [x, y])
     }
     fn side_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)> {
         crate::units::uu_direct::square_ring(x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()

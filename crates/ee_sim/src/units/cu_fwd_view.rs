@@ -609,13 +609,13 @@ impl Relocation for OwnedLiveUnit<'_> {
             game::region_membership(self.owner, class_for(self.owner, unit), unit, false);
             crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
         }
-        game::tile_membership(class_for(self.owner, unit), unit, false);
+        game::tile_membership(self.owner, class_for(self.owner, unit), unit, false);
         same_region
     }
     fn enter(&mut self, to: (i64, i64), same_region: bool) {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        game::tile_membership(class_for(self.owner, unit), unit, true);
+        game::tile_membership(self.owner, class_for(self.owner, unit), unit, true);
         if !same_region {
             game::region_membership(self.owner, class_for(self.owner, unit), unit, true);
             crate::units::host_fwd::update_influence_in(
