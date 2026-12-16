@@ -244,14 +244,14 @@ pub fn host_attack_position(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Sight {
+pub(super) enum Sight {
     Visible(bool),
     Footprint(u64),
 }
 
 /// Resolve the viewer, cloak diplomacy and single-tile visibility together.
 /// Only a large unit or gate needs the separately recorded footprint call.
-fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
+pub(super) fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
     use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
     let tracked = || {
         world.map()?;
@@ -283,7 +283,7 @@ fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool
     Sight::Visible(crate::units::tile_sight::sees_tile_in(world, player, [record.tile_x, record.tile_y], explored))
 }
 
-fn footprint_seen(
+pub(super) fn footprint_seen(
     world: &crate::World,
     player: u64,
     tiles: impl IntoIterator<Item = [i32; 2]>,

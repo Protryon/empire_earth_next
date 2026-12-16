@@ -177,9 +177,6 @@ query_reads! {
         IgnoredCount ignored_count(object:u64) -> u32;
         ClassMaxVelocity class_max_velocity(object:u64) -> f32;
         DistanceSquared distance_squared(object:u64) -> f32;
-        TargetsEnemies targets_enemies(object:u64) -> bool;
-        MovesFreely moves_freely(object:u64) -> bool;
-        GoalB1C goal_b1c(object:u64) -> bool;
         HighTechTools high_tech_tools(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
         InnerSphere inner_sphere(object:u64) -> f32;
@@ -250,11 +247,10 @@ mod live {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
     pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
-        h.owner.inspect(|w| {
-            w.units()
-                .get_by_handle(object)
-                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some())
+        crate::combat::world_views::read_unit_for(h.owner, object, |u| {
+            u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()
         })
+        .unwrap_or(false)
     }
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
@@ -296,7 +292,7 @@ mod live {
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
         let Some(ctx) = h.ctx else { return 0 };
         let goal = ctx.borrow().goal;
-        h.owner.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
+        crate::combat::goal_objects::read_goal(h.owner, goal, |r| r.attempts as u32)
     }
 
     pub(super) fn can_reach_unit(h: &Host<'_>, object: u64) -> bool {
@@ -436,24 +432,6 @@ mod live {
             transform(me).zip(transform(object))
         });
         pair.map_or(0., |(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b))
-    }
-
-    pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| {
-            let behavior = w.units().get_by_handle(object).and_then(|u| u.complex.mBehavior);
-            crate::world::unit_fields::behavior_fields(w, behavior).is_some_and(|b| b.mCanTargetEnemies)
-        })
-    }
-
-    pub(super) fn moves_freely(h: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::moves_freely_for(h.owner, object).unwrap_or(false)
-    }
-
-    pub(super) fn goal_b1c(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| {
-            UnitView::from_world_handle(w, object)
-                .is_some_and(|u| crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))
-        })
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
