@@ -162,9 +162,6 @@ impl UuHost for Session<'_> {
         // SAFETY: as are_connected; a live unit
         self.manager(|w, _| crate::astar::cm_unit::connected_for_unit_in(w, unit, a, b))
     }
-    fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        self.manager(|w, _| crate::astar::world_view::ee_astar_tile_flag(w, x, y))
-    }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.manager(|_, m| m.record().is_some_and(|r| r.adjacent(row as usize, column as usize)))
     }
@@ -251,16 +248,6 @@ impl UuHost for Session<'_> {
             let record = m.record();
             crate::astar::cm_queries::are_connected(w, continent_by_id(record, a), continent_by_id(record, b), flags)
         })
-    }
-    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
-        self.read_map(super::rec::MapSource::Published, |w, map| {
-            let regions = map.unit_regions_ref().expect("published unit regions");
-            let occupied = super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
-                regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
-            });
-            (occupied, crate::units::uu_line::CombatCapture::new(&w.shared.recording))
-        })
-        .expect("naval path requires a published region table")
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)

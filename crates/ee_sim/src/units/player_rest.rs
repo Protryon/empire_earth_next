@@ -1134,7 +1134,7 @@ pub mod game {
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
             // The original occupancy check used the published map. The movement
             // check additionally requires that map to be the active one.
-            let (valid, record, tile, recording) = self.0.inspect(|w| {
+            self.0.inspect(|w| {
                 super::super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
                     let map = crate::world::WorldView::from_world(world)?.map()?;
                     let tile = map.tile(x.into(), y.into())?;
@@ -1143,17 +1143,11 @@ pub mod game {
                     }
                     let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
                     let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                    let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
-                    Some((
-                        valid,
-                        record,
-                        if active { tile.handle() } else { 0 },
-                        crate::units::uu_note::Session::from_world(world),
-                    ))
+                    let tile = if active { tile.handle() } else { 0 };
+                    crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(world), [x, y], unit, tile)
+                        .then_some(valid)
                 })
-            })??;
-            // Terrain movement and capture can both re-enter the simulation.
-            crate::units::uu_ffi::stand_check(self.0, recording, [x, y], unit, record, tile).then_some(valid)
+            })?
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::step::UnitStep::for_owner(self.0, unit, |mut step| step.drop_path());

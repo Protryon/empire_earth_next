@@ -584,10 +584,11 @@ pub(crate) fn is_tile_unblocked_in_world(world: &crate::World, (player, tile): (
 
 /// `EECanStandOn` (8).
 pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
-    let ((record, tile), recording) = super::uu_cases::read_records_in(owner, |reader| {
-        (uu::standing_input(reader, [x, y], unit, None), Session::from_world(reader.0))
-    });
-    stand_check(owner, recording, [x, y], unit, record, tile)
+    super::uu_cases::read_records_in(owner, |reader| {
+        let map = reader.map_handle();
+        let tile = reader.tile_handle(map, [x, y]);
+        stand_check(reader, [x, y], unit, tile)
+    })
 }
 
 fn recorded_id(record: &uu::UuView) -> i64 {
@@ -598,18 +599,12 @@ fn recorded_id(record: &uu::UuView) -> i64 {
     }
 }
 
-/// Only the actor and tile are sampled up front. Terrain checks may re-enter the game.
-pub(super) fn stand_check(
-    owner: &dyn GameWorld,
-    recording: Session<'static>,
-    [x, y]: Tile,
-    unit: u64,
-    record: uu::UuView,
-    tile: u64,
-) -> bool {
-    let n = Note::for_session(8, Some(recording));
+/// The actor, terrain and occupants belong to the same map read.
+pub(super) fn stand_check(reader: &mut super::uu_cases::View<'_>, [x, y]: Tile, unit: u64, tile: u64) -> bool {
+    let (record, session) = recorded_actor(reader.0, unit);
+    let n = Note::for_session(8, Some(session));
     n.i(x.into()).i(y.into()).i(recorded_id(&record));
-    let r = uu::stand_on_tile(&mut Scoped(owner), [x, y], unit, record, tile);
+    let r = uu::stand_on_tile(reader, [x, y], unit, record, tile);
     n.b(r);
     r
 }
@@ -817,24 +812,6 @@ pub(crate) fn block_takes_in(
     let r = uu_place::block_takes(&mut Scoped(owner), player, unit_type, x, y, width, height, false);
     n.b(r);
     r
-}
-
-/// `EEAdjustNavalPath` (1): with `smooth`, the kept points' indices (every point without `smooth`).
-pub fn naval_path(owner: &dyn GameWorld, unit: u64, path: &[[f32; 3]], smooth: bool) -> Vec<u32> {
-    let (recording, id) = owner.inspect(|w| (Session::from_world(w), super::uu_note::unit_id_in(w, unit)));
-    let n = Note::for_session(1, Some(recording));
-    n.i(id).ps(path).i(i64::from(smooth));
-    let out: Vec<u32> = if smooth {
-        let xy: Vec<[f32; 2]> = path.iter().map(|p| [p[0], p[1]]).collect();
-        uu_place::naval_path(&mut Scoped(owner), unit, &xy)
-    } else {
-        (0..path.len() as u32).collect()
-    };
-    if n.on() {
-        let new_path: Vec<[f32; 3]> = out.iter().map(|&i| path[i as usize]).collect();
-        n.ps(&new_path);
-    }
-    out
 }
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.

@@ -295,8 +295,8 @@ impl UuHost for World {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn naval_occupied(&mut self, _x: i32, _y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
-        (false, Default::default())
+    fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
+        false
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.u(unit).goal
