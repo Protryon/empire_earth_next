@@ -962,9 +962,10 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     unit.physical_model.location.m[0][3] = 3.;
     unit.physical_model.location.m[1][3] = 4.;
     let (_, unit) = world.units_mut().insert(unit, true);
-    assert_eq!(TileReach::read(&world, unit, [0, 0]), TileReach::Melee);
+    let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Melee);
     world.class_mut(key).unwrap().fields.mIsMelee = false;
-    assert_eq!(TileReach::read(&world, unit, [0, 0]), TileReach::Ranged { range: 0., distance_squared: 25. });
+    assert_eq!(TileReach::read(&actor.resolve(&world), [0, 0]), TileReach::Ranged { range: 0., distance_squared: 25. });
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 2;
     map.reserve_tiles(1);
@@ -976,6 +977,8 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     class.fields.mCategory = CATEGORY_BOMB as u32;
     world.unit_classes_mut().insert(ClassId::new(2), class);
     world.class_mut(key).unwrap().links.mProjectileClass = Some(ClassId::new(2));
-    assert_eq!(TileReach::read(&world, unit, [1, 0]), TileReach::Ballistic([1., 0., 1.25]));
-    assert_eq!(TileReach::read(&world, unit, [-1, 0]), TileReach::Ballistic([0.; 3]));
+    assert_eq!(TileReach::read(&actor.resolve(&world), [1, 0]), TileReach::Ballistic([1., 0., 1.25]));
+    assert_eq!(TileReach::read(&actor.resolve(&world), [-1, 0]), TileReach::Ballistic([0.; 3]));
+    world.units_mut().remove_by_handle(unit);
+    assert_eq!(TileReach::read(&actor.resolve(&world), [3, 4]), TileReach::Ranged { range: 0., distance_squared: 25. });
 }

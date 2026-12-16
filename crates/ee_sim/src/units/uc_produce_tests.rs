@@ -101,8 +101,13 @@ impl Production for Mock {
     fn align_yaw(&mut self, unit: u64, _: [[f32; 4]; 4], _: &mut [[f32; 4]; 4]) {
         self.aligned.push(unit);
     }
-    fn container_of(&mut self, _: u64) -> u64 {
-        0
+    fn production_site(&mut self, producer: UnitQueries, made: u64) -> ProductionSite {
+        ProductionSite {
+            domains: self.class_profile(made).domains,
+            tile: self.tile_coords(producer.unit),
+            size: self.class_profile(producer.class).tile_size,
+            human: false,
+        }
     }
     fn flies_over(&mut self, _: u64) -> bool {
         false
@@ -149,7 +154,13 @@ impl Production for Mock {
     fn production_population(&mut self, _: u64) -> i32 {
         self.population
     }
-    fn production_route(&mut self, unit: u64, made: u64, (population, limit): (i32, i32)) -> Option<ProductionRoute> {
+    fn production_route(
+        &mut self,
+        producer: UnitQueries,
+        made: u64,
+        (population, limit): (i32, i32),
+    ) -> Option<ProductionRoute> {
+        let unit = producer.unit;
         let product = self.class_profile(made);
         if population.wrapping_add(product.weight) > limit {
             return None;
@@ -162,8 +173,11 @@ impl Production for Mock {
             };
             return Some(ProductionRoute::Place {
                 queue,
-                rings: if self.human_owner(unit) { 1 } else { 5 },
-                first: self.first_queued_goal(unit, queue),
+                rings: 5,
+                orientation: match self.first_queued_goal(unit, queue) {
+                    0 => Orientation::None,
+                    first => Orientation::Goal { first, face: true },
+                },
             });
         }
         let boarding = if product.traffic == 0 {
@@ -211,9 +225,6 @@ impl UcHost for Mock {
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         self.stopped_effects.push(unit)
-    }
-    fn human_owner(&mut self, _: u64) -> bool {
-        false
     }
     fn unit_type_id(&mut self, _: u64) -> u32 {
         0
@@ -400,9 +411,14 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     product.fields.mAirTrafficType = 2;
     product.fields.mWeight = 5;
     let made = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), product);
-    assert_eq!(ProductionRoute::read(&world, producer, made, (6, 10), |_| panic!("over population limit")), None);
     assert_eq!(
-        ProductionRoute::read(&world, producer, made, (5, 10), |id| {
+        ProductionRoute::read(&world, UnitQueries { unit: producer, class: 0 }, made, (6, 10), |_| panic!(
+            "over population limit"
+        )),
+        None
+    );
+    assert_eq!(
+        ProductionRoute::read(&world, UnitQueries { unit: producer, class: 0 }, made, (5, 10), |id| {
             assert_eq!(id, Some(control));
             5
         }),
@@ -438,7 +454,11 @@ fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
         Some(Boarding::Local { capacity: 14, room: 5 })
     ));
     assert!(Boarding::read(&world, producer, None).is_none());
-    let read = |population| ProductionRoute::read(&world, producer, made, (population, 50), |_| panic!("local hold"));
+    let read = |population| {
+        ProductionRoute::read(&world, UnitQueries { unit: producer, class: 0 }, made, (population, 50), |_| {
+            panic!("local hold")
+        })
+    };
     assert_eq!(read(47), None);
     assert_eq!(read(46), Some(ProductionRoute::Aboard));
 }
@@ -461,12 +481,59 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
     let mut product = UnitClass::new();
     product.fields.mFamily = FAMILY_HELICOPTER as u32;
     let made = world.unit_classes_mut().insert(ClassId::new(1), product);
-    let read =
-        |world: &crate::World| ProductionRoute::read(world, unit, made, (0, i32::MAX), |_| panic!("ground placement"));
-    assert_eq!(read(&world), Some(ProductionRoute::Place { queue: 2, rings: 5, first: 30 }));
+    let read = |world: &crate::World| {
+        ProductionRoute::read(world, UnitQueries { unit, class: 0 }, made, (0, i32::MAX), |_| {
+            panic!("ground placement")
+        })
+    };
+    assert_eq!(
+        read(&world),
+        Some(ProductionRoute::Place { queue: 2, rings: 5, orientation: Orientation::Goal { first: 30, face: true } })
+    );
     let mut base = UnitClass::new();
     base.fields.mUnitType = UNIT_TYPE_NAVY_YARD;
     world.unit_classes_mut().insert(ClassId::new(2), base);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
-    assert_eq!(read(&world), Some(ProductionRoute::Place { queue: 1, rings: 5, first: 20 }));
+    assert_eq!(
+        read(&world),
+        Some(ProductionRoute::Place { queue: 1, rings: 5, orientation: Orientation::Goal { first: 20, face: true } })
+    );
+}
+
+#[test]
+fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles() {
+    use crate::{
+        ids::ClassId,
+        world::{GoalKind, Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let mut airport = UnitClass::new();
+    airport.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
+    airport.fields.mTileSize = 4;
+    let class = world.unit_classes_mut().insert(ClassId::new(1), airport);
+    let mut ship = Box::new(Unit::new(true));
+    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.physical_model.location.m[0][3] = 9.;
+    let (container, _) = world.units_mut().insert(ship, true);
+    let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mContainer = Some(container);
+    u.physical_model.location.m[0][3] = 2.;
+    let order = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    let first = order.to_raw();
+    assert_eq!(Orientation::read(&world, class, first), Orientation::None);
+    world.goals_mut().get_mut(order).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    assert_eq!(Orientation::read(&world, 0, first), Orientation::Goal { first, face: true });
+    assert_eq!(Orientation::read(&world, class, first), Orientation::Attack([9., 0., 0.]));
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.complex.mContainer = None;
+    u.rts.mTileY = 7;
+    assert_eq!(Orientation::read(&world, class, first), Orientation::Attack([2., 0., 0.]));
+    let location = world.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+    assert_eq!(Orientation::read(&world, class, location), Orientation::Goal { first: location, face: false });
+    let site = ProductionSite::read(&world, UnitQueries { unit: target, class }, 0);
+    assert_eq!((site.tile[1], site.size), (7, 4));
 }

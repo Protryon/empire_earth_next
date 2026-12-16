@@ -293,51 +293,19 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// Draw only after snapshotting the candidates. A random stream observer
-    /// may remove the chosen area, so capture its identity in the live table.
-    fn draw_region(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        random: &ee_base::random::RandomStream,
-        q: Query,
-        candidates: impl FnOnce(&crate::World, &Self) -> Vec<u64>,
-    ) -> u64 {
-        let list = owner.inspect(|world| candidates(world, self));
-        let result = cm_query::random_of(&list, || random.generate());
-        if q.on() {
-            owner.inspect(|world| q.area_in(world, result));
-        }
-        result
-    }
-
-    /// `GetRandomArea(kind, random, continent)`.
-    pub fn random_area(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        kind: i32,
-        continent: u16,
-        random: &ee_base::random::RandomStream,
-    ) -> u64 {
+    /// The candidate list belongs to the current world. Leave the query
+    /// open until the RNG observer has run and the selected identity is read.
+    pub(super) fn random_area_in(&self, world: &crate::World, kind: i32, continent: u16) -> (Vec<u64>, Query) {
         let q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
-        self.draw_region(owner, random, q, |world, manager| {
-            cm_query::matching_areas_in(world, manager, kind, continent)
-        })
+        (cm_query::matching_areas_in(world, self, kind, continent), q)
     }
 
-    /// `GetRandomContinent(kind, random)`.
-    pub fn random_continent(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        kind: i32,
-        random: &ee_base::random::RandomStream,
-    ) -> u64 {
+    pub(super) fn random_continent_in(&self, world: &crate::World, kind: i32) -> (Vec<u64>, Query) {
         let q = Query::new(self, cap::Kind::RandomContinent);
         q.i(kind as i64);
-        self.draw_region(owner, random, q, |world, manager| {
-            cm_query::matching_continents_in(world, manager, kind as u8)
-        })
+        (cm_query::matching_continents_in(world, self, kind as u8), q)
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -360,29 +328,35 @@ mod tests {
 
     #[test]
     fn random_region_handles_survive_a_draw_that_deletes_the_source() {
+        use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
+        use crate::cp::herd::EeHerdPoint;
         use std::sync::Arc;
         let cell = Arc::new(crate::world::game_hooks::TestOwner::default());
         let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
         let (handle, random) = owner.update(|world| {
             let mut land = Box::<objects::EeAStarContinentObj>::default();
-            land.rec.category = 1;
-            land.base.area.area_type = 3;
+            land.rec.category = 3;
+            land.base.area.area_type = 7;
+            land.base.tiles.set.create(&[TilePoint { x: 2, y: 4 }]);
             let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
+            crate::astar::world_view::install_manager(world, |mut manager| {
+                manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+                manager.tables_mut().add_area(1, handle);
+                Box::into_raw(Box::new(manager))
+            });
             (handle, world.shared.random.clone())
         });
-        let mut manager = EeAStarCmRecord::new();
-        manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
-        manager.tables_mut().add_area(1, handle);
-        assert_eq!(manager.random_area(owner, 3, 0, &random), handle);
+        let draw = |region| random_terrain_point(owner, region, &random);
+        assert_eq!(draw(TerrainRegion::Hill), Some(EeHerdPoint::new(2, 4)));
         let other = cell.clone();
         random.set_trace(Some(Arc::new(move |_, _| {
             objects::free_object(other.as_ref(), handle);
         })));
-        assert_eq!(manager.random_continent(owner, 1, &random), handle);
+        assert_eq!(draw(TerrainRegion::Cliff), Some(EeHerdPoint::new(0, 0)));
         random.set_trace(None);
         let before = random.seed();
-        assert_eq!(manager.random_continent(owner, 1, &random), 0);
-        assert_eq!(manager.random_area(owner, 3, 0, &random), 0);
+        assert_eq!(draw(TerrainRegion::Cliff), None);
+        assert_eq!(draw(TerrainRegion::Hill), None);
         assert_eq!(random.seed(), before);
     }
 

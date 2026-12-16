@@ -598,17 +598,13 @@ impl LocalCue {
 }
 
 impl GroupCue {
-    pub(super) fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
+    pub fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
         let local =
             crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
         let request = LocalCue { source: self, player: player.into() };
         if let Some(cue) = request.select(world, local) {
             cue.queue(world, super::audio::Playback::DefaultVolume);
         }
-    }
-
-    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
-        owner.update(|world| self.queue_in(world, player));
     }
 }
 
@@ -635,6 +631,7 @@ enum MediaSource {
     Handle(crate::ids::StatsHandle),
     Slot(usize),
     Unit(u64),
+    Class(crate::ids::ClassId),
 }
 
 /// Keep the upgrade and lock domain selected at entry, even when a
@@ -659,7 +656,7 @@ impl MediaSession {
         slots: &mut std::ops::Range<usize>,
     ) -> Option<Self> {
         for index in slots {
-            let Some((_, upgrade)) = MediaSource::Slot(index).resolve(world, player) else { continue };
+            let Some(upgrade) = upgrade_at(world, player, index) else { continue };
             let key = upgrade.raw_u64();
             if world.upgrade(key).is_some_and(|u| u.fields.mMediaCount > 0) {
                 return Some(Self::new(world, 0, upgrade));
@@ -672,41 +669,62 @@ impl MediaSession {
     }
 }
 
+fn upgrade_at(world: &crate::World, player: u64, index: usize) -> Option<crate::ids::StatsHandle> {
+    let raw = *world.player_by_handle(player)?.objects.upgrades.get(index)?;
+    crate::ids::StatsHandle::from_u64(raw)
+}
+
+/// The loader keeps the unit type for the button pass, even if the
+/// upgrade slot was empty or the class is replaced during media I/O.
+#[derive(Default)]
+struct OpenedMedia {
+    session: Option<MediaSession>,
+    class_slot: Option<usize>,
+}
+
 impl MediaSource {
-    fn resolve(self, world: &crate::World, player: u64) -> Option<(u64, crate::ids::StatsHandle)> {
-        let (owner, index) = match self {
-            Self::Handle(handle) => return Some((player, handle)),
-            Self::Slot(index) => (player, index),
+    fn bind(self, world: &crate::World, player: u64) -> OpenedMedia {
+        let mut class_slot = None;
+        let (player, upgrade) = match self {
+            Self::Handle(handle) => (player, Some(handle)),
+            Self::Slot(index) => (player, upgrade_at(world, player, index)),
             Self::Unit(handle) => {
-                let (_, unit) = super::rec::UnitKey::Handle(handle).resolve(world)?;
+                let Some((_, unit)) = super::rec::UnitKey::Handle(handle).resolve(world) else {
+                    return OpenedMedia::default();
+                };
                 let owner = super::rec::player_handle_in(world, unit.rts.mPlayer);
                 let index = unit
                     .unit
                     .mUnitClass
                     .and_then(|id| world.class(id))
                     .map_or(0, |class| class.fields.mUnitType as usize);
-                (owner, index)
+                (owner, upgrade_at(world, owner, index))
+            }
+            Self::Class(id) => {
+                class_slot = world.class(id).map(|class| class.fields.mUnitType as usize);
+                (player, class_slot.and_then(|index| upgrade_at(world, player, index)))
             }
         };
-        let raw = *world.player_by_handle(owner)?.objects.upgrades.get(index)?;
-        Some((owner, crate::ids::StatsHandle::from_u64(raw)?))
+        let session = upgrade
+            .filter(|handle| world.upgrade(handle.raw_u64()).is_some())
+            .map(|handle| MediaSession::new(world, player, handle));
+        OpenedMedia { session, class_slot }
     }
+
     /// Select the slot and observe any pending load in one read. After
     /// waiting, recheck the original handle in case a new load began.
-    fn open(self, owner: &dyn GameWorld, player: u64, wait: Option<LoadKind>) -> Option<MediaSession> {
+    fn open(self, owner: &dyn GameWorld, player: u64, wait: Option<LoadKind>) -> OpenedMedia {
         let mut source = Some(self);
-        let mut session = None;
+        let mut opened = OpenedMedia::default();
         while let Some(signal) = owner.inspect(|world| {
             if let Some(source) = source.take() {
-                let (player, upgrade) = source.resolve(world, player)?;
-                world.upgrade(upgrade.raw_u64())?;
-                session = Some(MediaSession::new(world, player, upgrade));
+                opened = source.bind(world, player);
             }
-            wait?.completion(world, session.as_ref()?.upgrade)
+            wait?.completion(world, opened.session.as_ref()?.upgrade)
         }) {
             signal.wait();
         }
-        session
+        opened
     }
 }
 
@@ -804,13 +822,30 @@ pub mod game {
         run(owner, MediaSource::Unit(unit), 0, Stage::Begin(request));
     }
 
+    /// Preloading starts with the class's media. A related class only
+    /// needs that first pass. Preload messages also refresh its buttons.
+    pub(crate) fn related(owner: &dyn GameWorld, player: u64, class: crate::ids::ClassId, load: bool) -> Option<usize> {
+        let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
+        let opened = MediaSource::Class(class).open(owner, player, (!load).then_some(LoadKind::Media));
+        if let Some(session) = opened.session {
+            drive(owner, session, Stage::Begin(request));
+        }
+        opened.class_slot
+    }
+
+    pub fn preload_class(owner: &dyn GameWorld, player: u64, class: crate::ids::ClassId, load: bool) {
+        if let Some(index) = related(owner, player, class, load) {
+            player_slot(owner, player, index, if load { Request::LoadButtons } else { Request::UnloadButtons });
+        }
+    }
+
     fn run(owner: &dyn GameWorld, source: MediaSource, player: u64, stage: Stage) {
         let wait = match stage {
             Stage::Begin(request) if !request.loading() => Some(request.kind()),
             Stage::Replace(..) => Some(LoadKind::Media),
             _ => None,
         };
-        if let Some(session) = source.open(owner, player, wait) {
+        if let Some(session) = source.open(owner, player, wait).session {
             drive(owner, session, stage);
         }
     }
@@ -1069,11 +1104,34 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mPlayer = Some(id);
         let (_, handle) = w.units_mut().insert(unit, true);
-        let (found, upgrade) = MediaSource::Unit(handle).resolve(&w, 0).unwrap();
-        assert_eq!((found, upgrade.raw_u64()), (owner, old));
+        let running = MediaSource::Unit(handle).bind(&w, 0).session.unwrap();
+        assert_eq!((running.player, running.upgrade.raw_u64()), (owner, old));
         w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new;
-        assert_eq!(MediaSource::Slot(0).resolve(&w, owner).unwrap().1.raw_u64(), new);
-        assert_eq!(MediaSource::Handle(upgrade).resolve(&w, owner).unwrap().1.raw_u64(), old);
+        assert_eq!(MediaSource::Slot(0).bind(&w, owner).session.unwrap().upgrade.raw_u64(), new);
+        assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, owner).session.unwrap().upgrade.raw_u64(), old);
+    }
+
+    #[test]
+    fn preload_buttons_follow_the_original_type_and_the_current_upgrade() {
+        use crate::world::{Player, UnitClass, UnitClassUpgrade};
+        let mut w = crate::World::new();
+        let id = crate::ids::ClassId::new(8);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 1;
+        let class = w.unit_classes_mut().insert(id, class);
+        let player = w.register_unplaced_player(Box::new(Player::new()));
+        let empty = MediaSource::Class(id).bind(&w, player);
+        assert!(empty.session.is_none());
+        assert_eq!(empty.class_slot, Some(1));
+        let first = w.register_upgrade(UnitClassUpgrade::new(None));
+        let second = w.register_upgrade(UnitClassUpgrade::new(None));
+        w.player_by_handle_mut(player).unwrap().objects.upgrades = vec![first, first];
+        let media = MediaSource::Class(id).bind(&w, player);
+        w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = 0;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[1] = second;
+        let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, player);
+        assert_eq!(media.session.unwrap().upgrade.raw_u64(), first);
+        assert_eq!(buttons.session.unwrap().upgrade.raw_u64(), second);
     }
 
     #[test]

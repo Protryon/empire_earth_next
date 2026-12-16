@@ -310,7 +310,6 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
 /// The producer's complex body may be distinct from the original unit that
 /// receives the launch yaw. Read both from one generation of the arena.
 pub(super) struct DockSite {
-    unit: u64,
     pub actor: UuView,
     pub class: UuClassView,
     producer: UuView,
@@ -323,7 +322,27 @@ impl DockSite {
         let actor = reader.record(unit);
         let capture = reader.capture();
         let producer = if actor.0.complex == unit { actor } else { reader.record(actor.0.complex) };
-        Self { unit, actor, class, producer, capture }
+        Self { actor, class, producer, capture }
+    }
+}
+
+pub(super) struct DockLaunch {
+    pub found: bool,
+    pub yaw: Option<f32>,
+}
+
+impl DockLaunch {
+    /// The launch changes the original unit. The capture instead reads
+    /// the producer linked to it after all placement callbacks have run.
+    pub(super) fn finish(&self, step: super::step::UnitStep<'_>, recording: bool) -> Option<f32> {
+        if let Some(yaw) = self.yaw {
+            super::uc_body::UnitEdit::LaunchYaw(yaw).apply_in(step.world, step.handle);
+        }
+        recording.then(|| {
+            crate::world::UnitView::from_world_handle(step.world, step.handle)
+                .and_then(|u| u.complex_unit_in(step.world))
+                .map_or(0., |c| c.complex_fields().mLaunchYaw)
+        })
     }
 }
 
@@ -332,7 +351,7 @@ impl DockSite {
 /// fifteen-degree steps both ways off its facing; then from the facing toward `point` (`face_point`) or past its last
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
-/// most, each a degree further on). `m` gets the place and yaw; the unit's next launch yaw is written.
+/// most, each a degree further on). `m` gets the place and yaw; the result carries any pending launch yaw.
 pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     h: &mut H,
     point: [f32; 3],
@@ -340,8 +359,8 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     face_point: bool,
     facing_only: bool,
     m: &mut GeTransformation,
-) -> bool {
-    let DockSite { unit, actor, class: cls, producer: me, capture } = site;
+) -> DockLaunch {
+    let DockSite { actor, class: cls, producer: me, capture } = site;
     let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
@@ -478,14 +497,11 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     } else {
         0.0174 + step + yaw
     };
-    if next != me.launch_yaw() {
-        h.set_launch_yaw(unit, next);
-    }
-    found
+    DockLaunch { found, yaw: (next != me.launch_yaw()).then_some(next) }
 }
 
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.
 fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
-    h.valid_tile(ux, uy) && h.space_tile(ux, uy) && !h.shore_tile(floor(x), floor(y))
+    h.open_water_tile([ux, uy], [floor(x), floor(y)])
 }

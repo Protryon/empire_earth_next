@@ -95,6 +95,14 @@ impl StateRef {
         (Self { key, owner }, n)
     }
 
+    /// The Lua arguments are plain IDs. Stage them and mark the call used
+    /// in one borrow after Lua reads and before any budget check.
+    fn with_ids(l: LuaCtx<'_>, player: CpHandle) -> (Self, usize) {
+        let mut ids = [0; MAX_IDS];
+        let (n, _) = units_lua::read_ids(l, 1, &mut ids);
+        Self::enter(l, BindingEntry { player, input: BindingInput::Ids(&ids[..n]) })
+    }
+
     fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
         Self::enter(l, BindingEntry { player: me, input: BindingInput::Open }).0
     }
@@ -824,13 +832,19 @@ fn passes(
     Some(0)
 }
 
+// Bindings with a known charge or an ID list publish their state at
+// the budget check. Preserve the uncharged Open on a missing game.
 macro_rules! game {
-    ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        let $s = StateRef::of($l, $input.player);
+    ($l:expr, $input:ident, $g:ident) => {
         let Some($g) = $input.game() else {
+            StateRef::of($l, $input.player);
             $l.push_nil();
             return 1;
         };
+    };
+    ($l:expr, $input:ident, $g:ident, $s:ident) => {
+        game!($l, $input, $g);
+        let $s = StateRef::of($l, $input.player);
     };
 }
 
@@ -852,8 +866,8 @@ fn lua_time(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.players()`
 fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    charge(l, s, COST_CALL + 16 * COST_RECORD / 10);
+    game!(l, input, g);
+    let s = StateRef::charged(l, input.player, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
@@ -1207,10 +1221,10 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
 fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let n = read_ids(l, 1, s);
+    game!(l, input, g);
+    let (s, n) = StateRef::with_ids(l, input.player);
     let fields = if l.type_of(2) == LUA_TTABLE { l.raw_len(2) as i32 } else { 0 };
-    charge(l, s, COST_CALL + n as i64 * (fields as i64 * COST_FIELD + COST_ID));
+    l.charge(COST_CALL + n as i64 * (fields as i64 * COST_FIELD + COST_ID));
     l.new_table(); // the result
     let result = l.get_top();
     for f in 1..=fields {
@@ -1308,8 +1322,8 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    charge(l, s, COST_TILE);
+    game!(l, input, g);
+    let s = StateRef::charged(l, input.player, COST_TILE);
     let map = g.world.map();
     if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
         l.push_nil();
@@ -1407,9 +1421,9 @@ fn lua_reach(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.strength(ids)`: hit points x attack of the units the player may know of
 fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let n = read_ids(l, 1, s);
-    charge(l, s, COST_CALL + n as i64 * COST_FIELD);
+    game!(l, input, g);
+    let (s, n) = StateRef::with_ids(l, input.player);
+    l.charge(COST_CALL + n as i64 * COST_FIELD);
     let sum: i64 = s.read(|world, st| {
         st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u))).sum()
     });
@@ -1418,11 +1432,10 @@ fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
-    game!(l, input, g, s);
-    let work = !take_it && opt_bool(l, 2, c"gather", false);
-    let _ = work;
-    let n_ids = read_ids(l, 1, s);
-    charge(l, s, COST_CALL + n_ids as i64 * COST_ID);
+    game!(l, input, g);
+    let _work = !take_it && opt_bool(l, 2, c"gather", false);
+    let (s, n_ids) = StateRef::with_ids(l, input.player);
+    l.charge(COST_CALL + n_ids as i64 * COST_ID);
     let n = s.update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
     l.push_integer(n as i64);
     1
@@ -1837,9 +1850,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
 /// Only the plain ID array crosses Lua reads. Publish the input and
 /// used flag before charging. A budget error must leave the old selection intact.
 fn begin(l: LuaCtx<'_>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef, i32> {
-    let mut ids = [0; MAX_IDS];
-    let (n, _) = units_lua::read_ids(l, 1, &mut ids);
-    let (s, count) = StateRef::enter(l, BindingEntry { player: g.me_ptr, input: BindingInput::Command(&ids[..n]) });
+    let (s, count) = StateRef::with_ids(l, g.me_ptr);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
         trace_cmd(g, s, verb, reason, 0, 0, 0);

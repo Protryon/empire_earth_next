@@ -708,12 +708,10 @@ fn can_gather(
     visible: bool,
 ) -> bool {
     scope.owner.is_some_and(|owner| {
-        ee_sim::units::eu_body::game::run_can_gather_in(
-            owner,
-            (worker.handle(), unit.handle()),
-            (x, y),
-            (visible, false),
-        )
+        let units = (worker.handle(), unit.handle());
+        owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::eu_body::gather_class_in(world, units, (x, y), (visible, false)).is_some()
+        })
     })
 }
 

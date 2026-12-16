@@ -320,11 +320,15 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
 #[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
 #[inline(never)]
 pub fn set_player_game_result(player: P, state: i32) {
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
-        player as u64,
-        state,
-    );
+    set_result_in(crate::sim_world::cell(), player as u64, state);
+}
+
+pub(crate) fn set_result_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, state: i32) {
+    use ee_sim::units::player_rest::ResultChange;
+    let mut change = ResultChange::Request { player, state };
+    while let Some(message) = owner.update(|world| change.advance(world)) {
+        change = message.post();
+    }
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -617,8 +621,10 @@ pub fn ee_gamecpp_world_dump_media(
     leaks: bool,
 ) {
     let (w, file) = (w as P, file as P);
-    let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
-    let report = ee_sim::units::player_rest::MediaReport::capture(owner, &players, leaks);
+    let report = owner.inspect(|world| {
+        let players = (0..num_players(w)).map(|i| player(w, i) as u64);
+        ee_sim::units::player_rest::MediaReport::capture(world, players, leaks)
+    });
     for player in report.players {
         if let Some(row) = player {
             row.write(|bytes| crate::preload_media::print(file, bytes));

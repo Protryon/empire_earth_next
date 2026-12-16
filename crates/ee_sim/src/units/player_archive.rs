@@ -74,22 +74,10 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         })
     }
     fn load_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, false)
+        members::transfer_rts(self.owner, self.player, self.file, false)
     }
     fn save_rts(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Rts, true)
-    }
-    fn load_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, false)
-    }
-    fn save_active(&mut self) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Active, true)
-    }
-    fn load_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), false)
-    }
-    fn save_group(&mut self, index: u32) -> i32 {
-        members::transfer_external(self.owner, self.player, self.file, members::External::Group(index), true)
+        members::transfer_rts(self.owner, self.player, self.file, true)
     }
     type HerdSnapshot = crate::astar::objects::HerdSnapshot;
     fn new_herd(&mut self) -> u64 {
@@ -190,6 +178,18 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);
         self.dummy != 0
+    }
+    fn load_active(&mut self) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Active, false)
+    }
+    fn save_active(&mut self) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Active, true)
+    }
+    fn load_group(&mut self, index: u32) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), false)
+    }
+    fn save_group(&mut self, index: u32) -> i32 {
+        members::transfer(self.owner, self.player, self.file, members::Section::Group(index), true)
     }
     fn load_saved_groups(&mut self) -> i32 {
         members::transfer(self.owner, self.player, self.file, members::Section::Statistics, false)

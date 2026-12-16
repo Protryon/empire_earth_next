@@ -16,7 +16,7 @@ fn tile_of(world: &crate::World, u: u64) -> (i32, i32) {
 
 struct Game<'a>(&'a dyn crate::world::game_hooks::GameWorld);
 
-struct Arena<W>(W);
+pub(super) struct Arena<W>(pub(super) W);
 impl<W: Deref<Target = crate::World>> Arena<W> {
     fn tile_record(&self, handle: u64) -> Option<&crate::world::Tile> {
         let map = self.0.map_for_tile(handle)?;
@@ -25,6 +25,19 @@ impl<W: Deref<Target = crate::World>> Arena<W> {
 }
 
 impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
+    fn can_gather(&mut self, u: u64, target: u64, [x, y]: CzTile) -> bool {
+        crate::units::eu_body::gather_class_in(&self.0, (u, target), (i64::from(x), i64::from(y)), (false, false))
+            .is_some()
+    }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, size, size, true);
+    }
+    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, width, height, false);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
@@ -102,36 +115,14 @@ impl StorageRecords for Arena<&mut crate::World> {
 }
 impl CzHost for Game<'_> {
     type Records<'w> = Arena<&'w crate::World>;
-    type Storage<'w> = Arena<&'w mut crate::World>;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         self.0.inspect(|w| f(&mut Arena(w)))
-    }
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
-        self.0.update(|w| f(&mut Arena(w)))
-    }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, size, size, true);
-    }
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::ring_corners(self.0, corners, x, y, width, height, false);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, width, height, false);
     }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
     }
-    fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
-        // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
-        crate::units::eu_body::game::run_can_gather_in(self.0, (u, target), (x as i64, y as i64), (false, false))
-    }
-    fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
-        // SAFETY: two live units
-        let (_, x, y) = self.0.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, b));
-        crate::astar::cm_unit::can_get_to_unit(self.0, a, x, y)
-    }
-    fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64> {
-        crate::units::uu_ffi::farm_drop_sites_in(self.0, farm).1
+    fn can_reach(&mut self, u: u64, [x, y]: CzTile) -> bool {
+        crate::astar::cm_unit::can_get_to_unit(self.0, u, x, y)
     }
 }
 
@@ -152,16 +143,6 @@ pub fn find_resource_of_kind_in(
 ) -> u64 {
     let mut host = Game(owner);
     citizen::find_resource_of_kind(&mut host, category, unit, center, wanted, range, kind, taken, farms)
-}
-
-/// `EEUnitClass::FindStorage(unit, any storage)` in `owner`.
-pub fn find_storage_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, any_storage: bool) -> u64 {
-    citizen::find_storage(&mut Game(owner), unit, any_storage)
-}
-
-/// `EEUnitClass::HasGatherPoint(unit, resource)` in `owner`.
-pub fn has_gather_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
-    citizen::has_gather_point(&mut Game(owner), unit, resource)
 }
 
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its

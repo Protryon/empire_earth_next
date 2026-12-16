@@ -142,31 +142,52 @@ pub(crate) mod live {
         editor_form_ffi as form, editor_players::TechFilter, editor_seplx, tech_direct as tech, ui14a_direct as tree,
     };
 
+    struct Row {
+        sort_epoch: i32,
+        label_epoch: i32,
+        name_id: i64,
+    }
+
     pub fn rebuild(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        owner: &crate::sim_world::WorldCell,
         input: [Vec<i32>; 2],
         filter: TechFilter,
         by_epoch: bool,
     ) -> Lists {
-        use crate::tech_tree::objects::{global_tree, tree_data};
-        let epoch_of = |id| ee_sim::tech::tech_ids::epoch_of_in(owner, id);
-        let name = |t: i32| {
-            let id = if filter == TechFilter::Technologies {
-                tech::sh_tech_name_id(i64::from(t))
-            } else {
-                tech::sh_tech_class_name_id(i64::from(t))
-            };
-            crate::screens::hud_direct::resource_string(id).unwrap_or_default()
-        };
+        // Resolve both lists against the same database. String lookups can
+        // enter the UI, so keep only numeric sort and label inputs here.
+        let rows = owner.inspect(std::panic::Location::caller(), |world| {
+            let store = world.tech();
+            input
+                .iter()
+                .flatten()
+                .map(|&id| {
+                    let node = store
+                        .existing_global_tree()
+                        .and_then(|tree| store.tree_get(tree, id))
+                        .expect("the tree's tech node");
+                    let data = &store.node_data(node).expect("a loaded tech node's data").fields;
+                    let name_id = if filter == TechFilter::Technologies {
+                        i64::from(data.mNameID)
+                    } else {
+                        ee_sim::units::rec::ClassRef::at(data.mUnitClass as usize)
+                            .and_then(|class| class.resolve(world))
+                            .map_or(0, |class| i64::from(class.fields.mNameStringID))
+                    };
+                    (id, Row { sort_epoch: store.epoch_of(id), label_epoch: store.epoch_of(data.mID), name_id })
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        });
+        let name = |id| crate::screens::hud_direct::resource_string(rows[&id].name_id).unwrap_or_default();
         input.map(|mut ids| {
-            sort_techs(&mut ids, &|t| Key { epoch: epoch_of(t), name: name(t).to_vec() }, by_epoch);
+            sort_techs(&mut ids, &|t| Key { epoch: rows[&t].sort_epoch, name: name(t).to_vec() }, by_epoch);
             let labels = ids
                 .iter()
                 .map(|&id| {
                     let text = name(id);
                     let text = String::from_utf8_lossy(text);
                     if by_epoch {
-                        let epoch = epoch_of(tree_data(global_tree(), id).mID).wrapping_add(1);
+                        let epoch = rows[&id].label_epoch.wrapping_add(1);
                         format!("{epoch}: {text}")
                     } else {
                         text.into_owned()
@@ -177,12 +198,7 @@ pub(crate) mod live {
         })
     }
 
-    pub fn fill(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        filter: TechFilter,
-        player: u32,
-        by_epoch: bool,
-    ) -> Lists {
+    pub fn fill(owner: &crate::sim_world::WorldCell, filter: TechFilter, player: u32, by_epoch: bool) -> Lists {
         let ids = editor_seplx::visible_techs(filter, player);
         rebuild(owner, ids, filter, by_epoch)
     }

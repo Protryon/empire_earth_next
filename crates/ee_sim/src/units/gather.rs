@@ -275,6 +275,10 @@ pub(super) fn active_resource_in(world: &crate::World, goal: u64) -> u64 {
 
 /// What the gatherer's search results and world calls are (the FFI adapter; the tests' mock).
 pub trait GatherHost: BuildHost {
+    fn install_gather(&mut self, goal: u64, resource: u64, storage: u64) {
+        use super::goal_obj::GoalMutation;
+        NewGather { goal, resource, storage }.commit_for(self.world_owner());
+    }
     /// the farm's footprint tile nearest `near` (the storage's tile or the gatherer's: `EETileDistanceLess`)
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32);
     /// `EEFindResourceSpot(unit, resource, out)` (`out` in and out)
@@ -366,21 +370,39 @@ fn set_storage(goal: u64, unit: u64, host: &mut dyn GatherHost) {
 /// `EEUGGather(inResource, inStorage, inArg)`: both referenced, the destination at the resource's tile (else the
 /// storage's), the waiting area there.
 pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost) {
-    let mut g = Gather::empty();
-    g.resource = Held::of(resource);
-    g.storage = Held::of(storage);
-    put_for(host, goal, g);
-    if resource != 0 {
-        host.reference(resource);
-    }
-    if storage != 0 {
-        host.reference(storage);
-    }
-    let at = if resource != 0 { resource } else { storage };
-    if at != 0 {
-        let (x, y) = host.unit_tile(at);
-        let d = host.tile_location(x, y);
-        Edit::InitialPoint(d).apply_for(host, goal);
+    host.install_gather(goal, resource, storage);
+}
+
+/// Both links are retained independently, even if they name the same
+/// unit. Neither retain can re-enter, so initialize the waiting area
+/// before releasing the arena.
+struct NewGather {
+    goal: u64,
+    resource: u64,
+    storage: u64,
+}
+impl super::goal_obj::GoalMutation for NewGather {
+    type Pending = ();
+    fn prepare_in(self, world: &mut crate::World) {
+        let Self { goal, resource, storage } = self;
+        let g = Gather { resource: Held::of(resource), storage: Held::of(storage), ..Gather::empty() };
+        Edit::Replace(g).apply_in(world.goals_mut(), goal);
+        let mut origin = None;
+        for handle in [resource, storage] {
+            if handle == 0 {
+                continue;
+            }
+            let mut step = super::step::UnitStep::for_tick(world, handle);
+            let key = step.retain();
+            if origin.is_none() {
+                origin = Some(key.expect("a unit handle"));
+            }
+        }
+        if let Some(key) = origin {
+            let u = world.units().get(key).expect("a retained gather target");
+            let point = world.map().and_then(|m| m.tile_location(u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+            Edit::InitialPoint(point).apply_in(world.goals_mut(), goal);
+        }
     }
 }
 
@@ -1095,6 +1117,25 @@ mod tests {
     }
 
     impl GatherHost for World {
+        fn install_gather(&mut self, goal: u64, resource: u64, storage: u64) {
+            let mut g = Gather::empty();
+            g.resource = Held::of(resource);
+            g.storage = Held::of(storage);
+            put_for(self, goal, g);
+            if resource != 0 {
+                self.reference(resource);
+            }
+            if storage != 0 {
+                self.reference(storage);
+            }
+            let at = if resource != 0 { resource } else { storage };
+            if at != 0 {
+                let (x, y) = self.unit_tile(at);
+                let d = self.tile_location(x, y);
+                Edit::InitialPoint(d).apply_for(self, goal);
+            }
+        }
+
         fn farm_tile(&mut self, f: u64, n: u64) -> (i32, i32) {
             self.log.push(format!("farm tile {f:x} {n:x}"));
             (7, 8)
@@ -1243,6 +1284,34 @@ mod tests {
         let g = w.fresh_goal();
         create(g, R, B, w);
         g
+    }
+
+    #[test]
+    fn initial_gather_retains_both_roles_and_uses_the_active_tile() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut w = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.terrain.create_flat_mesh(8, 8);
+        map.rts.mSize = 16;
+        map.reserve_tiles(1);
+        map.reset_grid(16 * 16);
+        let (slot, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(8, 8, Some(slot));
+        w.install_map(map);
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mTileX = 8;
+        u.rts.mTileY = 8;
+        let (key, unit) = w.units_mut().insert(u, false);
+        let before = w.units().holders(key).unwrap();
+        for (resource, inc) in [(0, 1), (unit, 3)] {
+            let goal = w.goals_mut().alloc(GOAL_GATHER, false, 0).to_raw();
+            NewGather { goal, resource, storage: unit }.prepare_in(&mut w);
+            let Some(GoalKind::Gather(g)) = w.goals().kind_state(goal) else { panic!("missing gather") };
+            assert_eq!(g.handles(), (resource, unit));
+            assert_eq!(g.destination, [8.5, 8.5, 0.]);
+            assert_eq!(g.waiting_area, g.destination);
+            assert_eq!(w.units().holders(key), Some(before + inc));
+        }
     }
 
     #[test]

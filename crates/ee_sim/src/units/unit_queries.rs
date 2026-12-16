@@ -147,9 +147,6 @@ impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
     }
-    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        self.queries().resolve(world)
-    }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
         self.queries().inspect_target_for(self.owner, read)
     }
@@ -187,9 +184,6 @@ impl ActionQueries<'_> {
         })
         .unwrap_or(true)
     }
-    pub(crate) fn fire_over_walls(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mCanFireOverWalls)).unwrap_or_default()
-    }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
     }
@@ -208,18 +202,11 @@ impl ActionQueries<'_> {
         };
         attempts as u32 > call.invoke_in(self.owner, (0, 0)) as i32 as u32
     }
-    pub(crate) fn class_resource_amount(&self) -> i32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount)).unwrap_or_default()
-    }
     pub(crate) fn no_heading(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
     }
     pub(crate) fn world_clearing(&self) -> bool {
         self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
-    }
-    pub(crate) fn queued_goals(&self) -> bool {
-        self.inspect_link(|_, u| u.and_then(|u| u.owned_goal_queue(0)).map(crate::units::goals::EeUnitsGoalQueue::len))
-            .is_some_and(|n| n > 1)
     }
     pub(crate) fn death_effect(&self) -> bool {
         self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
@@ -234,18 +221,6 @@ impl ActionQueries<'_> {
         self.inspect_link(|w, u| {
             u.and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
         })
-    }
-    pub(crate) fn domains(&self) -> u8 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mDomains)).unwrap_or_default()
-    }
-    pub(crate) fn category(&self) -> u32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mCategory)).unwrap_or_default()
-    }
-    pub(crate) fn container(&self) -> bool {
-        self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mContainer) != 0)).unwrap_or_default()
-    }
-    pub(crate) fn resource_amount(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.unit_fields().mResourceAmount)).unwrap_or_default()
     }
     pub(crate) fn is_human(&self) -> bool {
         self.inspect(|w, u, _, _| {
@@ -294,21 +269,6 @@ impl ActionQueries<'_> {
             )
         })
         .unwrap_or(Some(0))
-    }
-    pub(crate) fn command(&self) -> u32 {
-        self.inspect(|_, u, _, _| Some(u.command_type())).unwrap_or_default()
-    }
-    pub(crate) fn goal_kind(&self) -> i32 {
-        self.inspect(|w, u, _, _| Some(u.goal_in(w).map_or(-1, |g| i32::from(g.0)))).unwrap_or_default()
-    }
-    pub(crate) fn unit_type(&self) -> u32 {
-        self.inspect(|_, _, class, _| Some(class.unit_class().fields.mUnitType)).unwrap_or_default()
-    }
-    pub(crate) fn herd(&self) -> bool {
-        self.inspect(|_, u, _, _| Some(u.herd_handle() != 0)).unwrap_or_default()
-    }
-    pub(crate) fn gather_time_2(&self) -> i32 {
-        self.inspect(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
     pub(crate) fn has_next_part(&self) -> bool {
         self.inspect(|w, u, _, _| Some(w.units().handle_of_opt(u.complex_fields().mNextPart) != 0)).unwrap_or_default()
@@ -465,7 +425,7 @@ mod tests {
         assert_eq!(FloatField::Growth.live_in(&owner_a, unit_a), 1.5);
         assert_eq!(FloatField::Growth.live_in(&owner_b, unit_b), 3.25);
 
-        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::read_for.
+        // UnitQueries::{inspect_target_for, inspect_link_for} and ClassProfile::in_world.
         let qa = UnitQueries { unit: unit_a, class: class_a };
         let qb = UnitQueries { unit: unit_b, class: class_b };
         assert_eq!(
@@ -478,8 +438,14 @@ mod tests {
         assert!(qa.inspect_target_for(&owner_b, |t| t.unit().is_none() && t.dispatch().is_none()));
         assert_eq!(qb.inspect_target_for(&owner_b, |t| t.view().unwrap().hit_points()), 80,);
         assert_eq!(qa.inspect_link_for(&owner_a, |_, u| u.map(|u| u.unit.mHitPoints)), Some(60));
-        assert_eq!(ClassProfile::read_for(&owner_a, ClassId::new(1)).unwrap().unit_type, 7);
-        assert_eq!(ClassProfile::read_for(&owner_b, ClassId::new(1)).unwrap().unit_type, 9);
+        assert_eq!(
+            qa.inspect_target_for(&owner_a, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            7
+        );
+        assert_eq!(
+            qb.inspect_target_for(&owner_b, |t| ClassProfile::in_world(t.world, ClassId::new(1))).unwrap().unit_type,
+            9
+        );
 
         // UnitMembership::read_for and Query::InUnitSet isolate set membership per owner.
         assert!(UnitMembership { unit: unit_a, index: 0 }.read_for(&owner_a));

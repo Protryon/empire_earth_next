@@ -703,12 +703,9 @@ pub mod game {
                 crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| r.tables().area(id))
             })
         }
-        fn map_edge(&mut self) -> u64 {
-            let r = self
-                .tick
-                .inspect_world(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-                .expect("the continent manager's record is registered");
-            r.random_continent(self.tick.owner(), 5, &self.assets.random)
+        fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
+            use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
+            random_terrain_point(self.tick.owner(), TerrainRegion::MapEdge, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
             let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();

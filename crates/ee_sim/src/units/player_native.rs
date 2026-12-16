@@ -5,14 +5,15 @@
 
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
 pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
-    // UpdateNearWater changes only the flags on each town. Release the
-    // roster before any geometry queries or captures.
-    let towns = super::player_lists::list_snapshot(owner, p, PlayerList::Towns).expect("live player for mLists");
-    for t in towns.into_iter().rev() {
-        if t != 0 {
-            crate::cp::town_game::update_near_water_in(owner, t);
+    OwnedPlayerAreas { owner, player: p }.roster(|roster| {
+        let towns = super::player_lists::with_player_lists_in(roster.world, roster.player, |lists| {
+            lists[PlayerList::Towns].clone()
+        })
+        .expect("live player for mLists");
+        for town in towns.into_iter().rev().filter(|&town| town != 0) {
+            crate::cp::town_game::update_near_water_in(roster.world, town);
         }
-    }
+    });
 }
 
 pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, town: u64) {

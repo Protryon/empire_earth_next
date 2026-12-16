@@ -369,10 +369,17 @@ struct Surface<'a> {
     active: bool,
 }
 
-impl Surface<'_> {
-    fn installed(world: &mut crate::World, handle: usize) -> Option<Surface<'_>> {
-        let active = world.map().is_some_and(|m| m.as_handle() == handle as u64);
-        Some(Surface { map: world.map_by_handle_mut(handle as u64)?, active })
+impl World<'_> {
+    fn surface<R>(&self, edit: impl FnOnce(&mut Surface<'_>) -> R) -> Option<R> {
+        use crate::units::rec::{MapSource, MapWrite};
+        MapWrite::Plain(MapSource::Installed(self.map as u64))
+            .edit_surface(self.owner, |map, active| edit(&mut Surface { map, active }))
+    }
+
+    fn start_location(&self, position: Option<[f32; 2]>, characteristics: Option<u32>) -> [f32; 3] {
+        crate::units::rec::MapWrite::FinishGenerator { installed: self.map as u64, characteristics }
+            .edit(self.owner, |map| views::start_location(Some(map), position))
+            .unwrap_or_else(|| views::start_location(None, position))
     }
 }
 
@@ -418,8 +425,7 @@ impl PassHost<'_> {
     }
     fn apply_heights(&mut self, game: &mut Game) {
         let mut next = [0, 0];
-        while let Some((tile, texture)) =
-            self.world.owner.update(|w| game.apply_heights(&mut Surface::installed(w, self.world.map)?, &mut next))
+        while let Some((tile, texture)) = self.world.surface(|surface| game.apply_heights(surface, &mut next)).flatten()
         {
             self.world.game.paint_terrain(tile, texture);
         }
@@ -1115,7 +1121,7 @@ impl RandomMap {
             [p.x, p.y]
         });
         let characteristics = complete.then_some(self.sc.map_characteristics as u32);
-        let location = world.owner.update(|w| views::start_location(w, world.map, position, characteristics));
+        let location = world.start_location(position, characteristics);
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
@@ -1352,15 +1358,19 @@ mod tests {
         assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
         assert_eq!(generator.space_terrain, 17);
         assert_eq!(generator.classes.len(), 1);
-        owner.update(|w| Surface::installed(w, installed).unwrap().set_tile_height(1, 1, 7.5));
+        host.world.surface(|surface| surface.set_tile_height(1, 1, 7.5)).unwrap();
         assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
-        assert_eq!(owner.update(|w| views::start_location(w, installed, None, Some(17))), [1.5, 1.5, 1.0]);
-        assert_eq!(owner.update(|w| views::start_location(w, installed, None, None)), [1.5, 1.5, 1.0]);
+        assert_eq!(host.world.start_location(None, Some(17)), [1.5, 1.5, 1.0]);
+        assert_eq!(host.world.start_location(None, None), [1.5, 1.5, 1.0]);
         let removed = owner.update(|w| w.remove_map(other)).unwrap();
         assert_eq!(removed.fields.mMapCharacteristics, 17);
-        owner.update(|w| Surface::installed(w, installed).unwrap().set_tile_height(1, 1, 7.5));
+        host.world.surface(|surface| surface.set_tile_height(1, 1, 7.5)).unwrap();
         assert_eq!(host.tile(1, 1).unwrap().height, 7.5);
         assert!(host.tile(u32::MAX, 0).is_none());
+        owner.update(|w| w.remove_map(installed as u64)).unwrap();
+        assert!(host.world.surface(|_| ()).is_none());
+        assert_eq!(host.world.start_location(Some([2., 3.]), None), [2.5, 3.5, 0.]);
+        assert_eq!(host.world.start_location(None, None), [0.5, 0.5, 0.]);
     }
 
     #[test]

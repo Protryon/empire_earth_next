@@ -113,22 +113,21 @@ impl MemberFilter {
         mismatches
     }
 
+    #[cfg(test)]
     pub(super) fn check(self, world: &crate::World, members: &mut Vec<u32>) -> u32 {
-        self.retain(members, |id| {
-            let object = crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
-                let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
-                if matches!(self, Self::GroundAttackers) {
-                    return class.is_some_and(|c| c.fields.mCanAttackGround);
-                }
-                let citizen = class.is_some_and(|c| {
-                    matches!(
-                        i64::from(c.fields.mCategory),
-                        EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN
-                    )
-                });
-                unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
+        self.retain(members, |id| (world.unit_record(id), self.matches_object(world, id)))
+    }
+
+    pub(super) fn matches_object(self, world: &crate::World, id: u32) -> bool {
+        crate::units::ffi::resolve_unit_in(world, id).is_some_and(|unit| {
+            let class = unit.unit.mUnitClass.and_then(|key| world.class(key));
+            if matches!(self, Self::GroundAttackers) {
+                return class.is_some_and(|c| c.fields.mCanAttackGround);
+            }
+            let citizen = class.is_some_and(|c| {
+                matches!(i64::from(c.fields.mCategory), EE_UNIT_CATEGORY_LAND_CITIZEN | EE_UNIT_CATEGORY_NAVAL_CITIZEN)
             });
-            (world.unit_record(id), object)
+            unit.complex.mIsCommandable && unit.unit.mHitPoints > 0 && citizen == matches!(self, Self::Citizens)
         })
     }
 }
@@ -141,6 +140,12 @@ pub struct CommandUnit {
     pub hostile: bool,
 }
 
+/// Both endpoints are resolved before any rally goal constructor runs.
+pub struct RallySource {
+    pub building: EeUnitRecord,
+    pub target: Option<(EeUnitRecord, bool)>,
+}
+
 impl CommandUnit {
     pub fn target(self, id: u32) -> Option<(EeUnitRecord, bool)> {
         self.record.filter(|u| u.owner == id >> 24).map(|u| (u, self.hostile))
@@ -148,6 +153,38 @@ impl CommandUnit {
 }
 
 impl crate::World {
+    fn rally_unit(&self, id: u32) -> Option<crate::world::UnitView<'_>> {
+        if id == EE_UNIT_ID_NONE {
+            return None;
+        }
+        let key = crate::world::unit::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+        let (key, _) = key.resolve(self)?;
+        crate::world::UnitView::from_world_id(self, key)
+    }
+
+    pub(super) fn rally_source(&self, id: u32, target: Option<u32>) -> Option<RallySource> {
+        let part = self.unit_record(id).filter(|u| u.owner == id >> 24)?;
+        let complex =
+            self.rally_unit(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
+        let building = self.unit_record(complex)?;
+        let target = match target {
+            Some(id) => Some(self.command_unit(id, Some(building.player)).target(id)?),
+            None => None,
+        };
+        Some(RallySource { building, target })
+    }
+
+    pub(super) fn rally_member_category(&self, id: u32, building_type: i64) -> Option<i64> {
+        let selected = self.command_unit(id, None);
+        if selected.unit_type != building_type {
+            let class = self.rally_unit(id)?.class_in(self)?;
+            if !crate::units::cls_answers::shares_rally_point(&class.unit_class().fields, building_type as u64) {
+                return None;
+            }
+        }
+        Some(selected.record.map_or(-1, |u| u.category))
+    }
+
     pub(super) fn command_unit(&self, id: u32, viewer: Option<u64>) -> CommandUnit {
         let record = self.unit_record(id);
         let hostile =
@@ -664,10 +701,10 @@ pub fn unload_transport(host: &mut impl Host, player: HostRef, selection: HostRe
         }
         host.pending_push(player, group);
         host.group_spread_for_unload(group, x, y);
-        host.group_ids(group, &mut ids);
-        let Some(&first) = ids.first() else { continue };
-        let spec = EeGoalSpec::Unload { first, tile: [x as f32, y as f32], b1c: false };
-        let goal = host.goal_new(&spec);
+        let goal = host.unload_goal(group, [x as f32, y as f32], &mut ids);
+        if ids.is_empty() {
+            continue;
+        }
         let selected = host.choose_transport(&ids, goal.as_ref());
         // Failed searches acknowledge the last unit tested, including
         // when the unload goal constructor returned no goal.
@@ -703,6 +740,37 @@ mod tests {
 
     fn unit(id: u32, domains: u8) -> EeUnitRecord {
         EeUnitRecord { id, valid: 1, hit_points: 10, domains, category: 1, unit_type: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn rally_resolves_the_complex_building_and_sharing_class_from_the_same_world() {
+        let mut w = crate::World::new();
+        let cid = crate::ids::ClassId::new(2);
+        let mut dock = crate::world::UnitClass::new();
+        dock.fields.mUnitType = 0x24;
+        w.unit_classes_mut().insert(cid, dock);
+        let mut building = Box::new(crate::world::Unit::new(true));
+        building.rts.mUnitID = 9;
+        building.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        let (complex, handle) = w.units_mut().insert(building, false);
+        let mut part = Box::new(crate::world::Unit::new(true));
+        part.unit.mComplexUnit = Some(complex);
+        part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        part.unit.mUnitClass = Some(cid);
+        let (key, member) = w.units_mut().insert(part, false);
+        w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
+        assert_eq!(w.rally_member_category(7, 0x41), Some(-1));
+        w.unit_store.insert(EeUnitRecord { id: 7, object: member, unit_type: 0x24, category: 5, ..Default::default() });
+        assert!(w.rally_source(7, None).is_none());
+        w.unit_store.insert(EeUnitRecord { id: 9, object: handle, ..Default::default() });
+        assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
+        assert!(w.rally_source(7, Some(8)).is_none());
+        assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
+        assert_eq!(w.rally_member_category(7, 0x24), Some(5));
+        assert_eq!(w.rally_member_category(7, 0x41), Some(5));
+        assert_eq!(w.rally_member_category(7, 0x42), None);
+        w.unit_store.insert(EeUnitRecord { id: 7, object: member, owner: 2, ..Default::default() });
+        assert!(w.rally_source(7, None).is_none());
     }
 
     #[test]

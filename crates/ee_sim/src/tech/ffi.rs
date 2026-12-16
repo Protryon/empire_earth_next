@@ -1,9 +1,5 @@
-//! Safe Rust entry points for the tech tree, `EEEvent`, and the calamity classes.
+//! Safe Rust entry points for the tech tree and `EEEvent`.
 
-use crate::tech::calamity_start;
-use crate::tech::calamity_update::{
-    self, CalamityHost, EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState,
-};
 use crate::tech::tree::{self, EeTechCostInput, SumCostsView};
 
 /// `EETechTreeNode::GetCost`.
@@ -32,52 +28,6 @@ pub fn ee_tech_class_costs(costs: &[i32; 7], k: u32, factors: &[f32; 4]) -> [i32
 /// `EETechTree::SumCosts`: adds to the seven `costs`.
 pub fn ee_tech_sum_costs(view: &mut impl SumCostsView, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
     tree::sum_costs(view, id, unit_class, costs);
-}
-
-struct FnCalamityHost<'a, F>(F, &'a dyn crate::world::game_hooks::GameWorld);
-
-impl<F: FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply> CalamityHost for FnCalamityHost<'_, F> {
-    fn call(&mut self, state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply {
-        // the target's, the caster's and the map's plain members are the world views' (calamity_views.rs)
-        {
-            let mut handle = |op| (self.0)(state, &EeCalamityCall::new(op)).key;
-            if let Some(reply) = crate::tech::calamity_views::answer(self.1, &mut handle, call) {
-                return reply;
-            }
-        }
-        (self.0)(state, call)
-    }
-}
-
-/// A calamity class's `Update(calamity, elapsed)` (`calamity_update::update`); `state` in and out.
-pub fn ee_calamity_update(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    elapsed: f32,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> i32 {
-    calamity_update::update(&mut FnCalamityHost(host, owner), state, params, elapsed)
-}
-
-/// A calamity class's `Start(calamity)` (`calamity_start::start`); `state` in and out; whether it started.
-pub fn ee_calamity_start(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) -> bool {
-    calamity_start::start(&mut FnCalamityHost(host, owner), state, params)
-}
-
-/// A calamity class's `Stop(calamity)` (`calamity_start::stop`); `state` in and out.
-pub fn ee_calamity_stop(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    params: &EeCalamityParams,
-    state: &mut EeCalamityState,
-    host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
-) {
-    calamity_start::stop(&mut FnCalamityHost(host, owner), state, params)
 }
 
 /// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).

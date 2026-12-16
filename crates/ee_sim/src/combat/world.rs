@@ -667,11 +667,13 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
     fn show(&mut self, unit: u64, effect: ShotVisual) {
         use super::world_views;
         let class = self.combat_class();
-        self.action_session().update(|world| match effect {
-            ShotVisual::Impact(obstacle) => world_views::impact_sparks(world, obstacle),
-            ShotVisual::Special { target } => world_views::special_effect(world, class, unit, target),
-            ShotVisual::Muzzle => world_views::flash(world, class, unit),
-            ShotVisual::Trail { target, point } => world_views::shot_effect(world, class, unit, target, point),
+        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| match effect {
+            ShotVisual::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
+            ShotVisual::Special { target } => world_views::special_effect(step.world, class, step.handle, target),
+            ShotVisual::Muzzle => world_views::flash(step.world, class, step.handle),
+            ShotVisual::Trail { target, point } => {
+                world_views::shot_effect(step.world, class, step.handle, target, point)
+            }
         })
     }
 
@@ -751,6 +753,8 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
             done = true;
         }
         if class.shot_effect && !done {
+            // Delivery reads the shooter's current weapon tag for CBEW.
+            // Finish this output batch before advancing the tag or consuming ammo.
             h.show(unit, ShotVisual::Trail { target, point });
         }
     }

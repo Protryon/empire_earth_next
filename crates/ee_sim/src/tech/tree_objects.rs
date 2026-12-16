@@ -23,16 +23,6 @@ pub fn from_handle(h: i64) -> Option<TechNodeId> {
     TechNodeId::from_raw(h as u64)
 }
 
-/// Reads fields of a live tech tree handle ([`TechTreeId::to_raw`]) in `owner`.
-pub fn with_tree_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    t: usize,
-    f: impl FnOnce(&EeTechTreeFields) -> R,
-) -> R {
-    let id = TechTreeId::from_raw(t as u64).expect("live tech tree");
-    store::with_in(owner, |s, _| f(s.tree_fields(id)))
-}
-
 /// Reads a node's data in `owner`, if it has some.
 pub fn with_node_data_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -78,19 +68,6 @@ pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
 pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, t: usize, id: i32) -> Option<TechNodeId> {
     let tid = TechTreeId::from_raw(t as u64)?;
     store::tree_get_in(owner, tid, id)
-}
-
-/// The player's tree (`mTechnologies`; 0 for no player or no tree) in `owner`.
-pub fn player_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, player: usize) -> usize {
-    if player == 0 {
-        return 0;
-    }
-    store::with_in(owner, |_, world| {
-        crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player as u64), |p| {
-            tree_raw(p.objects.mTechnologies)
-        })
-        .unwrap_or(0)
-    })
 }
 
 /// An explicitly assigned player can be staged outside the installed roster.
@@ -268,7 +245,7 @@ impl store::TechStore {
 }
 
 #[path = "tree_lifecycle.rs"]
-mod lifecycle;
+pub(super) mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
 pub(crate) use lifecycle::{copy_database_in, delete_tree_in};
@@ -494,35 +471,35 @@ mod tests {
 
         assert_eq!(tech_ids::epoch_count_in(&first), 4);
         assert_eq!(tech_ids::epoch_count_in(&second), 7);
-        assert_eq!(tech_ids::epoch_of_in(&first, 1074), 1);
         assert_eq!(tech_ids::epoch_title_id_in(&first, 1), 41001);
         assert_eq!(tech_ids::epoch_title_id_in(&second, 1), 42001);
         assert_eq!(civ::catalog_in(&first).powers_category, 120);
         assert_eq!(civ::catalog_in(&second).powers_category, 340);
 
-        let raw_a = tree_raw(Some(tree_a));
-        let raw_b = tree_raw(Some(tree_b));
-        assert_eq!(player_tree_in(&first, player_a), raw_a);
-        assert_eq!(player_tree_in(&second, player_b), raw_b);
-        assert_eq!(player_tree_in(&first, 0), 0);
-
-        assert_eq!(with_tree_in(&first, raw_a, |t| t.mCurrentEpoch), 2);
-        assert_eq!(with_tree_in(&second, raw_b, |t| t.mCurrentEpoch), 5);
-        assert_eq!(tree_get_in(&first, raw_a, 1074), Some(node_a));
-        assert_eq!(tree_get_in(&second, raw_b, 1074), Some(node_b));
-        assert_eq!(with_node_data_in(&first, node_a, |d| d.fields.mCosts[2]), Some(120));
-        assert_eq!(with_node_data_in(&second, node_b, |d| d.fields.mCosts[2]), Some(340));
-        assert_eq!(store::data_fields_in(&first, node_a).unwrap().mBuildTime, 130);
-        assert_eq!(store::data_fields_in(&second, node_b).unwrap().mBuildTime, 350);
+        for (owner, player, tree, node, epoch, cost) in
+            [(&first, player_a, tree_a, node_a, 2, 120), (&second, player_b, tree_b, node_b, 5, 340)]
+        {
+            store::with_in(owner, |s, world| {
+                let player = world.player_by_handle(player as u64).unwrap();
+                assert_eq!(player.objects.mTechnologies, Some(tree));
+                assert_eq!(s.epoch_of(1074), 1);
+                assert_eq!(s.tree_fields(tree).mCurrentEpoch, epoch);
+                assert_eq!(s.tree_get(tree, 1074), Some(node));
+                let fields = &s.node_data(node).unwrap().fields;
+                assert_eq!(fields.mCosts[2], cost);
+                assert_eq!(fields.mBuildTime, cost + 10);
+            });
+        }
 
         // Mutating `first` via `store::with_mut_in` leaves `second` untouched.
         store::with_mut_in(&first, |s| {
             s.fields_mut(node_a).mIsResearched = true;
             s.tree_fields_mut(tree_a).mCurrentEpoch = 3;
         });
-        assert!(store::fields_in(&first, node_a).mIsResearched);
-        assert!(!store::fields_in(&second, node_b).mIsResearched);
-        assert_eq!(store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 3);
-        assert_eq!(store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 5);
+        let state = |owner: &dyn GameWorld| {
+            store::with_in(owner, |s, _| (s.fields(node_a).mIsResearched, s.tree_fields(tree_a).mCurrentEpoch))
+        };
+        assert_eq!(state(&first), (true, 3));
+        assert_eq!(state(&second), (false, 5));
     }
 }

@@ -13,7 +13,6 @@ pub trait UuCalls {
 
 /// Placement involves the current world even when the free camera chooses the editor path.
 pub trait PlacementQueries {
-    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
     fn line_blocked(
         &mut self,
         from: [i32; 2],
@@ -22,6 +21,7 @@ pub trait PlacementQueries {
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
+    #[cfg(test)]
     fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
@@ -39,15 +39,12 @@ pub trait PlacementQueries {
     fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool;
 }
 
-/// `EEFindFreeFarm(unit, freeOnly, ioRing)`: the ring through an `int32_t` both ways.
-pub fn find_free_farm<U: PlacementQueries + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let mut r = *ring as i32;
-    let farm = u.find_free_farm(unit, free_only, &mut r);
-    *ring = r as i32;
-    farm
+pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
+    [x as f32 + 0.5, y as f32 + 0.5, 0.0]
 }
 
 /// `EEGetFootprintDistance(unit, x, y, outX, outY)`: from the tile's centre.
+#[cfg(test)]
 pub fn footprint_distance<U: PlacementQueries + ?Sized>(
     u: &mut U,
     unit: u64,
@@ -56,7 +53,7 @@ pub fn footprint_distance<U: PlacementQueries + ?Sized>(
     out: (&mut i32, &mut i32),
 ) -> f32 {
     let mut tile = [0i32; 2];
-    let d = u.nearest_footprint_tile(unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0], &mut tile);
+    let d = u.nearest_footprint_tile(unit, tile_center((x, y)), &mut tile);
     *out.0 = tile[0] as i32;
     *out.1 = tile[1] as i32;
     d
@@ -161,9 +158,6 @@ mod game {
 
     pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl PlacementQueries for Placement<'_> {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            f::find_free_farm_in(self.0, unit, free_only, ring)
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -177,11 +171,6 @@ mod game {
             *wall = found.unwrap_or(0);
             *last = last_tile;
             blocked
-        }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            let (d, at) = f::nearest_footprint_tile_in(self.0, unit, point);
-            *out = at;
-            d
         }
         fn can_place_unit_on_tile(
             &mut self,
@@ -217,24 +206,6 @@ mod game {
 }
 
 // The entry points (each the C++ adapter's whole body; every handle live or 0, every pointer writable).
-
-/// `EEFindFreeFarm`
-#[cfg(not(test))]
-pub(super) fn find_free_farm_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    free_only: bool,
-    ring: &mut i32,
-) -> u64 {
-    find_free_farm(&mut game::Placement(owner), unit, free_only, ring)
-}
-
-/// `EEGetFootprintDistance`
-#[cfg(not(test))]
-pub(crate) fn footprint_distance_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i32, y: i32) -> f32 {
-    let (mut tx, mut ty) = (0, 0);
-    footprint_distance(&mut game::Placement(owner), unit, x, y, (&mut tx, &mut ty))
-}
 
 /// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
@@ -277,11 +248,6 @@ mod tests {
     }
 
     impl PlacementQueries for Mock {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            self.log.push(format!("farm {unit} {free_only} {ring}"));
-            *ring += 1;
-            0x40
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -323,18 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_and_tiles_go_through_32_bits_both_ways() {
+    fn tiles_go_through_32_bits_both_ways() {
         let mut m = Mock::default();
-        let mut ring: i32 = 3;
-        assert_eq!(find_free_farm(&mut m, 5, true, &mut ring), 0x40);
-        assert_eq!(ring, 4);
         let (mut x, mut y): (i32, i32) = (0, 0);
         assert_eq!(footprint_distance(&mut m, 5, 10, 11, (&mut x, &mut y)), 2.5);
         assert_eq!((x, y), (7, 8));
         let (mut x, mut y): (i32, i32) = (20, 21);
         assert_eq!(path_length(&mut m, 5, (&mut x, &mut y), 9, true), 4.0);
         assert_eq!((x, y), (21, 22));
-        assert_eq!(m.log, ["farm 5 true 3", "footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
+        assert_eq!(m.log, ["footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
     }
 
     #[test]

@@ -12,6 +12,7 @@ enum Event {
 struct Mock {
     world: Box<crate::World>,
     site_edits: usize,
+    notifications: BTreeMap<u64, u64>,
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
@@ -148,6 +149,9 @@ impl SiteData for Mock {
         self.cast
     }
 
+    fn part_left_out(&self, unit: u64) -> bool {
+        self.excluded.contains(&unit)
+    }
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
         if site.previous == 0 && site.next == 0 {
@@ -218,6 +222,12 @@ impl SiteData for Mock {
 }
 
 impl SiteEdit for Mock {
+    type Refresh = (u64, u64);
+    fn set_hit_points(&mut self, unit: u64, value: i32) -> Option<Self::Refresh> {
+        self.hits.push((unit, value));
+        self.vitals.entry(unit).or_default().current = value;
+        self.notifications.remove(&unit).map(|next| (unit, next))
+    }
     fn raise_stat(&mut self, player: u64, series: i32) {
         self.stats.push((player, series))
     }
@@ -282,8 +292,9 @@ impl UbHost for Mock {
         self.searches.push((unit, selected, tile, radius));
     }
 
-    fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
-        !self.excluded.contains(&part)
+    fn ignores_part(&mut self, _unit: u64, part: u64) -> bool {
+        assert!(!self.excluded.contains(&part));
+        false
     }
 
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
@@ -311,9 +322,8 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))
     }
-    fn set_hit_points(&mut self, unit: u64, value: i32) {
-        self.hits.push((unit, value));
-        self.vitals.entry(unit).or_default().current = value;
+    fn refresh_health(&mut self, (unit, next): (u64, u64)) {
+        self.placements.entry(unit).or_default().next = next;
     }
     fn deselect(&mut self, _source: Placement) {}
     fn update_group(&mut self, slot: usize, (_player, unit): (u64, u64), replacement: Option<u64>) {
@@ -335,7 +345,9 @@ impl UbHost for Mock {
         let old = self.placement(unit).complex;
         (old, self.placement(old).previous == 0)
     }
-    fn reset_production(&mut self, _unit: u64) {}
+    fn reset_production(&mut self, unit: u64) -> bool {
+        !self.unit_class(unit).wall
+    }
     fn remove(&mut self, unit: u64, reason: Removal) {
         self.log.push(Event::Remove(unit, reason))
     }
@@ -441,8 +453,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     h.groups.insert(3, vec![9, UNIT]);
     let new = replace_unit(&mut h, UNIT, 1, CLASS);
     assert_eq!(new, NEW_UNIT);
-    // Source, copy, health transfer, post-child ownership and final wall state.
-    assert_eq!(h.site_reads.get(), 5);
+    // The health transfer reads both units in the same edit that sets the new health.
+    assert_eq!((h.site_reads.get(), h.site_edits), (4, 1));
     // lrintf(10 * 0.25) = 2 (round half to even)
     assert_eq!(h.hits, [(NEW_UNIT, 2)]);
     assert_eq!(h.groups[&3], [9, UNIT, NEW_UNIT]);
@@ -481,7 +493,7 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
         },
     );
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
-    assert_eq!((h.site_reads.get(), h.site_edits), (2, 1));
+    assert_eq!((h.site_reads.get(), h.site_edits), (1, 2));
 }
 
 #[test]
@@ -504,11 +516,23 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
     );
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
     assert_eq!(h.unseen, [UNIT]);
+    assert_eq!((h.site_reads.get(), h.site_edits), (1, 3));
     assert_eq!(h.paid, [(PLAYER, CLASS)]);
     assert_eq!(h.log.last(), Some(&Event::Place(PLAYER)));
     assert_eq!(h.replanted, [(UNIT, h.log.len())]);
     assert!(h.created[0].foundation);
     assert_eq!(h.created[0].tile, [3, 4]);
+}
+
+#[test]
+fn airport_health_notifications_resume_at_the_live_next_part() {
+    let mut h = Mock { notifications: BTreeMap::from([(UNIT, 11), (11, 13)]), ..Default::default() }
+        .place(UNIT, |p| p.next = 10)
+        .place(11, |p| p.next = 12)
+        .place(13, |p| p.next = 14);
+    initialize_site(&mut h, UNIT, PLAYER, true);
+    assert_eq!(h.hits, [(UNIT, 1), (11, 1), (13, 1), (14, 1)]);
+    assert_eq!(h.site_edits, 3);
 }
 
 #[test]

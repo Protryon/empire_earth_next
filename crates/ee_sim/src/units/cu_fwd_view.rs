@@ -110,7 +110,7 @@ pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
 }
 
 pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    owner.inspect(|w| rec::unit_class_handle_in(w, unit))
+    rec::with_unit_class_in(owner, unit, |_, class| class.as_handle()).unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -123,7 +123,7 @@ pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, un
     })
 }
 
-use super::sight_host::complex_sight as sight;
+use super::sight_host::{complex_sight as sight, PreparedSight};
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
@@ -137,14 +137,11 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
 /// Resolve the owner and producing type together. Player callbacks must
 /// run after the unit and class borrows end.
 fn owner_and_type(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, i32) {
-    owner.inspect(|w| {
-        rec::unit_and_class_in(w, unit)
-            .map(|(u, cls)| {
-                let player = rec::player_handle_in(w, u.rts.mPlayer);
-                (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
-            })
-            .unwrap_or_default()
+    rec::with_unit_and_class_in(owner, unit, |w, u, cls| {
+        let player = rec::player_handle_in(w, u.rts.mPlayer);
+        (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
     })
+    .unwrap_or_default()
 }
 
 pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
@@ -452,8 +449,7 @@ impl Relocation for OwnedLiveUnit<'_> {
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        let Some((same_region, class)) = self.owner.inspect(|w| {
-            let (u, c) = rec::unit_and_class_in(w, unit)?;
+        let Some((same_region, class)) = rec::with_unit_and_class_in(self.owner, unit, |w, u, c| {
             let map = w.map()?;
             map.tile_at_pos(u.rts.mTile?)?;
             let class = c.map_or(0, |c| c.as_handle());
@@ -470,24 +466,31 @@ impl Relocation for OwnedLiveUnit<'_> {
                     && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
                 class,
             ))
-        }) else {
+        })
+        .flatten() else {
             return false;
         };
         if !same_region {
             game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave);
         }
-        let current_class = if same_region { class } else { class_for(self.owner, unit) };
-        game::tile_membership(self.owner, current_class, unit, false);
+        game::remove_from_tiles(self.owner, unit);
         same_region
     }
     fn enter(&mut self, to: (i64, i64), same_region: bool) {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        game::tile_membership(self.owner, class_for(self.owner, unit), unit, true);
+        let class = UnitStep::for_owner(self.owner, unit, |step| {
+            let class = rec::unit_class_handle_in(step.world, unit);
+            crate::units::uck_dispatch::add_to_tiles(
+                step.world,
+                crate::units::unit_queries::UnitQueries { unit, class },
+            );
+            class
+        });
         if !same_region {
             game::region_membership(
                 self.owner,
-                class_for(self.owner, unit),
+                class,
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );
@@ -526,9 +529,14 @@ impl UnitLife for OwnedLiveUnit<'_> {
         use crate::units::dm_body;
         let unit = self.unit;
         let query = super::unit_queries::UnitQueries { unit, class: 0 };
-        let Some(DeathStart { tile, off_map_owner, sight: origin }) =
-            query.inspect_link_for(self.owner, |w, u| DeathStart::read(w, u?))
-        else {
+        let Some((tile, off_map_owner, origin)) = query.inspect_link_for(self.owner, |w, u| {
+            let start = DeathStart::read(w, u?)?;
+            let origin = match (start.off_map_owner, start.sight) {
+                (None, Some((x, y))) => Some((PreparedSight::read(w, unit), [x, y])),
+                _ => None,
+            };
+            Some((start.tile, start.off_map_owner, origin))
+        }) else {
             return false;
         };
         if let Some(player) = off_map_owner {
@@ -539,8 +547,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
             );
             // Off-map removal can run a destructor before sight changes.
             sight(self.owner, unit, None, false);
-        } else if let Some((x, y)) = origin {
-            crate::units::sight_host::ee_units_sight(self.owner, unit, x, y, false);
+        } else if let Some((prepared, at)) = origin {
+            prepared.run(self.owner, at, false);
         }
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
@@ -563,25 +571,42 @@ impl UnitLife for OwnedLiveUnit<'_> {
     }
     fn mark_dead(&mut self, killed: bool) -> bool {
         let unit = self.unit;
+        // Prepare sight in whichever phase actually completes the death.
+        // A queued effect or sound must run before that phase reads the unit.
+        let ready = |world: &crate::World, phase: DeathPhase| match phase {
+            DeathPhase::Effect(effect) => DeathPhase::Effect(effect),
+            DeathPhase::Sound { link, class } => DeathPhase::Sound { link, class },
+            DeathPhase::Ready { complex, sight } => {
+                DeathPhase::Ready { complex, sight: sight.map(|(x, y)| (PreparedSight::read(world, unit), [x, y])) }
+            }
+        };
         let mut phase = UnitStep::for_owner(self.owner, unit, |mut step| {
             let phase = step.mark_dead(killed);
             if let DeathPhase::Effect(effect) = &phase {
                 step.world.emit_effect(crate::units::host_fwd::unit_request(unit, *effect, false));
             }
-            phase
+            ready(step.world, phase)
         });
         let (complex, sight) = loop {
             match phase {
-                DeathPhase::Effect(_) => phase = UnitStep::for_owner(self.owner, unit, |mut step| step.death_sound()),
+                DeathPhase::Effect(_) => {
+                    phase = UnitStep::for_owner(self.owner, unit, |mut step| {
+                        let phase = step.death_sound();
+                        ready(step.world, phase)
+                    })
+                }
                 DeathPhase::Sound { link, class } => {
                     self.death_sound(link, class);
-                    break (false, UnitStep::for_owner(self.owner, unit, |mut step| step.finish_death()));
+                    phase = UnitStep::for_owner(self.owner, unit, |mut step| {
+                        let sight = step.finish_death();
+                        ready(step.world, DeathPhase::Ready { complex: false, sight })
+                    });
                 }
                 DeathPhase::Ready { complex, sight } => break (complex, sight),
             }
         };
-        if let Some((x, y)) = sight {
-            crate::units::sight_host::ee_units_sight(self.owner, unit, x, y, true);
+        if let Some((prepared, at)) = sight {
+            prepared.run(self.owner, at, true);
         }
         complex
     }

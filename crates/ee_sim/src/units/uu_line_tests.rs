@@ -9,7 +9,8 @@ pub(crate) struct Mock {
     pub chains: Vec<(Tag, u32)>,
     pub steps: usize,
     boxes: usize,
-    models: usize,
+    models: std::cell::Cell<usize>,
+    pub reads: std::cell::Cell<usize>,
     walls: Vec<(i32, i32)>,
     above: bool,
     wall: u64,
@@ -49,11 +50,12 @@ impl Mock {
 
 impl LfHost for Mock {
     type Model = u64;
-    fn records<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+    fn read_line<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
+        self.reads.set(self.reads.get() + 1);
         read(&self.world)
     }
-    fn model(&mut self, _: u64) -> u64 {
-        self.models += 1;
+    fn model(&self, _: &crate::World, _: Option<&Unit>) -> u64 {
+        self.models.set(self.models.get() + 1);
         30
     }
     fn part(&mut self, model: &u64, _: usize) -> GraphicPart {
@@ -65,7 +67,8 @@ impl LfHost for Mock {
         self.boxes += 1;
         [0.5, 0.25, 1.5]
     }
-    fn sound_frame(&mut self, _: u64) -> u32 {
+    fn sound_frame(&mut self, model: &u64) -> u32 {
+        assert_eq!(*model, 30);
         7
     }
     fn tag_chain(&mut self, model: &u64, point: Tag, frame: u32) -> crate::units::uc_create::TagChain {
@@ -141,7 +144,7 @@ fn a_blocking_wall_is_the_blocker() {
     assert_eq!(blocker, Some(m.wall));
     assert!(!m.walls.is_empty());
     // the melee shot is bare: no weapon point, no target top
-    assert_eq!(m.models, 0);
+    assert_eq!(m.models.get(), 0);
     let w = words(m.records.iter().find(|r| r.tag == TAG_CBLB).unwrap());
     assert_eq!(&w[w.len() - 2..], &[1, 770]);
     // the bare start height's CBWP and the tile line's CBTL come first
@@ -157,6 +160,7 @@ fn the_weapon_point_walks_the_model_chain() {
     m.edit(a).physical_model.frame = 4;
     let capture = m.active_capture(&m.world);
     assert!(start_height(&mut m, &capture, a, false).is_finite());
+    assert_eq!(m.reads.get(), 1);
     assert_eq!(m.chains, [(tag, 4)]);
     assert_eq!(m.boxes, 0);
     start_height(&mut m, &capture, a, false);
@@ -205,7 +209,9 @@ fn target_top_needs_a_complex_unit() {
     m.edit(b).unit.mHitPoints = 7;
     m.edit(b).physical_model.location.m[2][3] = 4.;
     m.edit(a).unit.mComplexUnit = m.edit(b).unit.mComplexUnit;
+    assert_eq!(m.models.get(), 0);
     let t = target_top(&mut m, a);
+    assert_eq!((m.reads.get(), m.models.get()), (2, 1));
     assert_eq!((t.present, t.box_top, t.hit_points, t.z), (1, 1.5, 7, 4.));
 }
 

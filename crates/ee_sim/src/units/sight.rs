@@ -27,14 +27,48 @@ pub struct EeUnitsSightUnit {
     pub node_kind: i32,
 }
 
+/// The sharer order and wonder radius are fixed after the circle callback.
+/// Visibility is sampled separately before each sharer's tiles are changed.
+pub struct BuildingSight {
+    source: Option<(u64, bool)>,
+    pending: std::vec::IntoIter<u64>,
+    radius: Option<f32>,
+}
+
+impl BuildingSight {
+    fn new(player: u64, wonder: bool) -> Self {
+        Self { source: Some((player, wonder)), pending: Default::default(), radius: None }
+    }
+
+    pub(super) fn needs_records(&self, current: u64) -> bool {
+        self.source.is_some() || self.pending.as_slice().first() == Some(&current)
+    }
+
+    pub fn advance(
+        &mut self,
+        current: u64,
+        load: impl FnOnce(u64, bool) -> (Vec<u64>, Option<f32>),
+        shares: impl FnOnce(u64) -> bool,
+    ) -> Option<(u64, bool)> {
+        if let Some((player, wonder)) = self.source.take() {
+            let (sharers, radius) = load(player, wonder);
+            self.pending = sharers.into_iter();
+            self.radius = radius;
+        }
+        let sharer = self.pending.next()?;
+        Some((sharer, sharer == current && shares(current)))
+    }
+
+    pub(super) fn next_remote(&mut self) -> Option<(u64, bool)> {
+        self.pending.next().map(|p| (p, false))
+    }
+}
+
 /// The world the body acts on (players and tiles are their addresses).
 pub trait SightHost {
     /// `gWorld.GetCurrentPlayer()`
     fn current_player(&mut self) -> u64;
-    /// the player's `mSharedLOS`
-    fn shared_los(&mut self, player: u64) -> bool;
-    /// Read after the circle, which may change the sharers.
-    fn building_sight(&mut self, player: u64, wonder: bool) -> (Vec<u64>, Option<f32>);
+    fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)>;
     /// `EEAddSightCircle` / `EERemoveSightCircle(x, y, radius, player)`
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64);
     /// `gWorld.mMap->GetTile(x, y)`
@@ -95,10 +129,9 @@ pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, x: u32, y: u
         let (fx, fy) = (x as i32 as f32 + offset, y as i32 as f32 + offset);
         h.circle(on, fx, fy, s.line_of_sight, player);
         if s.land_building != 0 {
-            let (sharers, radius) = h.building_sight(player, s.wonder_bonus == 3);
-            for sharer in sharers {
-                let current = h.current_player();
-                let visible = current == sharer && h.shared_los(current);
+            let mut building = BuildingSight::new(player, s.wonder_bonus == 3);
+            while building.source.is_some() || !building.pending.as_slice().is_empty() {
+                let Some((sharer, visible)) = h.next_sharer(&mut building) else { break };
                 let mut apply = |h: &mut H, tile: u64, _: i32, _: i32| h.tile_sight(on, tile, sharer);
                 if size <= 1 {
                     at(h, on, x as i32, y as i32, visible, &mut apply);
@@ -108,7 +141,7 @@ pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, x: u32, y: u
                     }
                 }
             }
-            if let Some(radius) = radius {
+            if let Some(radius) = building.radius {
                 h.wonder_sight(on, player, [fx, fy], radius);
             }
         }
@@ -158,11 +191,11 @@ mod tests {
         fn current_player(&mut self) -> u64 {
             self.current
         }
-        fn shared_los(&mut self, _p: u64) -> bool {
-            self.shared
-        }
-        fn building_sight(&mut self, _player: u64, wonder: bool) -> (Vec<u64>, Option<f32>) {
-            (self.sharers.clone(), wonder.then_some(8.))
+        fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
+            if !building.needs_records(self.current) {
+                return building.next_remote();
+            }
+            building.advance(self.current, |_, wonder| (self.sharers.clone(), wonder.then_some(8.)), |_| self.shared)
         }
         fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
             self.log.push(format!("circle {on} {x} {y} {radius} {player}"));
@@ -252,6 +285,23 @@ mod tests {
             m.log,
             vec!["shared false 7 305 3 4", "shared false 7 0 3 5", "shared false 7 405 4 4", "shared false 7 406 4 5"]
         );
+    }
+
+    #[test]
+    fn sight_fixes_the_roster_but_rechecks_the_viewer_after_each_callback() {
+        let mut m = mobile();
+        m.shared = true;
+        m.sharers = vec![7, 8, 7, 8];
+        let mut building = BuildingSight::new(1, true);
+        assert_eq!(m.next_sharer(&mut building), Some((7, true)));
+        m.sharers.clear();
+        m.current = 8;
+        assert_eq!(m.next_sharer(&mut building), Some((8, true)));
+        assert_eq!(m.next_sharer(&mut building), Some((7, false)));
+        m.shared = false;
+        assert_eq!(m.next_sharer(&mut building), Some((8, false)));
+        assert_eq!(m.next_sharer(&mut building), None);
+        assert_eq!(building.radius, Some(8.));
     }
 
     #[test]

@@ -271,7 +271,8 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.area_ids.town = 95;
 
-    let (counter, players) = crate::units::town_split::archive(&world);
+    let TownArchive { counter, players } = TownArchive::capture(&world);
+    world.area_ids.town = 96;
     assert_eq!(counter, 95);
     assert!(players[0].is_empty());
     assert_eq!(players[1].len(), 1);

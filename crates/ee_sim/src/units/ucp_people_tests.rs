@@ -350,19 +350,13 @@ impl ConversionHost for Priest {
     fn owner(&self, _: u64) -> u64 {
         3
     }
-    fn stats(&self, unit: u64) -> u64 {
-        assert_eq!(unit, 50);
-        60
+    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
+        assert_eq!((priest, converted), (2, 50));
+        (60, if self.area { vec![11, 12] } else { Vec::new() })
     }
-    fn area_conversion_radius(&self, _: u64) -> Option<f32> {
-        self.area.then_some(3.75)
-    }
-    fn nearby(&self, _: [f32; 3], radius: f32) -> Vec<u64> {
-        assert_eq!(radius, 3.75);
-        vec![11, 12]
-    }
-    fn seen(&self, _: u64, _: u64) -> bool {
-        true
+    fn visible_complex(&mut self, _: u64, other: u64) -> Option<u64> {
+        let complex = self.base.complex_handle(other);
+        (complex != 0).then_some(complex)
     }
     fn started(&self, _: u64) -> bool {
         false
@@ -382,20 +376,19 @@ impl ConversionHost for Priest {
     fn temple(&self, _: u64) -> bool {
         self.temple
     }
-    fn smoke(&self, _: u64) -> u32 {
-        self.smoke
-    }
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
         (self.world_position(unit), Default::default())
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
-    fn destroy(&mut self, handle: u32) {
+    fn release_tower_effect(&mut self, _unit: u64, slot: TowerEffect) -> bool {
+        let Some(handle) = slot.handle(self.swirl, self.smoke) else { return false };
         self.events.push(Destroy(handle));
         if let Some(replacement) = self.replace_smoke.take() {
             self.smoke = replacement;
         }
+        true
     }
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);
@@ -515,6 +508,15 @@ fn area_conversion_walks_the_seen_units_backwards() {
     assert_eq!(h.base.conversion_records.len(), 2);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert_eq!(h.conversion_checks, [13, 13]);
+}
+#[test]
+fn area_conversion_skips_missing_complexes_before_formula_capture() {
+    let mut h = Priest { area: true, base: Mock::default().with_complex(0), ..Default::default() };
+    convert_target(&mut h, 1, 2, 7, convert);
+    assert_eq!(h.base.complex_reads, [12, 11]);
+    assert!(h.conversion_checks.is_empty());
+    assert!(h.base.conversion_records.is_empty());
+    assert_eq!(h.events, [Release, Converted(7), Spend(5), Play(70)]);
 }
 #[test]
 fn can_convert_records_its_decision() {

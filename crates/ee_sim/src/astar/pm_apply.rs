@@ -53,7 +53,7 @@ pub fn unit_goal_count(n: usize) -> usize {
     (n as i64 - 2).max(0) as usize
 }
 
-fn complete_path(unit: &mut crate::world::Unit) {
+pub(super) fn complete_path(unit: &mut crate::world::Unit) {
     unit.complex.mIsPathDone = true;
     unit.complex.mBoundedPathTiles.clear();
 }
@@ -148,7 +148,6 @@ pub use game::*;
 mod game {
 
     use super::*;
-    use crate::astar::world_view::unit_id_in;
     use crate::units::goals;
     use crate::units::waypoints as wp;
     use crate::world::game_hooks::GameWorld;
@@ -192,14 +191,6 @@ mod game {
         if unit_goal_count(path.len()) != 0 && command.is_some_and(|c| !c.attack) {
             wp::prepare_to_move_in(owner, unit);
         }
-    }
-
-    pub fn path_done(owner: &dyn GameWorld, unit: u64) {
-        owner.update(|w| {
-            if let Some(u) = unit_id_in(w, unit).and_then(|id| w.units_mut().get_mut(id)) {
-                super::complete_path(u);
-            }
-        })
     }
 }
 

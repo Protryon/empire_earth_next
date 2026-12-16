@@ -28,7 +28,7 @@ pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld)
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
-    owner.update(|w| w.enable_sight(enabled));
+    super::eu_more::Game::for_owner(owner).enable_sight(enabled);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -198,6 +198,9 @@ impl Records for View<'_> {
         }
         unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
     }
+    fn space_wall_available(&mut self, player: u64) -> bool {
+        crate::units::tech_cases::space_wall_available(self.0, player)
+    }
     fn class_type(&mut self, unit: u64) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
     }
@@ -350,13 +353,14 @@ impl Attachment {
     }
 
     #[cfg(not(test))]
-    pub(super) fn create(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    pub(super) fn reserve(
+        step: super::step::UnitStep<'_>,
         id: crate::game_ids::EEGraphicEffectID,
-        keep: bool,
-    ) -> crate::world::effects::EffectCreated {
-        super::host_fwd::create_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep)
+    ) -> (Self, crate::world::effects::EffectCreated) {
+        let target =
+            Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
+        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        (target, step.world.create_effect(request))
     }
 
     pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
@@ -456,9 +460,6 @@ mod game {
         fn add_construction_site(&mut self, unit: u64) {
             crate::units::player_lists::register_site(self.0, unit);
         }
-        fn space_wall_available(&mut self, player: u64) -> bool {
-            crate::units::tech_cases::space_wall_available(self.0, player)
-        }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
                 &mut crate::units::uu_body::game::Game::for_owner(self.0),
@@ -467,7 +468,7 @@ mod game {
             );
         }
         fn ensure_paid(&mut self, unit: u64) {
-            self.0.update(|w| UnitStep::for_tick(w, unit).ensure_paid());
+            UnitStep::for_owner(self.0, unit, |step| step.ensure_paid());
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
             let model = host_fwd::unit_model_state(self.0, unit);

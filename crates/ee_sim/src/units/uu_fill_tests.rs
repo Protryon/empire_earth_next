@@ -95,6 +95,7 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     m.steps = 1;
     approach_attach_point(&mut m, a);
     assert_eq!(m.chains, [(tag, 7)]);
+    assert_eq!(m.reads.get(), 1);
     assert_eq!(m.records[0].tag, TAG_CBAP);
     approach_attach_point(&mut m, a);
     assert_eq!(m.chains.len(), 1);

@@ -546,7 +546,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 }
 
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
-fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl crate::units::dry::SweepReads>) {
+fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<'_, impl crate::units::dry::SweepReads>) {
     use crate::units::{boarding, commands, group, hack, rally, research};
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
@@ -757,6 +757,7 @@ impl PlayerInput {
 
 /// Snapshot the group command sweep together with the decision and selection sweeps.
 pub(crate) struct GroupSweep {
+    inputs: super::dry::SweepInputs,
     calamities: std::sync::Arc<crate::tech::calamity_record::Calamities>,
     facts: WorldFacts,
     players: Vec<PlayerInput>,
@@ -770,10 +771,14 @@ impl GroupSweep {
             .find_map(|p| p.units_in(world).find(|u| u.is_unit() && u.resource_amount() > 0))
             .map(|u| (u.id(), u.class_in(world).map(|c| c.unit_type())));
         let map_size = view.map().map_or(0, |m| m.size());
+        let players: Vec<_> = (0..n).filter_map(|i| PlayerInput::read(world, view, i, n)).collect();
+        let inputs =
+            super::dry::SweepInputs::read(world, players.iter().flat_map(|p| p.facts.own.iter().map(|u| u.id)));
         Self {
+            inputs,
             calamities: world.shared.environment.calamities.clone(),
             facts: WorldFacts { resource, map_size },
-            players: (0..n).filter_map(|i| PlayerInput::read(world, view, i, n)).collect(),
+            players,
         }
     }
 
@@ -798,15 +803,16 @@ impl GroupSweep {
 
     #[cfg(not(test))]
     pub(crate) fn run(
-        self,
+        mut self,
         arena: &dyn crate::world::game_hooks::GameWorld,
         owner: &crate::app::capture::Recording,
     ) -> Result<(), Divergence> {
         use crate::units::host::GameHost;
         use std::ffi::c_void;
+        let inputs = std::mem::take(&mut self.inputs);
         self.visit(|player, index, c, units| {
             let player = player as *mut c_void;
-            let mut host = DryHost::new(GameHost::for_sweep(arena), units);
+            let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             run_body(c, HostRef(player), &mut host);
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));

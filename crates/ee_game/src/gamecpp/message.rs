@@ -125,21 +125,6 @@ pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g
     with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
-/// Selection and viewed unit are read together before copying the group.
-fn selected_group_and_viewed(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> (P, u64) {
-    owner
-        .inspect(|world| {
-            ee_sim::units::player::with_player_in(world, pl as u64, |p| {
-                (p.objects.mSelectedGroup.raw() as P, p.objects.mViewedUnit.raw() as u64)
-            })
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn selected_group(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> P {
-    selected_group_and_viewed(owner, pl).0
-}
-
 /// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn unit_id(u: P) -> u32 {
@@ -431,8 +416,10 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
-        let refusal =
-            ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
+        let local = current() as u64;
+        let refusal = self
+            .owner
+            .inspect(|world| ee_sim::units::player_objects::CivRefusal::snapshot(world, self.player as u64, local));
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
@@ -677,7 +664,9 @@ fn saved_group_select(
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).play(owner, pl as u64);
+            groups.update_world(|world| {
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+            });
         }
     }
 }
@@ -685,14 +674,7 @@ fn saved_group_select(
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let pl = sender(m);
-    let allies = ee_sim::units::player_kind::flare_allies(owner, pl as u64);
-    let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
-    add_event(owner, pl, (x, y), 3, pl, -1, true);
-    for ally in allies {
-        let ally = ally as P;
-        add_event(owner, ally, (x, y), 3, ally, -1, true);
-        ee_sim::units::player_kind::flare_received(owner, ally as u64, pl as u64, (x as i32, y as i32));
-    }
+    ee_sim::units::player_events::send_flare(owner, pl as u64, (get_i32(m, 1), get_i32(m, 2)));
 }
 
 /// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or
@@ -1067,11 +1049,7 @@ pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: 
 /// EEPlayer::SetGameResult.
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
     // SAFETY: the live player
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(owner),
-        pl as u64,
-        state as i32,
-    );
+    crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
 /// EEPlayer::UnselectAllUnits.
@@ -1317,19 +1295,14 @@ fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTai
 }
 
 pub(super) fn copy_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
-    let (selection, viewed) = selected_group_and_viewed(owner, pl);
     let mut groups = gh::GameGroups::for_owner(owner);
-    group_obj::copy_selection(&mut groups, group(selection), group(crate::gamecpp::pobj(pl).mActiveGroup.raw()));
+    let viewed = group_obj::copy_player_selection(&mut groups, pl as u64);
     ee_sim::units::player_body::set_selected_viewed_unit(&mut groups, pl as u64, viewed);
 }
 
 pub(super) fn reset_local_selection(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     unselect_all(owner, pl);
-    group_obj::copy_selection(
-        &mut gh::GameGroups::for_owner(owner),
-        group(selected_group(owner, pl)),
-        group(crate::gamecpp::pobj(pl).mActiveGroup.raw()),
-    );
+    group_obj::copy_player_selection(&mut gh::GameGroups::for_owner(owner), pl as u64);
 }
 
 pub(super) fn disable_player_jit(pl: P) {

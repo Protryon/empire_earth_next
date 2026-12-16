@@ -32,12 +32,7 @@ pub(super) fn tile(world: &crate::World, map: usize, x: i64, y: i64) -> Option<T
 
 /// A specific player's tile centre, or the map centre for player zero.
 /// The centre is rounded differently when looking up its elevation.
-pub(super) fn start_location(
-    world: &mut crate::World,
-    map: usize,
-    position: Option<[f32; 2]>,
-    characteristics: Option<u32>,
-) -> [f32; 3] {
+pub(super) fn start_location(map: Option<&crate::world::Map>, position: Option<[f32; 2]>) -> [f32; 3] {
     let point = |size: i32| match position {
         Some([x, y]) => {
             let (x, y) = (x + 0.5, y + 0.5);
@@ -52,18 +47,7 @@ pub(super) fn start_location(
         let (x, y, i, j) = point(m.size() as i32);
         [x, y, m.tile(i, j).map_or(0.0, |tile| tile.height())]
     };
-    // Publish only a completed attempt. In the editor the active map
-    // receiving the flags may differ from the map used for elevation.
-    if let Some(flags) = characteristics {
-        let active = world.map_mut().map(|m| {
-            m.fields.mMapCharacteristics = flags;
-            (m.as_handle() == map as u64).then(|| locate(m))
-        });
-        if let Some(location) = active.flatten() {
-            return location;
-        }
-    }
-    MapSource::Installed(map as u64).select(world).map(locate).unwrap_or_else(|| {
+    map.map(locate).unwrap_or_else(|| {
         let (x, y, _, _) = point(0);
         [x, y, 0.0]
     })
@@ -166,9 +150,10 @@ mod tests {
             assert_eq!(tile(world, map, -1, 0), None);
             assert_eq!(tile(world, map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
             assert_eq!(tile(world, map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0 }));
-            assert_eq!(start_location(world, map, None, None), [1.5, 1.5, 1.0]);
-            assert_eq!(start_location(world, map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
-            assert_eq!(start_location(world, map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
+            let installed = MapSource::Installed(map as u64).select(world);
+            assert_eq!(start_location(installed, None), [1.5, 1.5, 1.0]);
+            assert_eq!(start_location(installed, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
+            assert_eq!(start_location(installed, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
             assert_eq!(tile(world, usize::MAX, 0, 0), None);
             assert!(MapSource::Installed(u64::MAX).select(world).map(dimensions).is_none());
             assert_eq!(

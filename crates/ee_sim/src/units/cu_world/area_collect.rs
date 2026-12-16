@@ -25,8 +25,8 @@ impl Collection {
 
     /// Only the origin, largest radius, owner and original loop bound persist.
     /// Graphics callbacks can replace the generated list or disable its owner.
-    pub(super) fn read(world: &crate::World, source: u64, records: &AreaRecords) -> Option<(Self, usize)> {
-        let unit = crate::units::rec::unit_in(world, source)?;
+    fn read(world: &crate::World, unit: &crate::world::Unit, records: &AreaRecords) -> Option<(Self, usize)> {
+        let source = unit.as_handle();
         let effects = unit.complex.mAreaEffects.items();
         if effects.is_empty() || !unit.complex.mIsBuilt {
             return None;
@@ -94,9 +94,9 @@ pub(super) struct Cursor {
 
 impl Cursor {
     #[cfg(not(test))]
-    pub(super) fn start(world: &crate::World, source: u64) -> Option<Self> {
+    pub(super) fn start(world: &crate::World, source: crate::ids::UnitId) -> Option<Self> {
         use crate::units::uu_ffi;
-        let (area, count) = Collection::read(world, source, &world.shared.areas)?;
+        let (area, count) = Collection::read(world, world.units().get(source)?, &world.shared.areas)?;
         let mut alive = Vec::new();
         uu_ffi::collect_matching(world, area.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
         Some(Self { area, alive, effects: 0..count, nearby: None })
@@ -232,15 +232,15 @@ mod tests {
         records
             .effects
             .update(scaled.raw(), |r| r.fields.mUnit = crate::ids::AreaOwnerHandle::from_raw(handle as usize));
-        assert!(Collection::read(&w, source, &records).is_none());
+        assert!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).is_none());
         w.units_mut().get_mut(key).unwrap().complex.mIsBuilt = true;
         assert_eq!(records.radius_in(&w, scaled), 0.);
-        assert_eq!(Collection::read(&w, source, &records).unwrap().0.radius, 3.);
+        assert_eq!(Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).unwrap().0.radius, 3.);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mAreaEffectScale = 2.;
         let id = w.register_upgrade(stats);
         w.units_mut().get_mut(owner).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(id);
-        let (collection, count) = Collection::read(&w, source, &records).unwrap();
+        let (collection, count) = Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).unwrap();
         assert_eq!((collection.radius, collection.point.x, count), (6., 7., 2));
         assert_eq!(Collection::generated(&w, source, &records, 0).unwrap().0, scaled);
         let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
@@ -359,7 +359,7 @@ mod tests {
         };
         let [source, a, b, c] = [insert(), insert(), insert(), insert()];
         world.units_mut().get_by_handle_mut(source).unwrap().complex.mAreaEffects.items = vec![heal, heal];
-        let (area, count) = Collection::read(&world, source, &records).unwrap();
+        let (area, count) = Collection::read(&world, world.units().get_by_handle(source).unwrap(), &records).unwrap();
         let mut cursor = Cursor { area, effects: 0..count, alive: vec![source, a, b, c], nearby: None };
         assert_eq!(cursor.advance(&mut world), Some((a, graphic)));
         world.units_mut().get_by_handle_mut(b).unwrap().unit.mComplexUnit = None;

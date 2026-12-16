@@ -402,42 +402,42 @@ mod live {
 
     #[cfg(not(test))]
     impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
-        fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-            crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(), player);
-        }
         fn set_viewed_unit(&mut self, player: u64, unit: u64) {
             crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.install_view(player));
         }
-        fn acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) {
+        fn play_sound(
+            &mut self,
+            player: u64,
+            speaker: crate::units::selection::Speaker,
+            cue: crate::units::selection::Sound,
+        ) {
             use ee_data::world_constants::EEWorldConstant;
             self.update_world(|world| {
-                let (active, last) = crate::units::player::with_player_in(world, player, |p| {
-                    (
-                        p.objects.mActiveGroup.raw() as u64,
-                        (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
-                    )
-                })
-                .unwrap_or_default();
-                let change = go::change_time_of(world, active);
-                let now = world.shared.clock.presentation_ms();
-                let delay = if change == last.0 {
-                    world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
-                } else {
-                    0
-                };
-                if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                    return;
+                if cue == crate::units::selection::Sound::Acknowledgement {
+                    let (active, last) = crate::units::player::with_player_in(world, player, |p| {
+                        (
+                            p.objects.mActiveGroup.raw() as u64,
+                            (p.fields.mLastAcknowledgedGroup, p.fields.mLastAcknowledgementTime),
+                        )
+                    })
+                    .unwrap_or_default();
+                    let change = go::change_time_of(world, active);
+                    let now = world.shared.clock.presentation_ms();
+                    let delay = if change == last.0 {
+                        world.data.entry(EEWorldConstant::kWorldAcknowledgementDelay as u32).mLongValue as u32
+                    } else {
+                        0
+                    };
+                    if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
+                        return;
+                    }
+                    crate::units::player::with_player_mut_in(world, player, |p| {
+                        p.fields.mLastAcknowledgedGroup = change;
+                        p.fields.mLastAcknowledgementTime = now as i32;
+                    });
                 }
-                crate::units::player::with_player_mut_in(world, player, |p| {
-                    p.fields.mLastAcknowledgedGroup = change;
-                    p.fields.mLastAcknowledgementTime = now as i32;
-                });
                 let unit = speaker.resolve(world);
-                crate::units::upgrade_media::GroupCue::Command {
-                    unit,
-                    cue: crate::units::selection::Sound::Acknowledgement,
-                }
-                .queue_in(world, player);
+                crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
             })
         }
         fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
@@ -586,33 +586,9 @@ mod live {
 
         // ---- the entry points (the C++ names' members; `g` the group)
 
-        /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
-        pub fn ee_units_group_bounds(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            out: &mut [f32; 4],
-        ) {
-            go::bounds(&mut GameGroups::for_owner(owner), g, out)
-        }
-
         /// `GetFlags()`'s 17 flags.
         pub fn ee_units_group_flags(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> [u8; 17] {
             go::flags(&mut GameGroups::for_owner(owner), g)
-        }
-
-        /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) using the active save file.
-        pub fn ee_units_group_file(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            save: bool,
-            file: ee_base::fs::FileHandle,
-        ) -> i32 {
-            let mut s = SaveFile { owner, file };
-            if save {
-                go::save(&mut GameGroups::for_owner(owner), g, &mut s)
-            } else {
-                go::load(&GameGroups::for_owner(owner), g, &mut s)
-            }
         }
 
         /// `SetGoal(goal, queued)`.
@@ -812,6 +788,16 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a as usize as u64)), 0x4);
         assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b as usize as u64)), 0x8);
+
+        let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
+        let before = holders();
+        let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::dereference(&mut host_a, copy);
+        assert_eq!(holders(), before);
 
         group_obj::add(&mut host_a, act_a, u1_a);
         group_obj::add(&mut host_a, act_a, u2_a);

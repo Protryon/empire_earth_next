@@ -181,7 +181,7 @@ pub(crate) fn player_limit(world: &crate::World) -> usize {
         .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
 }
 
-fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
     if let Some(view) = crate::world::WorldView::from_world(world) {
         return view.player(index).map(|p| p.handle());
     }
@@ -193,30 +193,24 @@ fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    use crate::units::{placement, player_kind, player_roster, player_units};
+    use crate::units::{placement, player_kind, player_roster};
 
     let players = placement::flush_physics(owner);
-    let player = |index| owner.inspect(|world| player_at(world, index));
     for slot in 0..players {
-        if let Some(handle) = player(slot) {
-            player_units::add_pending_units(owner, handle, false, true);
-        }
+        player_roster::flush_pending(owner, slot);
     }
     let mut births = Transfers::default();
     let (after_births, swaps) = drain(owner, |world| births.births(world, true).into(), swap_notifications);
     if !swaps.is_empty() {
+        let pairs: Vec<_> = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
         for slot in 1..after_births {
-            if let Some(handle) = player(slot) {
-                player_kind::units_swapped(owner, handle, &swaps);
-            }
+            player_kind::notify_swaps(owner, slot, &pairs);
         }
         let mut cursor = SwapCursor::default();
         drain(owner, |world| cursor.resume(world), |_| ());
     }
     for slot in 0..players {
-        if let Some(handle) = player(slot) {
-            player_roster::remove_killed_units(owner, handle);
-        }
+        player_roster::flush_removals(owner, slot);
     }
 }
 

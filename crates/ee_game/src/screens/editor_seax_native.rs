@@ -21,7 +21,7 @@ mod sys {
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::units::cls_level::LevelSite;
-    pub(crate) use ee_sim::units::player_rest::game::CloakChange;
+    pub(crate) use ee_sim::units::player_rest::CloakChange;
     pub(crate) use ee_sim::units::ucn_noted::facing_quarter_in;
 }
 
@@ -234,7 +234,7 @@ pub(crate) fn native(
             } else {
                 sys::CloakChange::Cloakable(true)
             };
-            change.apply_for(cell, u_complex(p) as u64);
+            cell.update(std::panic::Location::caller(), |world| change.apply_to_complex(world, p as u64));
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {

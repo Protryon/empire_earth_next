@@ -119,6 +119,7 @@ pub(super) enum TurnCursor {
     #[default]
     Start,
     Strategy(Tick),
+    Engine,
     Kills,
     AfterKill(usize),
     AfterRelease(usize),
@@ -158,7 +159,17 @@ impl TurnCursor {
         world.player_by_handle_mut(player)
     }
 
+    /// Flee orders, centre lookups and price capture can each pause a
+    /// strategy step. Its kill list becomes visible only after Lua returns.
+    pub fn finish_engine(&mut self) {
+        debug_assert!(matches!(self, Self::Engine));
+        *self = Self::Kills;
+    }
+
     pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
+        if matches!(self, Self::Engine) {
+            return Some(TurnAction::Engine);
+        }
         if matches!(self, Self::AfterRelease(0)) {
             return None;
         }
@@ -174,7 +185,7 @@ impl TurnCursor {
                     return Some(TurnAction::Population);
                 }
                 Tick::Engine => {
-                    *self = Self::Kills;
+                    *self = Self::Engine;
                     return Some(TurnAction::Engine);
                 }
                 Tick::Skip => *self = Self::Kills,
@@ -185,7 +196,7 @@ impl TurnCursor {
         let kills = &p.computer().expect("computer player").fields.lists().kill;
         let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
         let remaining = match *self {
-            Self::Start | Self::Strategy(_) => unreachable!(),
+            Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),
             Self::AfterKill(i) => {
                 *self = Self::AfterRelease(i);
@@ -200,10 +211,11 @@ impl TurnCursor {
 }
 
 /// Commit the completed seat and release its deferred kill list together.
-/// Inactive seats, and profiled seats whose lists were already cleared
-/// before diagnostic output, advance only the cursor.
+/// A profile observer must see an empty kill list and the original seat.
+/// After it returns, advance with no player to avoid clearing new entries.
 pub(crate) fn finish_turn(
     active: Option<&mut super::fields::EeCpFields>,
+    profiling: bool,
     mut cursor: crate::units::world_save::SavedSchedule,
     seats: usize,
     interval: u32,
@@ -211,6 +223,9 @@ pub(crate) fn finish_turn(
 ) -> crate::units::world_save::SavedSchedule {
     if let Some(fields) = active {
         fields.lists_mut().kill.clear();
+        if profiling {
+            return cursor;
+        }
     }
     cursor.next_player += 1;
     if cursor.next_player as usize == seats {
@@ -616,7 +631,17 @@ mod tests {
         w.unit_ids.register(2, 202);
         assert!(cursor.begin_in(&mut w, player, None).is_none());
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Population));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+        // Movement and capture can resume the engine multiple times. A
+        // later callback may append a kill before Lua completes.
+        for _ in 0..3 {
+            assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+            assert!(cursor.begin_in(&mut w, player, None).is_none());
+        }
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
+        w.unit_ids.register(3, 303);
+        cursor.finish_engine();
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(303)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(303)));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
     }
 
@@ -706,13 +731,27 @@ mod tests {
     }
 
     #[test]
+    fn profiling_keeps_the_current_seat_until_the_clock_sample() {
+        let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
+        fields.lists_mut().kill.push(31);
+        let cursor = finish_turn(None, false, Default::default(), 2, 500, 42);
+        let paused = finish_turn(Some(&mut fields), true, cursor, 2, 500, 542);
+        assert_eq!((paused.next_player, paused.next_time), (1, 542));
+        assert!(fields.lists().kill.is_empty());
+        fields.lists_mut().kill.push(43);
+        let committed = finish_turn(None, false, paused, 2, 500, 542);
+        assert_eq!((committed.next_player, committed.next_time), (0, 1042));
+        assert_eq!(fields.lists().kill, [43]);
+    }
+
+    #[test]
     fn active_and_skipped_turns_advance_exactly_one_seat() {
         let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
         fields.lists_mut().kill.push(9);
-        let cursor = finish_turn(None, Default::default(), 2, 500, 42);
+        let cursor = finish_turn(None, false, Default::default(), 2, 500, 42);
         assert_eq!((cursor.next_player, cursor.next_time), (1, 542));
         assert_eq!(fields.lists().kill, [9]);
-        let cursor = finish_turn(Some(&mut fields), cursor, 2, 500, u32::MAX);
+        let cursor = finish_turn(Some(&mut fields), false, cursor, 2, 500, u32::MAX);
         assert_eq!((cursor.next_player, cursor.next_time), (0, 499));
         assert!(fields.lists().kill.is_empty());
     }

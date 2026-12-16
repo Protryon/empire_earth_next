@@ -26,12 +26,6 @@ const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
 
 use crate::world::game_hooks::GameWorld;
 
-/// The registered record outlives an individual read. Only project the
-/// requested sector data while its owning world is still borrowed.
-pub(super) fn sub_sectors<R>(owner: &dyn GameWorld, read: impl FnOnce(&[u64]) -> R) -> R {
-    owner.inspect(|world| read(sub_sectors_in(world)))
-}
-
 pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
     RegisteredManager::in_world(world)
         .record()
@@ -421,15 +415,58 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
     path_revs(tile_distance(from, to) as i32, amphibious, same)
 }
 
+impl PathBindings {
+    fn read(world: &crate::World, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> Self {
+        let live = |id| {
+            let h = crate::units::uu_cases::world_unit_in(world, id);
+            UnitView::from_world_handle(world, h).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
+        };
+        let unit = match walker {
+            PathUnit::None => 0,
+            PathUnit::Live(id) => live(id),
+            PathUnit::Held(id) => resolve(world, id),
+            PathUnit::Request { unit, tiles } => {
+                let player = UnitView::from_world_handle(world, unit)
+                    .and_then(|u| u.player_in(world))
+                    .map_or(0, |p| p.id() as i32);
+                let endpoints = world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles));
+                return Self {
+                    unit,
+                    player,
+                    map: endpoints.map,
+                    tiles: endpoints.tiles,
+                    graph_size: (sub_sectors_in(world).len() + 1) as i32,
+                    ..Default::default()
+                };
+            }
+        };
+        let mut result = Self { unit, ..Default::default() };
+        if graph.is_none() && !matches!(walker, PathUnit::None) {
+            if matches!(walker, PathUnit::Live(_)) && unit != 0 {
+                result.map = world.map().map_or(0, |m| m.as_handle());
+            }
+            return result;
+        }
+        let table = sub_sectors_in(world);
+        result.graph_size = (table.len() + 1) as i32;
+        if let Some(saved) = graph {
+            if saved.goal[14] != -1 {
+                result.goal_unit = live(saved.goal[14] as u32);
+            }
+            result.endpoints_present =
+                saved.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(|&h| h != 0));
+        }
+        result
+    }
+}
+
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32;
-    fn resolve_unit(&mut self, id: u32) -> u64;
+    fn bindings(&mut self, unit: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
     fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool;
-    fn sub_sectors(&mut self) -> i64;
-    fn has_sector(&mut self, id: i32) -> bool;
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
@@ -441,30 +478,21 @@ pub trait PathUnits {
     fn snap_path(&mut self, unit: u64, taken: bool);
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
     fn pending_path(&mut self, unit: u64) -> (Tile, bool);
-    fn path_done(&mut self, unit: u64);
+    /// Complete the path and sample the waypoints for a possible detour.
+    fn path_done(&mut self, unit: u64) -> PathPosition;
 }
 impl PathUnits for PathServices<'_> {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
         unit_id(self.owner, unit, retain)
     }
-    fn resolve_unit(&mut self, id: u32) -> u64 {
-        if id == u32::MAX {
-            0
-        } else {
-            self.owner.inspect(|w| resolve(w, id))
-        }
+    fn bindings(&mut self, unit: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings {
+        self.owner.inspect(|world| PathBindings::read(world, unit, graph))
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
     fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
         crate::astar::cm_passes::rebuild(owner)
-    }
-    fn sub_sectors(&mut self) -> i64 {
-        sub_sectors(self.owner, <[u64]>::len) as i64
-    }
-    fn has_sector(&mut self, id: i32) -> bool {
-        sub_sectors(self.owner, |table| table.get(id as usize).copied().unwrap_or(0) != 0)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0
@@ -535,15 +563,14 @@ impl PathUnits for PathServices<'_> {
             .flatten()
             .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none()))
     }
-    fn path_done(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::astar::pm_apply::path_done(self.owner, unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
+    fn path_done(&mut self, unit: u64) -> PathPosition {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else {
+                return PathPosition::default();
+            };
+            crate::astar::pm_apply::complete_path(unit);
+            PathPosition::read(unit, None)
+        })
     }
 }
 struct PathRoute {
@@ -677,6 +704,15 @@ mod tests {
         assert_eq!(ends.map(|e| e.handle), [sub as Obj, 0]);
         assert_eq!(ends.map(|e| e.id), [1, 0]);
         assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
+        let mut saved = EePathSavedGraph::default();
+        saved.goal[14..=16].copy_from_slice(&[-1, 1, -1]);
+        let bindings = PathBindings::read(&world, PathUnit::None, Some(&saved));
+        assert_eq!(bindings.graph_size, 3);
+        assert!(bindings.endpoints_present);
+        for id in [0, 2, -2] {
+            saved.goal[16] = id;
+            assert!(!PathBindings::read(&world, PathUnit::None, Some(&saved)).endpoints_present);
+        }
     }
 
     #[test]
@@ -706,6 +742,8 @@ mod tests {
         assert_eq!(resolve(&a, 7), 0x1100);
         assert_eq!(resolve(&b, 7), 0x2200);
         assert!(a.unit_ids.unregister(7, 0x1100));
+        assert_eq!(PathBindings::read(&a, PathUnit::Held(7), None).unit, 0x1100);
+        assert_eq!(PathBindings::read(&a, PathUnit::Live(7), None).unit, 0);
         assert_eq!(resolve(&a, 7), 0x1100);
         assert_eq!(resolve(&b, 7), 0x2200);
         assert!(!a.unit_ids.unregister(7, 0x1100));

@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     reads: usize,
-    writes: usize,
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), i32>,
     goals: BTreeMap<u64, (u64, u64, bool)>,
@@ -16,6 +15,9 @@ struct Mock {
     takes: bool,
     player_list: Vec<u64>,
     log: Vec<String>,
+    overlaps: BTreeMap<CzTile, Vec<u64>>,
+    gathered: Vec<CzTile>,
+    paths: Vec<CzTile>,
 }
 
 fn tile_id(x: i32, y: i32) -> u64 {
@@ -47,6 +49,19 @@ impl Mock {
 }
 
 impl CitizenRecords for Mock {
+    fn can_gather(&mut self, _: u64, _: u64, tile: CzTile) -> bool {
+        self.gathered.push(tile);
+        true
+    }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = vec![[x + size, y], [x - 1, y]];
+    }
+    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
@@ -62,6 +77,9 @@ impl CitizenRecords for Mock {
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
         let (x, y) = tile_xy(tile);
+        if let Some(overlap) = self.overlaps.get(&[x, y]) {
+            return overlap.clone();
+        }
         self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).map(|u| u.obj).collect()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
@@ -119,17 +137,9 @@ impl StorageRecords for Mock {
     }
 }
 impl CzHost for Mock {
-    fn farm_drop_sites(&mut self, _farm: u64) -> Vec<u64> {
-        self.drop_sites.clone()
-    }
     type Records<'w> = Self;
-    type Storage<'w> = Self;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         self.reads += 1;
-        f(self)
-    }
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
-        self.writes += 1;
         f(self)
     }
     fn class_tile_size(&mut self, _t: i32) -> i32 {
@@ -137,15 +147,6 @@ impl CzHost for Mock {
     }
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
-    }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = vec![[x + size, y], [x - 1, y]];
-    }
-    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
     }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, _: &ee_base::random::RandomStream) {
         tiles.reverse();
@@ -159,10 +160,8 @@ impl CzHost for Mock {
     fn block_takes(&mut self, _u: u64, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
     }
-    fn can_gather(&mut self, _u: u64, _t: u64, _x: i32, _y: i32) -> bool {
-        true
-    }
-    fn can_get_to_unit(&mut self, _a: u64, _b: u64) -> bool {
+    fn can_reach(&mut self, _: u64, tile: CzTile) -> bool {
+        self.paths.push(tile);
         true
     }
 }
@@ -198,6 +197,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     m.put(5, 11, 10, |u| u.category = 2);
     let p = find_gather_point(&mut m, 1, 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
+    assert_eq!(m.reads, 0, "gather points use the caller's map borrow");
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 10.5, 1.1]);
@@ -244,6 +244,41 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
 }
 
 #[test]
+fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
+    let mut m = Mock::default();
+    m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
+    m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, 2, 2));
+    m.overlaps.insert([4, 5], vec![10]);
+    find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 1, 3, &[], false);
+    assert_eq!(m.gathered, [[4, 5]]);
+    assert_eq!(m.paths, [[3, 5]]);
+}
+
+fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
+    match storage_search(m, u, any) {
+        StoragePhase::Found(result) => result,
+        StoragePhase::Farm(search) => {
+            let sites = m.drop_sites.clone();
+            search.finish(m, sites)
+        }
+    }
+}
+
+#[test]
+fn farm_storage_rechecks_sites_after_the_utility_callback() {
+    let mut m = Mock::default();
+    m.put(1, 0, 0, |u| (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 50, GOAL_GATHER));
+    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(31, 3, 0, |_| {});
+    m.put(32, 4, 0, |_| {});
+    m.goals.insert(50, (0, 30, true));
+    let StoragePhase::Farm(search) = storage_search(&mut m, 1, false) else { panic!("expected farm") };
+    assert_eq!(search.farm, 30);
+    m.units.get_mut(&31).unwrap().disabled = 1;
+    assert_eq!(search.finish(&mut m, vec![31, 32]), 32);
+}
+
+#[test]
 fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| (u.category, u.resource_type) = (CATEGORY_LAND_CITIZEN, 3));
@@ -253,7 +288,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     m.player_list = vec![20, 21, 22];
     m.takes = true;
     assert_eq!(find_storage(&mut m, 1, false), 21);
-    assert_eq!((m.reads, m.writes), (1, 0));
+    assert_eq!(m.reads, 0);
     // a gather goal's storage is kept unless asked for any
     m.goals.insert(50, (20, 0, true));
     m.units.get_mut(&1).unwrap().goal_state = 50;
@@ -277,7 +312,7 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     m.player_list = vec![];
     assert_eq!(find_storage(&mut m, 1, false), 31);
     assert_eq!(m.log, vec!["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
+    assert_eq!(m.reads, 0);
 }
 
 #[test]
@@ -293,5 +328,5 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     m.drop_sites = vec![31, 32];
     assert_eq!(find_storage(&mut m, 1, false), 32);
     assert_eq!(m.log, ["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
+    assert_eq!(m.reads, 0);
 }

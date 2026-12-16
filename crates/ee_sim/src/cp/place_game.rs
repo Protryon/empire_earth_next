@@ -766,20 +766,6 @@ pub fn ee_cp_wall_class(epoch: i32) -> i32 {
 
 // ---- the computer player's lists (cp::lists): made, dropped, the C++'s loops over the centres
 
-/// Release referenced units and centres before retiring the lists and script state.
-pub(super) fn release_list_entries_in(cp: &Cp<'_>) {
-    let mut h = game_in(cp);
-    let kill = cp.edit_fields(|r| std::mem::take(&mut r.lists_mut().kill));
-    for &id in kill.iter().rev() {
-        let u = h.resolve(id);
-        if u != 0 {
-            h.unit_dereference(u);
-        }
-    }
-    let centers = cp.edit_fields(|r| std::mem::take(&mut r.lists_mut().centers));
-    lists::delete_centers(&mut h, centers);
-}
-
 pub(super) fn centers_delete_in(cp: &Cp<'_>) {
     let centers = cp.edit_fields(|r| std::mem::take(&mut r.lists_mut().centers));
     lists::delete_centers(&mut game_in(cp), centers);

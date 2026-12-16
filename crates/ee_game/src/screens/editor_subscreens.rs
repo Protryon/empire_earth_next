@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::editor_records::Fields;
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
 use crate::screens::editor_effects::*;
 use crate::screens::editor_form::SharedEditorModel;
@@ -161,13 +162,7 @@ impl ConditionScreen {
         // as the body runs host calls that take the World (the store) themselves; what the body changed is written
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id
-            .and_then(|id| {
-                self.owner.inspect(std::panic::Location::caller(), |world| {
-                    world.scenario().element(id).and_then(|element| element.as_condition()).map(|c| c.mFields)
-                })
-            })
-            .unwrap_or_default();
+        let before = id.and_then(|id| Fields::read(self.owner, id)?.condition()).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
@@ -332,13 +327,7 @@ impl EffectScreen {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id
-            .and_then(|id| {
-                self.owner.inspect(std::panic::Location::caller(), |world| {
-                    world.scenario().element(id).and_then(|element| element.as_effect()).map(|ef| ef.mFields)
-                })
-            })
-            .unwrap_or_default();
+        let before = id.and_then(|id| Fields::read(self.owner, id)?.effect()).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
@@ -501,11 +490,7 @@ mod tests {
     }
 
     fn effect_type(h: &Log) -> u32 {
-        h.owner
-            .inspect(std::panic::Location::caller(), |world| {
-                world.scenario().element(h.effect).and_then(|element| element.as_effect()).map(|e| e.mFields.mType)
-            })
-            .unwrap()
+        Fields::read(h.owner, h.effect).unwrap().effect().unwrap().mType
     }
 
     #[test]
@@ -598,11 +583,7 @@ mod tests {
             target.select(5);
         }
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = owner
-            .inspect(std::panic::Location::caller(), |world| {
-                world.scenario().element(h.effect).and_then(|element| element.as_effect()).map(|e| e.mFields)
-            })
-            .unwrap();
+        let numbers = Fields::read(owner, h.effect).unwrap().effect().unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 

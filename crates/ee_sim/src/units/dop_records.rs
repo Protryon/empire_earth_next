@@ -59,9 +59,6 @@ pub(super) enum UnitEdit {
     Orientation(GeOrientation),
     Pair([f32; 2]),
     Color([f32; 3]),
-    ContactX(f32),
-    ContactY(f32),
-    ContactZ(f32),
 }
 
 impl UnitEdit {
@@ -151,9 +148,6 @@ impl UnitEdit {
                 x.mColor.green = g;
                 x.mColor.blue = b;
             }
-            Self::ContactX(v) => x.mInitialContactLocation.x = v,
-            Self::ContactY(v) => x.mInitialContactLocation.y = v,
-            Self::ContactZ(v) => x.mInitialContactLocation.z = v,
         }
     }
 }
@@ -747,10 +741,6 @@ mod tests {
             LastMapPosition(Ge3DPoint { y: 8.0, ..Default::default() }),
             AngularVelocity(GeOrientation { roll: -1.0, ..Default::default() }),
             Orientation(GeOrientation { pitch: 1.0, ..Default::default() }),
-            ContactX(1.0),
-            ContactY(2.0),
-            ContactZ(3.0),
-            ContactY(-2.0),
         ] {
             edit.apply(&mut u);
         }
@@ -762,6 +752,5 @@ mod tests {
             (x.mProjectileStart.x, x.mLastMapPosition.y, x.mAngularVelocity.roll, x.mOrientation.pitch),
             (7.0, 8.0, -1.0, 1.0)
         );
-        assert_eq!(x.mInitialContactLocation, Ge3DPoint { x: 1.0, y: -2.0, z: 3.0 });
     }
 }

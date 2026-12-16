@@ -222,9 +222,7 @@ impl TriggerState {
                 };
             }
             return TriggerState {
-                location_queued: u.owned_goal_queue(0).is_some_and(|queue| {
-                    queue.goals.iter().any(|&id| Goal::from_world(world, id).is_unforced_location())
-                }),
+                location_queued: location_queued(world, u),
                 fighter_goal: u.owned_goal_queue(1).and_then(|queue| queue.goals.first()).is_some_and(|&id| id != 0),
                 secondary_target: has_secondary_target(world, u),
                 ..Default::default()
@@ -308,6 +306,44 @@ pub struct AttackGoal {
     pub friendly: bool,
 }
 
+fn location_queued(world: &crate::World, u: &crate::world::Unit) -> bool {
+    u.owned_goal_queue(0)
+        .is_some_and(|queue| queue.goals.iter().any(|&id| Goal::from_world(world, id).is_unforced_location()))
+}
+
+/// A queued attack move substitutes for targeting/pursuit permission and
+/// suppresses fleeing or returning to contact. Keep the queue scan lazy.
+#[derive(Clone, Copy)]
+pub enum OrderRule {
+    Target,
+    Flee,
+    Pursue,
+    Return,
+    Guard,
+}
+impl OrderRule {
+    fn allows(self, b: ee_data::tables::EeDataUnitBehaviorFields, queued: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Target => b.mCanTargetEnemies || queued(),
+            Self::Flee => b.mCanFlee && !queued(),
+            Self::Pursue => b.mCanPursuePastInitialContactLOS || queued(),
+            Self::Return => b.mReturnsToInitialContactLocation && !queued(),
+            Self::Guard => b.mReturnsToInitialContactLocation && b.mCanTargetEnemies,
+        }
+    }
+    pub(super) fn read(self, world: &crate::World, unit: Option<&crate::world::Unit>) -> bool {
+        let behavior = crate::world::unit_fields::behavior_fields(world, unit.and_then(|u| u.complex.mBehavior))
+            .unwrap_or_default();
+        self.allows(behavior, || unit.is_some_and(|u| location_queued(world, u)))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct NearbyRequest {
+    pub goal: u64,
+    pub check_targeting: bool,
+}
+
 /// The world the trigger answers ask.
 pub trait CondHost {
     /// a unit's snapshot
@@ -338,13 +374,13 @@ pub trait CondHost {
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
     fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
-    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn response_range(&mut self, unit: u64) -> f32;
     fn owner(&mut self, unit: u64) -> Owner;
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
-    fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool;
+    fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest) -> bool;
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn has_build_target(&mut self, unit: u64) -> bool;
     fn start_next_build(&mut self, unit: u64) -> bool;
@@ -897,7 +933,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
     let b1c = g.is_some_and(|g| g.b1c);
     let elapsed = |h: &mut H, ms: u32| g.is_some_and(|g| h.goal_elapsed(u, g.obj, ms));
     let flag = match event {
-        TRIGGER_CAN_I_TARGET_ENEMIES => h.unit_behavior(u).mCanTargetEnemies || queued(h, u),
+        TRIGGER_CAN_I_TARGET_ENEMIES => h.permits(u, OrderRule::Target),
         TRIGGER_AM_I_UNDER_ATTACK => initial_attacker(h) != 0 && h.condition_target(u) != 0,
         TRIGGER_ATTACK_MOVE_ENABLED => {
             kind == GOAL_LOCATION && can_attack_move(class_kinds(this)) && !g.is_some_and(|g| g.forced)
@@ -925,17 +961,11 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 h.can_damage(a.0.class_obj, a.class().mFamily as u32, ammo)
             }
         }
-        TRIGGER_CAN_FLEE => h.unit_behavior(u).mCanFlee && !queued(h, u),
+        TRIGGER_CAN_FLEE => h.permits(u, OrderRule::Flee),
         TRIGGER_CAN_I_MOVE_FREELY => {
             let mut flag = h.move_freely(u) || queued(h, u);
             // port (EEUnitAI.cpp's note): a guard closes on the unit that hit it
-            if !flag
-                && {
-                    let b = h.unit_behavior(u);
-                    b.mReturnsToInitialContactLocation && b.mCanTargetEnemies
-                }
-                && kind == GOAL_ATTACK_UNIT
-            {
+            if !flag && h.permits(u, OrderRule::Guard) && kind == GOAL_ATTACK_UNIT {
                 let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
                 if attacker != 0
                     && g.is_some_and(|g| h.goal_target(u, g.obj) == attacker)
@@ -946,9 +976,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             }
             flag
         }
-        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => {
-            h.unit_behavior(u).mCanPursuePastInitialContactLOS || queued(h, u)
-        }
+        TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => h.permits(u, OrderRule::Pursue),
         TRIGGER_ENEMY_INSIDE_INITIAL_CONTACT_LOS => {
             if kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND {
                 false
@@ -981,9 +1009,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 h.trigger_state(u, Focus::Target(attacker)).distance_squared < range
             }
         }
-        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => {
-            h.unit_behavior(u).mReturnsToInitialContactLocation && !queued(h, u)
-        }
+        TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => h.permits(u, OrderRule::Return),
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
         TRIGGER_ATTACKER_IN_WEAPON_RANGE => {
             let attacker = initial_attacker(h);
@@ -1053,18 +1079,14 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
                 _ => herd.vengeance,
             })
         }
-        TRIGGER_CAN_I_SEE_ENEMY => {
-            if !h.unit_behavior(u).mCanTargetEnemies && !queued(h, u) {
-                false
-            } else {
-                attack_nearby(h, class, u, g)
-            }
-        }
-        TRIGGER_ENEMY_UNIT_SPOTTED => attack_nearby(h, class, u, g),
+        TRIGGER_CAN_I_SEE_ENEMY | TRIGGER_ENEMY_UNIT_SPOTTED => h.attack_nearby(
+            u,
+            class,
+            NearbyRequest { goal: g.map_or(0, |g| g.obj), check_targeting: event == TRIGGER_CAN_I_SEE_ENEMY },
+        ),
         TRIGGER_SHOULD_I_RETALIATE => should_retaliate(h, u, g),
         TRIGGER_SHOULD_I_RUN => {
-            h.unit_behavior(u).mCanFlee
-                && !queued(h, u)
+            h.permits(u, OrderRule::Flee)
                 && h.trigger_state(u, Focus::Unit).last_attacker != 0
                 && h.condition_target(u) != 0
                 && !b1c
@@ -1074,10 +1096,6 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         _ => false,
     };
     i32::from(flag)
-}
-
-fn attack_nearby<H: CondHost + ?Sized>(h: &mut H, class: u64, unit: u64, g: Option<Goal>) -> bool {
-    h.attack_nearby(unit, class, g.map_or(0, |g| g.obj))
 }
 
 /// `UnitIdleOrAttackingDefenselessBuilding`: idle, or attacking a building that cannot hurt it; (a port) attacking a
@@ -1108,7 +1126,7 @@ fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) ->
         return false;
     }
     let attacker = h.condition_target(u);
-    if attacker == 0 || (!h.unit_behavior(u).mCanTargetEnemies && !queued(h, u)) || g.is_some_and(|g| g.b1c) {
+    if attacker == 0 || !h.permits(u, OrderRule::Target) || g.is_some_and(|g| g.b1c) {
         return false;
     }
     let a = rec(h, attacker);

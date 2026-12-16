@@ -133,7 +133,7 @@ impl<'a> Upgrade<'a> {
             files.commit(b"CVAP", &bytes);
         }
         if let Some(player) = buyer {
-            crate::units::player_objects::with_player_civ_mut(session.owner, player, |_, civ| civ.mUnchanged = false);
+            super::store::edit_in(session.owner, |edit| edit.civilization(player.into()).finish_purchase());
         }
         result
     }
@@ -190,6 +190,13 @@ impl<'a> CivilizationEdit<'a> {
     pub(super) fn new(world: &'a mut crate::World, source: Roster) -> Self {
         let player = source.resolve(world);
         Self { world, player }
+    }
+
+    #[cfg(not(test))]
+    fn finish_purchase(self) {
+        if let Some(player) = self.world.player_by_handle_mut(self.player) {
+            player.civilization.mUnchanged = false;
+        }
     }
 
     fn purchase(self, upgrade: u32, target: Option<i32>, charge: Charge) -> Option<PreparedUpgrade> {
@@ -399,13 +406,8 @@ impl CivHost for Session<'_> {
         }
     }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
-        crate::units::player_body::pulse_sight(
-            &mut GameGroups::for_owner(self.owner),
-            self.player(player),
-            false,
-            radius,
-            unit as i32,
-        );
+        crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit as i32, radius }
+            .run(&GameGroups::for_owner(self.owner));
     }
     fn camouflage(&mut self, player: i32) {
         crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), self.player(player), true);
@@ -417,7 +419,6 @@ mod tests {
     use super::*;
     use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel};
-    use crate::units::player_objects::with_player_civ;
     use crate::world::game_hooks::TestOwner;
     use crate::world::view_tests::FakeWorld;
     use crate::world::{unit::Unit, unit_class::UnitClass, WorldView};
@@ -517,12 +518,12 @@ mod tests {
         assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
         let pending = adaptation(owner, player, 1).unwrap();
         assert_eq!((pending.ready.target, pending.ready.buyer, pending.ready.plan.index), (2, Some(player), 1));
-        with_player_civ(pending.owner, player, |_, civ| {
+        pending.owner.inspect(|world| {
+            let civ = &world.player_by_handle(player).unwrap().civilization;
             assert_eq!(civ.mMaxPoints, 119);
             assert_eq!(civ.mAvailablePoints, 90);
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
-        })
-        .unwrap();
+        });
         assert!(adaptation(&TestOwner::default(), player, 1).is_none());
     }
 

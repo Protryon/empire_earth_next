@@ -197,6 +197,25 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
 }
 
 #[test]
+fn initial_chat_checks_staged_allies_and_ignores_stale_handles() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let mut world = crate::World::new();
+    let mut ally = Box::<crate::world::Player>::default();
+    ally.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    let ally = world.register_unplaced_player(ally);
+    let mut player = Box::<crate::world::Player>::default();
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap()[PlayerList::Allies].extend([0, ally]);
+    let player = world.register_unplaced_player(player);
+    assert!(!has_human_ally(&world, player));
+    world.player_by_handle_mut(ally).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
+    assert!(has_human_ally(&world, player));
+    let _removed = world.take_player_by_addr(ally as usize).unwrap();
+    assert!(!has_human_ally(&world, player));
+    assert!(!has_human_ally(&world, 0));
+}
+
+#[test]
 fn scenario_towns_require_a_live_player_list_entry_and_town() {
     let owner: &dyn crate::world::game_hooks::GameWorld =
         &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));

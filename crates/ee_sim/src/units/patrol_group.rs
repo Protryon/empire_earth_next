@@ -274,6 +274,10 @@ pub struct PatrolGroups {
 }
 
 impl PatrolGroups {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (PatrolGroupId, &EeUnitsPatrolGroup)> {
+        self.arena.iter()
+    }
+
     /// Creates an empty patrol-group arena.
     pub fn new() -> Self {
         Self { arena: Arena::new(), next_id: 0 }

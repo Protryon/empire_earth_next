@@ -75,6 +75,29 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
+        &'save mut self,
+        files: &'save mut F,
+        version: super::sm_capture::EeScenarioCapVersion,
+        record: &'save mut crate::app::capture_record::Record,
+    ) -> super::sm_capture::Archive<'save, F> {
+        super::sm_capture::Archive::new(self.world, files, version, record)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn player_result(
+        self,
+        slot: usize,
+        state: i32,
+        posted: Option<crate::units::player_rest::ResultChange>,
+    ) -> Option<crate::units::player_rest::GameResult> {
+        let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
+            player: self.view.and_then(|view| view.player(slot)).map_or(0, |pl| pl.handle()),
+            state,
+        });
+        change.advance(self.world)
+    }
+
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
         super::event::EventMutation::new(self.world)
     }
@@ -477,6 +500,22 @@ impl<'a> ScenarioRecords<'a> {
         self.world.scenario().manager(id).expect("live manager")
     }
 
+    /// The manager is sampled before checksums and other callbacks. Those
+    /// callbacks may publish a different manager before this read.
+    pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
+    }
+
+    pub(super) fn capture_effect(
+        &self,
+        manager: u64,
+        record: &mut crate::app::capture_record::Record,
+        effect: &super::fields::EeScenarioEffectFields,
+        players: &[u64],
+    ) {
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
+    }
+
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), published_manager(self.view))
     }
@@ -534,6 +573,11 @@ impl<'a> ScenarioRecords<'a> {
         let Some((handle, unit)) = self.complex(source) else { return (0, None) };
         let goal = unit.complex.mGoalState.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
         (handle, goal)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn group_worker(&self, group: crate::units::group_obj::G, flags: u32) -> u64 {
+        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
     }
 
     pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
@@ -595,6 +639,12 @@ impl ScenarioEdit<'_, '_> {
     /// may have replaced its tree or upgrade array, so bind on every phase.
     fn recipient(&self, slot: i32) -> Option<PlayerView<'_>> {
         self.view?.player(slot as usize)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn acknowledge_group(self, group: u64, player: u32) {
+        crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
+            .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
     }
 
     pub(super) fn change_technology(

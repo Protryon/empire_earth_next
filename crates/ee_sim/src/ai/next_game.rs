@@ -132,8 +132,6 @@ pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
     }
 }
 
-use crate::ai::units_state::Retirement;
-
 #[path = "next_host.rs"]
 pub mod next_host;
 
@@ -446,31 +444,12 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
     Box::into_raw(Box::new(NextState::default())).cast()
 }
 
-/// Closing Lua can call the game, so detach the interpreter before dropping it.
-pub(crate) fn retire_scripts_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    reason: Retirement,
-) -> bool {
-    use crate::ai::units_state::{Pause, RetirePlayer};
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut retire = match reason {
-        Retirement::Reset => RetirePlayer::Detach(reason),
-        Retirement::Destroy => RetirePlayer::Delete,
-    };
-    loop {
-        match owner.update(|world| retire.advance(world, me)) {
-            None => return false,
-            Some(Break(released)) => {
-                drop(released);
-                return true;
-            }
-            Some(Continue(Pause::DrainLists)) => crate::cp::player_game::release_lists_in(owner, me.0),
-            Some(Continue(Pause::Close(s))) => {
-                // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
-                unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
-            }
-        }
+impl super::units_state::DetachedVm {
+    /// Lua finalizers run only after releasing the player borrow.
+    pub(crate) fn close(self) {
+        // SAFETY: the VM was allocated by ee_ai_next_state_new and only
+        // Retirement::detach transfers its ownership into this token.
+        unsafe { drop(Box::from_raw(self.0.cast::<NextState>())) }
     }
 }
 
@@ -1446,80 +1425,118 @@ impl ViewInputs {
     }
 }
 
-/// The next-state handle is resolved again after every callback. In a
-/// quiet tick the epoch, zones and roster share the first World edit.
-fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
-    let owner = g.world_owner();
-    let me = g.me_ptr;
-    let mut begin = true;
-    let mut v = View::default();
-    use std::ops::ControlFlow::{Break, Continue};
-    enum Step<'t> {
-        Flee(reflex::Flight<'t>),
-        Population(i32),
-        Center(usize),
-        Done(&'static str),
+/// The turn owns strategy progress between callbacks. Only script inputs
+/// and the published player identity survive a pause, never a World borrow.
+pub(crate) struct Strategy<'t> {
+    g: G<'t>,
+    id: u32,
+    begin: bool,
+    view: View,
+    inputs: Option<ViewInputs>,
+    epoch_end: i32,
+    limit: i32,
+    fallback: Option<[i32; 2]>,
+    priced: bool,
+    next: Option<std::ops::ControlFlow<ViewPrices, Step<'t>>>,
+}
+
+enum Step<'t> {
+    Flee(reflex::Flight<'t>),
+    Population { epochs: i32, pending: i32 },
+    Center(usize),
+    Done,
+}
+
+impl<'t> Strategy<'t> {
+    pub(crate) fn new(scripts: ScriptInputs<'t>, me: CpHandle) -> Option<Self> {
+        let g = G::new(scripts.owner, scripts.world, me)?;
+        Some(Self {
+            id: g.id(),
+            g,
+            begin: true,
+            view: View::default(),
+            inputs: None,
+            epoch_end: 0,
+            limit: 0,
+            fallback: None,
+            priced: false,
+            next: None,
+        })
     }
-    let mut inputs: Option<ViewInputs> = None;
-    let mut epoch_end = 0;
-    let mut limit = 0;
-    let mut fallback = None;
-    let mut priced = false;
-    let saved = loop {
-        let next = owner.update(|world| {
-            let (_, state) = LiveNext::for_player(world, me);
-            state.apply(|s| {
-                if let Some(facts) = &inputs {
-                    // A placement query for an empty centre can capture a tile search.
-                    // Resume that centre before inspecting any later hull or price.
-                    if !priced {
-                        if let Some(index) = facts.sites_in(world, g, s, &mut v, limit, fallback.take()) {
-                            return Continue(Step::Center(index));
-                        }
-                        if let Some(prices) = facts.prices_in(world, me, v.epoch, epoch_end) {
-                            return Break(prices);
-                        }
+
+    /// Start in the same edit as the classic player's bookkeeping. Resolve
+    /// the strategy state afresh on every continuation after a callback.
+    pub(crate) fn advance_in(&mut self, world: &mut crate::World, session: &Session, time: u32) {
+        use std::ops::ControlFlow::{Break, Continue};
+        let g = &self.g;
+        let me = g.me_ptr;
+        let v = &mut self.view;
+        debug_assert!(self.next.is_none());
+        let (_, state) = LiveNext::for_player(world, me);
+        self.next = Some(state.apply(|s| {
+            if let Some(facts) = &self.inputs {
+                // A placement query for an empty centre can capture a tile search.
+                // Resume that centre before inspecting any later hull or price.
+                if !self.priced {
+                    if let Some(index) = facts.sites_in(world, g, s, v, self.limit, self.fallback.take()) {
+                        return Continue(Step::Center(index));
                     }
-                    facts.finish_in(world, g, s, &mut v);
-                    return Continue(Step::Done(facts.saved));
-                }
-                if std::mem::take(&mut begin) {
-                    let zones = me.begin_strategy(world, s, time, g.world.game_time() as u32);
-                    if let Some(flight) = reflex::flight_in(world, g, zones) {
-                        return Continue(Step::Flee(flight));
+                    if let Some(prices) = facts.prices_in(world, me, v.epoch, self.epoch_end) {
+                        return Break(prices);
                     }
                 }
-                let saved = scope(session, "next");
-                let tree = g.tree();
-                let now = g.world.game_time() as u32;
-                let town = g.town_tile();
-                v.time = now as i32;
-                (v.town_x, v.town_y) = town.unwrap_or((-1, -1));
-                v.claim_range = next_value::CLAIM_RANGE;
-                scan(world, g.world, g.me, s, now as i32);
-                s.update_threats(now as i32);
-                update_home(world, me, town, s);
-                let store = world.tech();
-                let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
-                let own = roster(world, g.world, g.me, town, s, &mut v);
-                let (drops, centers) = resources_in(world, g.me, me);
-                v.epoch_start = s.epoch_start as i32;
-                v.income = std::array::from_fn(|i| s.income_last(i));
-                v.income_total = s.income_total;
-                v.epoch = current;
-                let epochs = store.epoch_count();
-                inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
-                Continue(Step::Population(epochs))
-            })
-        });
+                facts.finish_in(world, g, s, v);
+                return Continue(Step::Done);
+            }
+            if std::mem::take(&mut self.begin) {
+                let zones = me.begin_strategy(world, s, time, g.world.game_time() as u32);
+                if let Some(flight) = reflex::flight_in(world, g, zones) {
+                    return Continue(Step::Flee(flight));
+                }
+            }
+            let saved = scope(session, "next");
+            let tree = g.tree();
+            let now = g.world.game_time() as u32;
+            let town = g.town_tile();
+            v.time = now as i32;
+            (v.town_x, v.town_y) = town.unwrap_or((-1, -1));
+            v.claim_range = next_value::CLAIM_RANGE;
+            scan(world, g.world, g.me, s, now as i32);
+            s.update_threats(now as i32);
+            update_home(world, me, town, s);
+            let store = world.tech();
+            let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
+            let own = roster(world, g.world, g.me, town, s, v);
+            let (drops, centers) = resources_in(world, g.me, me);
+            v.epoch_start = s.epoch_start as i32;
+            v.income = std::array::from_fn(|i| s.income_last(i));
+            v.income_total = s.income_total;
+            v.epoch = current;
+            let epochs = store.epoch_count();
+            self.inputs = Some(ViewInputs { town, tree, saved, epochs, roster: own, ready: drops, centers });
+            let pending = crate::cp::events::pending_epoch(world, g.me.player());
+            Continue(Step::Population { epochs, pending })
+        }));
+    }
+
+    /// Complete one external action after the scheduler has left World.
+    /// The engine may start Lua only when the final army scan is ready.
+    pub(crate) fn issue(&mut self, cp: &crate::cp::player_game::Cp<'_>) -> bool {
+        use std::ops::ControlFlow::{Break, Continue};
+        let next = self.next.take().expect("advanced strategy");
+        let g = &self.g;
+        let me = g.me_ptr;
+        let owner = g.world_owner();
+        let v = &mut self.view;
         match next {
             Continue(Step::Flee(flight)) => flight.issue(g),
-            Continue(Step::Population(epochs)) => {
+            Continue(Step::Population { epochs, pending }) => {
                 trace_incidents(&g.session, me, g.id(), v.time);
-                epoch_end = g.world.game_options().get().mEpochEnd;
+                self.epoch_end = g.world.game_options().get().mEpochEnd;
                 v.player = g.id() as i32;
-                v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-                v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
+                v.last_epoch = self.epoch_end.min(epochs - 1);
+                cp.record_pending_epoch(pending);
+                v.advancing = i32::from(i64::from(pending) != TECH_NONE);
                 let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
                 v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
                 v.population = crate::cp::player_world::total_population(owner, me.0, true, false) as i32;
@@ -1528,21 +1545,30 @@ fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
                     crate::cp::player_game::PopulationSeat::Computer(me),
                 );
 
-                limit = g.mining_limit();
+                self.limit = g.mining_limit();
             }
-            Continue(Step::Center(index)) => fallback = Some(next_host::rc_center(owner, me, index)),
+            Continue(Step::Center(index)) => self.fallback = Some(next_host::rc_center(owner, me, index)),
             Break(prices) => {
-                prices.record(&mut v);
-                priced = true;
+                prices.record(v);
+                self.priced = true;
             }
-            Continue(Step::Done(saved)) => break saved,
+            Continue(Step::Done) => return true,
         }
-    };
-    let now = v.time as u32;
-    if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
-        trace_sites(g, &v);
+
+        false
     }
-    (saved, v)
+
+    pub(crate) fn finish(self, session: &Arc<Session>, time: u32, scripts: ScriptInputs<'_>) {
+        let Self { g, id, view, inputs, .. } = self;
+        let now = view.time as u32;
+        if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
+            trace_sites(&g, &view);
+        }
+        let me = g.me_ptr;
+        let saved = inputs.expect("completed strategy").saved;
+        drop(g);
+        run_strategy(session, me, time, scripts, id, saved, view);
+    }
 }
 
 /// TEST ONLY (EE_AI_EXP sitetrace): one line a minute for each site the gatherers would pass over but for being out
@@ -2257,13 +2283,15 @@ fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, vi
 
 /// `EECPNextUpdate`'s body after the classic tick's bookkeeping (EEComputerPlayer's, in EECPNext.cpp): the epoch,
 /// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
-pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32, scripts: ScriptInputs<'_>) {
-    let (saved, id, view) = {
-        let Some(g) = G::new(scripts.owner, scripts.world, me) else { return };
-        let id = g.id();
-        let (saved, view) = build_view(&g, session, time);
-        (saved, id, view)
-    };
+fn run_strategy(
+    session: &Arc<Session>,
+    me: CpHandle,
+    time: u32,
+    scripts: ScriptInputs<'_>,
+    id: u32,
+    saved: &'static str,
+    view: View,
+) {
     if trace_on(session) {
         for e in &view.events {
             trace_line(
@@ -2464,20 +2492,29 @@ pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, 
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    session: &Arc<Session>,
-    time: u32,
-    cp: CpHandle,
-    mut lua: LuaHost,
-) -> Option<MicroDeadline> {
+fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
-    let err = if ok { None } else { Some(last_error(&lua)) };
-    with_next_mut(owner, cp, |s| s.lua = Some(lua));
-    if let Some((st, e)) = err {
+    let outcome = if ok {
+        Ok((!found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false }))
+    } else {
+        let (status, message) = last_error(&lua);
+        Err(MicroError { player: cp, status, message })
+    };
+    (lua, outcome)
+}
+
+struct MicroError {
+    player: CpHandle,
+    status: u32,
+    message: Vec<u8>,
+}
+
+impl MicroError {
+    fn report(self, session: &Session) {
+        let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
         let sim = session.shared.log.diagnostics();
@@ -2494,7 +2531,6 @@ fn micro_script(
             }
         }
     }
-    (ok && !found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ use crate::units::cls_building::BuildingHost;
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::SearchHost;
-use crate::units::uu::{EeUnitsUuUnit, PlacementRead, UuHost};
+use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
@@ -92,7 +92,7 @@ pub struct TransportView<'w> {
 }
 
 impl<'w> TransportView<'w> {
-    fn new(world: &'w crate::World) -> Self {
+    pub(super) fn new(world: &'w crate::World) -> Self {
         use super::uu::PlacementReader;
         Self {
             world,
@@ -100,7 +100,7 @@ impl<'w> TransportView<'w> {
             map: super::uu_cases::View(world).map_handle(),
         }
     }
-    fn class(&self, handle: u64) -> Cls {
+    pub(super) fn class(&self, handle: u64) -> Cls {
         Cls(crate::units::host_fwd::class_fields_in(self.world, handle).unwrap_or_default())
     }
     fn complex(&self, unit: u64) -> Option<&crate::world::Unit> {
@@ -509,100 +509,6 @@ impl ConditionHost for ClsGame<'_> {
     }
 }
 
-/// The game host and a class object's record.
-fn game(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> (ClsGame<'_>, Cls) {
-    let mut host = ClsGame::new(owner);
-    let fields = host.queries.read_placement(|view| view.class_record_for(class).fields);
-    (host, Cls(fields))
-}
-
-/// A `U2DPoint<long>`.
-///
-/// `EEUnitClass::CanUnloadAt`.
-pub fn ee_units_tr_can_unload_at(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    x: i32,
-    y: i32,
-) -> bool {
-    ClsGame::new(owner).survey(|view| {
-        let cls = view.class(class);
-        tr::can_unload_at(view, cls, transport, x, y)
-    })
-}
-
-/// `EEUnitClass::CanLoad`.
-pub fn ee_units_tr_can_load(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    unit: u64,
-) -> bool {
-    let (mut h, cls) = game(owner, class);
-    tr::can_load(&mut h, cls, transport, unit)
-}
-
-/// `EEUnitClass::CanUnloadNear` (`tiles`: the unload, first cargo and destination tiles).
-pub fn ee_units_tr_can_unload_near(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    cargo: u64,
-    unload: [i32; 2],
-    first: [i32; 2],
-    destination: [i32; 2],
-) -> bool {
-    let (mut h, cls) = game(owner, class);
-    tr::can_unload_near(&mut h, cls, transport, cargo, unload, first, destination)
-}
-
-/// `EEUnitClass::FindRendezvousTiles`.
-pub fn ee_units_tr_rendezvous_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    units: &[u64],
-    transport: u64,
-    out_transport: &mut [i32; 2],
-    out_unit: &mut [i32; 2],
-) {
-    let (mut h, cls) = game(owner, class);
-    tr::rendezvous_tiles(&mut h, cls, units, transport, out_transport, out_unit);
-}
-
-/// `EEUnitClass::FindUnloadTiles`.
-pub fn ee_units_tr_unload_tiles(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    transport: u64,
-    destination: [i32; 2],
-    out_unload: &mut [i32; 2],
-    out_first: &mut [i32; 2],
-    out_tile: &mut [i32; 2],
-) {
-    let (mut h, cls) = game(owner, class);
-    let mut out = [*out_unload, *out_first, *out_tile];
-    if tr::unload_tiles(&mut h, cls, transport, destination, &mut out) {
-        *out_unload = out[0];
-        *out_first = out[1];
-        *out_tile = out[2];
-    }
-}
-
-/// `FilterLoadable` over Rust lists.
-pub fn tr_filter_loadable_list(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    units: &mut Vec<u64>,
-    transport: u64,
-    rejected: &mut Vec<u64>,
-) {
-    ClsGame::new(owner).survey(|view| {
-        let cls = view.class(class);
-        tr::filter_loadable(view, cls, units, transport, rejected)
-    });
-}
-
 /// `EEUnitClass::HasArrived` of the naval transport.
 pub(super) fn naval_transport_arrived(world: &crate::World, unit: u64, value: f32) -> bool {
     tr::naval_has_arrived(&mut TransportView::new(world), unit, value)
@@ -611,34 +517,6 @@ pub(super) fn naval_transport_arrived(world: &crate::World, unit: u64, value: f3
 /// `EEUnitClass::GetNextFlightState`.
 pub fn ee_units_cls_next_flight_state(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
     air::next_flight_state(&mut ClsGame::new(owner), unit)
-}
-
-/// `EEUnitClass::ApproachRunway` (`class` the plane's class object).
-pub fn ee_units_cls_approach_runway(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    dx: i32,
-    dy: i32,
-) {
-    let mut h = ClsGame::new(owner);
-    let start = UnitQueries { unit, class }
-        .inspect_link_for(owner, |world, _| air::RunwayStart::read(world, unit, class, true));
-    air::approach_runway(&mut h, class, start, unit, dx, dy);
-}
-
-/// `EEUnitClass::TakeOffFromRunway`.
-pub fn ee_units_cls_take_off_from_runway(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    dx: i32,
-    dy: i32,
-) {
-    let mut h = ClsGame::new(owner);
-    let start = UnitQueries { unit, class }
-        .inspect_link_for(owner, |world, _| air::RunwayStart::read(world, unit, class, false));
-    air::take_off_from_runway(&mut h, class, start, unit, dx, dy);
 }
 
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
@@ -671,7 +549,9 @@ impl CondHost for ClsGame<'_> {
         cond::GoalAnswer::Inactive { last_attacker: snapshot.last_attacker, cargo: snapshot.cargo }
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        self.queries.read_placement(|view| view.class_record_for(class).fields)
+        UnitQueries { unit: 0, class }.inspect_target_for(self.owner, |t| {
+            crate::units::host_fwd::class_fields_in(t.world, class).unwrap_or_default()
+        })
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
         let m = self.queries.location(unit);
@@ -749,8 +629,8 @@ impl CondHost for ClsGame<'_> {
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
     }
-    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        uai_cond::UaiHost::behavior(self, unit)
+    fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
@@ -767,8 +647,10 @@ impl CondHost for ClsGame<'_> {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self.owner, unit)
     }
-    fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
-        uai_cond::attack_nearby(self, unit, goal)
+    fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
+        let search =
+            UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| request.plan(world, source));
+        uai_cond::attack_nearby(self, unit, request.goal, search)
     }
     fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
         uai_cond::UaiHost::ground_point(self, point)

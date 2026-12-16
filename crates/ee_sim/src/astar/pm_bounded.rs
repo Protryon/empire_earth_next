@@ -185,8 +185,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         return;
     }
     let mut joined: Vec<EePathPoint> = Vec::new();
-    host.path_done(unit);
-    let mut position = host.path_position(unit, None);
+    let mut position = host.path_done(unit);
     let waypoints = position.count;
     if path.len() > waypoints && waypoints > 0 {
         let from = position.tile;

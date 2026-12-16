@@ -22,7 +22,8 @@ pub trait ImageRecord: DmHost {
     fn reference(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn media(&mut self, unit: u64, load: bool);
-    fn resolve_unit(&self, id: u32) -> u64;
+    fn restore_source(&mut self, image: u64, id: u32) -> u64;
+    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, super::dm_body::Image);
     fn write_flag(&mut self, flag: bool) -> i64;
     fn write_id(&mut self, id: u32) -> i64;
 }
@@ -100,15 +101,12 @@ pub(super) struct SavedImage {
 }
 
 pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved: SavedImage) -> i64 {
-    let unit = h.resolve_unit(saved.unit);
-    h.update(d, Links { unit: Some(unit), ..Default::default() });
+    let unit = h.restore_source(d, saved.unit);
     if unit != 0 {
         h.reference(unit)
     }
-    let player = h.read(|v| v.player_at(i64::from(saved.player)));
-    h.update(d, Links { player: Some(player), ..Default::default() });
-    let image = h.read(|v| v.image(d));
-    if unit == 0 || player == 0 {
+    let (linked, image) = h.restore_viewer(d, saved.player, unit != 0);
+    if !linked {
         if image.complex {
             return 9;
         }
@@ -118,9 +116,7 @@ pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved:
         }
         free(h, d);
     } else if !image.complex {
-        h.link(image.tile, d, true);
-        let unit = h.read(|v| v.image(d).unit);
-        h.media(unit, true);
+        h.media(image.unit, true);
     }
     0
 }

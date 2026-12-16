@@ -276,15 +276,14 @@ pub fn flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> E
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let (x, y) = (
-        (crate::gamecpp::records::rts(spot).mTileX as i64) as i32,
-        (crate::gamecpp::records::rts(spot).mTileY as i64) as i32,
-    );
-    let allies = ee_sim::units::player_kind::flare_allies(owner, human as u64);
-    for &ally in &allies {
-        ee_sim::units::player_kind::flare_received(owner, ally, human as u64, (x, y));
-    }
-    EeSimDriverSpot { found: true, x, y, count: allies.len() as u32 }
+    owner.update(|world| {
+        let Some(unit) = world.units().get_by_handle(spot as u64) else {
+            return EeSimDriverSpot::default();
+        };
+        let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
+        let count = ee_sim::units::player_events::notify_flare(world, human as u64, (x, y));
+        EeSimDriverSpot { found: true, x, y, count: count as u32 }
+    })
 }
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.

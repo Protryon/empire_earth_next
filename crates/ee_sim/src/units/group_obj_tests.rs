@@ -184,6 +184,16 @@ impl GroupHost for World {
         self.reference_unit(unit);
         self.update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, mode))
     }
+    fn install_selection(&mut self, target: G, source: G) {
+        // This fixture keeps synthetic unit handles in a separate table.
+        let copied = self.update_world(|world| {
+            install_selection(world, target, source);
+            units(world, target)
+        });
+        for unit in copied {
+            self.reference_unit(unit);
+        }
+    }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
     }
@@ -362,6 +372,29 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
 }
 
 #[test]
+fn player_copy_keeps_the_viewed_handle_and_reads_the_source_after_releases() {
+    let mut w = World::default();
+    let old = w.unit(0x10, 1, 4, 1);
+    let more = w.unit(0x20, 3, 7, 2);
+    let active = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let selected = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    w.selections = [active as u64, selected as u64];
+    w.viewed = old;
+    add(&mut w, active, old);
+    add(&mut w, selected, old);
+    w.append_on_release = Some((active, more));
+    assert_eq!(copy_player_selection(&mut w, PLAYER), old);
+    assert_eq!(w.inspect(|world, _| units(world, selected)), [old, more]);
+    assert_eq!((w.refs(old), w.refs(more)), (2, 2));
+    let mut bounds = [0.0; 4];
+    selected_bounds(&w, PLAYER, &mut bounds);
+    assert_eq!(bounds, [6., 1., 3., 2.]);
+    dereference(&mut w, selected);
+    dereference(&mut w, active);
+    assert_eq!((w.refs(old), w.refs(more)), (0, 0));
+}
+
+#[test]
 fn a_selection_adds_once_sorts_and_stamps_its_changes() {
     let mut w = World::default();
     let a = w.unit(0x10, 5, 7, 0);
@@ -469,6 +502,24 @@ impl SavedPaths for File {
 }
 
 #[test]
+fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_index() {
+    let mut w = World::default();
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    set_saved_group_in(&w, raw_of(group), 7);
+    let mut file = File::default();
+    for word in [8, 2, 55] {
+        assert_eq!(file.write_ulong(word), 0);
+    }
+    assert_eq!(w.update_world(|world| load(world, group, &mut file)), 2);
+    w.inspect(|world, _| {
+        assert_eq!(units(world, group), [55, 0]);
+        assert_eq!(saved_group_of(world, raw_of(group)), 7);
+    });
+    w.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear());
+    dereference(&mut w, group);
+}
+
+#[test]
 fn a_selection_saves_and_repairs_as_the_original() {
     let mut w = World::default();
     let a = w.unit(0x10, 11, 7, 0);
@@ -482,12 +533,12 @@ fn a_selection_saves_and_repairs_as_the_original() {
         add(&mut w, g, a);
         add(&mut w, g, b);
         set_saved_group_in(&w, g as usize as u64, hot2 as usize as u64);
-        assert_eq!(save(&mut w, g, &mut f), 0);
+        assert_eq!(w.inspect(|world, records| save(world, records, g, &mut f)), 0);
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        assert_eq!(load(&w, l, &mut f), 0);
+        assert_eq!(w.update_world(|world| load(world, l, &mut f)), 0);
         assert_eq!(w.inspect(|world, _| units(world, l)), vec![11, 12], "ids until RepairPointers");
         assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)) as usize, 1);
         repair_pointers(&mut w, l);
@@ -497,10 +548,10 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // none saved: -1; an empty selection keeps it
         let e = new(&mut w, GroupKind::Selected, PLAYER, 0);
         let mut f2 = File::default();
-        save(&mut w, e, &mut f2);
+        w.inspect(|world, records| save(world, records, e, &mut f2));
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        load(&w, e2, &mut f2);
+        w.update_world(|world| load(world, e2, &mut f2));
         repair_pointers(&mut w, e2);
         assert_eq!(w.inspect(|world, _| saved_group_of(world, e2 as usize as u64)), 0);
         for x in [g, l, e, e2, hot, hot2] {
@@ -807,25 +858,29 @@ impl crate::units::selection::SelectionRecords for World {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
-        self.log.push(format!("sound {cue:?} {unit:#x}"));
-    }
     fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
         self.viewed = unit;
         if unit != 0 {
             self.reference_unit(unit);
         }
     }
-    fn acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) {
-        let (change, now) = self.inspect(|world, records| {
-            (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
-        });
-        if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
-            return;
+    fn play_sound(
+        &mut self,
+        player: u64,
+        speaker: crate::units::selection::Speaker,
+        cue: crate::units::selection::Sound,
+    ) {
+        if cue == crate::units::selection::Sound::Acknowledgement {
+            let (change, now) = self.inspect(|world, records| {
+                (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
+            });
+            if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
+                return;
+            }
+            self.acks = (change, now as i32);
         }
-        self.acks = (change, now as i32);
         let unit = self.inspect(|world, _| speaker.resolve(world));
-        self.play_sound(player, unit, crate::units::selection::Sound::Acknowledgement);
+        self.log.push(format!("sound {cue:?} {unit:#x}"));
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
         ids.iter().copied().filter(|i| i % 2 == 1).collect()
@@ -1102,38 +1157,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn reset_player_state(&mut self, player: u64) {
-        self.log.push("record".to_string());
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-        self.log.push("body store_table 0x0 0 0".to_owned());
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        let size = self.answer("class_count") as usize;
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        for index in 0..self.answer("class_count") as usize {
-            self.log.push(format!("body upgrade_new 0x0 {} 0", index));
-        }
-        self.log.push("body tech_new 0x0 0 0".to_owned());
-        self.log.push("body tech_copy 0x0 0 0".to_owned());
-        for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
-            self.log.push("body atc_new 0x0 0 0".to_owned());
-            let control = self.answer("atc_new") as u64;
-            self.log.push(format!("body atc_set {:#x} {} 0", control, index));
-        }
-        let starting_citizens = self.world_long(crate::units::player_body::WORLD_STARTING_CITIZENS);
-        let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
-        self.log.push(format!("fields {starting_citizens} {mining_limit}"));
-        self.log.push("body healed_clear 0x0 0 0".to_owned());
-        self.clear_events(player, true);
-        self.log.push("record trade and buildings".to_string());
-    }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
         self.answer("effect") as u64
-    }
-    fn media_load(&mut self, _: &Self::MediaOwner, media: u64) {
-        self.log.push(format!("body media_load {:#x} 0 0", media));
     }
     fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
@@ -1225,16 +1251,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
-    }
-    fn pulse_unit(&mut self, unit: u64, sight: f32) {
-        self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
-        let delta = sight - f32::from_bits(self.answer("line_of_sight") as u32);
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body set_sight {unit:#x} {} 0", delta.to_bits()));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body sight_zero {unit:#x} 0 0"));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
     }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
@@ -1444,17 +1460,13 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
 }
 
 #[test]
-fn reset_makes_the_groups_and_runs_the_record_in_order() {
+fn reset_releases_the_viewed_unit_after_registration() {
     use crate::units::player_body::*;
     let mut w = World::default();
-    w.body_answers.insert("class_count", [2, 2].into());
-    w.body_answers.insert("atc_new", [0xa1, 0xa2, 0xa3, 0xa4].into());
-    w.body_answers.insert("world_long", [5, 3].into());
-    w.body_answers.insert("effect", [0xe1, 0, 0xe3].into());
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
     w.reset_groups(PLAYER);
-    reset_after_groups(&mut w, PLAYER);
+    clear_reset_groups(&mut w, PLAYER);
     assert_eq!(w.hot_keys.len(), 20);
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);
@@ -1469,38 +1481,6 @@ fn reset_makes_the_groups_and_runs_the_record_in_order() {
             format!("body set_selected {s:#x} 0 0"),
             "body unit_dereference 0x10 0 0".to_owned(),
             "body set_viewed 0x0 0 0".to_owned(),
-            "record".to_string(),
-            "body stats_clear 0x0 0 0".to_owned(),
-            "body stats_name 0x0 0 0".to_owned(),
-            "body store_table 0x0 0 0".to_owned(),
-            "body class_count 0x0 0 0".to_owned(),
-            "body upgrades_resize 0x0 2 0".to_owned(),
-            "body class_count 0x0 0 0".to_owned(),
-            "body upgrade_new 0x0 0 0".to_owned(),
-            "body upgrade_new 0x0 1 0".to_owned(),
-            "body tech_new 0x0 0 0".to_owned(),
-            "body tech_copy 0x0 0 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa1 0 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa2 1 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa3 2 0".to_owned(),
-            "body atc_new 0x0 0 0".to_owned(),
-            "body atc_set 0xa4 3 0".to_owned(),
-            "body world_long 0x0 48 0".to_owned(),
-            "body world_long 0x0 22 0".to_owned(),
-            "fields 5 3".to_string(),
-            "body healed_clear 0x0 0 0".to_owned(),
-            "body events_clear 0x0 1 0".to_owned(),
-            "record trade and buildings".to_string(),
-            "body effect 0x0 271 0".to_owned(),
-            "body media_load 0xe1 0 0".to_owned(),
-            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe1)),
-            "body effect 0x0 274 0".to_owned(),
-            "body effect 0x0 275 0".to_owned(),
-            "body media_load 0xe3 0 0".to_owned(),
-            format!("list {:?} {:?}", PlayerList::Media, ListOp::Add(0xe3)),
         ]
     );
 }
@@ -1598,32 +1578,6 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
             format!("list clear {:?} false", PlayerList::Media),
         ]
     );
-}
-
-#[test]
-fn the_sight_pulse_raises_then_drops_each_units_sight() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    let u = w.unit(0x10, 7, 9, 0);
-    w.body_answers.insert("line_of_sight", [2.5f32.to_bits() as i64].into());
-    pulse_sight(&mut w, PLAYER, true, 10.0, 7);
-    let s = 7.5f32.to_bits();
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            format!("body line_of_sight {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body set_sight {u:#x} {s} 0"),
-            format!("body sight_on {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body sight_zero {u:#x} 0 0"),
-            format!("body sight_on {u:#x} 0 0"),
-        ]
-    );
-    // no unit of the id: nothing
-    w.log.clear();
-    pulse_sight(&mut w, PLAYER, true, 10.0, 8);
-    assert!(bodies(&w.log).is_empty());
 }
 
 impl crate::units::player_body::MapRules for World {

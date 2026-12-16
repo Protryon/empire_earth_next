@@ -154,20 +154,6 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("rts", 0));
         OK
     }
-    fn load_active(&mut self) -> i32 {
-        self.obj("active", 0)
-    }
-    fn save_active(&mut self) -> i32 {
-        self.out.push(Tok::Obj("active", 0));
-        OK
-    }
-    fn load_group(&mut self, index: u32) -> i32 {
-        self.obj("group", i64::from(index))
-    }
-    fn save_group(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("group", i64::from(index)));
-        OK
-    }
     type HerdSnapshot = u32;
     fn new_herd(&mut self) -> u64 {
         1
@@ -245,6 +231,20 @@ impl PlayerRecords for Mock {
     fn begin_upgrades(&mut self, line: u32) -> bool {
         self.log.push((Trace::UpgradeDummyNew, line, 0));
         true
+    }
+    fn load_active(&mut self) -> i32 {
+        self.obj("active", 0)
+    }
+    fn save_active(&mut self) -> i32 {
+        self.out.push(Tok::Obj("active", 0));
+        OK
+    }
+    fn load_group(&mut self, index: u32) -> i32 {
+        self.obj("group", i64::from(index))
+    }
+    fn save_group(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("group", i64::from(index)));
+        OK
     }
     fn load_saved_groups(&mut self) -> i32 {
         self.obj("saved groups", 0)

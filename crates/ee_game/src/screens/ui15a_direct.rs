@@ -1018,17 +1018,14 @@ pub(crate) fn cur_t_place(
 
 pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
     let Some(owner) = ctx.owner else { return false };
-    let grp = ctx.group as usize;
+    let group = crate::gamecpp::message::group(ctx.group as usize);
     let target = ctx.target as usize;
-    let tile = r::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
-    {
-        let u = ee_sim::units::group_obj::find_unit_with_flags(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            crate::gamecpp::message::group(grp),
-            flags as u32,
-        ) as usize;
-        ee_sim::units::eu_body::game::run_can_gather_in(owner, (u as u64, target as u64), tile, (false, false))
-    }
+    r::read_unit_in(owner, r::UnitKey::Handle(target), |world, unit| {
+        let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
+        let worker = ee_sim::units::group_obj::find_unit_with_flags(world, group, flags);
+        Some(ee_sim::units::eu_body::gather_class_in(world, (worker, target as u64), tile, (false, false)).is_some())
+    })
+    .expect("live unit")
 }
 
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {

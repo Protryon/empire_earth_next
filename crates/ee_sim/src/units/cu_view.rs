@@ -49,13 +49,6 @@ impl RecordQuery for LocalOwnership {
 }
 
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
-            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
-        })
-        .flatten()
-        .unwrap_or_default()
-    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         crate::units::ucp_people::game::conversion(self.owner, priest, target)
     }
@@ -63,19 +56,11 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
-        self.owner.inspect(|world| crate::units::uai_cond::NearbySearch::read(world, unit, goal))
-    }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.owner),
-            unit,
-            [x, y],
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near([x, y], radius).run(self.owner, unit)
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
+        crate::units::uu_body::game::Search::Nearby.run(self.owner, unit)
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
@@ -422,7 +407,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.world_owner(), unit)
+        crate::units::uu_reads::CloakedFromViewer.live_in(self.world_owner(), unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);

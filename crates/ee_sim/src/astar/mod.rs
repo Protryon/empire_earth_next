@@ -78,6 +78,7 @@ pub mod queries;
 pub mod repair;
 pub mod request;
 pub mod search_note;
+mod search_pool;
 pub mod sector_rec;
 pub mod sectors;
 pub use ee_base::sparse::set as sparse;

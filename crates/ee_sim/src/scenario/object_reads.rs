@@ -68,7 +68,9 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 /// Produce a fresh list in the order emitted by each geometry query.
 pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(scene.owner(), a, b, c, c, true),
+        TileQuery::Side(a, b, c) => {
+            crate::units::uu_direct::square_ring(scene.recording.expect("live scenario recording"), a, b, c, c, true)
+        }
         TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true),
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();

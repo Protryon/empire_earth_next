@@ -89,12 +89,15 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn player_result(&mut self, player: i32, won: bool) {
-        use crate::units::player_rest;
-        let handle = self.scene.player(player as usize).unwrap_or(0);
         finish_player(
             player,
             won,
-            |result| player_rest::set_game_result(&mut player_rest::game::Game(self.scene.owner()), handle, result),
+            |state| {
+                let mut posted = None;
+                while let Some(message) = self.scene.edit(|edit| edit.player_result(player as usize, state, posted)) {
+                    posted = Some(message.post());
+                }
+            },
             |won, slot| G::remove_player(self.scene.owner(), won, slot),
         );
     }

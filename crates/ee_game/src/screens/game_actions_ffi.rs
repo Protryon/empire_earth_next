@@ -181,8 +181,11 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             i[1] as i32 as i64,
         ) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => {
-            group_obj::find_unit_with_flags(&mut GameGroups::for_owner(screen.owner?), group(selection()), i[1] as u32)
-                as i64
+            let owner = screen.owner?;
+            let selected = group(selection());
+            owner.inspect(std::panic::Location::caller(), |world| {
+                group_obj::find_unit_with_flags(world, selected, i[1] as u32) as i64
+            })
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(screen.owner?, selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
@@ -191,9 +194,12 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             (flags[4] != 0) as i64
         }
         _ if key == EE_SCREENS_GAH_G_BOUNDS => {
-            let g = selection() as *mut ee_sim::units::group_obj::EeUnitsGroup;
             let mut bounds = [0.0f32; 4];
-            ee_sim::units::group_host::ee_units_group_bounds(screen.owner?, g, &mut bounds);
+            group_obj::selected_bounds(
+                &GameGroups::for_owner(screen.owner?),
+                current().map_or(0, |p| p.handle()),
+                &mut bounds,
+            );
             f[..4].copy_from_slice(&bounds);
             0
         }
