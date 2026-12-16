@@ -1,16 +1,10 @@
-//! `EEUnitAI.cpp` hosts answered directly in Rust (sim round 3): unit AI script file I/O,
-//! and goal host (`GoalOp`).
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
-use core::ffi::CStr;
-
+//! Unit AI script loading and presentation of simulation goal outputs.
 use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 
-use ee_sim::units::rust_goal::{EeUnitsGoalContext, EeUnitsGoalHost, GoalService};
+use ee_sim::units::rust_goal::EeUnitsGoalHost;
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
-use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
@@ -59,69 +53,23 @@ impl ScriptSource for UnitScript {
 }
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
-fn wonder_started_chat(unit: usize, target: usize) {
+pub(crate) fn wonder_started_chat(player: &[u8], name_id: i32) {
     use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let mut fmt = EeUWideStringObj::new();
     let mut name = EeUWideStringObj::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
-    let target_class = rec::unit_class(target);
-    wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);
-    let pl = rec::unit_player(unit);
-    let pl_name = rec::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec();
-    let out = c_format(fmt.bytes(), &[Arg::Text(&pl_name), Arg::Text(name.bytes())]);
+    wstr::resource(&mut name as *mut _ as P, i64::from(name_id));
+    let out = c_format(fmt.bytes(), &[Arg::Text(player), Arg::Text(name.bytes())]);
     wstr::add_chat_text(&out);
     wstr::free_wide(&mut fmt);
     wstr::free_wide(&mut name);
-}
-
-/// Game-owned services used while executing unit and combat goals.
-pub fn goal_host_op(request: GoalService<'_>) -> i64 {
-    match request {
-        GoalService::AppendText { buffer, text } => {
-            wstr::append(buffer, text.as_bytes());
-            0
-        }
-        GoalService::AppendClassName { buffer, unit: a } => {
-            if let Some(name) = rec::try_with_unit_class(a as usize, |class| class.name_str().to_owned()) {
-                wstr::append(buffer, name.as_bytes());
-            }
-            0
-        }
-        GoalService::ReplaceUnit { unit: a, class: b } => {
-            use ee_sim::units::uu_body::{game::replace_for_owner, Replacement};
-            // Staged players may have no world slot yet. Resolve the same
-            // player handle as the old unit before replacement mutates it.
-            let player = rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(a as P), |world, unit| {
-                let owner = world.player_handle(unit.rts.mPlayer?);
-                Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
-            })
-            .unwrap_or(0);
-            replace_for_owner(crate::sim_world::cell(), Replacement { unit: a, player, class: b });
-            0
-        }
-        GoalService::RefreshGroup => {
-            if crate::screens::ui_objects::main_game_form() as usize != 0 {
-                crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
-            }
-
-            0
-        }
-        GoalService::WonderChat { unit: a, building: b } => {
-            wonder_started_chat(a as usize, b as usize);
-            0
-        }
-    }
 }
 
 pub(crate) fn goal_dump(goal: usize) -> String {
     if goal == 0 {
         return String::new();
     }
-    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: goal_host_op };
+    let host = EeUnitsGoalHost::default();
     ee_sim::units::goal_obj::dump_goal(crate::sim_world::cell(), goal as u64, &host);
     host.context.dump.into_inner()
 }
-
-/// Unused `CStr` import guard helper for clippy.
-#[allow(dead_code)]
-fn _cstr_marker(_: &CStr) {}

@@ -282,7 +282,7 @@ impl Description {
         ]
     }
 
-    /// The goal's debug callback may reenter the simulation.
+    /// Collect the goal's line separately, keeping the destination outside the simulation.
     pub fn append_to(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -292,15 +292,7 @@ impl Description {
             text.append_str(&line);
         }
         if let Some(goal) = self.goal {
-            use crate::units::rust_goal::EeUnitsGoalContext;
-            let context = EeUnitsGoalContext { text: std::ptr::from_mut(text).cast(), ..Default::default() };
-            crate::units::goal_obj::call_for_owner(
-                owner,
-                crate::units::rust_goal::GoalAction::DebugLine,
-                goal.to_raw(),
-                (0, 0),
-                context,
-            );
+            text.append_str(&crate::units::goal_obj::debug_line(owner, goal.to_raw()));
         }
     }
 }

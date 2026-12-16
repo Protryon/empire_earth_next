@@ -1,6 +1,5 @@
 //! Goal behavior shared by movement, gathering, building and combat.
-//! Goal records live in the simulation arena. Only services that depend on
-//! game-side state cross the synchronous [`GoalService`] boundary.
+//! Goals run in their owning arena. Presentation requests are published as world outputs.
 
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the views' casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -130,33 +129,18 @@ pub struct EeUnitsGoalIo {
 #[derive(Debug, Default)]
 pub struct EeUnitsGoalContext {
     pub file: *mut c_void,
-    pub text: *mut c_void,
     pub dump: std::cell::RefCell<String>,
 }
 
-/// Only work requiring the game's UI, renderer or live application records
-/// crosses this boundary. Borrowed text must be consumed synchronously.
-#[derive(Debug)]
-pub enum GoalService<'a> {
-    AppendText { buffer: usize, text: &'a str },
-    AppendClassName { buffer: usize, unit: u64 },
-    ReplaceUnit { unit: u64, class: u64 },
-    RefreshGroup,
-    WonderChat { unit: u64, building: u64 },
-}
-
+/// Per-operation serialization and diagnostic buffers.
+#[derive(Default)]
 pub struct EeUnitsGoalHost {
     pub context: EeUnitsGoalContext,
-    pub op: fn(GoalService<'_>) -> i64,
 }
 
 impl EeUnitsGoalHost {
     pub(crate) fn append(&self, text: &str) {
-        if self.context.text.is_null() {
-            self.context.dump.borrow_mut().push_str(text);
-        } else {
-            (self.op)(GoalService::AppendText { buffer: self.context.text as usize, text });
-        }
+        self.context.dump.borrow_mut().push_str(text);
     }
 }
 
@@ -592,6 +576,7 @@ pub(super) enum GoalUpdate {
     /// Start retirement and return any pending callbacks.
     Delete,
     /// Finish retirement by generation, after any callbacks.
+    #[cfg(test)]
     FreeSlot,
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
@@ -616,17 +601,18 @@ impl GoalUpdate {
     #[cfg(test)]
     pub(super) fn apply(self, goal: u64) -> GoalEffect {
         use goal_obj::GoalMutation;
-        (goal, self).commit_for(TEST_GOAL_OWNER).1
+        (goal, self).commit_for(TEST_GOAL_OWNER)
     }
     pub(super) fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> GoalEffect {
         use goal_obj::GoalMutation;
-        (goal, self).commit_for(owner).1
+        (goal, self).commit_for(owner)
     }
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) -> GoalEffect {
         use crate::world::GoalKind;
         match self {
             Self::Detach => return goals.take_kind_state(goal).map_or(GoalEffect::Done, GoalEffect::Detached),
             Self::Delete => return goal_obj::retire_in(goals, goal),
+            #[cfg(test)]
             Self::FreeSlot => {
                 goals.remove_raw(goal);
             }
@@ -638,8 +624,7 @@ impl GoalUpdate {
             Self::Calamity(state) => goals.set_kind_state(goal, GoalKind::Calamity(state)),
             Self::Patrol(state) => goals.set_kind_state(goal, GoalKind::Patrol(state)),
             Self::Attempts { value, explicit_host } => {
-                let bound = explicit_host || goals.service.is_some();
-                goal_obj::update_attempts(goals, goal, value, None, bound);
+                goal_obj::update_attempts(goals, goal, value, None, explicit_host);
             }
             Self::Explore { state, reset_attempts } => {
                 goals.set_kind_state(goal, crate::world::GoalKind::Explore(state));
@@ -946,20 +931,10 @@ const LIGHTHOUSE_AT_ALEXANDRIA: i32 = 0x3b;
 #[cfg(not(test))]
 use crate::units::patrol_group as pg;
 
-/// Tuple wrapper exposing `.0` (`&EeUnitsGoalHost`) via `Deref` on [`OpHost`].
-pub struct OpHostTable<'a>(pub &'a EeUnitsGoalHost);
-
-/// The FFI adapter over the callback, bound to the arena that prepared the operation.
+/// A goal operation borrows its context and the arena that prepared it.
 pub struct OpHost<'a> {
-    inner: OpHostTable<'a>,
+    host: &'a EeUnitsGoalHost,
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-}
-
-impl<'a> std::ops::Deref for OpHost<'a> {
-    type Target = OpHostTable<'a>;
-    fn deref(&self) -> &Self::Target {
-        &self.inner
-    }
 }
 
 impl<'a> OpHost<'a> {
@@ -967,7 +942,7 @@ impl<'a> OpHost<'a> {
         table: &'a EeUnitsGoalHost,
         owner: &'a dyn crate::world::game_hooks::GameWorld,
     ) -> Self {
-        Self { inner: OpHostTable(table), owner }
+        Self { host: table, owner }
     }
 }
 
@@ -986,7 +961,7 @@ impl OpHost<'_> {
             return v;
         }
         use crate::units::goal_split::{split, GoalSplitHost, ScopedFfiSplit};
-        let mut h = ScopedFfiSplit { host: self.0, owner: self.owner };
+        let mut h = ScopedFfiSplit { owner: self.owner };
         split(&mut h, op, a, b, io).unwrap_or_else(|| h.raw(op, a, b, io))
     }
     fn op(&mut self, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -1010,7 +985,7 @@ impl OpHost<'_> {
         self.call(op, a, b, &mut io)
     }
     fn file(&self) -> ee_base::fs::CppFile {
-        ee_base::fs::CppFile(self.0.context.file)
+        ee_base::fs::CppFile(self.host.context.file)
     }
 }
 
@@ -1103,10 +1078,14 @@ impl GoalHost for OpHost<'_> {
         self.file().read_bool(value)
     }
     fn append(&mut self, text: &str) {
-        self.0.append(text);
+        self.host.append(text);
     }
     fn append_class_name(&mut self, unit: u64) {
-        (self.0.op)(GoalService::AppendClassName { buffer: self.0.context.text as usize, unit });
+        self.owner.inspect(|w| {
+            if let Some(class) = w.units().get_by_handle(unit).and_then(|u| w.class(u.unit.mUnitClass?)) {
+                self.host.append(class.name_str());
+            }
+        });
     }
 }
 
@@ -1443,7 +1422,7 @@ impl GoalHost for ScopedExploreHost<'_> {
     }
     fn new_goal(&mut self, kind: u8, arg: bool) -> u64 {
         self.owner
-            .update(|w| goal_obj::GoalSeed::Bare(kind).insert_in(w, arg, w.goals().service.is_some()))
+            .update(|w| goal_obj::GoalSeed::Bare(kind).insert_in(w, arg))
             .expect("a resolved goal needs no targets")
     }
     fn file_open(&mut self) -> bool {

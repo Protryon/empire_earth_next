@@ -517,9 +517,8 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
     })
 }
 
-/// The game's: `GoalOp` (the wrapped table) and the world views.
+/// Compound operations resolve all handles in the initiating world.
 pub(super) struct ScopedFfiSplit<'a> {
-    pub host: &'a EeUnitsGoalHost,
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
@@ -622,18 +621,27 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
         }
-        let request = match op {
-            GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
+        match op {
             #[cfg(not(test))]
-            GoalOp::SetBuilt => {
-                crate::units::cu_body::game::complete_building(self.owner, a, true, true);
-                return 0;
+            GoalOp::ReplaceUnit => {
+                use crate::units::uu_body::{game::replace_for_owner, Replacement};
+                // Capture the original owner before replacement can change ownership.
+                let player = self
+                    .owner
+                    .inspect(|w| {
+                        let id = w.units().get_by_handle(a)?.rts.mPlayer?;
+                        Some(i64::from(w.player_by_handle(w.player_handle(id))?.rts.mPlayerID))
+                    })
+                    .unwrap_or(0);
+                replace_for_owner(self.owner, Replacement { unit: a, player, class: b });
             }
-            GoalOp::RefreshGroup => GoalService::RefreshGroup,
-            GoalOp::WonderChat => GoalService::WonderChat { unit: a, building: b },
-            _ => return 0,
-        };
-        (self.host.op)(request)
+            #[cfg(not(test))]
+            GoalOp::SetBuilt => crate::units::cu_body::game::complete_building(self.owner, a, true, true),
+            GoalOp::RefreshGroup => self.owner.update(|w| w.refresh_group()),
+            GoalOp::WonderChat => self.owner.update(|w| w.announce_wonder(a, b)),
+            _ => {}
+        }
+        0
     }
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
         let project = |u: &crate::world::UnitView<'_>| match what {

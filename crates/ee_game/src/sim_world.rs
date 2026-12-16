@@ -46,7 +46,6 @@ fn owned_world() -> WorldStore {
     let mut world = World::with_renderer(ee_render::model_cache::cache().model_reader(), effects, || {
         ee_base::plat_core::time::PlatSleep(1);
     });
-    world.goals_mut().set_service(crate::gamecpp::unit_ai_host::goal_host_op);
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -579,6 +578,14 @@ impl WorldCell {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
             match output {
+                Output::RefreshGroup => {
+                    if crate::screens::ui_objects::main_game_form() as usize != 0 {
+                        crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
+                    }
+                }
+                Output::WonderStarted { player, name_id } => {
+                    crate::gamecpp::unit_ai_host::wonder_started_chat(&player, name_id)
+                }
                 Output::Replant { unit_id } => {
                     if let Some(sender) = &batch.transport {
                         sender.replant(unit_id);

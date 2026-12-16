@@ -115,19 +115,14 @@ fn tell_group_only_with_a_group() {
 }
 
 #[test]
-fn appends_to_the_live_text_buffer_when_present() {
-    let mut sentinel = 0u8;
-    let inner = EeUnitsGoalHost {
-        context: EeUnitsGoalContext { text: std::ptr::from_mut(&mut sentinel).cast(), ..Default::default() },
-        op: |s| {
-            let GoalService::AppendText { buffer, text } = s else { panic!("expected text") };
-            assert_ne!(buffer, 0);
-            assert_eq!(text, "debug");
-            0
-        },
-    };
-    inner.append("debug");
-    assert!(inner.context.dump.borrow().is_empty());
+fn goal_diagnostics_are_local_to_the_call() {
+    let first = EeUnitsGoalHost::default();
+    let second = EeUnitsGoalHost::default();
+    first.append("debug");
+    second.append("other");
+    first.append(" line");
+    assert_eq!(first.context.dump.into_inner(), "debug line");
+    assert_eq!(second.context.dump.into_inner(), "other");
 }
 
 #[test]

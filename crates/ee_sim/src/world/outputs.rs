@@ -7,6 +7,8 @@ use crate::units::ag::GroupMarker;
 pub enum Output {
     Replant { unit_id: u32 },
     Flush,
+    RefreshGroup,
+    WonderStarted { player: Vec<u8>, name_id: i32 },
     MayNotUnpack,
     UpdateJit,
     GroupMarker(GroupMarker),
@@ -23,6 +25,23 @@ impl crate::World {
 
     pub fn request_replant(&mut self, unit_id: u32) {
         self.outputs.push(Output::Replant { unit_id });
+    }
+
+    pub(crate) fn refresh_group(&mut self) {
+        self.outputs.push(Output::RefreshGroup);
+    }
+
+    /// A wonder or its builder may be gone before a host displays the chat.
+    pub(crate) fn announce_wonder(&mut self, builder: u64, building: u64) {
+        let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
+        let Some(player) = self.player_by_handle(self.player_handle(id)) else { return };
+        let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
+            return;
+        };
+        self.outputs.push(Output::WonderStarted {
+            player: player.names.mName.bytes_vec(),
+            name_id: class.fields.mNameStringID,
+        });
     }
 
     pub fn request_flush(&mut self) {
