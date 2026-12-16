@@ -46,26 +46,18 @@ pub(crate) struct Rast {
     screen: u32,
 }
 
-/// `GERasterizer`'s members (lle/GERasterizer.h, whose static_assert checks this layout): `URust<EeGeRasterizer>
-/// mRust`, `EeDx7Rasterizer* mDX7`.
-#[repr(C)]
-struct GeRasterizerCxx {
-    ge: *mut EeGeRasterizer,
-    dx7: *mut EeDx7Rasterizer,
-}
-
-/// `gRasterizer`'s two Rust objects (`mRust`, `mDX7`); null before the start-up selects one.
+/// `gRasterizer`'s two Rust objects (its GE and DX7 rasterizers); null before the start-up selects one.
 pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
     objects_of(super::globals::get!(gRasterizer))
 }
 
-/// A `GERasterizer*`'s two Rust objects (null for null).
+/// A `GERasterizer*`'s two Rust objects (null for null). The address must be one the start-up handed out.
 pub(crate) fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
     if rasterizer.is_null() {
         return (std::ptr::null_mut(), std::ptr::null_mut());
     }
-    let cxx = super::records::ref_of(rasterizer.cast::<GeRasterizerCxx>());
-    (cxx.ge, cxx.dx7)
+    let game = ee_render::ge::startup::game_rasterizer(rasterizer as usize).expect("a rasterizer of the start-up's");
+    (game.ge, game.dx7)
 }
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).

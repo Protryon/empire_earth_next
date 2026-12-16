@@ -17,27 +17,28 @@ ee_base::cpp_shims! {
     fn deactivate(rasterizer: *mut c_void) = direct::deactivate;
 }
 
-/// The start-up's calls Rust answers itself. A `GERasterizer` is its record (lle/GERasterizer.h): the Rust
-/// rasterizer, then the DX7 one.
+/// The start-up's calls Rust answers itself. A `GERasterizer` is a [`GameRasterizer`], named by its address.
 #[cfg(not(test))]
 mod direct {
     use std::ffi::c_void;
 
-    use crate::dx7::rastobj::EeDx7Rasterizer;
     use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
 
     use ee_base::plat_ui::font::PlatFontRegisterBuiltIn;
 
-    /// `GERasterizer`'s members (lle/GERasterizer.h, field for field).
-    #[repr(C)]
-    struct CppRasterizer {
-        rust: *mut EeGeRasterizer,
-        dx7: *mut EeDx7Rasterizer,
+    use super::GameRasterizer;
+
+    /// The T&L rasterizer's record (its address is the rasterizer's name in the engine's list and `gRasterizer`).
+    static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+    /// The rasterizer at `rasterizer`: the T&L one, the only one the start-up makes; None for any other address.
+    pub fn game_rasterizer(rasterizer: usize) -> Option<&'static GameRasterizer> {
+        // SAFETY: the record `tnl_rasterizer` made and never frees
+        TNL.get().filter(|&&made| made == rasterizer).map(|&made| unsafe { &*(made as *const GameRasterizer) })
     }
 
-    fn of(rasterizer: *mut c_void) -> &'static CppRasterizer {
-        // SAFETY: the game's rasterizer, a C++ static
-        unsafe { &*(rasterizer as *const CppRasterizer) }
+    fn of(rasterizer: *mut c_void) -> &'static GameRasterizer {
+        game_rasterizer(rasterizer as usize).expect("the start-up's rasterizer")
     }
 
     pub fn fonts_register_builtin() -> bool {
@@ -53,10 +54,9 @@ mod direct {
     }
 
     pub fn tnl_rasterizer() -> *mut c_void {
-        static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         *TNL.get_or_init(|| {
             let mut name = ee_base::ustring::EeUStringObj::from_str_bytes("Direct3D Hardware TnL");
-            let p = Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
+            let p = Box::into_raw(Box::new(GameRasterizer { ge: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
             let rust = Box::into_raw(EeGeRasterizer::new(
                 &GameRasterizerHost,
                 p as usize,
@@ -64,7 +64,7 @@ mod direct {
             ));
             // SAFETY: the record just made; the rasterizer copied the name (`str_new_copy`)
             unsafe {
-                (*p).rust = rust;
+                (*p).ge = rust;
                 (*p).dx7 = crate::ge::game_hosts::new_dx7_rasterizer(p.cast(), rust, true);
                 name.free();
             }
@@ -74,12 +74,12 @@ mod direct {
 
     pub fn activate(rasterizer: *mut c_void) -> i32 {
         // SAFETY: the rasterizer's Rust object
-        unsafe { EeGeRasterizer::activate(of(rasterizer).rust) as i32 }
+        unsafe { EeGeRasterizer::activate(of(rasterizer).ge) as i32 }
     }
 
     pub fn screen_count(rasterizer: *mut c_void) -> u32 {
         // SAFETY: as above
-        unsafe { (*of(rasterizer).rust).screen_count() as u32 }
+        unsafe { (*of(rasterizer).ge).screen_count() as u32 }
     }
 
     pub fn deactivate(rasterizer: *mut c_void) {
@@ -87,6 +87,17 @@ mod direct {
         unsafe { (*of(rasterizer).dx7).deactivate() };
     }
 }
+
+/// The game's rasterizer (`GERasterizer`): its GE object and its DX7 object, made once by the start-up and kept to
+/// the end.
+#[cfg(not(test))]
+pub struct GameRasterizer {
+    pub ge: *mut crate::ge::rastobj::EeGeRasterizer,
+    pub dx7: *mut crate::dx7::rastobj::EeDx7Rasterizer,
+}
+
+#[cfg(not(test))]
+pub use direct::game_rasterizer;
 
 /// The engine's own lists the start-up changes (Rust's: the shutdown list, the rasterizers).
 pub trait GeStartLists {
