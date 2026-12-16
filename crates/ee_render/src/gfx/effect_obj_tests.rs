@@ -34,19 +34,22 @@ pub(crate) fn unused<F: Copy>() -> F {
     unsafe { std::mem::transmute_copy(&(never as fn())) }
 }
 
-fn unit_reference(u: u64) -> Option<UnitId> {
-    log(format!("unit+ {u:x}"));
-    Some(UnitId::from_parts(u as u32, 3))
-}
-fn unit_release(u: u64) {
-    log(format!("unit- {u:x}"));
-}
-fn unit_by_id(id: u32) -> u64 {
-    log(format!("unit? {id}"));
-    if id == 7 {
-        0
-    } else {
-        0x1000 + u64::from(id)
+struct MockUnits;
+impl EffectUnits for MockUnits {
+    fn retain(&self, u: u64) -> Option<UnitId> {
+        log(format!("unit+ {u:x}"));
+        Some(UnitId::from_parts(u as u32, 3))
+    }
+    fn release(&self, u: u64) {
+        log(format!("unit- {u:x}"));
+    }
+    fn by_id(&self, id: u32) -> u64 {
+        log(format!("unit? {id}"));
+        if id == 7 {
+            0
+        } else {
+            0x1000 + u64::from(id)
+        }
     }
 }
 fn media_load(o: u64) -> i32 {
@@ -100,9 +103,7 @@ fn world_once() {
     ONCE.call_once(|| {
         register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
-            unit_reference,
-            unit_release,
-            unit_by_id,
+            units: &MockUnits,
             media_load,
             media_unload,
             sound_release,
