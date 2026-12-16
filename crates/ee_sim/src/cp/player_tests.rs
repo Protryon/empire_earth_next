@@ -167,3 +167,20 @@ fn restore_rebases_the_times_and_puts_the_bounds_in_order() {
     p.old_expansion_timers(0, 0xe4);
     assert_eq!((p.mExpansionTimerMedium, p.mExpansionTimerHard), (6, 6));
 }
+
+#[test]
+fn center_restore_samples_each_clock_and_leaves_a_failed_deadline_relative() {
+    let mut p = player(EASY);
+    p.mLists = Some(Box::default());
+    p.mIslandExpansionTimerEasy = 2;
+    assert!(p.begin_island_expansion(u32::MAX));
+    assert_eq!(p.mNextIslandExpansionTime, 119_999);
+    p.mNextAttackTime = 5;
+    p.mNextExpansionTime = 7;
+    p.rebase_attack_time(100);
+    p.finish_center_restore(150, true);
+    assert_eq!((p.mNextAttackTime, p.mNextExpansionTime), (105, 157));
+    p.finish_center_restore(200, false);
+    assert_eq!(p.mNextExpansionTime, 157);
+    assert!(p.mRegroupPending);
+}
