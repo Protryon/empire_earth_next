@@ -755,22 +755,25 @@ pub fn can_build_at(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: Ti
 }
 
 /// `EEPlayerBlockTakes` (13).
-pub(crate) fn block_takes_in(
-    owner: &dyn GameWorld,
+pub(crate) fn block_takes_in(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: Tile, size: [i32; 2]) -> bool {
+    super::uu_cases::read_records_in(owner, |reader| block_takes_at(reader.0, player, unit_type, tile, size))
+}
+
+pub(crate) fn block_takes_at(
+    world: &crate::World,
     player: u64,
     unit_type: i32,
     [x, y]: Tile,
     [width, height]: [i32; 2],
 ) -> bool {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
-        let player_id = session.player_id(reader.0, player);
-        let n = Note::for_session(13, Some(session));
-        n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
-        let r = uu_place::block_takes(reader, player, unit_type, [x, y], [width, height], false);
-        n.b(r);
-        r
-    })
+    let session = Session::from_world(world);
+    let player_id = session.player_id(world, player);
+    let n = Note::for_session(13, Some(session));
+    n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
+    let result =
+        uu_place::block_takes(&mut super::uu_cases::View(world), player, unit_type, [x, y], [width, height], false);
+    n.b(result);
+    result
 }
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.

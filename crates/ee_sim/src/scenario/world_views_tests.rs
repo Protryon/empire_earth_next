@@ -254,6 +254,9 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
+    write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().saved.mPopulationCount = 13);
+    assert_eq!(rd(ScenarioRead::Population(1)), Some(13));
+    assert_eq!(rd(ScenarioRead::Population(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
     assert_eq!(rd(ScenarioRead::Statistic(0, 5)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));

@@ -387,14 +387,19 @@ pub mod game {
 
     /// Counting pending and garrisoned units is read-only. Reuse the
     /// economy decision scope so a nested population query stays silent.
-    pub(crate) fn population_in(world: &crate::World, player: u64, garrisoned: bool) -> i32 {
+    pub(crate) fn population_in(
+        world: &crate::World,
+        player: u64,
+        query: crate::units::player_views::TotalPopulation,
+    ) -> i32 {
         let mut host = GameEcon {
             source: BalanceSource::Borrowed(world, player),
             owner: DecisionContext.read(world, player).recording,
         };
         let decision = Decision::new(&mut host);
-        let count = crate::units::player_views::TotalPopulation { pending: true, garrisoned }.read(world, player);
-        decision.finish(Trace::Population, &[1, i32::from(garrisoned)], count)
+        let flags = [i32::from(query.pending), i32::from(query.garrisoned)];
+        let count = query.read(world, player);
+        decision.finish(Trace::Population, &flags, count)
     }
 
     impl Participant {

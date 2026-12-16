@@ -16,17 +16,10 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
 
     match op {
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
-        ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
-            use crate::units::player;
-            let Some(refs) = scene.player(a as usize).and_then(|p| player::refs_of(scene.owner(), p)) else {
-                return 0;
-            };
-            let value = if matches!(op, ScenarioRead::Population(_)) {
-                i64::from(refs.economy(|e| e.total_population(false, false)))
-            } else {
-                i64::from(refs.population_limit(scene.owner()))
-            };
-            value as i32 as i64
+        ScenarioRead::PopulationLimit(slot) => {
+            use crate::cp::player_game::{population_limit_in, PopulationSeat};
+            let Some(player) = scene.player(slot as usize) else { return 0 };
+            i64::from(population_limit_in(scene.owner(), PopulationSeat::Player(player)))
         }
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
@@ -42,9 +35,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             super::object_reads::area_result(super::entry::area_contains_unit(scene, index as u32, unit))
         }
         ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
-        ScenarioRead::BlockTakes(a, b, c, d) => {
-            i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
-        }
         _ => 0,
     }
 }

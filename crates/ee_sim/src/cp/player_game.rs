@@ -12,6 +12,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::cp::Selection;
+use crate::units::player_views::TotalPopulation;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -324,7 +325,13 @@ impl PlayerMutation for RecountPopulation<'_> {
             policy,
             fields,
             weights,
-            |human| crate::units::player_econ::game::population_in(world, human, true),
+            |human| {
+                crate::units::player_econ::game::population_in(
+                    world,
+                    human,
+                    TotalPopulation { pending: true, garrisoned: true },
+                )
+            },
             || {
                 ctx.session.switches().cheat_on(
                     ctx.player_id as u64,
@@ -440,7 +447,11 @@ pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorl
 /// first and sample the same player's cap before scanning its centres.
 pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHandle) -> (i32, i32) {
     use std::ops::ControlFlow::{Break, Continue};
-    let count = crate::units::player_econ::game::population_in(world, me.0, false);
+    let count = crate::units::player_econ::game::population_in(
+        world,
+        me.0,
+        TotalPopulation { pending: true, garrisoned: false },
+    );
     let player = world.player_by_handle(me.0).expect("live player");
     let cap = match computer_limit(world, player) {
         Break(limit) => limit,
