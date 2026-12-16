@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{CommandSlot, CommandStep, BORROWED_SLOT};
+use crate::ai::units_command::{CommandSlot, CommandStep};
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -71,19 +71,20 @@ pub(super) fn block_takes(
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let owner = g.world_owner();
-    let me = g.me_ptr.0;
-
-    if m.mode == Execution::AsIs {
-        execute_local(g, m, 0xff);
+    use crate::netmsg::bodies::Record;
+    let mut fields = m.fields();
+    let record = Record::new(m.kind as u8, &mut fields);
+    // Gate placement uses the player encoded in the message and needs no slot.
+    if m.mode == Execution::AsIs && matches!(m.kind, EEMessageID::kMessageBuildGate) {
+        record.gate_order().apply(owner);
         return;
     }
-
-    let slot = CommandSlot { roster: Some(g.world), player: me };
-    let clear = match owner.update(|w| slot.begin(w, m)) {
+    let slot = CommandSlot { roster: Some(g.world), player: g.me_ptr.0 };
+    let clear = match owner.update(|w| slot.begin(w, m.mode, &record)) {
         CommandStep::Complete(group) => group,
-        CommandStep::Dispatch(restore) => {
-            execute_local(g, m, BORROWED_SLOT);
-            owner.update(|w| restore.restore_in(w))
+        CommandStep::Dispatch { sender, restore } => {
+            execute_local(g, m.kind, sender, &record);
+            restore.and_then(|slot| owner.update(|w| slot.restore_in(w)))
         }
     };
     if let Some(group) = clear {
@@ -91,20 +92,18 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     }
 }
 
-/// Resolve the same published roster as the network path. Even for an
-/// unchecked borrow the first player with the slot wins. An unmodified
-/// local message has the default originating slot 0xff.
-fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
+fn execute_local(
+    g: &Game<'_>,
+    message: EEMessageID,
+    sender: Option<PlayerView<'_>>,
+    record: &crate::netmsg::bodies::Record<'_>,
+) {
     use crate::message_ids::EEMessageID::*;
-    use crate::netmsg::bodies::{decode_order, Order, Record};
+    use crate::netmsg::bodies::{decode_order, Order};
 
     let owner = g.world_owner();
-    let kind = message.kind as u8;
-    let mut fields = message.fields();
-    let record = Record::new(kind, &mut fields);
-    let sender = (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).find(|p| p.slot() == slot);
-
-    if let Some(order) = decode_order(&record, kind) {
+    let kind = message as u8;
+    if let Some(order) = decode_order(record, kind) {
         let actor = match order {
             Order::BuildWall { .. } => g.world.player(record.i32(4) as usize),
             _ => sender,
@@ -121,21 +120,15 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
     }
     let seat = sender;
     let sender = sender.map_or(0, |p| p.handle());
-    match message.kind {
-        kMessageChangeFormation => crate::ai::command_improve::change_formation(owner, sender, &record),
+    match message {
         kMessageImproveUnit => {
-            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, &record) {
+            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, record) {
                 owner.update(|w| w.improvement_rejected(reason));
             }
         }
-        kMessageBuildGate => crate::ai::command_gate::build_gate(owner, sender, &record),
-        kMessageExchangeResources => crate::ai::command_trade::exchange(owner, sender, &record),
+        kMessageBuildGate => record.gate_order().apply(owner),
         _ => {
-            assert!(
-                crate::netmsg::ai_units::execute(owner, seat, kind, &record),
-                "unsupported AI order {:?}",
-                message.kind
-            );
+            assert!(crate::netmsg::ai_units::execute(owner, seat, kind, record), "unsupported AI order {:?}", message);
         }
     }
 }

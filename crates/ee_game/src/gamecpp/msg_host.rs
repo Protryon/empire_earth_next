@@ -123,9 +123,6 @@ impl MsgHost for Network<'_> {
     fn can_delete(&mut self, unit: u64) -> bool {
         ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
-    fn as_complex(&mut self, unit: u64) -> u64 {
-        crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64
-    }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
     }
@@ -147,8 +144,14 @@ impl MsgHost for Network<'_> {
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
         msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
     }
-    fn delete_refund(&mut self, unit: u64) {
-        msg_delete_refund(self.owner, unit as P);
+    fn refund(&mut self, quote: DeleteRefund) {
+        super::msg_direct::refund_technology(
+            self.owner,
+            quote.player as P,
+            quote.node.to_raw() as P,
+            0x20,
+            quote.factor,
+        );
     }
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
         msg_unit_act(self.owner, command, unit as P);

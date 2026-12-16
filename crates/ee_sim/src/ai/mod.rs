@@ -45,8 +45,6 @@ pub mod next_state;
 mod next_sync;
 pub use next_sync::checksum;
 #[cfg(not(test))]
-mod command_gate;
-#[cfg(not(test))]
 pub mod command_improve;
 pub(crate) mod command_trade;
 pub mod next_value;
