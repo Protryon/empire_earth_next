@@ -30,25 +30,6 @@ pub struct HerdTick<T> {
     pub ended_members: Option<Vec<u64>>,
 }
 
-/// Snapshot only one phase at a time. Events and improvements may change
-/// the queue, the active unit list, or the next operation's inputs.
-trait PlayerTickHost {
-    type Herd;
-    /// Record the pre-update player and inspect both view references.
-    fn begin_tick(&self) -> (bool, bool);
-    fn selected_view_alone(&self) -> bool;
-    fn unview(&mut self);
-    fn unselect_viewed(&mut self);
-    fn validate_groups(&mut self);
-    fn herd_count(&self) -> i32;
-    fn game_time(&self) -> u32;
-    fn herd(&self, index: usize, time: Option<u32>) -> Option<HerdTick<Self::Herd>>;
-    fn update_herd(&mut self, herd: Self::Herd, time: u32);
-    fn kill_herd(&mut self, members: &[u64]);
-    fn update_air_traffic(&mut self);
-    fn tick_events(&mut self);
-}
-
 /// x86's `cvttss2si`: the truncation, the integer indefinite (`i32::MIN`) for NaN and out of range.
 fn truncate(value: f32) -> i32 {
     if value.is_nan() || !(-2_147_483_648.0..2_147_483_648.0).contains(&value) {
@@ -62,23 +43,6 @@ fn truncate(value: f32) -> i32 {
 pub fn heal_amount(amount: i32, epoch: i32, step: i32, factor: f32) -> i32 {
     let product = epoch.wrapping_div(step) as f32 * factor * amount as f32;
     amount.wrapping_add(truncate(product))
-}
-
-/// The herds from the last: each one due and active updated at the game time, each one in state 0xb ended.
-fn tick_herds<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    for herd in (0..h.herd_count()).rev() {
-        let index = herd as usize;
-        let time = h.game_time();
-        let Some(mut entry) = h.herd(index, Some(time)) else { continue };
-        if let Some(herd) = entry.due {
-            h.update_herd(herd, time);
-            let Some(current) = h.herd(index, None) else { continue };
-            entry = current;
-        }
-        if let Some(members) = entry.ended_members {
-            h.kill_herd(&members);
-        }
-    }
 }
 
 /// The only places where player timers must release the world. An improvement
@@ -204,23 +168,6 @@ fn heal_units(
     None
 }
 
-/// Selection, herd and traffic operations precede the borrowed timer phase.
-fn tick_before_timers<H: PlayerTickHost + ?Sized>(h: &mut H) {
-    let (viewed, mut selected) = h.begin_tick();
-    if viewed {
-        h.unview();
-        // Unview can release references to the selected unit.
-        selected = h.selected_view_alone();
-    }
-    if selected {
-        h.unselect_viewed();
-    }
-    h.validate_groups();
-    tick_herds(h);
-    h.update_air_traffic();
-    h.tick_events();
-}
-
 /// The counters reset after clearing player events.
 pub fn reset_trade_and_buildings(r: &mut EeUnitsPlayerSaved) {
     r.mResourceTrade = [0; 5];
@@ -264,14 +211,6 @@ pub struct PlayerTick {
     pub elapsed: f32,
 }
 
-#[cfg(not(test))]
-struct LivePlayer<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    initial_view: (bool, bool),
-    player: u64,
-    tick: PlayerTick,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum ViewedUnits {
     Begin(u32),
@@ -293,181 +232,176 @@ impl super::player::PlayerQuery for ViewedUnits {
     }
 }
 
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-struct HerdAt {
-    index: usize,
-    time: Option<u32>,
+/// State consumed after each callback. No player, herd or unit reference
+/// survives a callback, even when its slot in the roster stays the same.
+enum PlayerResume {
+    Start(u32),
+    Unviewed(u64),
+    Validated(u64),
+    HerdUpdated { player: u64, index: usize },
+    HerdKilled { player: u64, index: usize },
+    Timers(u64, Resume),
 }
 
-#[cfg(not(test))]
-impl super::player::PlayerQuery for HerdAt {
-    type Output = Option<HerdTick<crate::astar::objects::HerdSnapshot>>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let lists = world.player_by_handle(player)?.lists.as_deref()?;
-        let handle = *lists[super::player_lists::PlayerList::Herds].get(self.index)?;
-        crate::astar::objects::HerdSnapshot::inspect(world, handle, self.time)
-    }
+enum PlayerAction {
+    Unview,
+    Validate { unselect: bool },
+    UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
+    KillHerd { index: usize, members: Vec<u64> },
+    TrafficAndEvents,
+    Timer(TimerAction),
 }
 
-#[cfg(not(test))]
-impl LivePlayer<'_> {
-    #[track_caller]
-    fn observe<Q: super::player::PlayerQuery + Copy>(&self, query: Q) -> Q::Output {
-        self.owner.inspect(|world| query.read(world, self.player))
-    }
-
-    fn run(&mut self) {
-        tick_before_timers(self);
-        let mut resume = Resume::Start;
-        while let Some(action) = self.owner.update(|w| self.tick.timers(w, self.player, resume)) {
-            resume = match action {
-                TimerAction::Apply { key, improvement } => {
-                    if let Some(refs) = crate::units::player::refs_of(self.owner, self.player) {
-                        refs.economy(|e| e.apply(self.owner, key as i32, improvement as i32, false));
-                    }
-                    Resume::Applied(key)
-                }
-                TimerAction::Advance(key) => {
-                    let remove = crate::units::player::refs_of(self.owner, self.player)
-                        .is_some_and(|refs| refs.economy(|e| e.advance(key)));
-                    Resume::Advanced { key, remove }
-                }
-                TimerAction::Refresh { owner, unit, heal } => {
-                    crate::units::host_fwd::post_424(&owner);
-                    Resume::Refreshed { unit, heal }
-                }
-            };
-        }
-    }
+struct PlayerSweep<'a> {
+    tick: PlayerTick,
+    roster: Option<crate::world::WorldView<'a>>,
+    slots: std::ops::Range<usize>,
 }
 
-#[cfg(not(test))]
-impl PlayerTickHost for LivePlayer<'_> {
-    type Herd = crate::astar::objects::HerdSnapshot;
-    fn begin_tick(&self) -> (bool, bool) {
-        self.initial_view
+impl<'a> PlayerSweep<'a> {
+    fn new(tick: PlayerTick, roster: Option<crate::world::WorldView<'a>>) -> Self {
+        let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+        Self { tick, roster, slots: 0..count }
     }
-    fn selected_view_alone(&self) -> bool {
-        self.observe(ViewedUnits::AfterUnview).1
-    }
-    fn unview(&mut self) {
-        crate::units::selection::update_selection(
-            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.player,
-            0,
-            true,
-        );
-    }
-    fn unselect_viewed(&mut self) {
-        crate::units::player_body::set_selected_viewed_unit(
-            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.player,
-            0,
-        );
-    }
-    fn validate_groups(&mut self) {
-        crate::units::group_obj::validate_player(
-            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.player,
-        );
-    }
-    fn herd_count(&self) -> i32 {
-        let mut count = 0;
-        self.owner.inspect(|world| {
-            let lists =
-                world.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-            count = lists[super::player_lists::PlayerList::Herds].len() as i32;
-        });
-        count
-    }
-    fn game_time(&self) -> u32 {
-        self.tick.game_time
-    }
-    fn herd(&self, index: usize, time: Option<u32>) -> Option<HerdTick<Self::Herd>> {
-        self.observe(HerdAt { index, time })
-    }
-    fn update_herd(&mut self, herd: Self::Herd, time: u32) {
-        crate::cp::herd_game::update(self.owner, herd, time);
-    }
-    fn kill_herd(&mut self, members: &[u64]) {
-        crate::units::player_rest::kill_herd_units(
-            &mut crate::units::player_rest::game::Game(self.owner),
-            members,
-            false,
-        );
-    }
-    fn update_air_traffic(&mut self) {
-        crate::units::atc::update_player(self.owner, self.player);
-    }
-    fn tick_events(&mut self) {
-        crate::units::player_events::tick(self.owner, self.player, self.tick.elapsed);
-    }
-}
 
-/// Start collision scheduling and observe the first occupied player before
-/// any update callback. The tick still begins when the roster is empty.
-#[derive(Clone, Copy)]
-struct BeginTick {
-    detection_unit: u32,
-    game_time: u32,
-    first: Option<u64>,
-}
-
-impl BeginTick {
-    fn prepare(self, w: &mut crate::World) -> Option<(u64, (bool, bool))> {
+    /// Skip missing slots and inactive herds inside the current borrow. The
+    /// next player's capture follows the previous player's final timer edit.
+    fn advance(&mut self, world: &mut crate::World, resume: PlayerResume) -> Option<(u64, PlayerAction)> {
         use super::player::PlayerQuery;
-        super::tick::begin_unit_tick(w, self.detection_unit);
-        let first = self.first?;
-        Some((first, ViewedUnits::Begin(self.game_time).read(w, first)))
+        match resume {
+            PlayerResume::Start(detection) => super::tick::begin_unit_tick(world, detection),
+            PlayerResume::Unviewed(player) => {
+                let unselect = ViewedUnits::AfterUnview.read(world, player).1;
+                return Some((player, PlayerAction::Validate { unselect }));
+            }
+            PlayerResume::Validated(player)
+            | PlayerResume::HerdUpdated { player, .. }
+            | PlayerResume::HerdKilled { player, .. } => {
+                let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
+                let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
+                let (end, recheck) = match resume {
+                    PlayerResume::HerdUpdated { index, .. } => (index, true),
+                    PlayerResume::HerdKilled { index, .. } => (index, false),
+                    _ => (herds.expect("live player for mLists").len(), false),
+                };
+                return Some((player, self.herds(world, herds.unwrap_or_default(), end, recheck)));
+            }
+            PlayerResume::Timers(player, resume) => {
+                if let Some(timer) = self.tick.timers(world, player, resume) {
+                    return Some((player, PlayerAction::Timer(timer)));
+                }
+            }
+        }
+        let player = self.slots.find_map(|i| match self.roster {
+            Some(view) => view.player(i).map(|p| p.handle()),
+            None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.as_handle()),
+        })?;
+        let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, player);
+        Some((player, if unview { PlayerAction::Unview } else { PlayerAction::Validate { unselect } }))
+    }
+
+    /// Process the original slots backwards. A due herd can change its
+    /// membership or be replaced, so inspect its slot again before killing.
+    fn herds(&self, world: &crate::World, herds: &[u64], end: usize, recheck: bool) -> PlayerAction {
+        let current = recheck.then_some(end);
+        for index in current.into_iter().chain((0..end).rev()) {
+            let Some(&handle) = herds.get(index) else { continue };
+            let time = (Some(index) != current).then_some(self.tick.game_time);
+            let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, handle, time) else { continue };
+            if let Some(herd) = entry.due {
+                return PlayerAction::UpdateHerd { index, herd: Box::new(herd) };
+            }
+            if let Some(members) = entry.ended_members {
+                return PlayerAction::KillHerd { index, members };
+            }
+        }
+        PlayerAction::TrafficAndEvents
     }
 }
 
 #[cfg(not(test))]
 impl PlayerTick {
-    /// Only the player count is fixed at entry. A player callback can
-    /// change both the next slot and the references on its viewed units.
+    fn run_action(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        action: PlayerAction,
+    ) -> PlayerResume {
+        use super::group_host::GameGroups;
+        match action {
+            PlayerAction::Unview => {
+                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, 0, true);
+                PlayerResume::Unviewed(player)
+            }
+            PlayerAction::Validate { unselect } => {
+                if unselect {
+                    super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0);
+                }
+                super::group_obj::validate_player(&mut GameGroups::for_owner(owner), player);
+                PlayerResume::Validated(player)
+            }
+            PlayerAction::UpdateHerd { index, herd } => {
+                crate::cp::herd_game::update(owner, *herd, self.game_time);
+                PlayerResume::HerdUpdated { player, index }
+            }
+            PlayerAction::KillHerd { index, members } => {
+                super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
+                PlayerResume::HerdKilled { player, index }
+            }
+            PlayerAction::TrafficAndEvents => {
+                super::atc::update_player(owner, player);
+                super::player_events::tick(owner, player, self.elapsed);
+                PlayerResume::Timers(player, Resume::Start)
+            }
+            PlayerAction::Timer(timer) => PlayerResume::Timers(
+                player,
+                match timer {
+                    TimerAction::Apply { key, improvement } => {
+                        if let Some(refs) = super::player::refs_of(owner, player) {
+                            refs.economy(|e| e.apply(owner, key as i32, improvement as i32, false));
+                        }
+                        Resume::Applied(key)
+                    }
+                    TimerAction::Advance(key) => {
+                        let remove =
+                            super::player::refs_of(owner, player).is_some_and(|refs| refs.economy(|e| e.advance(key)));
+                        Resume::Advanced { key, remove }
+                    }
+                    TimerAction::Refresh { owner, unit, heal } => {
+                        super::host_fwd::post_424(&owner);
+                        Resume::Refreshed { unit, heal }
+                    }
+                },
+            ),
+        }
+    }
+
+    /// Only the player count is fixed at entry. After player callbacks the
+    /// unit loop takes its own read-only snapshots of the active order.
     pub fn update_units(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         roster: Option<crate::world::WorldView<'_>>,
         detection_unit: u32,
     ) -> Result<(), crate::app::capture::Divergence> {
-        use super::player::PlayerQuery;
-        use crate::ids::PlayerId;
-        let mut slots = 0..roster.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
-        let resolve = |world: &crate::World, i: usize| match roster {
-            Some(view) => view.player(i).map(|p| p.handle()),
-            None => world.player(PlayerId::from_index(i)?).map(|p| p.as_handle()),
-        };
-        let (first, shared) = owner.update(|world| {
-            let first = slots.find_map(|i| resolve(world, i));
-            let begin = BeginTick { detection_unit, game_time: self.game_time, first };
-            (begin.prepare(world), world.shared.clone())
+        let mut sweep = PlayerSweep::new(self, roster);
+        let mut resume = PlayerResume::Start(detection_unit);
+        let mut session = None;
+        loop {
+            let next = owner.update(|world| {
+                session.get_or_insert_with(|| world.shared.clone());
+                sweep.advance(world, resume)
+            });
+            let Some((player, action)) = next else { break };
+            resume = self.run_action(owner, player, action);
+        }
+        let shared = session.expect("tick began");
+        super::tick::run_ordered_units(owner, |id, address, turn| {
+            let unit = address as u64;
+            shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
+            turn.run(owner, unit);
+            super::notes::ee_units_note_update_commit(id, &shared.recording);
         });
-        let later = std::iter::from_fn(|| {
-            if slots.is_empty() {
-                return None;
-            }
-            owner.inspect(|world| {
-                let player = slots.find_map(|i| resolve(world, i))?;
-                Some((player, ViewedUnits::Begin(self.game_time).read(world, player)))
-            })
-        });
-        super::tick::run_ordered_units(
-            owner,
-            first.into_iter().chain(later),
-            |(player, initial_view)| LivePlayer { owner, player, tick: self, initial_view }.run(),
-            |id, address, run_ai| {
-                let unit = address as u64;
-                shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
-                if run_ai {
-                    super::ai::game::ee_units_cu_ai_step(owner, unit);
-                }
-                super::uck_kinds::game::update_after_ai(owner, unit);
-                super::notes::ee_units_note_update_commit(id, &shared.recording);
-            },
-        );
         shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
         super::notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
     }
