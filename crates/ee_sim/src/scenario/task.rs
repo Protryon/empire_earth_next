@@ -7,7 +7,7 @@
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
 use crate::scenario::fields::EeScenarioEffectFields;
-use crate::scenario::group_orders::{TaskBatch, TaskDestination};
+use crate::scenario::group_orders::{GroupFinish, TaskBatch, TaskDestination};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
@@ -247,31 +247,22 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     }
     let destination = unit(h, target);
     let target_type = i64::from(destination.unit_type);
-    if destination.land_building && destination.damaged {
+    let finish = if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32);
-        // Repair keeps the initial count even if an order moves members.
-        let first = h.group_slot(0);
-        for u in 0..first.count {
-            let id = if u == 0 { first.id } else { h.group_slot(u).id };
-            h.order_repair(id.unwrap_or(u32::MAX), target as u32);
-        }
+        GroupFinish::Repair(target as u32)
     } else if destination.drop_site
         || target_type == EE_SCENARIO_K_TYPE_DOCK
         || target_type == EE_SCENARIO_K_TYPE_NAVY_YARD
     {
         h.group_dropoff(target as u32);
-        if h.group_slot(0).count != 0 {
-            h.acknowledge_group(p);
-        }
-        return Next::Done;
+        GroupFinish::Dropoff
     } else if target_type == EE_SCENARIO_K_TYPE_PATH_POINT {
         h.group_patrol_point(target as u32);
+        GroupFinish::PatrolPoint
     } else {
         return Next::Move;
-    }
-    if h.group_slot(0).id.is_some() {
-        h.acknowledge_group(p);
-    }
+    };
+    h.finish_group(p, finish);
     Next::Done
 }
 

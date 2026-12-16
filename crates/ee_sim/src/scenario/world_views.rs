@@ -801,10 +801,13 @@ impl ScenarioEdit<'_, '_> {
         self.view?.player(slot as usize)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn acknowledge_group(self, group: u64, player: u32) {
-        crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
-            .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
+    pub(super) fn finish_group(
+        self,
+        finish: &mut super::group_orders::Finishing,
+        group: crate::units::group_obj::G,
+        player: u32,
+    ) -> Option<super::group_orders::Repair> {
+        finish.advance(self.world, group, player)
     }
 
     /// Statistic entries target the retained player handle. Saved fields

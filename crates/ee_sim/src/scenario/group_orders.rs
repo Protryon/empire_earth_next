@@ -207,6 +207,63 @@ impl TaskScan {
     }
 }
 
+/// Repair issues one order per original slot, including missing entries.
+/// Dropoff acknowledges any nonempty group. Other orders need a live leader.
+#[derive(Clone, Copy)]
+pub enum GroupFinish {
+    Repair(u32),
+    Dropoff,
+    PatrolPoint,
+}
+
+impl GroupFinish {
+    fn acknowledge(self, leader: &GroupSlot) -> bool {
+        match self {
+            Self::Dropoff => leader.count != 0,
+            _ => leader.id.is_some(),
+        }
+    }
+}
+
+pub(super) struct Finishing {
+    task: GroupFinish,
+    index: u32,
+    limit: Option<u32>,
+}
+
+pub(super) struct Repair {
+    id: u32,
+    unit: u64,
+    target: u64,
+}
+
+impl Finishing {
+    fn new(task: GroupFinish) -> Self {
+        Self { task, index: 0, limit: None }
+    }
+
+    pub(super) fn advance(&mut self, world: &mut crate::World, group: group_obj::G, player: u32) -> Option<Repair> {
+        use super::unit_views::SavedUnit;
+        if let GroupFinish::Repair(target) = self.task {
+            let slot = GroupSlot::read(world, group, self.index);
+            if self.index < *self.limit.get_or_insert(slot.count) {
+                self.index += 1;
+                let id = slot.id.unwrap_or(u32::MAX);
+                return Some(Repair {
+                    id,
+                    target: SavedUnit::resolve(world, target).handle,
+                    unit: SavedUnit::resolve(world, id).complex_handle(),
+                });
+            }
+        }
+        if self.task.acknowledge(&GroupSlot::read(world, group, 0)) {
+            crate::units::upgrade_media::GroupCue::ScenarioOrder(group as u64)
+                .queue_in(world, crate::units::player_units::Roster::Slot(player as usize));
+        }
+        None
+    }
+}
+
 pub trait GroupOrders {
     fn group_slot(&mut self, index: u32) -> GroupSlot;
     fn group_keep_mobile(&mut self);
@@ -216,9 +273,8 @@ pub trait GroupOrders {
     fn group_gather(&mut self, target: u32);
     fn group_attack(&mut self, target: u32);
     fn group_spread(&mut self, x: i32, y: i32);
-    fn order_repair(&mut self, id: u32, target: u32);
+    fn finish_group(&mut self, player: u32, task: GroupFinish);
     fn group_dropoff(&mut self, target: u32);
-    fn acknowledge_group(&mut self, player: u32);
     fn group_patrol_point(&mut self, target: u32);
     fn group_patrol_to(&mut self, player: u32, x: f32, y: f32, require_on_map: bool);
     fn group_move(&mut self, x: f32, y: f32, normal: bool);
@@ -290,14 +346,20 @@ impl<T: crate::scenario::host::Host> GroupOrders for T {
     fn group_spread(&mut self, x: i32, y: i32) {
         self.record(Trace::GroupSpread, &[i64::from(x), i64::from(y)]);
     }
-    fn order_repair(&mut self, id: u32, target: u32) {
-        self.record(Trace::Repair, &[i64::from(id), i64::from(target)]);
+    fn finish_group(&mut self, player: u32, task: GroupFinish) {
+        if let GroupFinish::Repair(target) = task {
+            let first = self.group_slot(0);
+            for index in 0..first.count {
+                let id = if index == 0 { first.id } else { self.group_slot(index).id };
+                self.record(Trace::Repair, &[i64::from(id.unwrap_or(u32::MAX)), i64::from(target)]);
+            }
+        }
+        if task.acknowledge(&self.group_slot(0)) {
+            self.record(Trace::Acknowledge, &[i64::from(player)]);
+        }
     }
     fn group_dropoff(&mut self, target: u32) {
         self.record(Trace::GroupDropoff, &[i64::from(target)]);
-    }
-    fn acknowledge_group(&mut self, player: u32) {
-        self.record(Trace::Acknowledge, &[i64::from(player)]);
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.record(Trace::GroupPatrolPoint, &[i64::from(target)]);
@@ -470,27 +532,25 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         ag::ee_units_ag_spread_around_tile(self.scene.owner(), state.mGroup as u64, x, y, 0);
     }
-    fn order_repair(&mut self, id: u32, target: u32) {
-        let (repairer, target) = self.scene.records(|records| {
-            let target = records.saved(target).handle;
-            let repairer = records.complex_handle(id);
-            (repairer, target)
-        });
-        crate::units::cu_cargo::order_repair(
-            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            repairer,
-            target,
-        );
-        self.unit_action(id, Action::kActionIdle as i32);
+    fn finish_group(&mut self, player: u32, task: GroupFinish) {
+        let mut finish = Finishing::new(task);
+        loop {
+            let group = self.ctx.run_state_mut().expect("effect run").mGroup;
+            let Some(repair) = self.scene.edit(|edit| edit.finish_group(&mut finish, group, player)) else {
+                break;
+            };
+            crate::units::cu_cargo::order_repair(
+                &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+                repair.unit,
+                repair.target,
+            );
+            self.unit_action(repair.id, Action::kActionIdle as i32);
+        }
     }
     fn group_dropoff(&mut self, target: u32) {
         let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         self.group_spread(x, y);
         self.plan_group(GroupTask::Dropoff(target));
-    }
-    fn acknowledge_group(&mut self, player: u32) {
-        let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        self.scene.edit(|phase| phase.acknowledge_group(group as u64, player));
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();
@@ -698,6 +758,33 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(b);
         assert_eq!(stance.next_member(&mut world, &mut state, 1), None);
         assert_eq!(world.player(b).unwrap().group_lists.as_ref().unwrap().pending, [state.mGroup as u64]);
+    }
+
+    #[test]
+    fn repair_keeps_original_count_and_rechecks_group_before_acknowledging() {
+        use super::super::world_views::TestOwner;
+        use crate::world::group::GroupKind;
+        let owner = TestOwner::new();
+        let group = owner.update(|world| {
+            let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = 18;
+            let (_, handle) = world.units_mut().insert(unit, false);
+            world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![handle; 2];
+            group
+        });
+        let mut repair = Finishing::new(GroupFinish::Repair(42));
+        let mut step = || owner.scene().edit(|edit| edit.finish_group(&mut repair, group, 1));
+        let first = step().unwrap();
+        assert_eq!((first.id, first.unit, first.target), (18, 0, 0));
+        owner.update(|world| world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![0]);
+        let second = step().unwrap();
+        assert_eq!((second.id, second.unit, second.target), (u32::MAX, 0, 0));
+        assert!(step().is_none());
+        let leader = owner.inspect(|world| GroupSlot::read(world, group, 0));
+        assert!(!GroupFinish::Repair(42).acknowledge(&leader));
+        assert!(!GroupFinish::PatrolPoint.acknowledge(&leader));
+        assert!(GroupFinish::Dropoff.acknowledge(&leader));
     }
 
     #[test]
