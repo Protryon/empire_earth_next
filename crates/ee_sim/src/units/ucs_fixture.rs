@@ -8,7 +8,6 @@ pub enum Event {
     Unload(u64),
     Launch(u64, u64),
     Flight,
-    Launcher,
     Capture(bool),
     Attack([f32; 3]),
     Decal,
@@ -20,8 +19,6 @@ pub enum Event {
 #[derive(Default)]
 pub struct Shots {
     pub events: Vec<Event>,
-    pub speed: f32,
-    pub pitch: f32,
     pub trail: u64,
     pub flight: i32,
     pub drop_target: u64,
@@ -31,17 +28,13 @@ pub struct Shots {
     pub start_z: f32,
 }
 impl ShotHost for Mock {
-    fn projectile(&mut self, unit: u64, to: [f32; 3]) -> super::ProjectileLaunch {
-        use crate::units::uc_body::UcHost;
-        let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut transform.m);
-        self.shots.events.push(Event::Pitch(to));
-        let speed = self.launcher(unit).speed.unwrap_or_default();
-        super::ProjectileLaunch { transform, reached: true, angle: 0., speed }
-    }
-    fn launcher(&mut self, _: u64) -> crate::units::player_upgrades::Launcher {
-        self.shots.events.push(Event::Launcher);
-        crate::units::player_upgrades::Launcher { unit_type: 0, pitch: self.shots.pitch, speed: Some(self.shots.speed) }
+    fn resolve_arc(
+        &mut self,
+        input: crate::combat::EeCombatBallisticIn,
+        _: crate::units::uu_line::CombatCapture,
+    ) -> (bool, f32) {
+        self.shots.events.push(Event::Pitch([input.to_x, input.to_y, input.to_z]));
+        (true, 0.)
     }
     type Emission = u64;
     fn trail(&mut self, _: u64) -> Option<Self::Emission> {
