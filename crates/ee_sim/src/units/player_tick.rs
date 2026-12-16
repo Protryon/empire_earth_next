@@ -248,7 +248,7 @@ enum PlayerAction {
     Validate { unselect: bool },
     UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
     KillHerd { index: usize, members: Vec<u64> },
-    TrafficAndEvents,
+    TrafficAndEvents(Option<Box<super::atc::PendingTraffic>>),
     Timer(TimerAction),
 }
 
@@ -290,7 +290,10 @@ impl<'a> PlayerSweep<'a> {
                 let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
                 let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
                 let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
-                return Some((player, self.herds(world, herds.unwrap_or_default(), end, recheck)));
+                let action = self.herds(world, herds.unwrap_or_default(), end, recheck).unwrap_or_else(|| {
+                    PlayerAction::TrafficAndEvents(super::atc::PendingTraffic::begin(world, player))
+                });
+                return Some((player, action));
             }
             PlayerResume::Timers(player, resume) => {
                 if let Some(timer) = self.tick.timers(world, player, resume) {
@@ -308,20 +311,20 @@ impl<'a> PlayerSweep<'a> {
 
     /// Process the original slots backwards. A due herd can change its
     /// membership or be replaced, so inspect its slot again before killing.
-    fn herds(&self, world: &crate::World, herds: &[u64], end: usize, recheck: bool) -> PlayerAction {
+    fn herds(&self, world: &crate::World, herds: &[u64], end: usize, recheck: bool) -> Option<PlayerAction> {
         let current = recheck.then_some(end);
         for index in current.into_iter().chain((0..end).rev()) {
             let Some(&handle) = herds.get(index) else { continue };
             let time = (Some(index) != current).then_some(self.tick.game_time);
             let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, handle, time) else { continue };
             if let Some(herd) = entry.due {
-                return PlayerAction::UpdateHerd { index, herd: Box::new(herd) };
+                return Some(PlayerAction::UpdateHerd { index, herd: Box::new(herd) });
             }
             if let Some(members) = entry.ended_members {
-                return PlayerAction::KillHerd { index, members };
+                return Some(PlayerAction::KillHerd { index, members });
             }
         }
-        PlayerAction::TrafficAndEvents
+        None
     }
 }
 
@@ -354,8 +357,10 @@ impl PlayerTick {
                 super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
                 PlayerResume::HerdKilled { player, index }
             }
-            PlayerAction::TrafficAndEvents => {
-                super::atc::update_player(owner, player);
+            PlayerAction::TrafficAndEvents(pending) => {
+                if let Some(traffic) = pending {
+                    traffic.finish(owner);
+                }
                 super::player_events::tick(owner, player, self.elapsed);
                 PlayerResume::Timers(player, Resume::Start)
             }
