@@ -80,7 +80,6 @@ pub struct Session {
     reflexes: reflex_times::ReflexTimes,
     inbox: chat::Inbox,
     names: names_db::Tables,
-    llm: llm::Client,
 }
 
 impl Session {
@@ -98,13 +97,11 @@ impl Session {
             reflexes: Default::default(),
             inbox: Default::default(),
             names: Default::default(),
-            llm: Default::default(),
         }
     }
 
     pub(crate) fn clear(&self) {
         self.inbox.clear();
-        self.llm.clear();
     }
 }
 

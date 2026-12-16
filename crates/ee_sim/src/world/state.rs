@@ -95,7 +95,9 @@ pub struct World {
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
     /// Templates outlive individual matches. Effects are released by the ordered teardown.
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
-    /// The AI database follows the world. Chat and pending responses reset per game.
+    /// The pending model request and per-player answers belong to this match.
+    pub(crate) llm: crate::ai::llm::Client,
+    /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
@@ -230,6 +232,7 @@ impl World {
             shared,
             published_rts: None,
             ai_session,
+            llm: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
@@ -298,6 +301,7 @@ impl World {
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_session.clear();
+        self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
         self.combat_records.clear();
