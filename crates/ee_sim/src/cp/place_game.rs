@@ -821,8 +821,9 @@ pub(super) fn centers_restore_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
     version: (u32, u32),
+    centers: &[u64],
 ) -> i32 {
-    lists::restore_all(&mut game_in(owner, ctx), &ctx.center_handles_in(owner), version.0, version.1)
+    lists::restore_all(&mut game_in(owner, ctx), centers, version.0, version.1)
 }
 
 pub(super) fn center_load_in(
