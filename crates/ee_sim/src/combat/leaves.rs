@@ -5,7 +5,7 @@
 use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
-use crate::combat::reads::{EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
+use crate::combat::reads::{QueryHost, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
 use crate::combat::walks::EeCombatHandle;
@@ -123,14 +123,26 @@ fn translation(t: &GeTransformation) -> Ge3DPoint {
 /// `EEGetLeadPosition(attacker, target, out)`: where the attacker aims at a moving target (more than one waypoint):
 /// the intercept point along the target's heading (the quadratic of the two speeds) when it lies on the map, else the
 /// target's location. `out` is the caller's point (read by the map test when no root is found, as the original's).
-pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: EeCombatHandle, out: &mut Ge3DPoint) {
-    let from = translation(&h.location(attacker));
-    let complex = h.complex_unit(target);
-    if complex != 0 && attacker != 0 && h.waypoint_count(complex) as i32 > 1 {
-        let position = h.position(complex);
+fn lead_position(world: &crate::World, attacker: EeCombatHandle, complex: EeCombatHandle, out: &mut Ge3DPoint) {
+    let location = |handle| GeTransformation {
+        m: crate::world::view::UnitView::from_world_handle(world, handle)
+            .map_or([[0.; 4]; 4], |u| u.transform_in(world)),
+    };
+    let from = translation(&location(attacker));
+    let transform = location(complex);
+    let position = translation(&transform);
+    let path = world.units().get_by_handle(complex).and_then(|u| u.waypoints.as_deref());
+    if let Some(path) = path.filter(|p| complex != 0 && attacker != 0 && p.len() as i32 > 1) {
         let distance = from.distance_to(position);
-        let (speed, target_speed) = h.lead_speeds(attacker, complex);
-        let next = h.path_start(complex);
+        let speed = |handle| {
+            world
+                .units()
+                .get_by_handle(handle)
+                .map_or(0., |unit| crate::units::pm_flight::rates_in(world, unit).linear.max)
+        };
+        let (speed, target_speed) = (speed(attacker), speed(complex));
+        let [x, y, z] = path.path_start().map(|(point, _)| point).unwrap_or_default();
+        let next = Ge3DPoint { x, y, z };
         let (move_x, move_y, move_z) = (next.x - position.x, next.y - position.y, next.z - position.z);
         let (to_x, to_y, to_z) = (from.x - position.x, from.y - position.y, from.z - position.z);
         let to_length = sqrt(to_y * to_y + to_x * to_x + to_z * to_z);
@@ -142,22 +154,22 @@ pub fn lead_position<H: WorldHost>(h: &mut H, attacker: EeCombatHandle, target: 
         {
             result = true;
             if first >= 0.0 {
-                *out = h.location(complex).apply_point(Ge3DPoint { x: 0.0, y: first * target_speed, z: 0.0 });
+                *out = transform.apply_point(Ge3DPoint { x: 0.0, y: first * target_speed, z: 0.0 });
             } else if second >= 0.0 {
-                *out = h.location(complex).apply_point(Ge3DPoint { x: 0.0, y: second * target_speed, z: 0.0 });
+                *out = transform.apply_point(Ge3DPoint { x: 0.0, y: second * target_speed, z: 0.0 });
             } else {
                 result = false;
             }
         }
         // `U2DPoint<long>((long)x, (long)y)`: truncation
-        if !h.has_tile([out.x as i32, out.y as i32]) {
+        if !world.map().is_some_and(|m| m.tile(i64::from(out.x as i32), i64::from(out.y as i32)).is_some()) {
             result = false;
         }
         if result {
             return;
         }
     }
-    *out = translation(&h.location(complex));
+    *out = position;
 }
 
 /// `EEGetFiringPosition(attacker, target, out)`: where the attacker stands to fire: where it is when it already
@@ -221,7 +233,12 @@ pub fn host_attack_position(
     if firing {
         firing_position(h, attacker, target, &mut out);
     } else {
-        lead_position(h, attacker, target, &mut out);
+        let complex = h.complex_unit(target);
+        if host.query.ctx.is_some() {
+            h.read_records(|world| lead_position(world, attacker, complex, &mut out));
+        } else {
+            out = translation(&h.location(complex));
+        }
     }
     *point = [out.x, out.y, out.z];
 }
@@ -298,10 +315,44 @@ impl crate::combat::captured::CaptureBytes for DropRecord {
     }
 }
 
-/// `EEFindDropLocation(unit, &target, &point, target_in)`: where a unit's drop or shot lands on `target_in` (its
-/// active attack goal's target when 0; without either, its active goal's location): the target model's drop point
-/// (lower with an unbuilt unit's health), else the target's tile centre at its height. The target out is 0 when it
-/// has neither (the point then 0, 0, 0).
+/// Collect model or terrain data before the drop calculation and its capture.
+pub(super) fn drop_input_in(
+    world: &crate::World,
+    target: u64,
+    complex: u64,
+    offset: Option<[f32; 3]>,
+) -> EeCombatDropIn {
+    use super::store::{stats_of_in, unit_of_in};
+    use crate::world::view::UnitView;
+    let record = unit_of_in(world, target).unwrap_or_default();
+    if let Some(offset) = offset {
+        let model = UnitView::from_world_handle(world, complex);
+        let built = if target == complex { record.built } else { unit_of_in(world, complex).map_or(0, |r| r.built) };
+        EeCombatDropIn {
+            kind: DROP_KIND_MODEL,
+            offset,
+            scale: model.as_ref().map_or(0., |u| u.model_scale_in(world)),
+            built: i32::from(built != 0),
+            hit_points: record.hit_points,
+            max_hit_points: stats_of_in(world, record.stats).map_or(0, |stats| stats.max_hit_points),
+            transformation: model.map_or([[0.; 4]; 4], |u| u.transform_in(world)),
+            ..Default::default()
+        }
+    } else if let Some(tile) = UnitView::from_world_handle(world, target).and_then(|u| u.tile_in(world)) {
+        EeCombatDropIn {
+            kind: DROP_KIND_TILE,
+            tile_x: record.tile_x,
+            tile_y: record.tile_y,
+            tile_height: tile.height(),
+            ..Default::default()
+        }
+    } else {
+        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
+    }
+}
+
+/// `EEFindDropLocation(unit, &target, &point, target_in)`: use the target or the active goal's target.
+/// Without either, use the active goal's location. When no drop point exists, clear the target and point.
 pub fn find_drop_location<H: WorldHost>(
     h: &mut H,
     unit: EeCombatHandle,
@@ -318,24 +369,10 @@ pub fn find_drop_location<H: WorldHost>(
             target = h.active_goal_target(unit);
         }
         let complex = h.complex_unit(target);
-        if let Some(offset) = (complex != 0).then(|| h.model_offset(target)).flatten() {
-            input.kind = DROP_KIND_MODEL;
-            input.offset = offset;
-            input.scale = h.model_scale(complex);
-            input.built = i32::from(h.built(complex));
-            input.hit_points = h.hit_points(target);
-            input.max_hit_points = h.max_hit_points(target);
-            input.transformation = h.location(complex).m;
-        } else if let Some(height) = h.tile_height(target) {
-            input.kind = DROP_KIND_TILE;
-            input.tile_x = h.tile_x(target);
-            input.tile_y = h.tile_y(target);
-            input.tile_height = height;
-        } else {
-            input.kind = DROP_KIND_NONE;
+        input = h.drop_input(target, complex);
+        if input.kind == DROP_KIND_NONE {
             target = 0;
-        }
-        if input.kind != DROP_KIND_NONE {
+        } else {
             let p = drop_point(&input);
             location = Ge3DPoint { x: p.x, y: p.y, z: p.z };
         }
