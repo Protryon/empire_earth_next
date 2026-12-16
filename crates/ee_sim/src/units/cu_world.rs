@@ -794,16 +794,14 @@ pub(crate) fn matching_graphic(
 }
 
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    use crate::tech::{
-        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
-        area_records::AreaLinks,
-    };
-    let links = super::rec::with_world_unit_in(owner, unit, |world, _, u| AreaLinks {
-        records: world.shared.areas.clone(),
-        items: UnitEffectList::Affecting.get(&u.complex).items.clone(),
-    })?;
-    matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
-        links.records.affecting_template(effect)
+    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u))?
+}
+
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
+    use crate::tech::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
+        let (kind, graphic) = world.shared.areas.affecting_template(effect);
+        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
     })
 }
 
