@@ -208,11 +208,22 @@ impl CalamityHost for Cast<'_> {
             Op::AreaOnMap => out.ok = self.map(|m| area_on_map(m, x, y, c.value as u32)).unwrap_or(false),
             Op::ValidTile => out.ok = self.map(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false),
             Op::SpaceMap => out.ok = self.map(|m| m.terrain.is_space_map()).unwrap_or(false),
-            Op::CasterContinent => {
-                out.value = crate::astar::world_view::registered().unit_region_id(self.caster, PATH_NON_SPACE).into()
-            }
-            Op::TileContinent => {
-                out.value = crate::astar::world_view::registered().region_id(c.index, c.index2, PATH_NON_SPACE).into()
+            Op::CasterContinent | Op::TileContinent => {
+                out.value = self.session.inspect(|world| {
+                    use crate::astar::{
+                        cm_queries::unit_facts_in, continent_grid::EePoint, world_view::RegisteredManager,
+                    };
+                    let manager = RegisteredManager::in_world(world)
+                        .record()
+                        .expect("the continent manager's record is registered");
+                    let tile = if c.op == Op::CasterContinent {
+                        let (_, x, y) = unit_facts_in(world, self.caster);
+                        EePoint { x, y }
+                    } else {
+                        EePoint { x: c.index, y: c.index2 }
+                    };
+                    manager.region_id_in(world, tile, PATH_NON_SPACE).into()
+                })
             }
             Op::InnerSphere => out.x = self.sphere,
             #[cfg(not(test))]
