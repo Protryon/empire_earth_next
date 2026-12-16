@@ -35,20 +35,33 @@ pub(crate) fn notice_foreign(owner: &dyn crate::world::game_hooks::GameWorld, pl
     });
 }
 
-/// The internal transform and bounding box come from one model frame.
-pub(super) fn sunk_top_z(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> f32 {
-    let (assets, source) = crate::units::player_units::UnitQuery::Unit(unit)
-        .read_for(owner, |world, handle| {
-            let source = crate::units::rec::unit_in(world, handle).map(|u| {
+/// The model lookup can reenter graphics services. Keep only the frame and pose
+/// from the same unit read as the optional naval classification.
+pub(super) struct SinkingModel {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    position: [f32; 3],
+    model: Option<crate::geom::model_handle::ModelHandle>,
+    frame: u32,
+    location: GeTransformation,
+    scale: f32,
+}
+
+impl SinkingModel {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let (position, model, frame, location, scale) = target
+            .unit()
+            .map(|u| {
                 let pm = &u.physical_model;
-                (super::uu_cases::unit_position_in(world, u), pm.model, pm.frame, pm.location.m, pm.scale)
-            });
-            (world.shared.clone(), source)
-        })
-        .expect("model query on a registered game");
-    let (position, model, frame, m, scale) = source.unwrap_or(([0.; 3], None, 0, [[0.; 4]; 4], 1.));
-    let snapshot = assets.models.frame(model, frame);
-    let transform =
-        crate::units::cls_condition::sunk_transform(position, GeTransformation { m }, snapshot.internal, scale);
-    snapshot.bounds.transform(&transform).top_right_back.z
+                (super::uu_cases::unit_position_in(target.world, u), pm.model, pm.frame, pm.location, pm.scale)
+            })
+            .unwrap_or(([0.; 3], None, 0, GeTransformation { m: [[0.; 4]; 4] }, 1.));
+        Self { assets: target.world.shared.clone(), position, model, frame, location, scale }
+    }
+
+    pub(super) fn top_z(self) -> f32 {
+        let snapshot = self.assets.models.frame(self.model, self.frame);
+        let transform =
+            crate::units::cls_condition::sunk_transform(self.position, self.location, snapshot.internal, self.scale);
+        snapshot.bounds.transform(&transform).top_right_back.z
+    }
 }

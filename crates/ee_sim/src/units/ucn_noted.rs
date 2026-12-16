@@ -57,7 +57,8 @@ fn note(world: &crate::World, kind: CaptureTag) -> Note {
 
 /// Take the operands and capture inputs from the same world generation.
 fn prepare<R>(owner: &dyn GameWorld, kind: CaptureTag, read: impl FnOnce(&mut Note, &crate::World) -> R) -> (Note, R) {
-    owner.inspect(|world| {
+    use super::uc_body::UcHost;
+    super::uc_body::game::Game::for_owner(owner).map_records(|world| {
         let mut n = note(world, kind);
         let value = read(&mut n, world);
         (n, value)
@@ -339,11 +340,15 @@ pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn GameWorld, class: u64, unit:
 
 /// `IsBombOnTarget` (note 17).
 pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::IsBombOnTarget, |n, w| {
-        n.c(w, class).s(w, unit);
+    let (mut n, (launch, model)) = prepare(owner, CaptureTag::IsBombOnTarget, |n, world| {
+        if n.is_on() {
+            n.c(world, class).s(world, unit);
+        }
+        let model = super::host_fwd::UnitModel::linked(world, super::rec::unit_in(world, unit));
+        (super::uca_air::BombLaunch::read(world, class, unit), model)
     });
-    let r =
-        crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
+    let launch = launch.with_weapon_tag(model);
+    let r = super::uca_air::bomb_on_target(&mut super::uc_body::game::Game::for_owner(owner), unit, launch);
     n.i(i64::from(r));
     n.commit();
     r
