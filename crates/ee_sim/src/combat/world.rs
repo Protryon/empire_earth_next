@@ -523,6 +523,7 @@ pub(crate) enum ShotVisual {
     Impact(Obstruction),
     Special { target: u64 },
     Muzzle,
+    Trail { target: u64, point: [f32; 3] },
 }
 
 /// The initial number of tags survives every launch and effect callback.
@@ -531,7 +532,6 @@ pub(crate) enum ShotVisual {
 pub(crate) struct ShotEnd {
     tags: u32,
     uses_ammunition: bool,
-    trail: Option<(u64, [f32; 3])>,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -671,16 +671,14 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
             ShotVisual::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
             ShotVisual::Special { target } => world_views::special_effect(step.world, class, step.handle, target),
             ShotVisual::Muzzle => world_views::flash(step.world, class, step.handle),
+            ShotVisual::Trail { target, point } => {
+                world_views::shot_effect(step.world, class, step.handle, target, point)
+            }
         })
     }
 
     fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
-        let class = self.combat_class();
         crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
-            // The trail is an output only. Publish it before ammunition and tag changes.
-            if let Some((target, point)) = end.trail {
-                super::world_views::shot_effect(step.world, class, step.handle, target, point);
-            }
             if let Some(key) = step.key {
                 end.commit(step.world, key);
             }
@@ -754,9 +752,13 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         if h.category(unit) == W_CATEGORY_LAND_CITIZEN && !h.high_tech_tools(unit) {
             done = true;
         }
+        if class.shot_effect && !done {
+            // Delivery reads the shooter's current weapon tag for CBEW.
+            // Finish this output batch before advancing the tag or consuming ammo.
+            h.show(unit, ShotVisual::Trail { target, point });
+        }
     }
-    let trail = (count != 0 && class.shot_effect && !done).then_some((target, point));
-    h.finish_shot(unit, ShotEnd { tags: count, uses_ammunition: class.ammunition, trail });
+    h.finish_shot(unit, ShotEnd { tags: count, uses_ammunition: class.ammunition });
 }
 
 // ---- Query host
