@@ -114,6 +114,33 @@ impl GroupRecords for World {
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64] {
         self.lists.get(&(player, list)).map_or(&[], Vec::as_slice)
     }
+    fn terrain_flags(&self, unit: u64) -> [u8; 17] {
+        self.flags.get(&unit).copied().unwrap_or([1; 17])
+    }
+    fn continent_of(&self, unit: u64) -> u16 {
+        (self.units[&unit].tile_x % 2) as u16
+    }
+    fn continent_at(&self, x: i64, _y: i64) -> u16 {
+        x as u16
+    }
+    fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
+        (x, y)
+    }
+    fn path_area_at(&self, x: i64, _y: i64) -> u16 {
+        (x / 4) as u16
+    }
+    fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {
+        (x >= 0 && y >= 0).then_some((x / 4) as u16)
+    }
+    fn player_units(&self, _player: u64) -> Vec<u64> {
+        self.units.keys().copied().collect()
+    }
+    fn saved_group_at(&self, _player: u64, index: i64) -> u64 {
+        self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
+    }
+    fn selection_pair(&self, _player: u64) -> SelectionPair {
+        SelectionPair { active: self.selections[0], selected: self.selections[1] }
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
     }
@@ -172,24 +199,6 @@ impl GroupHost for World {
         self.compute_values(group);
         self.update_world(|w| remove_path_member(w, group as G, id))
     }
-    fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
-        self.flags.get(&unit).copied().unwrap_or([1; 17])
-    }
-    fn continent_of(&mut self, unit: u64) -> u16 {
-        (self.units[&unit].tile_x % 2) as u16
-    }
-    fn continent_at(&mut self, x: i64, _y: i64) -> u16 {
-        x as u16
-    }
-    fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
-        (x, y)
-    }
-    fn path_area_at(&mut self, x: i64, _y: i64) -> u16 {
-        (x / 4) as u16
-    }
-    fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16> {
-        (x >= 0 && y >= 0).then_some((x / 4) as u16)
-    }
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
         self.log.push(format!("request {player_id} {from:?} {to:?}"));
         self.next_path += 1;
@@ -230,9 +239,6 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn player_group(&mut self, _player: u64, index: i64) -> u64 {
-        self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
-    }
     fn player_id(&mut self, player: u64) -> u32 {
         (player >> 8) as u32
     }
@@ -244,9 +250,6 @@ impl GroupHost for World {
         if let Some(i) = l.iter().position(|&g| g == group) {
             l.remove(i);
         }
-    }
-    fn player_selection(&mut self, _player: u64) -> SelectionPair {
-        SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
@@ -274,9 +277,6 @@ impl GroupHost for World {
     }
     fn area_effect_radius(&mut self, _records: &crate::tech::area_records::AreaRecords, _template: i64) -> f32 {
         2.0
-    }
-    fn player_units(&mut self, _player: u64) -> Vec<u64> {
-        self.units.keys().copied().collect()
     }
 }
 
@@ -781,17 +781,14 @@ fn the_players_groups_finish_release_and_validate() {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn selectable(&mut self, _unit: u64) -> bool {
-        true
+    fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
+        Some(self.snapshot(unit))
     }
     fn has_doppelganger(&mut self, _player: u64, _unit: u64) -> bool {
         false
     }
     fn play_sound(&mut self, _player: u64, unit: u64, cue: crate::units::selection::Sound) {
         self.log.push(format!("sound {cue:?} {unit:#x}"));
-    }
-    fn acknowledgement_delay(&mut self) -> u32 {
-        5
     }
     fn viewed_unit(&mut self, _player: u64) -> u64 {
         self.viewed
@@ -802,11 +799,15 @@ impl crate::units::selection::SelectionHost for World {
     fn sees_all(&mut self, _player: u64) -> bool {
         false
     }
-    fn acknowledged(&mut self, _player: u64) -> (i32, i32) {
-        self.acks
-    }
-    fn set_acknowledged(&mut self, _player: u64, group: i32, time: i32) {
-        self.acks = (group, time);
+    fn try_acknowledge(&mut self, player: u64) -> bool {
+        let (change, now) = self.inspect(|world, records| {
+            (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
+        });
+        if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
+            return false;
+        }
+        self.acks = (change, now as i32);
+        true
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
         ids.iter().copied().filter(|i| i % 2 == 1).collect()
@@ -869,6 +870,16 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         sel::play_acknowledgement(&mut w, PLAYER, a);
         assert_eq!(w.log, vec![format!("sound Acknowledgement {a:#x}")]);
         assert_eq!(w.acks, (change, 42));
+        // Equal to the delay is still suppressed across a clock rollover.
+        w.acks = (change, -3);
+        w.inspect(|world, _| world.shared.clock.set_presentation_ms(2));
+        sel::play_acknowledgement(&mut w, PLAYER, a);
+        assert_eq!(w.acks, (change, -3));
+        assert_eq!(w.log.len(), 1);
+        w.inspect(|world, _| world.shared.clock.set_presentation_ms(3));
+        sel::play_acknowledgement(&mut w, PLAYER, a);
+        assert_eq!(w.acks, (change, 3));
+        assert_eq!(w.log.len(), 2);
         for s in w.selections {
             dereference(&mut w, s as G);
         }

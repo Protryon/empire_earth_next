@@ -296,6 +296,22 @@ pub trait GroupRecords {
     fn world_players(&self) -> Vec<u64>;
     fn player_groups(&self, player: u64, list: GroupList) -> &[u64];
     fn player_group_slots(&self, player: u64) -> PlayerGroupSlots;
+    /// `mUnitClass->GetTerrainFlags(unit, flags)`
+    fn terrain_flags(&self, unit: u64) -> [u8; 17];
+    /// `gContinentManager.GetContinentID(unit)`
+    fn continent_of(&self, unit: u64) -> u16;
+    /// `gContinentManager.GetContinent(tile, kAIPathNonSpace)`
+    fn continent_at(&self, x: i64, y: i64) -> u16;
+    /// `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()`
+    fn subsector_at(&self, x: i64, y: i64) -> (i64, i64);
+    /// `gContinentManager.GetPathAreaIDAt(x, y)`
+    fn path_area_at(&self, x: i64, y: i64) -> u16;
+    /// as `path_area_at` when the tile is on the map (`< gMapWidth`, `< gMapHeight` unsigned), else None
+    fn slot_area_at(&self, x: i64, y: i64) -> Option<u16>;
+    /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
+    fn player_units(&self, player: u64) -> Vec<u64>;
+    fn selection_pair(&self, player: u64) -> SelectionPair;
+    fn saved_group_at(&self, player: u64, index: i64) -> u64;
     fn current_selection(&self) -> Option<(u64, u64)>;
     fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
@@ -390,18 +406,6 @@ pub trait GroupHost {
     /// On removal, recalculate speeds and detach the member from its pending path.
     /// Return any emptied path for cancellation outside the world borrow.
     fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64>;
-    /// `mUnitClass->GetTerrainFlags(unit, flags)`
-    fn terrain_flags(&mut self, unit: u64) -> [u8; 17];
-    /// `gContinentManager.GetContinentID(unit)`
-    fn continent_of(&mut self, unit: u64) -> u16;
-    /// `gContinentManager.GetContinent(tile, kAIPathNonSpace)`
-    fn continent_at(&mut self, x: i64, y: i64) -> u16;
-    /// `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()`
-    fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64);
-    /// `gContinentManager.GetPathAreaIDAt(x, y)`
-    fn path_area_at(&mut self, x: i64, y: i64) -> u16;
-    /// as `path_area_at` when the tile is on the map (`< gMapWidth`, `< gMapHeight` unsigned), else None
-    fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16>;
     /// `gPathManager.RequestPath(player, from, to, flags, 1, -1, NULL, 0)`
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64;
     fn path_cancel(&mut self, path: u64);
@@ -425,12 +429,16 @@ pub trait GroupHost {
         })
     }
     /// the player's `mGroups[index]` (0 past them)
-    fn player_group(&mut self, player: u64, index: i64) -> u64;
+    fn player_group(&mut self, player: u64, index: i64) -> u64 {
+        self.inspect(|_, records| records.saved_group_at(player, index))
+    }
     fn player_id(&mut self, player: u64) -> u32;
     /// the list emptied; its first entry `group` erased
     fn player_groups_clear(&mut self, player: u64, list: GroupList);
     fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64);
-    fn player_selection(&mut self, player: u64) -> SelectionPair;
+    fn player_selection(&mut self, player: u64) -> SelectionPair {
+        self.inspect(|_, records| records.selection_pair(player))
+    }
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
     /// `EEActiveGroup::ComputeValues`
@@ -447,8 +455,6 @@ pub trait GroupHost {
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
     /// `gAEManager.mTemplates[template]->mRadius`
     fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32;
-    /// the player's units from `mFirstUnit` by `mNext` (`EEUnit*`)
-    fn player_units(&mut self, player: u64) -> Vec<u64>;
 }
 
 const UNIT_GONE: i64 = -10000;
@@ -1216,15 +1222,19 @@ pub fn bounds<H: GroupHost>(h: &mut H, g: G, out: &mut [f32; 4]) {
 
 /// `GetFlags()`: the terrain flags every unit shares (from the last unit).
 pub fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
-    let mut result = [1u8; 17];
-    for i in (0..h.inspect(|w, _| len(w, g))).rev() {
-        let unit = h.inspect(|world, _| unit_at(world, g, i));
-        let f = h.terrain_flags(unit);
-        for k in (0..17).rev() {
-            result[k] = u8::from(result[k] != 0 && f[k] != 0);
+    h.inspect(|world, records| {
+        let mut result = [1u8; 17];
+        let Some(group) = world.groups().get_raw(raw_of(g)) else {
+            return result;
+        };
+        for &unit in group.units.iter().rev() {
+            let flags = records.terrain_flags(unit);
+            for k in (0..17).rev() {
+                result[k] = u8::from(result[k] != 0 && flags[k] != 0);
+            }
         }
-    }
-    result
+        result
+    })
 }
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
@@ -1295,8 +1305,10 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     clear(h, g);
     apply_group_mutation(h, GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count });
     for i in 0..count {
-        let unit = h.inspect(|world, _| unit_at(world, other, i));
-        let u = h.unit(unit);
+        let (unit, u) = h.inspect(|world, records| {
+            let unit = unit_at(world, other, i);
+            (unit, records.snapshot(unit))
+        });
         if u.valid && u.tile_x != UNIT_GONE && u.tile_y != UNIT_GONE {
             add(h, g, unit);
         }
@@ -1324,32 +1336,37 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
     if r.path != 0 && tiles.len() > 1 {
         if !units.is_empty() {
             let mut paths = vec![Vec::new(); units.len()];
-            let mut steps = Vec::new();
-            for &(x, y) in &tiles[1..tiles.len() - 1] {
-                let (sx, sy) = h.subsector_at(x, y);
-                steps.push([sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]);
-            }
-            // Area queries only inspect the path map. Keep recording the placement
-            // before each query, but release the borrowed unit classes first.
-            let layout = (formation != 0 && !steps.is_empty())
-                .then(|| h.inspect(|_, records| records.path_layout(formation, &units)));
+            let (steps, layout) = h.inspect(|_, records| {
+                let steps = tiles[1..tiles.len() - 1]
+                    .iter()
+                    .map(|&(x, y)| {
+                        let (sx, sy) = records.subsector_at(x, y);
+                        [sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]
+                    })
+                    .collect::<Vec<_>>();
+                let layout = (formation != 0 && !steps.is_empty()).then(|| records.path_layout(formation, &units));
+                (steps, layout)
+            });
+            // Placement records its slots before any area queries for that point.
             for &point in &steps {
                 let mut slots = layout.as_ref().map_or_else(Vec::new, |layout| layout.positions(point));
                 if slots.is_empty() {
                     slots.push(point);
                 }
-                let area = h.path_area_at(um_floor(point[0]) as i64, um_floor(point[1]) as i64);
-                for path in paths.iter_mut().rev() {
-                    let slot = *slots.last().expect("a slot");
-                    let (sx, sy) = (um_floor(slot[0]) as i64, um_floor(slot[1]) as i64);
-                    match h.slot_area_at(sx, sy) {
-                        Some(a) if a == area => path.push(slot),
-                        _ => path.push(point),
+                h.inspect(|_, records| {
+                    let area = records.path_area_at(um_floor(point[0]) as i64, um_floor(point[1]) as i64);
+                    for path in paths.iter_mut().rev() {
+                        let slot = *slots.last().expect("a slot");
+                        let (sx, sy) = (um_floor(slot[0]) as i64, um_floor(slot[1]) as i64);
+                        match records.slot_area_at(sx, sy) {
+                            Some(a) if a == area => path.push(slot),
+                            _ => path.push(point),
+                        }
+                        if slots.len() > 1 {
+                            slots.pop();
+                        }
                     }
-                    if slots.len() > 1 {
-                        slots.pop();
-                    }
-                }
+                });
             }
             for (u, path) in units.iter().zip(paths.iter()).rev() {
                 h.set_group_path(*u, path);
@@ -1422,19 +1439,23 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster
 /// bounds contain the tile or lie within the distance of it (kind 1, a new one else). The continents' and the
 /// flyers' clusters follow, in continent order.
 pub fn make_clusters<H: GroupHost>(h: &mut H, units: &[u64], distance: i64, square: bool) -> Vec<Cluster> {
+    h.inspect(|_, records| clusters_in(records, units, distance, square))
+}
+
+fn clusters_in(records: &impl GroupRecords, units: &[u64], distance: i64, square: bool) -> Vec<Cluster> {
     let distance = if square { distance.wrapping_mul(distance) } else { distance };
     let mut continents: BTreeMap<u16, Vec<u64>> = BTreeMap::new();
     let mut flyers: BTreeMap<u16, Vec<u64>> = BTreeMap::new();
     let mut out: Vec<Cluster> = Vec::new();
     for &unit in units.iter().rev() {
-        let continent = h.continent_of(unit);
-        let u = h.unit(unit);
+        let continent = records.continent_of(unit);
+        let u = records.snapshot(unit);
         if u.land_building {
             continents.entry(continent).or_default().push(unit);
         } else if u.domains & MOVEMENT_AIR != 0 {
             flyers.entry(continent).or_default().push(unit);
         } else {
-            let flags = h.terrain_flags(unit);
+            let flags = records.terrain_flags(unit);
             let (tx, ty) = (u.tile_x, u.tile_y);
             let mut new_cluster = true;
             for c in out.iter_mut().rev() {
@@ -1614,12 +1635,15 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
             add(h, g, complex);
         }
     }
-    let (kind, player, saved) = h.inspect(|world, _| {
+    let saved = h.inspect(|world, records| {
         let gr = group_in(world, g);
-        (gr.kind, gr.player, gr.saved_group as usize)
+        if gr.kind != GroupKind::Selected {
+            return None;
+        }
+        let saved = gr.saved_group as usize;
+        Some(if saved == usize::MAX { 0 } else { records.saved_group_at(gr.player, saved as u32 as i32 as i64) })
     });
-    if kind == GroupKind::Selected {
-        let resolved = if saved == usize::MAX { 0 } else { h.player_group(player, saved as u32 as i32 as i64) };
+    if let Some(resolved) = saved {
         set_saved_group_in(h, raw_of(g), resolved);
         show_selection_areas(h, g);
     }
@@ -1935,34 +1959,33 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     };
     if let Some((unit_type, scale, template, records)) = building {
         let radius = scale * h.area_effect_radius(&records, template);
-        let mut areas = Vec::new();
-        let mut continents = Vec::new();
-        for other in h.player_units(player) {
-            let Some(c) = h.inspect(|_, records| {
+        let (areas, continents) = h.inspect(|_, records| {
+            let mut areas = Vec::new();
+            let mut continents = Vec::new();
+            for other in records.player_units(player) {
                 let info = records.snapshot(other);
                 if info.unit_type != unit_type {
-                    return None;
+                    continue;
                 }
-                Some(if info.complex == other { info } else { records.snapshot(info.complex) })
-            }) else {
-                continue;
-            };
-            if !c.built {
-                continue;
+                let c = if info.complex == other { info } else { records.snapshot(info.complex) };
+                if !c.built {
+                    continue;
+                }
+                let (x, y) = (c.location[0], c.location[1]);
+                areas.push([
+                    um_floor(x - radius) as i64,
+                    um_floor(x + radius) as i64,
+                    um_floor(y - radius) as i64,
+                    um_floor(y + radius) as i64,
+                ]);
+                continents.push(if c.unit_type == TYPE_SPACE_DOCK {
+                    0
+                } else {
+                    records.continent_at(um_floor(x) as i64, um_floor(y) as i64)
+                });
             }
-            let (x, y) = (c.location[0], c.location[1]);
-            areas.push([
-                um_floor(x - radius) as i64,
-                um_floor(x + radius) as i64,
-                um_floor(y - radius) as i64,
-                um_floor(y + radius) as i64,
-            ]);
-            continents.push(if c.unit_type == TYPE_SPACE_DOCK {
-                0
-            } else {
-                h.continent_at(um_floor(x) as i64, um_floor(y) as i64)
-            });
-        }
+            (areas, continents)
+        });
         h.area_outlines(&areas, &continents);
     } else {
         h.clear_area_outlines_if_shown();
@@ -1979,9 +2002,13 @@ pub fn refresh_selection_areas<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
 pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    for unit in h.inspect(|world, _| units(world, g)) {
-        *counts.entry(h.continent_of(unit)).or_insert(0) += 1;
-    }
+    h.inspect(|world, records| {
+        if let Some(group) = world.groups().get_raw(raw_of(g)) {
+            for &unit in &group.units {
+                *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
+            }
+        }
+    });
     let mut best: Option<(u16, u32)> = None;
     for (&k, &n) in &counts {
         if best.is_none_or(|(_, b)| n > b) {
@@ -2099,8 +2126,10 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         records.fill_members(group.player, &ids, slot)
     });
     for k in taken.finish() {
-        let unit = h.inspect(|world, _| unit_at(world, selection, k as usize));
-        let old = h.unit(unit).active_group;
+        let (unit, old) = h.inspect(|world, records| {
+            let unit = unit_at(world, selection, k as usize);
+            (unit, records.snapshot(unit).active_group)
+        });
         if old != 0 {
             remove_unit(h, old as G, unit);
         }
