@@ -308,7 +308,7 @@ fn push_main_menu() {
 fn start_client(tries: Option<i32>) {
     super::entry_new_client();
     if let Some(tries) = tries {
-        ee_net::net::ffi_client::ee_net_cl_set_max_num_connection_trys(super::net::global().client, tries as u32);
+        ee_net::net::ffi_client::cl_set_max_num_connection_trys(super::net::global().client, tries as u32);
     }
     super::entry_client_start_threads();
 }
@@ -382,7 +382,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
         super::file_spec_delete(file);
         super::records::g_state_options().mIsMultiplayer = false;
         super::entry_new_server();
-        ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+        ee_net::net::ffi_server::sv_start_threads(super::net::global().server);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mNumLoadResponses = 0);
         super::records::g_state_options().mLoadType = 2;
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
@@ -828,17 +828,16 @@ mod tests {
 /// PTs per Second, the driver's rate), the driver's autosave period, no music, no v-sync.
 fn sim_preferences() {
     let (pt_rate, autosave) = crate::sim_driver::driver::driver().map_or((40, 0), |d| d.preferences());
-    let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
-    // SAFETY: gGamePreferences.mSettings' plain members (ee_game app settings.rs), on the main thread at start-up
-    let s = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings, 0);
-    s.mFullScreen = false;
-    s.mGameBitDepth = 32;
-    s.mTextureBitDepth = 32;
-    s.mGameWindowWidth = 800;
-    s.mGameWindowHeight = 600;
-    s.mMinPTsPerSecond = pt_rate;
-    s.mMaxPTsPerSecond = pt_rate;
-    s.mAutoSaveInMilliseconds = autosave as u32;
-    s.mMusicEnabled = false;
-    s.mWaitForVSync = false;
+    gobj::with_settings_mut(|s| {
+        s.mFullScreen = false;
+        s.mGameBitDepth = 32;
+        s.mTextureBitDepth = 32;
+        s.mGameWindowWidth = 800;
+        s.mGameWindowHeight = 600;
+        s.mMinPTsPerSecond = pt_rate;
+        s.mMaxPTsPerSecond = pt_rate;
+        s.mAutoSaveInMilliseconds = autosave as u32;
+        s.mMusicEnabled = false;
+        s.mWaitForVSync = false;
+    });
 }

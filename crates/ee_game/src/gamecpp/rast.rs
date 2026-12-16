@@ -71,7 +71,7 @@ pub(crate) fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut 
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {
-    super::records::settings().mScreenID as u32
+    super::records::with_settings(|s| s.mScreenID) as u32
 }
 
 /// `gRasterizer` on `gScreenIndex`.

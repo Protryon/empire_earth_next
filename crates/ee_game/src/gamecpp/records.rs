@@ -776,10 +776,8 @@ pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensU
     crate::screens::ui_objects::ui().expect("gUserInterface")
 }
 
-/// `gGamePreferences`' settings (`GetSettings()`).
-pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
-    at_head_mut(super::global_objects::settings() as P, 0)
-}
+// `gGamePreferences`' settings (`GetSettings()`): global_objects owns them; reads are shared and writes scoped.
+pub use super::global_objects::{settings_snapshot, with_settings, with_settings_mut};
 
 /// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs).
 pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {

@@ -192,7 +192,7 @@ pub(crate) mod rust {
         }
     }
     pub fn sim_communications_tick(server: usize) {
-        ee_net::net::ffi_server::ee_net_sv_sim_communications_tick(server)
+        ee_net::net::ffi_server::sv_sim_communications_tick(server)
     }
     // EE-SIM installs this once when dumping ticks or checking finite values.
     pub(crate) static AFTER_TICK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();

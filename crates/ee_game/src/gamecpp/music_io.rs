@@ -193,7 +193,7 @@ impl Host for MusicHost {
         Some(crate::tech_tree::objects::current_epoch(tree) as i32)
     }
     fn music_volume(&self) -> f32 {
-        super::records::settings().mMusicVolume
+        super::records::with_settings(|s| s.mMusicVolume)
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::PlatSleep(ms);
@@ -248,8 +248,9 @@ impl Host for MusicHost {
         conductorobj::ee_sound_conductor_transition_to(self.conductor, id, command);
     }
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool) {
+        use ee_audio::sound::mixerobj::MixerId;
         let mixer = super::globals::get!(gConductor) as usize;
-        let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+        let c = MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0);
         conductorobj::ee_sound_conductor_set_intensity(c, intensity, immediate);
     }
 }
@@ -314,8 +315,9 @@ fn run(mut host: MusicHost) {
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
 
 pub(crate) fn create() {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = super::globals::get!(gConductor) as usize;
-    let conductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+    let conductor = MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0);
     let manager = Manager::spawn(conductor, 0);
     let previous = MANAGER.lock().unwrap().replace(manager);
     drop(previous);

@@ -70,7 +70,7 @@ fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_
 }
 
 fn texture_32bit() -> bool {
-    let screen = super::global_objects::with_pref(|p| p.mScreenID as u32);
+    let screen = super::global_objects::with_settings(|p| p.mScreenID as u32);
     super::screen_supports_32(super::ColorTarget::Texture, screen)
 }
 fn camera_inverse() -> GeTransformation {

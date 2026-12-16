@@ -324,7 +324,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         }
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)
         (EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_SPEED) => {
-            f[0] = crate::gamecpp::global_objects::with_pref(|prefs| prefs.mSideScrollSpeed);
+            f[0] = crate::gamecpp::global_objects::with_settings(|prefs| prefs.mSideScrollSpeed);
             0
         }
         // the camera's and the mini map's Rust calls (as the inline members make them)

@@ -93,7 +93,7 @@ fn shared_http_client() -> Result<reqwest::Client, String> {
 
 fn active_net_handle() -> NetHandle {
     let mut proto = 0usize;
-    if crate::net::ffi_protocol::ee_net_pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
+    if crate::net::ffi_protocol::pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
         if let Some(handle) = crate::net::ffi_protocol::protocol_runtime(proto) {
             return handle;
         }

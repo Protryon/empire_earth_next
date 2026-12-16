@@ -245,7 +245,7 @@ impl SettingsHost for SettingsSession {
         let s = if defaults {
             crate::app::settings::EeAppSettingsFields::default()
         } else {
-            *crate::gamecpp::records::settings()
+            crate::gamecpp::records::settings_snapshot()
         };
         macro_rules! get {
             ($($field:ident $member:ident)*) => { $(out.$field = s.$member;)* };
@@ -254,12 +254,14 @@ impl SettingsHost for SettingsSession {
         out
     }
     fn put_settings(&mut self, settings: &EeScreensSettingsRecord) {
-        let s = crate::gamecpp::records::settings();
-        macro_rules! put {
-            ($($field:ident $member:ident)*) => { $(s.$member = settings.$field;)* };
-        }
-        settings_fields!(put);
-        crate::gamecpp::preferences::publish_settings(s, self.effects.as_deref());
+        let s = crate::gamecpp::records::with_settings_mut(|s| {
+            macro_rules! put {
+                ($($field:ident $member:ident)*) => { $(s.$member = settings.$field;)* };
+            }
+            settings_fields!(put);
+            *s
+        });
+        crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
     }
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
         self.form.get(which, arg)

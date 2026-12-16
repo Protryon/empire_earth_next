@@ -201,7 +201,7 @@ mod imp {
                         pl as u64,
                     ))
                     .unwrap_or_default();
-                    let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
+                    let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");
                     (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64
                 }
@@ -222,13 +222,15 @@ mod imp {
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
-                    let pr = gobj::settings();
-                    sys::gx_game_size(
-                        (*pr).mUIScale as u32,
-                        !(*pr).mFullScreen,
-                        core::ptr::addr_of_mut!((*pr).mGameWindowWidth),
-                        core::ptr::addr_of_mut!((*pr).mGameWindowHeight),
-                    );
+                    // gx_game_size is ee_render's arithmetic: it cannot reach the settings again
+                    gobj::with_settings_mut(|s| {
+                        sys::gx_game_size(
+                            s.mUIScale as u32,
+                            !s.mFullScreen,
+                            &mut s.mGameWindowWidth,
+                            &mut s.mGameWindowHeight,
+                        )
+                    });
                     0
                 }
                 AppCmd::DataAddArchive(archive) => {
@@ -249,7 +251,7 @@ mod imp {
                 }
 
                 AppCmd::MousePointerPostSurface => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
+                    let sid = gobj::with_settings(|p| p.mScreenID as u32);
                     let surf = super::super::rast::rast_on(sid).primary_surface();
                     sys::ee_rts_mouse_pointer_post(0x405, surf);
                     0
@@ -362,7 +364,7 @@ mod imp {
                     let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
                     let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
-                    let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));
+                    let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
                     let Some(manager) = crate::gamecpp::texture_manager::current() else {
                         return ee_base::fs::status::NOT_FOUND as i64;
                     };
@@ -379,7 +381,7 @@ mod imp {
                     ) as i64
                 }
                 AppCmd::ScreenCapture => {
-                    let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
+                    let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
                     rast_on(sid)
                         .with_display(|screen| {
                             ee_render::dx7::scrobj::EeDx7Screen::capture(
@@ -477,7 +479,7 @@ mod imp {
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid).with_display(|screen| i64::from(screen.current_mode)).unwrap_or_default()
     }
     pub(crate) fn data_add_archive(archive: P) {
@@ -501,7 +503,7 @@ mod imp {
         rast_on(sid).with_display(|screen| screen.video_mode(index.unwrap_or(screen.current_mode))).unwrap_or_default()
     }
     pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid)
             .with_display(|screen| {
                 let [bottom, left, right, top] = *screen.desktop_rectangle();
@@ -565,7 +567,7 @@ mod imp {
         exec(AppCmd::ScreenCapture)
     }
     pub(crate) fn screen_release_window() {
-        release_window_on(gobj::with_pref(|p| p.mScreenID as u32));
+        release_window_on(gobj::with_settings(|p| p.mScreenID as u32));
     }
     pub(crate) fn release_window_on(screen: u32) {
         exec(AppCmd::ScreenReleaseWindow(screen));
@@ -595,7 +597,7 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
         crate::rts::graphics::construct_direct(
             owner,

@@ -47,28 +47,28 @@ impl Net {
     }
     /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
     pub fn get(self, f: EeNetCommsField) -> u32 {
-        ee_net::net::ffi_comms::ee_net_comms_get(self.comms, f)
+        ee_net::net::ffi_comms::comms_get(self.comms, f)
     }
     /// The field setters (SetNumHumanPlayers, SetIsMultiplayerSession, ...).
     pub fn set(self, f: EeNetCommsField, value: u32) {
-        ee_net::net::ffi_comms::ee_net_comms_set(self.comms, f, value)
+        ee_net::net::ffi_comms::comms_set(self.comms, f, value)
     }
     /// `IncrementNumberOfCTsProcessedInPhysics`.
     pub fn increment_cts(self) {
-        ee_net::net::ffi_comms::ee_net_comms_increment_cts(self.comms)
+        ee_net::net::ffi_comms::comms_increment_cts(self.comms)
     }
     /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...).
     pub fn sv_get(self, f: EeNetSvGet) -> u32 {
-        ee_net::net::ffi_server::ee_net_sv_get(self.server, f)
+        ee_net::net::ffi_server::sv_get(self.server, f)
     }
     /// The server's field setters (SetGameState, StartPing, StopPing, SetCurrentPhysicsTick, ...).
     pub fn sv_set(self, f: EeNetSvSet, value: u32) {
-        ee_net::net::ffi_server::ee_net_sv_set(self.server, f, value)
+        ee_net::net::ffi_server::sv_set(self.server, f, value)
     }
     /// `GetCurrentCommunicationsTick`: the server's or the client's.
     pub fn current_ct(self) -> u32 {
         if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_current_communications_tick(self.client)
+            ee_net::net::ffi_client::cl_current_communications_tick(self.client)
         } else {
             self.sv_get(EeNetSvGet::CurrentCommunicationsTick)
         }
@@ -76,7 +76,7 @@ impl Net {
     /// `SetCurrentCommunicationsTick`: the server's or the client's.
     pub fn set_current_ct(self, tick: u32) {
         if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_set_current_communications_tick(self.client, tick)
+            ee_net::net::ffi_client::cl_set_current_communications_tick(self.client, tick)
         } else {
             self.sv_set(EeNetSvSet::CurrentCommunicationsTick, tick)
         }
@@ -84,9 +84,9 @@ impl Net {
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed).
     pub fn local_input(self, message: usize, player: u8) -> i32 {
         if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_process_user_input(self.client, message, player, false)
+            ee_net::net::ffi_client::cl_process_user_input(self.client, message, player, false)
         } else {
-            ee_net::net::ffi_server::ee_net_sv_process_local_user_input(self.server, message, player)
+            ee_net::net::ffi_server::sv_process_local_user_input(self.server, message, player)
         }
     }
 }
