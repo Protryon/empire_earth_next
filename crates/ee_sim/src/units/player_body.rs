@@ -1362,15 +1362,49 @@ pub mod game {
     /// Lua finalizers and gameplay resource releases run while the player
     /// is registered. Queue the alert close only after detaching the player.
     pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
-        if !crate::ai::next_game::retire_scripts_in(
-            owner,
-            crate::ai::CpHandle(p),
-            crate::ai::units_state::Retirement::Destroy,
-        ) {
-            return None;
+        retire(owner, p, crate::ai::units_state::Retirement::Destroy)
+    }
+
+    /// Lua close and unit releases may re-enter the live roster. Reset
+    /// stops after script cleanup, while destruction also releases resources
+    /// before the final detach and alert shutdown.
+    pub(crate) fn retire(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        p: u64,
+        reason: crate::ai::units_state::Retirement,
+    ) -> Option<Box<crate::world::Player>> {
+        use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut scripts = match reason {
+            Retirement::Reset => Scripts::Detach(reason),
+            Retirement::Destroy => Scripts::Delete,
+        };
+        let mut detach = false;
+        loop {
+            let next = owner.update(|world| {
+                if detach {
+                    Break(RetirePlayer(p).detach(world))
+                } else {
+                    Continue(scripts.advance(world, crate::ai::CpHandle(p)))
+                }
+            });
+            let step = match next {
+                Break(player) => return player,
+                Continue(step) => step?,
+            };
+            match step {
+                Continue(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
+                Continue(Pause::Close(vm)) => vm.close(),
+                Break(released) => {
+                    drop(released);
+                    if reason == Retirement::Reset {
+                        return None;
+                    }
+                    release_resources(&mut GameGroups::for_owner(owner), p);
+                    detach = true;
+                }
+            }
         }
-        release_resources(&mut GameGroups::for_owner(owner), p);
-        owner.update(|w| RetirePlayer(p).detach(w))
     }
 
     pub(crate) struct CreateTechTree(pub u64);
