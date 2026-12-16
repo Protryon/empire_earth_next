@@ -18,12 +18,12 @@ pub(super) fn power_in(
     player: impl Into<super::player::PlayerLookup>,
     id: i32,
 ) -> bool {
-    let Some(purchased) = owner.inspect(|world| {
-        super::player::with_player_in(world, player, |pl| pl.civilization.mPurchasedUpgrades.as_slice().to_vec())
-    }) else {
-        return false;
-    };
-    crate::tech::civ::ee_tech_civ_has_power(&purchased, id)
+    owner.inspect(|world| {
+        super::player::with_player_in(world, player, |pl| {
+            crate::tech::civ::has_power(&world.data.rules, pl.civilization.mPurchasedUpgrades.as_slice(), id)
+        })
+        .unwrap_or(false)
+    })
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the

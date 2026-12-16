@@ -110,15 +110,15 @@ pub(crate) fn op<C: Cpp + ?Sized>(
             out.values.push(id.unwrap_or(0) as i64);
             id.is_some() as i64
         }
-        EE_SCREENS_CBW_LEVEL_NAME_ID => civ::ee_tech_civ_level_name_id(a as u32) as i64,
-        EE_SCREENS_CBW_IS_POWER_LEVEL => civ::ee_tech_civ_is_power_level(a as u32) as i64,
+        EE_SCREENS_CBW_LEVEL_NAME_ID => civ::level_name_id(host.files().rules(), a as u32) as i64,
+        EE_SCREENS_CBW_IS_POWER_LEVEL => civ::is_power_level(host.files().rules(), a as u32) as i64,
         EE_SCREENS_CBW_ALL_UPGRADES => {
             let upgrades = host.tables().upgrades();
             out.values.extend(upgrades.into_iter().map(|u| u as i64));
             0
         }
         EE_SCREENS_CBW_UPGRADE_KEY => {
-            let key = host.tables().upgrade_key(&civ::rules(), a as u32);
+            let key = host.tables().upgrade_key(host.files().rules(), a as u32);
             out.text.extend_from_slice(key.as_deref().unwrap_or_default());
             key.is_some() as i64
         }

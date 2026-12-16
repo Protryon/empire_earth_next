@@ -30,9 +30,9 @@ pub fn is_keyed(bytes: &[u8]) -> bool {
 }
 
 /// A civilization file's bytes: `file` its name (`<name>.civ`, the keyed text's messages' place).
-pub fn read_file(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile {
+pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     if is_keyed(bytes) {
-        return read_keyed(tables, bytes, file);
+        return read_keyed(tables, rules, bytes, file);
     }
     let mut out = CivFile::default();
     let mut r = civ::Reader::new(bytes);
@@ -74,13 +74,13 @@ pub fn read_file(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile 
 }
 
 /// A keyed text (`EEReadKeyedCivilization`): the name, then each key as an upgrade until one is not.
-fn read_keyed(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile {
+fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     let mut out = CivFile::default();
     match ee_data::ffi::civ_read(bytes, file) {
         Ok((name, keys)) => {
             out.name = Some(name.split(|&b| b == 0).next().unwrap_or(&[]).to_vec());
             for (key, line) in keys {
-                match tables.find_upgrade_key(&civ::rules(), &key) {
+                match tables.find_upgrade_key(rules, &key) {
                     Some(u) => out.upgrades.push(u),
                     None => {
                         let mut e = file.to_vec();

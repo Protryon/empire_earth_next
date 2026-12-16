@@ -10,8 +10,7 @@
 //! (`EECivilizationCategoryEntry`, `EECivilizationEntry`, `EECivPower`, now typedefs of these), so a pointer the
 //! C++ takes (`GetCategory`, `GetPowerRecord`) names the record in place, as the original's vectors did.
 //!
-//! The rules (civbuilder.yaml's attributes and category texts, civpowers.yaml) are read from the game's
-//! `EERules::mRust` ([`bind_rules`]), the same values the C++ snapshot held.
+//! Civilization attributes and powers come from the rules of the world applying the upgrade.
 
 #![allow(non_snake_case)]
 
@@ -20,7 +19,6 @@ use ee_data::generated::rules_gen::{
 };
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
-use std::sync::RwLockReadGuard;
 
 /// An upgrade id: (category << 16) | level (ee/EECivUpgrade.h).
 pub type EeTechCivUpgrade = u32;
@@ -191,12 +189,7 @@ pub fn catalog() -> std::sync::Arc<CivTables> {
 
 // ------------------------------------------------------------------------------------------------ the rules
 
-/// The game's rules (defaults in unit tests, loaded rules in the game).
-pub fn rules() -> RwLockReadGuard<'static, Rules> {
-    ee_data::ffi::game_rules()
-}
-
-/// `EECivBuilderRules::Find`: the first attribute of a level.
+/// The first attribute of a level.
 pub fn find_attribute(rules: &Rules, level: i32) -> Option<&CivAttribute> {
     rules.civ_builder.attributes.iter().find(|a| a.level == level)
 }
@@ -691,8 +684,8 @@ pub enum CivDatabase {
 impl CivDatabase {
     /// Copy only the builder rules so that the rules lock is released
     /// before looking up the powers already loaded in the destination.
-    pub fn categories(powers_cost: i32) -> Self {
-        Self::Categories { powers_cost, builder: Box::new(rules().civ_builder.clone()) }
+    pub fn categories(powers_cost: i32, rules: &Rules) -> Self {
+        Self::Categories { powers_cost, builder: Box::new(rules.civ_builder.clone()) }
     }
 
     /// The file read and the cost query finish before we mutate the destination tables.
@@ -750,17 +743,37 @@ pub struct UpgradeTargets {
     pub(super) effect: LevelEffect,
 }
 
+/// All data needed to apply a power after releasing the session borrow.
+pub(super) struct PowerGrant {
+    pub technology: i32,
+    pub amount: f32,
+    pub mining_limit: i32,
+    pub rule: Option<CivPowerRule>,
+}
+
 /// A power takes precedence over all other attributes, even if its database
 /// row is unavailable. Resolve the row once for the whole class set.
 pub(super) enum LevelEffect {
-    Power(Option<EeTechCivPower>),
+    Power(Option<PowerGrant>),
     Stats { changes: Vec<CivApply>, sight: bool },
 }
 
 impl LevelEffect {
-    pub(super) fn resolve(tables: &CivTables, changes: Vec<CivApply>) -> Self {
+    pub(super) fn power(tables: &CivTables, rules: &Rules, id: i32) -> Self {
+        Self::Power(tables.power(id).map(|power| {
+            let rule = find_power_rule(rules, power.mID.wrapping_sub(POWER_FIRST));
+            PowerGrant {
+                technology: power.mTechnology,
+                amount: power.mAmount,
+                mining_limit: power.mMiningLimit,
+                rule: rule.cloned(),
+            }
+        }))
+    }
+
+    pub(super) fn resolve(tables: &CivTables, rules: &Rules, changes: Vec<CivApply>) -> Self {
         if let Some(change) = changes.iter().find(|c| c.stat == K_CIV_STAT_POWER) {
-            return Self::Power(tables.power(change.power.wrapping_add(POWER_FIRST)).copied());
+            return Self::power(tables, rules, change.power.wrapping_add(POWER_FIRST));
         }
         let sight = changes.iter().any(|c| c.stat == K_CIV_STAT_LINE_OF_SIGHT);
         Self::Stats { changes, sight }
@@ -777,13 +790,18 @@ pub struct UpgradePlan {
 
 impl UpgradePlan {
     pub fn in_world(world: &crate::World, upgrade: EeTechCivUpgrade) -> Self {
-        let changes =
-            find_attribute(&rules(), (upgrade & LEVEL_MASK) as i32).map(|a| a.applies.clone()).unwrap_or_default();
+        let changes = find_attribute(&world.data.rules, (upgrade & LEVEL_MASK) as i32)
+            .map(|a| a.applies.clone())
+            .unwrap_or_default();
         let tables = &world.tech().civ;
         let targets = tables.category(upgrade >> LEVEL_BITS).and_then(|category| {
             let level = tables.lookup_level(upgrade)?;
             let unit_types = crate::app::unit_sets::unit_types_in(world, category.mUnitSet as u32 as usize);
-            Some(UpgradeTargets { value: level.mValue, unit_types, effect: LevelEffect::resolve(tables, changes) })
+            Some(UpgradeTargets {
+                value: level.mValue,
+                unit_types,
+                effect: LevelEffect::resolve(tables, &world.data.rules, changes),
+            })
         });
         Self {
             index: upgrade & LEVEL_MASK,
@@ -793,15 +811,15 @@ impl UpgradePlan {
     }
 
     pub fn prepare_in(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: EeTechCivUpgrade) -> Self {
-        // Rules and database tables are immutable during play. Release both
-        // guards before calling the class, sight and research services.
+        // Rules and database tables are immutable during play. Release the
+        // world borrow before calling the class, sight and research services.
         super::store::with_in(owner, |_, world| Self::in_world(world, upgrade))
     }
 
     #[cfg(test)]
     pub fn prepare(upgrade: EeTechCivUpgrade) -> Self {
-        // Rules and database tables are immutable during play. Release both
-        // guards before calling the class, sight and research services.
+        // Rules and database tables are immutable during play. Release the
+        // world borrow before calling the class, sight and research services.
         super::store::with(|_, world| Self::in_world(world, upgrade))
     }
 
@@ -819,21 +837,6 @@ pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bo
     *value = level.mValue;
     *bonus = level.mBonus;
     true
-}
-
-/// `LevelNameID`
-pub fn ee_tech_civ_level_name_id(level: u32) -> i32 {
-    level_name_id(&rules(), level)
-}
-
-/// `IsPowerLevel`
-pub fn ee_tech_civ_is_power_level(level: u32) -> bool {
-    is_power_level(&rules(), level)
-}
-
-/// `PowerLevel`
-pub fn ee_tech_civ_power_level(power_id: u32) -> u32 {
-    power_level(&rules(), power_id)
 }
 
 /// The first bytes of a text's first `characters` characters (`UWideString::operator[]` over `GetLength()`).
@@ -865,9 +868,4 @@ pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
 #[cfg(test)]
 pub fn ee_tech_civ_era_count() -> u32 {
     catalog().eras.len() as u32
-}
-
-/// `HasPower` over the player's purchased upgrades.
-pub fn ee_tech_civ_has_power(purchased: &[EeTechCivUpgrade], id: i32) -> bool {
-    has_power(&rules(), purchased, id)
 }

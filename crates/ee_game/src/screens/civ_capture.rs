@@ -117,7 +117,7 @@ fn before<'a, C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32, types: &'a 
         record.i32(-1);
         record.u32(0);
     } else {
-        record.0.extend(inspect_world(|world| civilization_upgrades(world, p, types, UpgradePhase::Before)).bytes());
+        record.0.extend(inspect_world(|world| civilization_upgrades(world, p, types, UpgradePhase::Before)));
     }
     Apply { upgrade, player, types, record }
 }
@@ -132,12 +132,14 @@ pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply<'_>, result: bo
             a.record.u32(0);
         }
     } else {
-        let phase = if ee_sim::tech::civ::ee_tech_civ_is_power_level(a.upgrade & LEVEL_MASK) {
-            UpgradePhase::AfterPower
-        } else {
-            UpgradePhase::After
-        };
-        a.record.0.extend(inspect_world(|world| civilization_upgrades(world, p, a.types, phase)).bytes());
+        a.record.0.extend(inspect_world(|world| {
+            let phase = if ee_sim::tech::civ::is_power_level(&world.data.rules, a.upgrade & LEVEL_MASK) {
+                UpgradePhase::AfterPower
+            } else {
+                UpgradePhase::After
+            };
+            civilization_upgrades(world, p, a.types, phase)
+        }));
     }
     a.record.0
 }

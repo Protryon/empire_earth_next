@@ -14,7 +14,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::tech::civ::{self, find_power_rule, EeTechCivPower, LevelEffect, POWER_FIRST};
+use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -485,11 +485,9 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
-fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
-    let id = power.mID;
-    h.research(player, power.mTechnology as i64);
-    let r = civ::rules();
-    let Some(rule) = find_power_rule(&r, id.wrapping_sub(POWER_FIRST)) else {
+fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant) {
+    h.research(player, i64::from(power.technology));
+    let Some(rule) = &power.rule else {
         return;
     };
     for e in &rule.effects {
@@ -506,10 +504,10 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
                 h.load_effect(player, e.effect as i64);
             }
             K_POWER_PULSE_SIGHT => {
-                h.pulse_sight(player, e.unit_type as i64, power.mAmount);
+                h.pulse_sight(player, e.unit_type as i64, power.amount);
             }
             K_POWER_SET_MINING_LIMIT => {
-                h.mining_limit(player, power.mMiningLimit);
+                h.mining_limit(player, power.mining_limit);
             }
             K_POWER_ENABLE_CAMOUFLAGE => {
                 h.camouflage(player);
