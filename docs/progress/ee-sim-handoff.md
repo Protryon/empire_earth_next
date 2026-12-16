@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 65, 2026-12-16. Code checkpoint `c8cb19bb1b`. Fetch `origin/rust`
+Round 67, 2026-12-16. Code checkpoint `424b8f3f21`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -43,7 +43,7 @@ python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
 
-Use the round 65 or newer scanner for both revisions. The earlier scanner
+Use the round 67 or newer scanner for both revisions. The earlier scanner
 reported 13 direct and wrapped sites at round 60. It missed 361 production
 references to the registry adapter and 205 calls to free functions that
 bridge to it. Round 65 also excludes standalone `#[test]` functions. This
@@ -62,52 +62,71 @@ removed from the count before measuring round 65.
 | 63 (`4736aafccf`) | 11 | 2 | 87 | 198 | 298 |
 | 64 (`975fa3030f`) | 11 | 2 | 66 | 155 | 234 |
 | 65 (`c8cb19bb1b`) | 11 | 2 | 47 | 17 | 77 |
+| 66 (`f24e9a4090`) | 6 | 2 | 27 | 8 | 43 |
+| 67 (`bbd870f692`) | 0 | 0 | 0 | 0 | 0 |
 
-World token counts were zero throughout this comparison. At round 65
-`ee_game` has two World registration sites and a separate shared-session
-count of 18 direct and 40 wrapped. These source counts exclude tests.
-They do not measure runtime calls or every indirect path to a global.
-For example, a single fallback can serve many callers.
+The same scanner produced every row. World token counts were zero throughout.
+The round 67 scanner recognizes simple test-only constants and modules behind
+`cfg(any(test, feature = "test-world"))`. That excludes the mock goal owner and
+two fixture calls. The round 66 baseline is still 43. CI now rejects any
+production World access site or mutable or service static in `ee_sim` via
+[test_sim_globals.py](../../tools/port/test_sim_globals.py).
 
-Round 64 supplies the session to path manager operations and graph load
-fixups. The test `loaded_owner_can_enqueue_while_the_graph_queue_resolves`
-checks queue isolation when a callback adds a request during restoration.
-Keep the standalone isolation tests for tech pricing, units, classes,
-groups, areas and doppelgangers when replacing the remaining adapters.
+## What changed
 
-The census follows one level of short,
-unambiguous free-function wrappers. Methods, aliases, macros and deeper
-call chains can escape it. Trace callers before declaring an access gone.
-Moving a hook behind a method or into a new global leaves the problem in place.
+The production `GameHooks` registry, free World lookup functions and
+`RegisteredWorld` fallback are gone. The game publishes records once per
+`WorldCell` and supplies the session to the simulation. Start with
+[sim_world.rs](../../crates/ee_game/src/sim_world.rs) and
+[game_hooks.rs](../../crates/ee_sim/src/world/game_hooks.rs).
+The two remaining measured `ee_game` sites are game-side cell reads and
+writes. The shared-session census there reports 18 direct and 40 wrapped
+sites. These numbers omit many other `sim_world::cell()` callers.
 
-The globals scan reports zero ordinary mutable statics, 15 immutable statics
-and **one production service**. In
-[game_hooks.rs](../../crates/ee_sim/src/world/game_hooks.rs), the process-wide
-`HOOKS: OnceLock<GameHooks>` gives callers a registered `GameWorld`. The
-registration stays fixed while the World it exposes can change. Follow the
-game side in [sim_world.rs](../../crates/ee_game/src/sim_world.rs). The
-test-only thread-local World can mask missing dependencies. Run the standalone
-test separately without enabling `test-world`.
+Live [read tokens](../../crates/ee_sim/src/world/view.rs) carry the owner
+that resolves their unit and group links. Publication metadata alone cannot
+resolve those links. Probes before installation still return no object.
+AI reads must work for a staged player before it has a roster slot, and must
+reject the same handle in another world. Render effects keep their original
+unit owner through replacement and release. Keep the isolation tests for
+these cases, including `ai_reads_follow_the_staged_and_installed_player_across_owners`
+and `repair_replacement_and_teardown_use_the_effects_original_units`.
 
-## Next work after round 65
+The source inventory reports 15 immutable production statics and zero
+mutable statics, ambiguous statics, global services or thread-local slots
+in `ee_sim`. There is one thread-local test arena. Run standalone tests
+without the `test-world` feature as well as the workspace gate to ensure
+production compiles without the fixture.
 
-Round 65 removed 157 production sites. Scenario operations, technology
-queries, combat captures and pathfinding now take their session from the
-caller in the migrated paths. A search borrows its session on each run.
-The callbacks stored between runs do not retain it. Goals pass the owner
-of their initial read or mutation to their utility calls. Some initial
-reads and mutations still fall back to the registry.
+## Remaining inputs to audit
 
-1. Migrate the remaining continent and combat queries. Require a borrowed
-   owner from each operation through all its helper methods.
-2. Thread sessions through the player, map and unit record helpers. Follow
-   calls beyond the scanner's wrapper depth, including `RecordRead` and
-   optional owners in goals and placement.
-3. Audit game callers that still use `sim_world::cell()` directly. The two
-   game hook sites count registration. They do not measure every game-side
-   session lookup. Keep the session at the game boundary and pass it down.
-4. Delete both the adapter and the game hook registration once all production
-   callers have migrated. Audit ambient inputs from shared data separately.
+A zero source count cannot establish replay determinism. The scan follows
+one level of short free-function wrappers and cannot resolve arbitrary
+aliases, callbacks or macros. It also stops at the crate boundary.
+[ee_data rules](../../crates/ee_data/src/ffi.rs) and
+[database tables](../../crates/ee_data/src/tables.rs) still use shared
+mutable storage. Here are 58 identified calls from `ee_sim/src` at round 67.
+Count direct calls to the named table accessors, including the two imported
+calls in `scenario/sm_capture_game.rs`. Exclude tests, pure data parsing,
+constant lookups and downstream wrappers such as `civ::rules()`.
+
+| Shared data | Sites | Examples |
+| --- | ---: | --- |
+| World entries | 22 | Pricing, population limits, AI and timing |
+| List tables | 22 | Variants, upgrades, unit behaviors and colors |
+| Rules | 4 | Civilization defaults, difficulty scaling and epoch media |
+| Computer player behaviors | 4 | Placement and AI choices |
+| Object staging | 4 | Class loading reads the rows and clears the staging table |
+| Targeting and hit factors | 2 | Combat inputs |
+
+The first follow-up should separate data loading from gameplay. Have the
+game hand each session an immutable set of loaded rows. Start with the
+world entries used by pricing and player logic. Keep loading order, missing
+row defaults, rules overrides and address-backed references intact. Test
+two sessions with different values for the same row, then interleave ticks.
+Move cleanup of the temporary object table to the loader that owns it.
+Review other dependencies, callbacks and published record addresses too.
+A render snapshot remains separate work.
 
 Prefer a borrowed World or the fields needed by a leaf. Where a callback can
 re-enter, use the supplied owner for a short read, release the borrow, make
@@ -117,11 +136,8 @@ Do not stash the owner in World, a static mutex, TLS, a registry or a hidden
 callback. Delete obsolete wrappers once their last callers migrate.
 
 Add a regression with two independent worlds using the same IDs. Exercise
-reload, retirement or re-entry when applicable. Before declaring the boundary
-complete, remove the global registration dependency and compare ordered
-events and future ticks for interleaved worlds, including after save/load.
-Audit remaining game callbacks and published addresses for implicit inputs.
-Zero counted sites alone cannot demonstrate determinism.
+reload, retirement or re-entry when applicable. Compare ordered events and
+future ticks for interleaved worlds, including after save/load.
 
 ## Verify the combined tree
 
@@ -162,19 +178,21 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
-**Round 60 evidence.** Linux release and test builds, Rust gate, nine
-standalone tests (extended with two-world `tech::store::{with_in, with_mut_in}`
-isolation without global hooks), 3,699 passing ee_sim tests with one ignored,
-17 Python guard tests, `won_host_coverage.py`, the unsafe and globals ratchets,
-28/28 scenarios (after evaluating `attack_of(goal).target` before locking
-`World` in `cls_move_host::attack_target`), editor (9,358 lines),
-rendering/input tour, two-AI Hard game (`classic_lua` / `classic_lua`, time-cap
-PT 14,788, alive_computers `[2, 3]`) and LAN (`host=2655 joiner=2655`) passed.
-Seed 2 save/load matched identically for 686 ticks after loading at 2,100
-seconds. Units seeds 2–7 matched all 505 available goldens, including TCST (147
-digests without a golden). Groups, scenario (21 digests), oracle (106 digests),
-effects (3 digests), calamity (111 digests) and placement (2 digests) passed on
-seed 2. Native Windows execution was not tested.
+**Round 67 evidence.** Linux release and test builds passed. The Rust
+workspace gate passed after formatting three argument lists. It reported
+8,591 passes, eight ignored and no failures. The standalone run without
+`test-world` passed nine tests. The Windows x64 MSVC cross-target Clippy
+check passed. Native Windows execution and resource packaging remain untested.
+The unsafe and globals ratchets, 18 simulation guard tests, WON host coverage,
+28/28 scenarios plus corrupt-file checks and the 9,358-line editor comparison
+passed. So did the rendering and input tour, two-AI game and LAN game.
+Seed 2 save/load matched for 686 ticks after the 2,100-second save.
+
+Linux runtime checks used `bbd870f692`. The Rust changes through `424b8f3f21`
+were whitespace only. Units and scenario seeds 2–7 matched all available
+goldens, including all six TCST digests. Groups, oracle, effects, calamity,
+missile, app and placement passed on seed 2. Across these runs 865 digests
+matched and 986 had no golden. No reference files changed.
 
 **Before main.** This was a focused checkpoint. Follow the full matrix in
 [The checks](../PORTING.md#the-checks) on the new tip, including late,
