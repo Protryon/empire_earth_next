@@ -1096,7 +1096,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
             }
         }
     }
-    update_weather(p);
+    update_weather(p, &step);
     if step.advance_paths() {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
@@ -1105,7 +1105,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     }
     let shared = object(p).shared.clone();
     let period = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let result = frame.owner.defer_outputs(|| step.player_tick().update_units(frame.owner, view, period));
+    let result = frame.owner.defer_outputs(|| step.update_units(Some(view), period));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(
@@ -1507,27 +1507,22 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
     }
 }
 
-/// `UpdateWeather`: the day/night clock (when it runs) and the wind direction's random walk, then the environment.
-fn update_weather(p: P) {
-    let r = p;
-    let shared = object(p).shared.clone();
-    let mut saved = shared.clock.saved();
-    if saved.mTimeOfDayRuns {
-        if let Some(next) = saved.advance_daylight(crate::gamecpp::records::g_fields().mTimeOfDay) {
-            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
-        }
-        shared.clock.update(|s| s.mTimeOfDayStep = saved.mTimeOfDayStep);
-    }
-    let previous = crate::gamecpp::records::world(world()).mWindYaw;
-    let (yaw, wind) = shared.clock.saved().advance_wind(previous, &shared.random);
-    crate::gamecpp::records::world(world()).mWindYaw = yaw;
-    crate::gamecpp::records::g_fields().mWindDirection = wind;
-    // the environment manager's Tick (game core 24: was its C++ forwarder): a step when one is due and it is enabled
+/// Publish the weather before the environment manager advances its storms.
+fn update_weather(p: P, step: &PhysicsTick<'_>) {
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
-    let time = get!(r, mGameTime) as u32;
-    // SAFETY: the world's live environment manager (set for every game)
-    let env = crate::gamecpp::records::env_mut(manager);
-    if env.mNextStep <= time && env.mIsEnabled {
+    let deadline = {
+        let env = crate::gamecpp::records::env_mut(manager);
+        env.mIsEnabled.then_some(env.mNextStep)
+    };
+    let time_of_day = crate::gamecpp::records::g_fields().mTimeOfDay;
+    let yaw = crate::gamecpp::records::world(world()).mWindYaw;
+    let weather = step.advance_weather(time_of_day, yaw, deadline);
+    if let Some(next) = weather.daylight {
+        crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
+    }
+    crate::gamecpp::records::world(world()).mWindYaw = weather.yaw;
+    crate::gamecpp::records::g_fields().mWindDirection = weather.wind;
+    if let Some(time) = weather.environment_ms {
         let recording = object(p).shared.recording.clone();
         crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
     }

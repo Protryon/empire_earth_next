@@ -136,6 +136,16 @@ impl SessionClock {
     }
 }
 
+/// World fields to publish before stepping the environment manager.
+/// With no daylight change, the existing sun and moon directions stay valid.
+#[derive(Debug, PartialEq)]
+pub struct Weather {
+    pub daylight: Option<f32>,
+    pub yaw: f32,
+    pub wind: GeVector,
+    pub environment_ms: Option<u32>,
+}
+
 /// One owed, playable step. The host supplies external facts between phases
 /// without holding a World borrow across input, rendering or networking.
 #[cfg(not(test))]
@@ -175,6 +185,20 @@ impl<'a> PhysicsTick<'a> {
         due
     }
 
+    /// Wind consumes exactly one session draw even with a stopped day clock
+    /// and a disabled environment. A disabled manager has no deadline.
+    pub fn advance_weather(&self, time_of_day: f32, yaw: f32, environment_due: Option<u32>) -> Weather {
+        let mut clock = self.shared.clock.saved();
+        let daylight = clock.advance_daylight(time_of_day);
+        if clock.mTimeOfDayRuns {
+            self.shared.clock.update(|s| s.mTimeOfDayStep = clock.mTimeOfDayStep);
+        }
+        let (yaw, wind) = clock.advance_wind(yaw, &self.shared.random);
+        let time = clock.mGameTime as u32;
+        let environment_ms = environment_due.is_some_and(|deadline| deadline <= time).then_some(time);
+        Weather { daylight, yaw, wind, environment_ms }
+    }
+
     /// Process at most one interval per step even if a long step left debt.
     pub fn advance_paths(&self) -> bool {
         crate::astar::pm::update(self.owner);
@@ -201,9 +225,20 @@ impl<'a> PhysicsTick<'a> {
         due
     }
 
-    pub fn player_tick(&self) -> super::player_tick::PlayerTick {
+    /// Use the live roster when published. A standalone session walks the
+    /// installed player slots directly, without creating game records.
+    pub fn update_units(
+        &self,
+        roster: Option<crate::world::WorldView<'_>>,
+        detection_unit: u32,
+    ) -> Result<(), crate::app::capture::Divergence> {
         let s = self.shared.clock.saved();
-        super::player_tick::PlayerTick { game_time: s.mGameTime as u32, tick_ms: s.mTickTimeMs, elapsed: s.mTickTime }
+        let tick = super::player_tick::PlayerTick {
+            game_time: s.mGameTime as u32,
+            tick_ms: s.mTickTimeMs,
+            elapsed: s.mTickTime,
+        };
+        tick.update_units(self.owner, roster, detection_unit)
     }
 
     pub fn finish(self, end_ms: u32) {
