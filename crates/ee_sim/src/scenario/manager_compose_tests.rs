@@ -157,3 +157,31 @@ fn retiring_a_stale_generation_leaves_the_replacement_intact() {
     assert!(release.resume(&mut store).is_none());
     assert!(store.manager(replacement).is_some());
 }
+
+#[test]
+fn pending_media_reads_only_the_text_needed_for_each_execution() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let mut store = ScenarioStore::new();
+    let manager = store.new_manager();
+    let id = store.new_element(Pending);
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mType = 4;
+    effect.mFields.mMediaAction = 0;
+    effect.mMessage.assign_bytes(b"old");
+    effect.mFileName.assign_bytes(b"alert.wav");
+    store.manager_mut(manager).unwrap().lists.list_mut(Pending).extend([id; 3]);
+    let mut replay = PendingReplay::new(manager);
+    let sound = replay.resume(&mut store).unwrap();
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mMediaAction = 2;
+    effect.mMessage.assign_bytes(b"changed");
+    effect.mFileName.assign_bytes(b"replaced.wav");
+    let dialogue = replay.resume(&mut store).unwrap();
+    let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+    effect.mFields.mMediaAction = 1;
+    effect.mMessage.assign_bytes(b"newer");
+    let description = replay.resume(&mut store).unwrap();
+    assert_eq!(sound.media_text.unwrap().bytes(), b"alert.wav");
+    assert_eq!(dialogue.media_text.unwrap().bytes(), b"changed");
+    assert!(description.media_text.is_none());
+}

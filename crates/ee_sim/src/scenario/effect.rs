@@ -317,14 +317,16 @@ fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i
 }
 
 fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic: bool) {
-    match e.mMediaAction {
-        0 => {
+    use super::media_effects::MediaAction;
+    let Some(action) = MediaAction::read(e) else { return };
+    match action {
+        MediaAction::PlaySound => {
             h.play_sound();
         }
-        1 => {
+        MediaAction::ChangeText => {
             h.change_text(e.mTextObject, e.mIsClearText);
         }
-        2 => {
+        MediaAction::Dialogue => {
             h.expand_message();
             let list = players(h, e.mMessagePlayer);
             for &p in &list {
@@ -335,7 +337,7 @@ fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic:
                 }
             }
         }
-        3 => {
+        MediaAction::Chat => {
             h.expand_message();
             let list = players(h, e.mMessagePlayer);
             for &p in &list {
@@ -349,7 +351,6 @@ fn media_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, cinematic:
                 }
             }
         }
-        _ => {}
     }
 }
 

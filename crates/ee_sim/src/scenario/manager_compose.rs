@@ -37,18 +37,27 @@ impl MediaRelease {
     }
 }
 
-/// Pending and timed effects detach only the current effect's numbers.
-/// Strings, references and capture records still resolve the original ID.
+/// Detach the numbers and the one text consumed before the first callback.
+/// Dialogue speakers, sound files after evaluation and captures stay live.
 #[derive(Debug, PartialEq)]
 pub struct ScheduledEffect {
     pub(super) id: ScenarioElementId,
-    pub(super) fields: super::fields::EeScenarioEffectFields,
+    pub(super) fields: Box<super::fields::EeScenarioEffectFields>,
+    pub(super) media_text: Option<crate::wide_text::WideText>,
 }
 
 impl ScheduledEffect {
     pub(super) fn read(store: &ScenarioStore, id: ScenarioElementId) -> Self {
         let effect = store.element(id).and_then(|e| e.as_effect()).expect("live effect");
-        Self { id, fields: effect.mFields }
+        let fields = effect.mFields;
+        use super::media_effects::MediaAction;
+        let text = match MediaAction::read(&fields) {
+            Some(MediaAction::PlaySound) => Some(&effect.mFileName),
+            Some(MediaAction::Dialogue | MediaAction::Chat) => Some(&effect.mMessage),
+            Some(MediaAction::ChangeText) | None => None,
+        };
+        let media_text = text.filter(|s| !s.bytes().is_empty()).cloned();
+        Self { id, fields: Box::new(fields), media_text }
     }
 }
 
