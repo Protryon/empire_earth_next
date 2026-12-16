@@ -719,13 +719,12 @@ pub fn find_placement_of_in(
     found
 }
 
-/// `EEGetNearestFootprintTile`: the squared distance and the tile.
-pub(super) fn nearest_footprint_tile_in(owner: &dyn GameWorld, unit: u64, point: [f32; 3]) -> (f32, Tile) {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let record = reader.record(unit);
-        let map = super::rec::MapSource::Published.select(reader.0);
-        uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y))
-    })
+/// Squared distance from the tile centre to the nearest footprint tile.
+pub(crate) fn footprint_distance_in(world: &crate::World, unit: u64, tile: (i32, i32)) -> f32 {
+    let record = super::uu_cases::View(world).record(unit);
+    let map = super::rec::MapSource::Published.select(world);
+    let point = super::uu_adapt::tile_center(tile);
+    uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y)).0
 }
 
 /// `EETurnAway` (32).
