@@ -23,6 +23,7 @@ struct World {
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
     append_on_release: Option<(G, u64)>,
+    append_on_delete: Option<(G, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     next_path: i32,
@@ -200,6 +201,19 @@ impl GroupHost for World {
             }
         }
     }
+    fn order_members(&self, g: G, order: MemberOrder) {
+        self.update_world(|world| {
+            let sorted = order.prepare(world, self, g);
+            order.publish(world, g, sorted);
+        })
+    }
+    fn fill_candidates(&self, fill: Fill) -> crate::units::ffi::SelectedMembers {
+        self.update_world(|world| fill.begin(world));
+        if fill.sort {
+            self.order_members(fill.selection, MemberOrder::Selection);
+        }
+        self.inspect(|world, records| fill.candidates(world, records))
+    }
     fn install_selection(&mut self, target: G, source: G) {
         // This fixture keeps synthetic unit handles in a separate table.
         let copied = self.update_world(|world| {
@@ -281,6 +295,9 @@ impl GroupHost for World {
     }
     fn delete_goal(&mut self, goal: u64) {
         self.log.push(format!("delete goal {goal:#x}"));
+        if let Some((g, unit)) = self.append_on_delete.take() {
+            add(self, g, unit);
+        }
     }
     fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
         goal == 0xaa
@@ -581,6 +598,27 @@ fn a_selection_saves_and_repairs_as_the_original() {
         }
     }
     assert_eq!((w.refs(a), w.refs(b)), (0, 0));
+}
+
+#[test]
+fn fill_uses_the_original_limit_with_the_selection_sorted_after_goal_deletion() {
+    let mut w = World::default();
+    let first = w.unit(0x10, 2, 7, 0);
+    let added = w.unit(0x20, 1, 7, 0);
+    let selection = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    let group = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, selection, first);
+    set_goal_raw(&w, group as u64, 0x77);
+    w.append_on_delete = Some((selection, added));
+    fill(&mut w, group, selection, 0, 0);
+    assert!(w.append_on_delete.is_none());
+    w.inspect(|world, _| {
+        assert_eq!(units(world, selection), [added, first]);
+        assert_eq!(units(world, group), [added]);
+    });
+    clear(&mut w, group);
+    dereference(&mut w, group);
+    dereference(&mut w, selection);
 }
 
 #[test]
