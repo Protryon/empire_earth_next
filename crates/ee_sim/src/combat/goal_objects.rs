@@ -409,6 +409,7 @@ impl GroundGoal {
 }
 
 /// Reads the goal-kind state of `goal` from `w`.
+#[cfg(not(test))]
 pub(crate) fn goal_kind_in(w: &crate::World, goal: u64) -> Option<&GoalKind> {
     w.goals().kind_state(goal)
 }
@@ -441,24 +442,9 @@ impl GoalObservation {
     }
 }
 
-/// Resolve the generational key once. An empty or stale key behaves like
-/// an empty goal. The archive fixtures can also have a body without a base.
-#[derive(Clone, Copy)]
-pub(super) struct GoalRecord<'a> {
-    pub(super) world: &'a crate::World,
-    pub(super) kind: Option<&'a GoalKind>,
-    pub(super) attempts: i32,
-}
+pub(super) use crate::units::goal_obj::{read_goal, GoalRecord};
 
-impl<'a> GoalRecord<'a> {
-    pub(super) fn in_world(w: &'a crate::World, goal: u64) -> Self {
-        if let Some(record) = w.goals().get_raw(goal) {
-            Self { world: w, kind: Some(&record.state), attempts: record.path_attempts }
-        } else {
-            Self { world: w, kind: goal_kind_in(w, goal), attempts: 0 }
-        }
-    }
-
+impl GoalRecord<'_> {
     pub(super) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
         match self.kind {
             Some(GoalKind::AttackUnit(x)) => *x,
@@ -546,14 +532,6 @@ impl<'a> GoalRecord<'a> {
             _ => Default::default(),
         }
     }
-}
-
-pub(super) fn read_goal<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
-    read: impl FnOnce(GoalRecord<'_>) -> R,
-) -> R {
-    owner.inspect(|w| read(GoalRecord::in_world(w, goal)))
 }
 
 /// Install an already prepared body without fetching the previous record.
