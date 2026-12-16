@@ -523,8 +523,7 @@ pub enum GroupCue {
 }
 
 impl GroupCue {
-    /// Resolve the group, source and sound in one snapshot. The caller plays
-    /// the resulting handle only once this world borrow has ended.
+    /// Resolve and queue the sound in one edit. The audio sink runs after release.
     fn resolve(self, world: &mut crate::World) -> Option<u64> {
         use super::selection::Sound;
         let (unit, selection) = match self {
@@ -559,10 +558,8 @@ struct LocalCue {
     player: super::player_units::Roster,
 }
 
-type SelectedCue = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize);
-
 impl LocalCue {
-    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<SelectedCue> {
+    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<super::audio::Cue> {
         // Selection commands require a published local roster even to take
         // a turn. Other commands advance before checking who hears them.
         if local.is_none() && matches!(self.source, GroupCue::Command { cue: super::selection::Sound::Selection, .. }) {
@@ -570,27 +567,22 @@ impl LocalCue {
         }
         let sound = self.source.resolve(world)?;
         let local = local?;
-        (sound != 0 && self.player.resolve(world) == local).then(|| (world.shared.clone(), sound as usize))
-    }
-}
-
-impl super::player::PlayerMutation for LocalCue {
-    type Output = Option<SelectedCue>;
-
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let local =
-            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
-        self.select(world, local)
+        (sound != 0 && self.player.resolve(world) == local).then(|| super::audio::Cue::new(world, sound))
     }
 }
 
 impl GroupCue {
-    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
-        use super::player::PlayerMutation;
+    pub(super) fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
+        let local =
+            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
         let request = LocalCue { source: self, player: player.into() };
-        if let Some((shared, sound)) = owner.update(|w| request.apply_in(w)) {
-            shared.sounds.play(owner, sound, super::audio::Playback::DefaultVolume);
+        if let Some(cue) = request.select(world, local) {
+            cue.queue(world, super::audio::Playback::DefaultVolume);
         }
+    }
+
+    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
+        owner.update(|world| self.queue_in(world, player));
     }
 }
 
@@ -1195,9 +1187,9 @@ mod tests {
         assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), Some(103));
         let order = || LocalCue { source: GroupCue::ScenarioOrder(group.to_raw()), player: 11u64.into() };
         assert!(order().select(&mut world, Some(77)).is_none());
-        let (owner, sound) = order().select(&mut world, Some(11)).unwrap();
-        assert!(std::sync::Arc::ptr_eq(&owner, &world.shared));
-        assert_eq!(sound, 101);
+        let cue = order().select(&mut world, Some(11)).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&cue.catalog, &world.shared.sounds));
+        assert_eq!(cue.handle, 101);
         let selection = || LocalCue {
             source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Selection },
             player: 11u64.into(),
@@ -1206,7 +1198,7 @@ mod tests {
         // is silent, but still advances the next local command to the first.
         assert!(selection().select(&mut world, None).is_none());
         assert!(selection().select(&mut world, Some(11)).is_none());
-        assert_eq!(selection().select(&mut world, Some(11)).unwrap().1, 103);
+        assert_eq!(selection().select(&mut world, Some(11)).unwrap().handle, 103);
         world.groups_mut().remove(group);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), None);
     }

@@ -812,16 +812,20 @@ impl crate::units::selection::SelectionHost for World {
     }
     fn set_viewed_unit(&mut self, _player: u64, unit: u64) {
         self.viewed = unit;
+        if unit != 0 {
+            self.reference_unit(unit);
+        }
     }
-    fn try_acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) -> Option<u64> {
+    fn acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) {
         let (change, now) = self.inspect(|world, records| {
             (change_time_of(world, records.selection_pair(player).active), world.shared.clock.presentation_ms())
         });
         if !crate::units::selection::acknowledgement_due(self.acks, change, now, 5) {
-            return None;
+            return;
         }
         self.acks = (change, now as i32);
-        Some(self.inspect(|world, _| speaker.resolve(world)))
+        let unit = self.inspect(|world, _| speaker.resolve(world));
+        self.play_sound(player, unit, crate::units::selection::Sound::Acknowledgement);
     }
     fn select_pick(&mut self, _player: u64, ids: &[u32]) -> Vec<u32> {
         ids.iter().copied().filter(|i| i % 2 == 1).collect()
@@ -951,13 +955,26 @@ impl crate::units::selection::UpgradesHost for World {
             crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
         Some((old, self.upgrade_values))
     }
-    fn set_hit_points(&mut self, unit: u64, value: i32) {
-        self.log.push(format!("hp {unit:#x} {value}"));
-    }
-    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
-        if let Some(value) = crate::units::selection::scaled_flight(5, old, new) {
-            self.log.push(format!("flight {complex:#x} {value}"));
+    fn upgrade_member(
+        &mut self,
+        unit: u64,
+        before: crate::units::selection::UpgradeValues,
+        after: crate::units::selection::UpgradeValues,
+    ) -> Option<u64> {
+        let plan = crate::units::selection::MemberUpgrade::plan(self, unit, before, after)?;
+        if let Some(value) = plan.hit_points {
+            self.log.push(format!("hp {unit:#x} {value}"));
         }
+        let complex = plan.complex;
+        if complex == 0 {
+            return None;
+        }
+        if before.flight != after.flight {
+            if let Some(value) = crate::units::selection::scaled_flight(5, before.flight, after.flight) {
+                self.log.push(format!("flight {complex:#x} {value}"));
+            }
+        }
+        Some(complex)
     }
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
@@ -976,6 +993,12 @@ fn refreshed_upgrades_rescale_the_classes_units() {
     w.upgrade_values = crate::units::selection::UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);
     assert_eq!(w.log, vec!["hp 0x10 21", "flight 0x10 10"]);
+    // Without a hit-point callback, flight changes still precede area effects.
+    w.log.clear();
+    w.upgrade_values.flight = 10;
+    w.upgrade_values.kind = 1;
+    crate::units::selection::refresh_upgrades(&mut w, PLAYER);
+    assert_eq!(w.log, vec!["flight 0x10 10", "effects 0x10"]);
     // Unchanged class values need no rescaling.
     w.log.clear();
     crate::units::selection::refresh_upgrades(&mut w, PLAYER);

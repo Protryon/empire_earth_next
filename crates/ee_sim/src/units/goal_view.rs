@@ -50,7 +50,7 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64,
     // both after it returns. Otherwise plan the sound in the same pass.
     enum Next {
         SpaceWall,
-        Play(Cue),
+        Refresh,
         Done,
     }
     let mut check_wall = true;
@@ -71,7 +71,8 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64,
             if player == current {
                 let cue = super::audio::UnitCue::Creation.resolve(world, building);
                 if cue.handle != 0 {
-                    return Next::Play(cue);
+                    cue.queue(world, super::audio::Playback::DefaultVolume);
+                    return Next::Refresh;
                 }
             }
             world.refresh_group();
@@ -82,11 +83,8 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64,
                 super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
                 check_wall = false;
             }
-            Next::Play(cue) => {
-                cue.play(owner, super::audio::Playback::DefaultVolume);
-                owner.update(|world| world.refresh_group());
-                return;
-            }
+            // Let the audio sink finish before issuing the refresh.
+            Next::Refresh => return owner.update(|world| world.refresh_group()),
             Next::Done => return,
         }
     }
