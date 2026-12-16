@@ -5,7 +5,7 @@
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
 use crate::units::rec::{MapSource, MapWrite};
-use crate::units::tile_sight::{self, Change, MapPass, Sweep};
+use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
 use crate::world::game_hooks::GameWorld;
 use crate::world::{PlayerView, WorldRead};
 
@@ -49,9 +49,16 @@ impl OwnedGame<'_> {
 
     /// Duplicates are intentional: the manager sees every contributing
     /// player, even when the tile was already visible.
-    fn apply(&self, mut change: Change) -> bool {
+    fn apply(&self, mut change: Change, mut sweep: Option<&mut SweepView>) {
+        let mut display = false;
         let mut applied = false;
-        while let Some((tile, player)) = self.owner.update(|w| change.advance(w, self.token.view())) {
+        while let Some((tile, player)) = self.owner.update(|w| {
+            let view = self.token.view();
+            if let Some(viewer) = sweep.take() {
+                display = viewer.visible(w, view);
+            }
+            change.advance(w, view)
+        }) {
             applied = true;
             let mut manager = dm_body::game::Game::for_owner(self.owner);
             if change.on {
@@ -64,17 +71,15 @@ impl OwnedGame<'_> {
                 break;
             }
         }
-        applied
+        if display && applied {
+            self.show_scope_tile(change.at[0], change.at[1], change.on);
+        }
     }
 
     fn sweep(&self, player: u64, sweep: Sweep) {
-        let visible = self
-            .owner
-            .inspect(|world| tile_sight::shows(world, tile_sight::local_player(world, self.token.view()), player));
+        let mut viewer = SweepView::new(player);
         for at in sweep.tiles() {
-            if self.apply(Change::player(sweep.on, true, player, None, at)) && visible {
-                self.show_scope_tile(at[0], at[1], sweep.on);
-            }
+            self.apply(Change::player(sweep.on, true, player, None, at), Some(&mut viewer));
         }
     }
 
@@ -98,7 +103,7 @@ pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64) {
     let sight = if on { Sight::TileAdd } else { Sight::TileRemove };
     let token = g.token;
     Scope::tile(sight, player, tile, [-1, -1]).run(token, map_recording(token.view()).as_deref(), || {
-        g.apply(Change::count_only(on, tile, player));
+        g.apply(Change::count_only(on, tile, player), None);
     });
 }
 
@@ -114,7 +119,7 @@ pub(super) fn player_change(g: &mut OwnedGame<'_>, player: u64, tile: u64, at: [
         token,
         map_recording(token.view()).as_deref(),
         || {
-            g.apply(Change::player(add, shared, player, Some(tile), at));
+            g.apply(Change::player(add, shared, player, Some(tile), at), None);
         },
     );
 }
