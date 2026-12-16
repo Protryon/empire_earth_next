@@ -639,9 +639,7 @@ pub mod game {
             host_fwd::is_dummy_head(unit)
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-                crate::combat::leaves::is_attacked_by(h, unit, t)
-            })
+            self.read(|view| crate::combat::leaves::is_attacked_by(view.0, unit, t))
         }
         fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool {
             // Along the sorted list the class and health belong to the part, while

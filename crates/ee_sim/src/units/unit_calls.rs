@@ -9,7 +9,7 @@ use crate::units::rec;
 
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
-pub(super) fn unit_is_passable_by(
+pub(crate) fn unit_is_passable_by(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,

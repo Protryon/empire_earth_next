@@ -607,13 +607,6 @@ pub(crate) fn faces_point(
     faces
 }
 
-/// FindImpactUnit records the result after the query has completed.
-pub fn ee_units_ucn_impact_unit(owner: &dyn GameWorld, unit: u64) -> u64 {
-    let found = crate::combat::cg_query::cgq_impact_unit(owner, unit);
-    crate::combat::capture_units::game::capture_impact(owner, unit, found);
-    found
-}
-
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
 
 /// `EETurnGatePart(transformation, direction, index)` (note 24): the piece's animation; a turning piece faces its
@@ -653,9 +646,13 @@ pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index
 pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
-    let target = q::shot_target_for(owner, unit);
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
+    capture_x_action_for(owner, |world| XActionCapture {
+        func: q::EE_COMBAT_XA_FIRE_SHOT,
+        unit,
+        target: q::shot_target_in(world, unit),
+        before: 0,
+    });
 }
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
@@ -671,8 +668,10 @@ pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
             .map_or(0, |u| u.rts.mUnitID)
     });
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::attacked(h, unit));
-    capture_x_action_for(
-        owner,
-        XActionCapture { func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, unit, target: 0, before },
-    );
+    capture_x_action_for(owner, |_| XActionCapture {
+        func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED,
+        unit,
+        target: 0,
+        before,
+    });
 }

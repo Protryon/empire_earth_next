@@ -1,6 +1,6 @@
 //! The combat queries' C++ entry points (EECombatGoals.cpp's `EECombatWorld`, `EECombatComputeDamage`,
 //! `EECombatAttackPosition`, `EECombatFindDropLocation`, `EECombatHitDistanceSquared`, `EECombatIsSeenBy`,
-//! `EECombatFindImpactUnit`, `EECombatIsInReach`, `EECombatIsStillReachable`, `EECombatIsGateClosed`,
+//! `EECombatIsInReach`, `EECombatIsStillReachable`, `EECombatIsGateClosed`,
 //! `EECombatHealInRange`, `EECombatIsEnemyWithinRange`): each built the call's query context and host and called
 //! ee_combat's function over it. The context and host are now Rust's (cg_context.rs, units round 21: one per call,
 //! the unit, goal and class of the call, the host handed to a Rust body); the tile, point and amount marshalling and
@@ -103,7 +103,6 @@ pub trait Queries {
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
     fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
-    fn impact_unit(&mut self, unit: u64) -> u64;
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
@@ -183,7 +182,7 @@ pub fn faces_point<F: Facing + ?Sized>(f: &mut F, class: u64, unit: u64, x: f32,
 }
 
 /// `EECombatShotTarget(unit)`: the attack goal's target (0 without an attack-unit goal).
-pub(super) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
+pub(crate) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return 0 };
     if world.goals().get(goal).is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
         super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target
@@ -467,12 +466,6 @@ mod game {
         fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool {
             with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
-        fn impact_unit(&mut self, unit: u64) -> u64 {
-            with(self.world, (unit, 0), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_impact_unit(unit, &mut q)
-            })
-        }
         fn in_reach(&mut self, unit: u64, target: u64) -> bool {
             with(self.world, (unit, 0), 0, |h| {
                 let mut q = h.query;
@@ -615,12 +608,6 @@ pub(crate) fn seen_by_current(owner: &dyn crate::world::game_hooks::GameWorld, u
     game::Game::for_owner(owner).is_seen_by(unit, None, true)
 }
 
-/// `EECombatFindImpactUnit(unit)`
-#[cfg(not(test))]
-pub fn cgq_impact_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    game::Game::for_owner(owner).impact_unit(unit)
-}
-
 /// `EECombatIsInReach(unit, target)`
 #[cfg(not(test))]
 pub fn cgq_in_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
@@ -706,11 +693,6 @@ pub fn cgq_capture_ignored(
 }
 
 #[cfg(not(test))]
-pub(crate) fn shot_target_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    owner.inspect(|world| shot_target_in(world, unit))
-}
-
-#[cfg(not(test))]
 pub(crate) fn attack_reachable_from_zero_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
@@ -763,9 +745,6 @@ mod tests {
         }
         fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool) -> bool {
             false
-        }
-        fn impact_unit(&mut self, _: u64) -> u64 {
-            0
         }
         fn in_reach(&mut self, _: u64, _: u64) -> bool {
             false

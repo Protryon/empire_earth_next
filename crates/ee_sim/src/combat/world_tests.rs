@@ -1,7 +1,7 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::{Effect, Link};
-use ee_base::math::types::{Ge3DLine, GeTransformation};
+use ee_base::math::types::GeTransformation;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,9 +103,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         0
     }
-    fn mark_firing_high(&mut self, object: u64) {
-        self.acts.push(Effect::FiringHigh(object));
-    }
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.acts.push(Effect::WeaponTag(object, tag));
     }
@@ -114,9 +111,6 @@ impl QueryHost for World {
     }
     fn location(&mut self, _object: EeCombatHandle) -> GeTransformation {
         GeTransformation::IDENTITY
-    }
-    fn intersects(&mut self, _: EeCombatHandle, _: &Ge3DLine, _: bool, _: u32, _: f32) -> bool {
-        false
     }
     fn footprint_tile(&mut self, _object: EeCombatHandle) -> (i32, i32) {
         self.footprint
@@ -689,22 +683,13 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
     fn location(_: Option<&RefCell<QueryContext>>, _: u64) -> [f32; 16] {
         [0.0; 16]
     }
-    fn intersects(_: Option<&RefCell<QueryContext>>, _: u64, _: Option<&[f32; 6]>, _: u32, _: f32) -> i32 {
-        0
-    }
     fn footprint(_: Option<&RefCell<QueryContext>>, _: u64) -> [i32; 2] {
         [0, 0]
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
     let owner = crate::world::game_hooks::TestOwner::default();
     let host = EeCombatWorldHost {
-        query: EeCombatQueryHost {
-            owner: Some(&owner),
-            ctx: Some(&ctx),
-            location,
-            intersects,
-            footprint_tile: footprint,
-        },
+        query: EeCombatQueryHost { owner: Some(&owner), ctx: Some(&ctx), location, footprint_tile: footprint },
         class: 0,
     };
     let mut host = host;
@@ -752,7 +737,7 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let mut fallback = World::default();
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
-    assert_eq!(stored.region_units(handle), Some(vec![12, 13]));
+    assert_eq!(crate::combat::reads::impact_region(&world, handle), Some(vec![12, 13]));
     assert_eq!(stored.tile_units(3, 1), [13, 12]);
     assert!(stored.tile_units(-1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.

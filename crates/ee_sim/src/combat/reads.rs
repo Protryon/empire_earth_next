@@ -94,12 +94,12 @@ pub trait QueryHost: QueryReads {
     fn previous_part(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64;
     fn unit_player(&mut self, object: u64) -> u64;
     fn previous_on_tile(&mut self, object: u64) -> u64;
     fn next_on_tile(&mut self, object: u64) -> u64;
     fn attack_target(&mut self) -> u64;
-    fn mark_firing_high(&mut self, object: u64);
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     fn ignore_target(&mut self, object: u64);
     /// a complex unit's `mPhysicalModel.GetLocation()`.
@@ -109,15 +109,8 @@ pub trait QueryHost: QueryReads {
         let t = self.location(object);
         Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
     }
-    /// the call's unit's `mPhysicalModel.Intersects(&<candidate>->mPhysicalModel, line, segment, lod, 1, 1, scale)`,
-    /// the line set only when `segment` (else the default `GE3DLine`).
-    fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool;
     /// the call's unit's `GetNearestFootprintTile(<object>, &x, &y)`.
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32);
-    /// The unit region under this unit's tile, or None outside the grid.
-    fn region_units(&mut self, _unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        None
-    }
 }
 
 /// A broken link ends the walk at the last live part.
@@ -150,22 +143,146 @@ fn first_part<H: QueryHost>(h: &mut H, mut unit: EeCombatHandle) -> EeCombatHand
     }
 }
 
-/// The intersection test of a candidate, an unfinished one scaled by its health (a dead one never hit).
-fn hits<H: QueryHost>(h: &mut H, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32) -> bool {
-    if h.built(candidate) {
-        return h.intersects(candidate, line, segment, lod, 1.0);
+/// A candidate's combat and upgrade fields, resolved once against the
+/// projectile's world. Geometry is looked up only after filtering the body.
+#[derive(Default)]
+struct Body {
+    complex: u64,
+    player: u64,
+    category: u32,
+    unit_type: u32,
+    flags: u32,
+    model: bool,
+    scale: f32,
+    built: bool,
+    hp: i32,
+    max_hp: i32,
+    high: bool,
+    over_walls: bool,
+}
+
+trait ImpactWalk {
+    fn body(&self, object: u64) -> Body;
+    fn at(&self, object: u64) -> Ge3DPoint;
+    fn region(&self, unit: u64) -> Option<Vec<u64>>;
+    fn targetable(&self, candidate: u64) -> bool;
+    fn passable(&self, candidate: u64, unit: u64) -> bool;
+    fn carrier(&self, unit: u64) -> u64;
+    fn enemies(&self, player: u64, other: u64) -> bool;
+    fn fire_high_set(&self, unit: u64) -> bool;
+    fn raise_fire(&mut self, owner: u64);
+    fn collides(&mut self, unit: u64, candidate: u64, line: Option<&Ge3DLine>, lod: u32, scale: f32) -> bool;
+}
+
+pub(super) fn targetable_in(world: &crate::World, attacker: u64, object: u64) -> bool {
+    crate::world::UnitView::from_world_handle(world, object).and_then(|u| u.class_in(world)).is_some_and(|class| {
+        super::leaves::targetable(&crate::units::uh_body::targetable_input(world, attacker, class))
+    })
+}
+
+pub(super) fn impact_region(world: &crate::World, unit: u64) -> Option<Vec<u64>> {
+    let table = world.map()?.unit_regions_ref()?;
+    let u = world.units().get_by_handle(unit)?;
+    let size = table.size();
+    table.region(u.rts.mTileX.wrapping_div(size) as u32, u.rts.mTileY.wrapping_div(size) as u32).cloned()
+}
+
+impl ImpactWalk for crate::World {
+    fn body(&self, object: u64) -> Body {
+        let Some(r) = store::unit_of_in(self, object) else { return Body::default() };
+        let stats = store::stats_of_in(self, r.stats);
+        Body {
+            complex: complex_in(self, object, r.complex),
+            player: r.player,
+            category: r.category,
+            unit_type: r.unit_type.unwrap_or(u32::MAX),
+            flags: r.class_flags as u32,
+            model: self
+                .units()
+                .get_by_handle(object)
+                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()),
+            scale: stats.as_ref().map_or(0., |s| f32::from_bits(s.scale)),
+            built: r.built != 0,
+            hp: r.hit_points,
+            max_hp: stats.as_ref().map_or(0, |s| s.max_hit_points),
+            high: super::query_views::class_value(self, object, true, |u, _| u.complex_fields().mIsFiringHigh)
+                .unwrap_or(false),
+            over_walls: stats.is_some_and(|s| s.can_fire_over_walls != 0),
+        }
     }
-    // `(float)GetHitPoints() / (float)mMaxHitPoints`
-    let hp = h.hit_points(candidate);
-    let max = h.max_hit_points(candidate);
-    let mut health = hp as f32 / max as f32;
-    if health == 0.0 {
-        return false;
+
+    fn at(&self, object: u64) -> Ge3DPoint {
+        if let Some(r) = store::unit_of_in(self, object).filter(|r| r.object_kind == EE_COMBAT_STORED_COMPLEX_UNIT) {
+            let [x, y, z] = r.location.map(f32::from_bits);
+            return Ge3DPoint { x, y, z };
+        }
+        let [x, y, z] =
+            crate::world::UnitView::from_world_handle(self, object).map_or([0.; 3], |u| u.location_in(self));
+        Ge3DPoint { x, y, z }
     }
-    if health < MIN_CONSTRUCTION_SCALE {
-        health = MIN_CONSTRUCTION_SCALE;
+
+    fn region(&self, unit: u64) -> Option<Vec<u64>> {
+        impact_region(self, unit)
     }
-    h.intersects(candidate, line, segment, lod, health)
+
+    fn targetable(&self, candidate: u64) -> bool {
+        targetable_in(self, 0, candidate)
+    }
+    fn passable(&self, candidate: u64, unit: u64) -> bool {
+        crate::units::rec::unit_and_class_in(self, candidate)
+            .is_some_and(|(u, c)| crate::units::unit_calls::unit_is_passable_by(self, u, c, unit))
+    }
+    fn carrier(&self, unit: u64) -> u64 {
+        first_part_in(self, unit)
+    }
+    fn enemies(&self, player: u64, other: u64) -> bool {
+        let id = store::player_of_in(self, other).map_or(0, |p| p.id);
+        store::player_of_in(self, player).is_some_and(|p| p.enemies.get(id as usize).is_some_and(|&v| v != 0))
+    }
+    fn fire_high_set(&self, unit: u64) -> bool {
+        self.units()
+            .get_by_handle(unit)
+            .and_then(|u| self.class(u.unit.mUnitClass?))
+            .is_some_and(|c| crate::app::unit_sets::contains_in(self, SET_FIRE_HIGH as usize, c.fields.mUnitType))
+    }
+    fn raise_fire(&mut self, owner: u64) {
+        if let Some(u) = self.units_mut().get_by_handle_mut(owner) {
+            u.complex.mIsFiringHigh = true;
+        }
+    }
+    fn collides(&mut self, unit: u64, candidate: u64, line: Option<&Ge3DLine>, lod: u32, scale: f32) -> bool {
+        let (Some(a), Some(b)) = (self.units().get_by_handle(unit), self.units().get_by_handle(candidate)) else {
+            return false;
+        };
+        let rows = line.map(|line| {
+            [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z]
+        });
+        crate::geom::collision::units_scaled_walk(self.collision(), a, b, rows.as_ref(), lod, scale)
+    }
+}
+
+pub(super) fn complex_in(world: &crate::World, object: u64, kind: u8) -> u64 {
+    match kind {
+        EE_COMBAT_STORED_COMPLEX_SELF => object,
+        EE_COMBAT_STORED_COMPLEX_NONE => 0,
+        _ => crate::world::UnitView::from_world_handle(world, object).map_or(0, |u| u.complex_unit_handle_in(world)),
+    }
+}
+
+impl Body {
+    fn hits(&self, h: &mut impl ImpactWalk, unit: u64, candidate: u64, line: Option<&Ge3DLine>, lod: u32) -> bool {
+        let mut scale = 1.;
+        if !self.built {
+            scale = self.hp as f32 / self.max_hp as f32;
+            if scale == 0. {
+                return false;
+            }
+            if scale < MIN_CONSTRUCTION_SCALE {
+                scale = MIN_CONSTRUCTION_SCALE;
+            }
+        }
+        h.collides(unit, candidate, line, lod, scale)
+    }
 }
 
 /// The impact walk tests geometry and unit records without mutating the
@@ -196,122 +313,89 @@ impl Projectile {
     }
 }
 
-#[cfg(test)]
-pub fn impact_unit<H: QueryHost>(h: &mut H, unit: u64) -> u64 {
-    let shot = Projectile {
-        position: h.position(unit),
-        goal: Ge3DPoint { x: h.contact_x(unit), y: h.contact_y(unit), z: h.contact_z(unit) },
-        scale: h.model_scale(unit),
-        owner: h.unit_owner(unit),
-        target: h.has_attack_goal(unit).then(|| h.goal_target(unit)),
-    };
-    impact(h, unit, shot)
+pub(crate) fn impact_in(world: &mut crate::World, unit: u64) -> u64 {
+    let shot = Projectile::read(world, unit);
+    impact(world, unit, shot)
 }
 
 /// `EEUnitClass::FindImpactUnit(unit)`: the unit a shot hits, its attack target first, then its region's units in
 /// storage order (walls, enemies); a hit on a fire-high set unit that is not the target makes the launcher fire high.
-fn impact<H: QueryHost>(h: &mut H, unit: u64, shot: Projectile) -> u64 {
+fn impact(h: &mut impl ImpactWalk, unit: u64, shot: Projectile) -> u64 {
     let Projectile { position, goal, scale, owner, target } = shot;
     let attack = target.is_some();
     let goal_target = target.unwrap_or(0);
+    let target = if goal_target == 0 { 0 } else { h.body(goal_target).complex };
     let direction = GeVector { x: goal.x - position.x, y: goal.y - position.y, z: goal.z - position.z };
     let segment = direction.magnitude_squared() > scale * scale;
     let line = Ge3DLine { start: position, direction };
-    let mut result: EeCombatHandle = 0;
-    if attack && goal_target != 0 {
-        let target = h.complex_unit(goal_target);
-        if target != 0 && h.has_model(target) {
-            // `GETransformation::DistanceSquaredTo` of the two locations: their translations only
-            let (from, to) = (position, h.position(target));
-            let (dz, dy, dx) = (from.z - to.z, from.y - to.y, from.x - to.x);
+    let line = segment.then_some(&line);
+    let source = h.body(unit);
+    let mut result = 0;
+    if target != 0 {
+        let body = h.body(target);
+        if body.model {
+            let to = h.at(target);
+            let (dz, dy, dx) = (position.z - to.z, position.y - to.y, position.x - to.x);
             let distance = dx * dx + dy * dy + dz * dz;
-            let reach = h.stats_scale(unit) + h.stats_scale(target);
+            let reach = source.scale + body.scale;
             if distance <= reach * reach {
-                let lod = if h.stats_scale(target) < LARGE_UNIT_SCALE { 1 } else { 2 };
-                if hits(h, target, &line, segment, lod) {
+                let lod = if body.scale < LARGE_UNIT_SCALE { 1 } else { 2 };
+                if body.hits(h, unit, target, line, lod) {
                     result = target;
                 }
             }
         }
     }
+    let launcher = h.body(owner);
     if result == 0 {
-        let unit_type = h.unit_type(unit);
-        if unit_type == TYPE_FLAMING_ARROW || unit_type == TYPE_PILUM || unit_type == TYPE_ICBM {
-            return result;
+        if matches!(source.unit_type, TYPE_FLAMING_ARROW | TYPE_PILUM | TYPE_ICBM) {
+            return 0;
         }
-        let Some(region) = h.region_units(unit) else {
-            return result;
-        };
-        let mut i = 0usize;
-        while i < region.len() && result == 0 {
-            let candidate = region[i];
-            i += 1;
-            if !h.class_targetable(candidate, false) || candidate == owner {
+        let Some(region) = h.region(unit) else { return 0 };
+        for candidate in region {
+            if !h.targetable(candidate) || candidate == owner {
                 continue;
             }
-            let flags = h.class_flags(candidate);
-            if (flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0
-                && h.class_flags(owner) & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0)
-                || !h.has_model(candidate)
-            {
+            let body = h.body(candidate);
+            if body.flags & launcher.flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0 || !body.model {
                 continue;
             }
-            let lod = if h.stats_scale(candidate) >= LARGE_UNIT_SCALE { 2 } else { 1 };
-            if flags & EE_COMBAT_CLASS_WALL != 0 {
-                if h.passable(candidate) {
+            let lod = if body.scale >= LARGE_UNIT_SCALE { 2 } else { 1 };
+            if body.flags & EE_COMBAT_CLASS_WALL != 0 {
+                if h.passable(candidate, unit) {
                     continue;
                 }
-                // the target's first part (none without an attack goal or a complex target)
-                let goal_carrier = if attack {
-                    match h.complex_unit(goal_target) {
-                        0 => 0,
-                        carrier => first_part(h, carrier),
-                    }
-                } else {
-                    0
-                };
-                let carrier = first_part(h, candidate);
-                if goal_carrier != carrier && h.fire_over_walls(owner) && h.firing_high(owner) {
+                let goal_carrier = if target != 0 { h.carrier(target) } else { 0 };
+                if goal_carrier != h.carrier(candidate) && launcher.over_walls && launcher.high {
                     continue;
                 }
             } else {
-                let player = h.unit_player(candidate);
-                let own = h.unit_player(unit);
-                if player == own
-                    || {
-                        let id = h.player_id(player);
-                        !h.is_enemy(own, id)
-                    }
-                    || h.hit_points(candidate) <= 0
-                    || flags & EE_COMBAT_CLASS_PROJECTILE != 0
+                if body.player == source.player
+                    || !h.enemies(source.player, body.player)
+                    || body.hp <= 0
+                    || body.flags & EE_COMBAT_CLASS_PROJECTILE != 0
                 {
                     continue;
                 }
-                let category = h.category(candidate);
-                if (h.category(unit) != CATEGORY_BOMB
-                    && h.unit_type(unit) != TYPE_METEOR
+                if (source.category != CATEGORY_BOMB
+                    && source.unit_type != TYPE_METEOR
                     && matches!(
-                        category,
+                        body.category,
                         CATEGORY_BUILDING | CATEGORY_BUILDING19 | CATEGORY_MINING_BUILDING | CATEGORY_FORTRESS
                     ))
-                    || h.unit_type(candidate) == TYPE_RES_FISH
+                    || body.unit_type == TYPE_RES_FISH
                 {
                     continue;
                 }
             }
-            if hits(h, candidate, &line, segment, lod) {
+            if body.hits(h, unit, candidate, line, lod) {
                 result = candidate;
+                break;
             }
         }
     }
-    if result != 0
-        && attack
-        && owner != 0
-        && result != goal_target
-        && h.in_unit_set(result, SET_FIRE_HIGH)
-        && !h.firing_high(owner)
-    {
-        h.mark_firing_high(owner);
+    if result != 0 && attack && owner != 0 && result != goal_target && h.fire_high_set(result) && !launcher.high {
+        h.raise_fire(owner);
     }
     result
 }
@@ -664,6 +748,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.host.unit_owner(object)
     }
+    #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64 {
         self.host.goal_target(object)
     }
@@ -679,9 +764,6 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     }
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
-    }
-    fn mark_firing_high(&mut self, object: u64) {
-        self.host.mark_firing_high(object)
     }
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.host.set_weapon_tag(object, tag)
@@ -705,30 +787,10 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         }
         self.host.position(object)
     }
-    fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
-        self.host.intersects(candidate, line, segment, lod, scale)
-    }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.host.footprint_tile(object)
     }
-    fn region_units(&mut self, unit: EeCombatHandle) -> Option<Vec<EeCombatHandle>> {
-        self.read_records(|w| {
-            let table = w.map()?.unit_regions_ref()?;
-            let u = w.units().get_by_handle(unit)?;
-            let (x, y) = (u.rts.mTileX, u.rts.mTileY);
-            let size = table.size();
-            table.region(x.wrapping_div(size) as u32, y.wrapping_div(size) as u32).cloned()
-        })
-        .or_else(|| self.host.region_units(unit))
-    }
 }
-
-// ---- the C ABI
-
-#[cfg(test)]
-/// Callback type for [`EeCombatQueryHost::intersects`].
-pub type CombatIntersectsFn =
-    fn(ctx: Option<&RefCell<QueryContext>>, candidate: u64, line: Option<&[f32; 6]>, lod: u32, scale: f32) -> i32;
 
 /// The internal host of the reads (see [`QueryHost`]; `ctx` is the call's query context).
 #[derive(Clone, Copy)]
@@ -741,9 +803,6 @@ pub struct EeCombatQueryHost<'a> {
     /// the location's `mMatrix` row by row
     #[cfg(test)]
     pub location: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16],
-    /// `line`: start x, y, z, direction x, y, z (None: whole model, not a segment)
-    #[cfg(test)]
-    pub intersects: CombatIntersectsFn,
     #[cfg(test)]
     pub footprint_tile: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [i32; 2],
 }
@@ -772,10 +831,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_owner(object)
-    }
-    #[cfg(not(test))]
-    fn goal_target(&mut self, object: u64) -> u64 {
-        crate::combat::cg_query::shot_target_for(self.owner, object)
     }
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64 {
@@ -816,12 +871,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().attack_target()
     }
     #[cfg(not(test))]
-    fn mark_firing_high(&mut self, object: u64) {
-        write_unit_for(self.owner, object, |u| u.complex.mIsFiringHigh = true);
-    }
-    #[cfg(test)]
-    fn mark_firing_high(&mut self, _object: u64) {}
-    #[cfg(not(test))]
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         write_unit_for(self.owner, object, |u| u.complex.mWeaponTagPoint = tag);
     }
@@ -852,24 +901,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
             matrix(&(self.location)(self.ctx, object))
         }
     }
-    fn intersects(&mut self, candidate: EeCombatHandle, line: &Ge3DLine, segment: bool, lod: u32, scale: f32) -> bool {
-        let rows = [line.start.x, line.start.y, line.start.z, line.direction.x, line.direction.y, line.direction.z];
-        #[cfg(not(test))]
-        {
-            let owner = self.owner;
-            let me = self.ctx.map_or(0, |c| c.borrow().unit);
-            owner.inspect(|w| {
-                let (Some(a), Some(b)) = (w.units().get_by_handle(me), w.units().get_by_handle(candidate)) else {
-                    return false;
-                };
-                crate::geom::collision::units_scaled_walk(w.collision(), a, b, segment.then_some(&rows), lod, scale)
-            })
-        }
-        #[cfg(test)]
-        {
-            (self.intersects)(self.ctx, candidate, segment.then_some(&rows), lod, scale) != 0
-        }
-    }
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         #[cfg(not(test))]
         {
@@ -884,18 +915,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
             (out[0], out[1])
         }
     }
-}
-
-/// `FindImpactUnit` of `unit` (an `EEUnit*`): the unit hit, 0 for none.
-pub fn host_impact_unit(unit: u64, host: &mut EeCombatQueryHost) -> u64 {
-    let mut h = Stored::new(host);
-    #[cfg(not(test))]
-    {
-        let shot = h.read_records(|w| Projectile::read(w, unit));
-        impact(&mut h, unit, shot)
-    }
-    #[cfg(test)]
-    impact_unit(&mut h, unit)
 }
 
 /// `IsInReach` of `unit` on `target`.
