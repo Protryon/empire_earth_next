@@ -376,7 +376,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         patrol_group::game_remove(self.owner, group, point);
     }
     fn unpatrol(&mut self, point: u64) {
-        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);
+        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);
     }
     fn kill(&mut self, point: u64) {
         super::unit_calls::game::kill_for(self.owner, point, true, false, false);

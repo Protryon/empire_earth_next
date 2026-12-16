@@ -1690,7 +1690,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use crate::units::{cu_more, world::Facing};
-            let game = &mut crate::units::cu_body::game::Game::default();
+            let game = &mut crate::units::cu_body::game::Game::for_owner(self.owner);
             match facing {
                 None => {}
                 Some(Facing::Point(target)) => cu_more::face_point_target(game, unit, target),

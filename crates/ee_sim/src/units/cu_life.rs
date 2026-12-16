@@ -1347,8 +1347,14 @@ pub(crate) mod game {
     use crate::units::cu_body::game::Game;
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
-    pub fn ee_units_cu_step_aside(unit: u64, actors: (u64, u64), tile: (i64, i64), force: bool) -> bool {
-        step_aside(&mut Game::default(), unit, actors.0, actors.1, tile.0, tile.1, force)
+    pub fn ee_units_cu_step_aside(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        actors: (u64, u64),
+        tile: (i64, i64),
+        force: bool,
+    ) -> bool {
+        step_aside(&mut Game::for_owner(owner), unit, actors.0, actors.1, tile.0, tile.1, force)
     }
 }
 

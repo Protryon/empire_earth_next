@@ -35,7 +35,7 @@ impl PlacementHost for UnitSweepHost<'_> {
         crate::units::placement::flush_in(self.0);
     }
     fn place_on_ground(&mut self, unit: u64) {
-        crate::units::cu_more::game::place_unit_on_ground(unit);
+        crate::units::cu_more::game::place_unit_on_ground(self.0, unit);
     }
 }
 impl UnitOrders for UnitSweepHost<'_> {

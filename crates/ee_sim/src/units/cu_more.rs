@@ -247,9 +247,10 @@ pub mod game {
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
     /// Snapshot the position before the ground query and movement callbacks.
-    pub fn place_unit_on_ground(unit: u64) {
+    pub fn place_unit_on_ground(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         const CAMERA_OBJECT: u32 = 0x167;
-        let at = crate::units::rec::with_unit_class(unit, |u, class| {
+        let at = crate::units::rec::with_unit_and_class_in(owner, unit, |_, u, class| {
+            let class = class?;
             if u.rts.mTileNode.is_none() || class.fields.mUnitType == CAMERA_OBJECT {
                 return None;
             }
@@ -258,13 +259,18 @@ pub mod game {
         })
         .flatten();
         if let Some(point) = at {
-            place_on_ground(&mut Game::default(), unit, point);
+            place_on_ground(&mut Game::for_owner(owner), unit, point);
         }
     }
 
     /// Safe internal entry for `AddCenterOffset`.
-    pub(crate) fn center_offset(unit: u64, x: f32, y: f32) -> (f32, f32) {
-        add_center_offset(&mut Game::default(), unit, x, y)
+    pub(crate) fn center_offset(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        x: f32,
+        y: f32,
+    ) -> (f32, f32) {
+        add_center_offset(&mut Game::for_owner(owner), unit, x, y)
     }
 }
 

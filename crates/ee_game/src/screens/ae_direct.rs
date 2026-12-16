@@ -262,10 +262,9 @@ pub(crate) fn aem_apply_area_effects(owner: Option<&WorldCell>, unit: usize) {
     ee_sim::units::cu_world::apply_area_effects(owner.expect("applying generated area effects"), unit as u64);
 }
 
-pub(crate) fn aem_remove_affecting(unit: usize) {
-    // SAFETY: as above
+pub(crate) fn aem_remove_affecting(owner: Option<&WorldCell>, unit: usize) {
     ee_sim::units::cu_world::remove_affecting_area_effects(
-        &mut ee_sim::units::cu_body::game::Game::default(),
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner.expect("removing affecting area effects")),
         unit as u64,
     );
 }

@@ -367,7 +367,10 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+            crate::units::cu_small::release_heal_effect(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
+            );
         }
     }
     pub(super) fn animation(&mut self, animation: i32, flag: bool) {
@@ -376,7 +379,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             crate::units::cu_body::set_animation(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
                 i64::from(animation),
                 -1,
@@ -389,7 +392,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, 0);
         }
     }
     pub(super) fn start_action(&mut self, command: u32) {
@@ -398,7 +401,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
                 i64::from(command as i32),
             );
@@ -409,7 +412,10 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_world::release_conversion_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+            crate::units::cu_world::release_conversion_effect(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
+            );
         }
     }
     pub(super) fn update_water_state(&mut self) {
@@ -417,7 +423,11 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), unit, false);
+            crate::units::cu_misc::update_water_state(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
+                false,
+            );
         }
     }
     pub(super) fn flee_after_calamity(&mut self) {
@@ -425,7 +435,11 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cu_misc::flee_after_calamity(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+            crate::units::cu_misc::flee_after_calamity(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
+                0,
+            );
         }
     }
 }

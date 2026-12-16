@@ -340,7 +340,7 @@ impl UuHost for Session<'_> {
         RecordRead::scope_for(self.0, |t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
-        crate::units::cu_more::game::center_offset(complex, x, y)
+        crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         self.read_map(super::rec::MapSource::terrain(0), |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)

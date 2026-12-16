@@ -1226,7 +1226,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             let fields = c.complex_fields();
             let count = (fields.mGarrisonCount as i32).wrapping_add(n);
             done = crate::units::cu_cargo::add_garrison(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(g.world_owner()),
                 c.handle() as u64,
                 count as i64,
                 fields.mGarrisonPopulation as i32 as i64,

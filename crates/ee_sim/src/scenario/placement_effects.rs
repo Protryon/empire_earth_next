@@ -530,7 +530,7 @@ mod live {
             true,
         );
         units::placement::flush_in(scene.owner());
-        units::cu_more::game::place_unit_on_ground(unit);
+        units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
         if let Some(o) = scene
             .owner()
             .inspect(|world| Some(world.scenario().element(object?)?.as_object()?.mFields))

@@ -553,7 +553,11 @@ pub mod game {
             self.edit_unit(u, |u| u.complex.mGrazeTime = t)
         }
         fn set_growth(&mut self, u: u64, growth: f32) {
-            crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::default(), u, growth);
+            crate::units::cu_world::set_growth(
+                &mut crate::units::cu_body::game::Game::for_owner(self.tick.owner()),
+                u,
+                growth,
+            );
         }
         fn draw(&mut self) -> f32 {
             self.assets.random.generate()
@@ -804,7 +808,11 @@ pub mod game {
                 let units = world.units();
                 holder = units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder));
             });
-            crate::units::cu_world::release_held(&mut crate::units::cu_body::game::Game::default(), holder, u);
+            crate::units::cu_world::release_held(
+                &mut crate::units::cu_body::game::Game::for_owner(self.tick.owner()),
+                holder,
+                u,
+            );
             self.tick.write(std::panic::Location::caller(), &mut |world| {
                 holder = UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take());
             });
@@ -845,7 +853,7 @@ pub mod game {
             }
         });
         crate::units::cu_world::set_growth(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(owner),
             young,
             fields.mNewbornGrowth,
         );
@@ -857,7 +865,7 @@ pub mod game {
                 u.complex.mTargetSearchTimer = search as i32;
             }
         });
-        crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::default(), parent, young);
+        crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::for_owner(owner), parent, young);
     }
 }
 

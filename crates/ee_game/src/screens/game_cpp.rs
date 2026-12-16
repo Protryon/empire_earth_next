@@ -2111,7 +2111,7 @@ shims! {
     fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
     fn aem_for_each(pass: u32, arg: usize, elapsed: f32) = [owner, records] ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = [owner] ae_direct::aem_apply_area_effects;
-    fn aem_remove_affecting(unit: usize) = ae_direct::aem_remove_affecting;
+    fn aem_remove_affecting(unit: usize) = [owner] ae_direct::aem_remove_affecting;
     fn aem_update_area_effects(unit: usize, elapsed: f32) = [owner, records] ae_direct::aem_update_area_effects;
     fn aem_effects_release(manager: usize) = [records] ae_direct::aem_effects_release;
     fn aem_effects_erase(manager: usize) = [records] ae_direct::aem_effects_erase;

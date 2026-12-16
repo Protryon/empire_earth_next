@@ -448,6 +448,7 @@ mod game {
         }
         fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
+                self.world_owner(),
                 unit,
                 (player, class),
                 (i64::from(x), i64::from(y)),

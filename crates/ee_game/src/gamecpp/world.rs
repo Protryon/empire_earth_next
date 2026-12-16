@@ -1098,7 +1098,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             else {
                 break;
             };
-            ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit);
+            ee_sim::units::cu_world::make_area_effects(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), unit);
             owner.update(std::panic::Location::caller(), |world| ee_sim::units::placement::queue_in(world, unit, 0));
         }
         if sf(st).mIsLoadedGame {

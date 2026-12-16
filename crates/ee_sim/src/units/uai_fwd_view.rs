@@ -12,8 +12,12 @@ pub(crate) fn p(h: u64) -> *mut c_void {
 }
 
 /// `unit->StartAction(action)`
-pub(crate) fn start_action(unit: u64, action: i64) {
-    crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
+pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, action: i64) {
+    crate::units::cu_body::start_action(
+        &mut crate::units::cu_body::game::Game::for_owner(owner),
+        unit,
+        action as i32 as i64,
+    );
 }
 
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
