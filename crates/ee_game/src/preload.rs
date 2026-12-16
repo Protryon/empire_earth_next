@@ -180,7 +180,12 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
 
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
 /// the host; on failure the game exits and shows the error.
-fn load_game(owner: &crate::sim_world::WorldCell, thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
+fn load_game(
+    owner: &'static crate::sim_world::WorldCell,
+    thread: &EeTsThread,
+    skip_game_media: bool,
+    clear_world: bool,
+) {
     let error = crate::gamecpp::wstr::WStr::new();
     let options = crate::gamecpp::global_objects::copy_lobby_options(owner);
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);

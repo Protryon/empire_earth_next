@@ -176,8 +176,8 @@ pub struct EeGfxEffectTick {
 
 /// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
 /// constructor's argument: a unit, a point or a line).
-#[derive(Debug)]
 pub struct EeGfxEffectAsk {
+    pub owner: &'static dyn ee_sim::world::game_hooks::GameWorld,
     pub effect: EffectPtr,
     pub op: EeGfxEffect3DOp,
     pub arg: *mut c_void,
@@ -186,7 +186,7 @@ pub struct EeGfxEffectAsk {
 
 /// An effect retains its original unit arena across swaps, save repair
 /// and final release, even if a later game changes the registered world.
-pub trait EffectUnits: Sync {
+pub trait EffectUnits: ee_sim::world::game_hooks::GameWorld {
     fn retain(&self, unit: u64) -> Option<UnitId>;
     fn release(&self, unit: u64);
     fn by_id(&self, id: u32) -> u64;
@@ -194,7 +194,6 @@ pub trait EffectUnits: Sync {
 
 /// The game services registered for new effects.
 pub struct EeGfxEffectWorld {
-    pub units: &'static dyn EffectUnits,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
     pub media_unload: fn(object: u64),
@@ -204,7 +203,7 @@ pub struct EeGfxEffectWorld {
     pub sound_object_unload: fn(id: u32),
     pub sound_object_load: fn(id: u32),
     /// a hit on the unit: its class's `UnitDamaged(complex unit, NULL, 0)`
-    pub unit_damaged: fn(unit: u64),
+    pub unit_damaged: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64),
     /// `gLoadingSavedGame`
     pub loading_saved_game: fn() -> bool,
     /// the map's effect regions (`gWorld.mMap->mEffectRegions`; null without a map)
@@ -212,7 +211,8 @@ pub struct EeGfxEffectWorld {
     /// the map tile at (x, y): -1 none, else whether the current player sees it (`IsSeenBy`)
     pub tile_seen: fn(x: i64, y: i64) -> i32,
     /// `gDoppelgangerManager.HasDoppelganger(the tile at (x, y), unit or its complex unit, the current player)`
-    pub doppelganger: fn(x: i64, y: i64, unit: u64, complex: bool) -> bool,
+    pub doppelganger:
+        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool,
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: *const Ge3DPoint, radius: f32) -> bool,
     /// the tick's facts
@@ -221,7 +221,13 @@ pub struct EeGfxEffectWorld {
     pub screen: fn(preferences: bool) -> u32,
     /// a shooter's weapon point (`EECombatEffectWeaponPoint` at `site`, with its CBEW capture: with the tag points
     /// at its animation when `test_list` finds them, else assumed) and whether its model has such points
-    pub weapon_point: fn(unit: u64, site: i32, test_list: bool, tagged: *mut bool) -> Ge3DPoint,
+    pub weapon_point: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        unit: u64,
+        site: i32,
+        test_list: bool,
+        tagged: *mut bool,
+    ) -> Ge3DPoint,
     /// the map's height at a point (`gWorld.mMap->GetHeight`)
     pub height: fn(point: *const Ge3DPoint) -> f32,
     /// the map's terrain (`gWorld.mMap->mTerrainMesh`'s data)
@@ -229,7 +235,7 @@ pub struct EeGfxEffectWorld {
     /// the raster table (`gEERustRaster`)
     pub raster: *const EeGfxRaster,
     /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
-    pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
+    pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
     /// the weather storms' map
     pub storm: crate::gfx::ffi_effect::EeGfxStormHost,
     /// the 3D and the 2D kinds' C++ answers (their context: the call's [`EeGfxEffectAsk`])
@@ -337,11 +343,7 @@ fn head<'a>(e: EffectPtr) -> &'a mut EeGfxEffectHead {
 
 /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
 /// reference.
-pub fn ee_gfx_effect_new() -> EffectPtr {
-    new_effect(world().units)
-}
-
-fn new_effect(units: &'static dyn EffectUnits) -> EffectPtr {
+pub fn ee_gfx_effect_new(units: &'static dyn EffectUnits) -> EffectPtr {
     let e = Box::new(Effect {
         units,
         head: EeGfxEffectHead {
@@ -608,7 +610,7 @@ fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
             }
         }
         if !seen {
-            seen = (w.doppelganger)(x, y, unit.handle, true);
+            seen = (w.doppelganger)(effect_units(e), x, y, unit.handle, true);
         }
         return seen;
     }
@@ -616,7 +618,7 @@ fn tile_visible(token: EffectScope<'_>, e: EffectPtr, x: i64, y: i64) -> bool {
     if seen || k != kind::ENERGY_WALL {
         return seen;
     }
-    let held = (w.doppelganger)(x, y, head(e).unit, false);
+    let held = (w.doppelganger)(effect_units(e), x, y, head(e).unit, false);
     if held {
         rec(e).wall.seen = true;
     }
@@ -1122,7 +1124,7 @@ fn create_parts(token: EffectScope<'_>, e: EffectPtr, lift: f32) -> EeGfx2DPlace
         position = point;
         let g = token.graphic(head(e).graphic_effect as usize);
         let size = g.fields().mSize;
-        let model = Gobj((w.unit_graphic)(std::ptr::null_mut(), unit.handle) as usize);
+        let model = Gobj((w.unit_graphic)(effect_units(e), unit.handle) as usize);
         let list = model.tag_points(animation, g.fields().mKind);
         let terrain = (w.terrain)();
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
@@ -1180,7 +1182,7 @@ fn part_follow(token: EffectScope<'_>, e: EffectPtr, index: u32) -> EeGfx2DPoint
     let tag = obj(e).parts[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model = Gobj((world().unit_graphic)(std::ptr::null_mut(), complex) as usize).shared_model();
+        let model = Gobj((world().unit_graphic)(effect_units(e), complex) as usize).shared_model();
         offset = crate::gfx::effect_reads::model_tag_point(model, tag as usize, p.frame as usize);
     }
     EeGfx2DPoint { has: true, point: p.location.apply_point(offset) }
@@ -1342,7 +1344,7 @@ pub(super) fn a_reload_media(token: EffectScope<'_>, e: EffectPtr) -> i32 {
 /// the additive pass's unit model (`mUnit->GetModel()`), loaded
 fn a_unit_model_media(context: *mut c_void) -> i32 {
     let e = e_of(context);
-    let model = (world().unit_graphic)(std::ptr::null_mut(), head(e).unit);
+    let model = (world().unit_graphic)(effect_units(e), head(e).unit);
     head(e).unit_model = model;
     (world().media_load)(model)
 }
@@ -1539,12 +1541,12 @@ pub(super) fn a_shot_hit(token: EffectScope<'_>, ask: &EeGfxEffectAsk, at: Ge3DP
         place(token, g, at);
     }
     if head(e).unit != 0 {
-        (world().unit_damaged)(head(e).unit);
+        (world().unit_damaged)(ask.owner, head(e).unit);
     }
 }
 /// the tracer beam's hit on its target
 fn a_tracer_hit(context: *mut c_void) {
-    (world().unit_damaged)(head(e_of(context)).target);
+    (world().unit_damaged)(ask_of(context).owner, head(e_of(context)).target);
 }
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
 fn a_rain_media(context: *mut c_void) {
@@ -1669,8 +1671,7 @@ fn host3d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>) -> Ee
         farm_opacity: c.farm_opacity,
         set_farm_model: c.set_farm_model,
         ground_point: c.ground_point,
-        // SAFETY: a bitwise copy of the registered storm host (function pointers)
-        storm: unsafe { std::ptr::read(&w.storm) },
+        storm: w.storm,
         rain_media: a_rain_media,
         rain_sounds: c.rain_sounds,
         particle_ground: a_particle_ground,
@@ -1715,7 +1716,7 @@ fn host2d<'a>(e: EffectPtr, ask: &'a EeGfxEffectAsk, unit: EffectUnit<'a>, is_co
 /// the unit's weapon tag point (site 3: the list assumed; sites 1 and 2, the 2D projectile's, test it)
 fn a_weapon_point(context: *mut c_void, site: i32) -> Ge3DPoint {
     let mut tagged = false;
-    (world().weapon_point)(head(e_of(context)).unit, site, site <= 2, &mut tagged)
+    (world().weapon_point)(ask_of(context).owner, head(e_of(context)).unit, site, site <= 2, &mut tagged)
 }
 
 /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
@@ -1736,6 +1737,7 @@ fn attached_unit(token: EffectScope<'_>, e: EffectPtr) -> EffectUnit<'_> {
 pub fn ee_gfx_effect_call_arg(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
     let w = world();
     let ask = EeGfxEffectAsk {
+        owner: effect_units(e),
         effect: e,
         op,
         arg,
@@ -1780,7 +1782,7 @@ fn file_op(
     major: u32,
     minor: u32,
 ) -> i32 {
-    let ask = EeGfxEffectAsk { effect: e, op, arg: std::ptr::null_mut(), pending_queues: None };
+    let ask = EeGfxEffectAsk { owner: effect_units(e), effect: e, op, arg: std::ptr::null_mut(), pending_queues: None };
     let unit = attached_unit(token, e);
     if head(e).is_2d {
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
@@ -2224,7 +2226,7 @@ pub unsafe fn ee_gfx_effect_storm_move(e: EffectPtr, x: i32, y: i32, bounds: *mu
     // SAFETY: the function's contract
     let moved = unsafe {
         let b = &mut *(bounds as *mut [i32; 4]);
-        crate::gfx::ffi_effect::ee_gfx_storm_move(head(e).record, x, y, b, &world().storm, &mut p)
+        crate::gfx::ffi_effect::ee_gfx_storm_move(head(e).record, x, y, b, effect_units(e), &world().storm, &mut p)
     };
     if moved {
         let mut t = GeTransformation::IDENTITY;

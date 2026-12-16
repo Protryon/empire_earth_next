@@ -184,7 +184,7 @@ pub fn ee_gfx_effects_sweep(world: &ee_sim::world::WorldRead) {
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
-        let model = graphic(std::ptr::null_mut(), source.handle);
+        let model = graphic(mgr::manager_units(m), source.handle);
         if model == 0 {
             continue;
         }
@@ -293,7 +293,7 @@ fn sweep_case(
         let first = (w.memory_file)();
         // SAFETY: a live effect; the memory file
         unsafe { obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor) };
-        let copy = mgr::ee_gfx_effect_new_loaded(kind as u32);
+        let copy = mgr::ee_gfx_effect_new_loaded(obj::effect_units(made), kind as u32);
         let second = (w.memory_file)();
         if !copy.is_null() {
             (w.memory_file_rewind)(first.context);

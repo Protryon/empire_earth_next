@@ -1004,10 +1004,13 @@ pub(crate) fn player_id(pl: P) -> i64 {
 
 /// `EEUnitCast<EEComplexUnit>(u)`.
 pub(crate) fn complex_cast(u: P) -> P {
+    complex_cast_in(crate::sim_world::cell(), u)
+}
+pub(crate) fn complex_cast_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
     if u == 0 {
         return 0;
     }
-    let kind = records::with_unit_in(crate::sim_world::cell(), u, |unit| unit.rts.mObjectKind.mValue as usize);
+    let kind = records::with_unit_in(owner, u, |unit| unit.rts.mObjectKind.mValue as usize);
     if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
         u
     } else {

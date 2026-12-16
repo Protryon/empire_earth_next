@@ -473,7 +473,7 @@ pub trait Effect3DHost {
 impl EeGfxEffect3DHost<'_> {
     /// The Rust answers' view of the effect.
     fn ask(&self) -> crate::gfx::effect_reads::Ask<'_> {
-        crate::gfx::effect_reads::Ask { context: self.context, refs: &self.refs, unit: self.unit }
+        crate::gfx::effect_reads::Ask { owner: self.call.owner, refs: &self.refs, unit: self.unit }
     }
 }
 
@@ -704,9 +704,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         (self.storm.ground_z)(self.storm.context, x, y)
     }
     fn storm_step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        let mut out = from;
-        (self.storm.step_toward)(self.storm.context, from[0], from[1], to[0], to[1], out.as_mut_ptr());
-        out
+        (self.storm.step_toward)(self.call.owner, from, to)
     }
     fn storm_ripple(&mut self, x: f32, y: f32) {
         let token = self.unit.token;

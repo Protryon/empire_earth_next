@@ -593,7 +593,7 @@ pub(crate) unsafe fn init_globals(
     init_game_options(epochs, &mut (*w).mLobbyOptions);
     crate::gamecpp::camera_io::initialize(&mut (*w).mCameraControl, camera);
     crate::rts::world::ffi::construct_direct(w as usize);
-    crate::gamecpp::world::ee_gamecpp_world_init(owner, w.cast());
+    crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
     owner.update(std::panic::Location::caller(), |world| {
         ee_sim::astar::pm::install(world, crate::path_host::services());

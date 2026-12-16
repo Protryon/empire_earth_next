@@ -284,6 +284,7 @@ pub struct EeGfxEmitterHost {
 // ---- the weather storms (effect_storm.rs)
 
 /// The world a storm reads and calls into (`context`: the effect).
+#[derive(Clone, Copy)]
 pub struct EeGfxStormHost {
     pub context: *mut c_void,
     /// the map has the tile
@@ -293,10 +294,10 @@ pub struct EeGfxStormHost {
     /// the terrain mesh's `GetZ(x, y)`
     pub ground_z: fn(context: *mut c_void, x: i32, y: i32) -> f32,
     /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out` (x, y)
-    pub step_toward: fn(context: *mut c_void, from_x: i32, from_y: i32, to_x: i32, to_y: i32, out: *mut i32),
+    pub step_toward: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> [i32; 2],
 }
 
-pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost);
+pub(crate) struct Storm<'a>(pub(crate) &'a EeGfxStormHost, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl StormHost for Storm<'_> {
     fn on_map(&mut self, x: i32, y: i32) -> bool {
@@ -309,9 +310,7 @@ impl StormHost for Storm<'_> {
         (self.0.ground_z)(self.0.context, x, y)
     }
     fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-        let mut out = from;
-        (self.0.step_toward)(self.0.context, from[0], from[1], to[0], to[1], out.as_mut_ptr());
-        out
+        (self.0.step_toward)(self.1, from, to)
     }
 }
 
@@ -391,12 +390,13 @@ pub unsafe fn ee_gfx_storm_move(
     to_x: i32,
     to_y: i32,
     bounds: &mut [i32; 4],
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     host: &EeGfxStormHost,
     out: &mut Ge3DPoint,
 ) -> bool {
     // SAFETY: the function's contract
     unsafe {
-        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host))) {
+        match on_storm(r, |r, l| effect_storm::storm_move(r, l, [to_x, to_y], bounds, &mut Storm(host, owner))) {
             Some(p) => {
                 *out = p;
                 true
@@ -451,16 +451,13 @@ mod tests {
     fn ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
         (x * 10 + y) as f32
     }
-    fn step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
-        // SAFETY: two values
-        unsafe {
-            *out = fx + (tx - fx).signum();
-            *out.add(1) = fy + (ty - fy).signum();
-        }
+    fn step_toward(_: &dyn ee_sim::world::game_hooks::GameWorld, [fx, fy]: [i32; 2], [tx, ty]: [i32; 2]) -> [i32; 2] {
+        [fx + (tx - fx).signum(), fy + (ty - fy).signum()]
     }
 
     #[test]
     fn storms_own_their_tiles_through_the_interface() {
+        let owner = crate::gfx::effect_reads::tests::TestArena::new();
         let host = EeGfxStormHost { context: std::ptr::null_mut(), on_map, is_water, ground_z, step_toward };
         let r = ee_gfx_effect_record_new(effect_storm::EE_GFX_EFFECT_KIND_SNOW);
         // SAFETY: a live record
@@ -471,13 +468,13 @@ mod tests {
             let tiles = [[1, 2], [3, 4]];
             ee_gfx_storm_new(&mut *r, &tiles);
             assert_eq!(ee_gfx_storm_tile_count(&*r), 2);
-            let center = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host)));
+            let center = on_storm(r, |r, l| effect_storm::storm_center(r, l, &mut Storm(&host, &owner)));
             assert_eq!(center, Some(Ge3DPoint { x: 2.0, y: 3.0, z: 23.0 }));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (2, 3));
             let mut p = Ge3DPoint::default();
             assert!(ee_gfx_storm_bounds(&*r, &mut b));
             assert_eq!(b, [1, 2, 3, 4]);
-            assert!(ee_gfx_storm_move(r, 5, 3, &mut b, &host, &mut p));
+            assert!(ee_gfx_storm_move(r, 5, 3, &mut b, &owner, &host, &mut p));
             assert_eq!(((*r).storm.center_x, (*r).storm.center_y), (3, 3));
             assert_eq!(ee_gfx_storm_drop_count(&*r), 0);
             ee_gfx_storm_draws(&*r, &mut []);

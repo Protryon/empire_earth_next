@@ -56,7 +56,7 @@ mod stubs {
         0
     }
     pub(crate) fn weapon_point(
-        _: &crate::sim_world::WorldCell,
+        _: &dyn ee_sim::world::game_hooks::GameWorld,
         _: P,
         _: i32,
         _: P,
@@ -159,11 +159,11 @@ mod imp {
         });
     }
 
-    fn physical_frame(owner: &crate::sim_world::WorldCell, cx: P) -> u32 {
+    fn physical_frame(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) -> u32 {
         rec::with_unit_in(owner, cx, |u| u.physical_model.frame)
     }
 
-    fn physical_scale(owner: &crate::sim_world::WorldCell, cx: P) -> f32 {
+    fn physical_scale(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) -> f32 {
         rec::with_unit_in(owner, cx, |u| u.physical_model.scale)
     }
 
@@ -327,7 +327,7 @@ mod imp {
     }
 
     pub(crate) fn weapon_point(
-        owner: &crate::sim_world::WorldCell,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
         cx: P,
         site: i32,
         ee_model: P,

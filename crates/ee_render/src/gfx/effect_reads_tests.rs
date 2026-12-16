@@ -60,7 +60,7 @@ thread_local! {
     static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-fn unit_graphic(_context: *mut c_void, _unit: u64) -> u64 {
+fn unit_graphic(_: &dyn ee_sim::world::game_hooks::GameWorld, _unit: u64) -> u64 {
     GRAPHIC.with(|g| g.get())
 }
 
@@ -261,7 +261,7 @@ fn refs(w: &World) -> EeGfxEffectRefs {
 
 fn ask<'a>(w: &'a World, r: &'a EeGfxEffectRefs, unit: usize) -> Ask<'a> {
     Ask {
-        context: std::ptr::null_mut(),
+        owner: w.owner,
         refs: r,
         unit: EffectUnit {
             token: EffectScope { world: &w.token, session: &w.session },

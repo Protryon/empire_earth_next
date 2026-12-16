@@ -242,9 +242,10 @@ fn delete_object_for_tag(tag: i64, object: P, world_owner: Option<&crate::sim_wo
 
 /// The game state and restored chunks use the same owning manager slot.
 pub(super) fn new_effect_manager(
+    owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
-    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(session)))
+    Box::into_raw(Box::new(ee_render::gfx::ffi_manager::ee_gfx_manager_new(owner, session)))
 }
 
 /// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
@@ -290,7 +291,10 @@ impl LoadItem {
                 Some(destination.owner),
             ),
             Self::Map => owned_map(super::map_more::map_new_empty(destination.owner) as P, destination.owner),
-            Self::Effects => new_object_chunk(PS_TAG_EFFECTS, new_effect_manager(destination.session.clone()) as P),
+            Self::Effects => new_object_chunk(
+                PS_TAG_EFFECTS,
+                new_effect_manager(destination.owner, destination.session.clone()) as P,
+            ),
             Self::Environment => new_object_chunk(
                 PS_TAG_ENVIRONMENT,
                 super::weather::new_manager(destination.session.environment.clone()),

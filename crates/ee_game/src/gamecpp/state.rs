@@ -458,7 +458,7 @@ fn create_loaded(owner: &crate::sim_world::WorldCell, st: P, opt: P, err: P, fil
 }
 
 /// A new game's players, teams, managers and (for a random map) map made from the options (`mLoadType` 0, 3).
-fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
+fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
     crate::screens::ui_objects::ui_set_loading_text(IDS_CREATING_WORLD as i32);
     let mut used = [false; 16];
@@ -613,7 +613,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     tail(st).mScenarioManager = super::new_scenario_manager(owner) as *mut _;
     let environment = session.environment.clone();
-    tail(st).mEffectManager = super::persistent::new_effect_manager(session).cast();
+    tail(st).mEffectManager = super::persistent::new_effect_manager(owner, session).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     tail(st).mEnvironmentManager = super::weather::new_manager(environment) as *mut _;
     let mut i: u32 = 0;
@@ -721,7 +721,7 @@ struct Locals {
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
 /// the players, teams, managers and random map of a new game made; whether it succeeded.
 pub fn ee_gamecpp_state_create(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     st: *mut c_void,
     opt: *mut c_void,
     err: *mut c_void,

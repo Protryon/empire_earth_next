@@ -49,11 +49,7 @@ use super::P;
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
-static EFFECT_OWNER: std::sync::OnceLock<&'static crate::sim_world::WorldCell> = std::sync::OnceLock::new();
-
-pub(super) fn effect_owner() -> &'static crate::sim_world::WorldCell {
-    EFFECT_OWNER.get().copied().expect("effect world registered with world owner")
-}
+use ee_sim::world::game_hooks::GameWorld;
 
 impl ee_render::gfx::effect_obj::EffectUnits for crate::sim_world::WorldCell {
     fn retain(&self, unit: u64) -> Option<ee_sim::ids::UnitId> {
@@ -68,7 +64,7 @@ impl ee_render::gfx::effect_obj::EffectUnits for crate::sim_world::WorldCell {
 }
 
 enum FwCmd<'a> {
-    Init(&'static crate::sim_world::WorldCell, &'a EeGfxObjectLayout),
+    Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
     ManagerCreate(*mut EeGfxEffectManager, &'a EeGfxEffectArgs, *mut u32),
 }
@@ -77,9 +73,9 @@ fn exec_fw(cmd: FwCmd<'_>) -> i32 {
     // SAFETY: live GE model and gfx effect manager handles
     unsafe {
         match cmd {
-            FwCmd::Init(owner, layout) => {
+            FwCmd::Init(layout) => {
                 ee_gfx_object_layout_set(layout);
-                ee_gfx_effect_world_set(Box::leak(Box::new(world(owner))));
+                ee_gfx_effect_world_set(Box::leak(Box::new(world())));
                 ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
                 0
             }
@@ -108,13 +104,13 @@ fn media_load(o: u64) -> i32 {
 fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
-fn unit_damaged(u: u64) {
-    let roll = super::records::read_unit_in(effect_owner(), super::records::UnitKey::Handle(u as P), |world, unit| {
+fn unit_damaged(owner: &dyn GameWorld, u: u64) {
+    let roll = super::records::read_unit_in(owner, super::records::UnitKey::Handle(u as P), |world, unit| {
         Some(ee_sim::units::cls_status::DamageRoll::prepare(world, unit))
     })
     .expect("live effect unit");
     if let Some(roll) = roll {
-        roll.apply_for(effect_owner());
+        roll.apply_for(owner);
     }
 }
 fn loading_saved_game() -> bool {
@@ -171,8 +167,8 @@ fn height(point: *const Ge3DPoint) -> f32 {
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
     super::rast::world_terrain()
 }
-fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
-    crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64
+fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
+    crate::gamecpp::gameops_direct::unit_model_in(owner, u as P) as u64
 }
 
 // the weather storms' map
@@ -191,7 +187,7 @@ fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
     super::records::edit_unit_in(
-        effect_owner(),
+        ask.owner,
         unit as P,
         |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
         |target, value| target.complex.mCloaked = value,
@@ -201,7 +197,7 @@ fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
     use super::records::{read_unit_in, UnitKey};
     let handle = ask_effect_unit(ask);
-    read_unit_in(effect_owner(), UnitKey::Handle(handle as P), |world, unit| {
+    read_unit_in(ask.owner, UnitKey::Handle(handle as P), |world, unit| {
         let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
         Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
     })
@@ -211,7 +207,7 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
 /// renderer lookup and SetScaledModel run after releasing the World borrow.
 fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
     use super::records::{read_unit_in, UnitKey};
-    let owner = effect_owner();
+    let owner = ask.owner;
     let unit = ask_effect_unit(ask);
     let Some((complex, store)) = read_unit_in(owner, UnitKey::Handle(unit as P), |w, u| {
         Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
@@ -236,7 +232,7 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
 }
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     let unit = ask_effect_unit(ask);
-    super::records::read_unit_in(effect_owner(), super::records::UnitKey::Handle(unit as P), |world, u| {
+    super::records::read_unit_in(ask.owner, super::records::UnitKey::Handle(unit as P), |world, u| {
         Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
     .expect("live complex unit")
@@ -245,9 +241,8 @@ fn glow_rows(_: *mut c_void) -> u32 {
     super::gfxops_direct::glow_rows()
 }
 
-fn world(owner: &'static crate::sim_world::WorldCell) -> EeGfxEffectWorld {
+fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
-        units: owner,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,
@@ -314,11 +309,13 @@ pub(crate) fn current() -> *mut EeGfxEffectManager {
         *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
     }
 }
-fn goal_current_player(_: *mut c_void) -> u32 {
-    super::records::g_fields().mCurrentPlayer as u32
+fn goal_current_player(owner: &dyn GameWorld) -> u32 {
+    owner.inspect(|world| {
+        ee_sim::world::WorldView::from_world(world).expect("live marker world").current_player_index() as u32
+    })
 }
-fn goal_player_count(_: *mut c_void) -> u32 {
-    super::records::g_rts().mNumPlayers as u32
+fn goal_player_count(owner: &dyn GameWorld) -> u32 {
+    owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::EeFsMemFile::new(1000, true, 1)))
@@ -335,7 +332,6 @@ fn manager_world() -> EeGfxManagerWorld {
         damaged_tick: ee_gamecpp_fx_damaged_tick,
         current,
         goals: EeGfxGoalHost {
-            context: std::ptr::null_mut(),
             current_player: goal_current_player,
             player_count: goal_player_count,
             player: ee_gamecpp_fx_goal_player,
@@ -358,8 +354,7 @@ fn manager_world() -> EeGfxManagerWorld {
 
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
-pub(crate) fn register_gfx_layout(owner: &'static crate::sim_world::WorldCell) {
-    let _ = EFFECT_OWNER.set(owner);
+pub(crate) fn register_gfx_layout() {
     use crate::preload_media::EeGameGraphicObject as Go;
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit::Unit;
@@ -384,7 +379,7 @@ pub(crate) fn register_gfx_layout(owner: &'static crate::sim_world::WorldCell) {
         gobj_shadow_texture: offset_of!(Go, mShadowTexture) as u64,
         gobj_bar: offset_of!(Go, mBar) as u64,
     };
-    exec_fw(FwCmd::Init(owner, &layout));
+    exec_fw(FwCmd::Init(&layout));
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)

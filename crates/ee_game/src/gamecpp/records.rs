@@ -370,7 +370,7 @@ pub fn arena_unit_id(handle: u64) -> Option<ee_sim::ids::UnitId> {
 /// Runs `f` on the `Unit` in `owner`'s `Units` arena for `u` if present.
 #[track_caller]
 pub fn try_with_unit_in<R>(
-    owner: &crate::sim_world::WorldCell,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     u: P,
     f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
 ) -> Option<R> {
@@ -380,7 +380,7 @@ pub fn try_with_unit_in<R>(
 /// Runs `f` on the live `Unit` in `owner`'s `Units` arena for `u`.
 #[track_caller]
 pub fn with_unit_in<R>(
-    owner: &crate::sim_world::WorldCell,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     u: P,
     f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
 ) -> R {
@@ -391,13 +391,12 @@ pub fn with_unit_in<R>(
 /// target mutably. Neither closure may call back into the game.
 #[track_caller]
 pub(crate) fn edit_unit_in<T, R>(
-    owner: &crate::sim_world::WorldCell,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     source: P,
     prepare: impl FnOnce(&ee_sim::World, ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, T)>,
     apply: impl FnOnce(&mut Unit, T) -> R,
 ) -> Option<R> {
-    let caller = std::panic::Location::caller();
-    owner.update(caller, |world| {
+    owner.update(|world| {
         let id = world.units().id_of_handle(source as u64)?;
         let (target, value) = prepare(world, id)?;
         let target = world.units_mut().get_mut(target)?;
@@ -407,7 +406,11 @@ pub(crate) fn edit_unit_in<T, R>(
 
 /// Edit a live unit in `owner` without following any links.
 #[track_caller]
-pub fn with_unit_mut_in<R>(owner: &crate::sim_world::WorldCell, u: P, f: impl FnOnce(&mut Unit) -> R) -> R {
+pub fn with_unit_mut_in<R>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    u: P,
+    f: impl FnOnce(&mut Unit) -> R,
+) -> R {
     edit_unit_in(owner, u, |_, id| Some((id, ())), |unit, ()| f(unit)).expect("live unit")
 }
 
@@ -450,7 +453,7 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>) -> P {
 
 /// `u->mComplexUnit` in `owner` as a transitional handle (`0` when `u == 0` or not a complex unit).
 #[track_caller]
-pub fn complex_of_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+pub fn complex_of_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
     read_unit_in(owner, UnitKey::Handle(u), |world, unit| {
         world.units().handle_of(unit.unit.mComplexUnit?).map(|h| h as P)
     })
@@ -550,7 +553,7 @@ pub(crate) fn visit_player_units(
 
 /// `u->mPlayer` in `owner` as a transitional handle (`0` when `None` or absent).
 #[track_caller]
-pub fn unit_player_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+pub fn unit_player_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
     read_unit_in(owner, UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P))
         .unwrap_or(0)
 }
@@ -582,7 +585,7 @@ pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
 /// Finish the read before calling back into the game or simulation.
 #[track_caller]
 pub(crate) fn try_with_unit_class_in<R>(
-    owner: &crate::sim_world::WorldCell,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     u: P,
     read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
 ) -> Option<R> {
@@ -598,7 +601,7 @@ pub(crate) fn try_with_unit_class<R>(u: P, read: impl FnOnce(&ee_sim::world::Uni
 
 /// `u->mUnitClass` in `owner` as a transitional handle (`0` when `None` or absent).
 #[track_caller]
-pub fn unit_class_in(owner: &crate::sim_world::WorldCell, u: P) -> P {
+pub fn unit_class_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
     try_with_unit_class_in(owner, u, |class| class.as_handle() as P).unwrap_or(0)
 }
 
@@ -662,8 +665,8 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
-pub fn gate_is_side_part(gate: P) -> bool {
-    read_unit_in(crate::sim_world::cell(), UnitKey::Handle(gate), |world, gate| {
+pub fn gate_is_side_part_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, gate: P) -> bool {
+    read_unit_in(owner, UnitKey::Handle(gate), |world, gate| {
         let part = &gate.complex;
         Some(
             part.mPreviousPart.is_some()
