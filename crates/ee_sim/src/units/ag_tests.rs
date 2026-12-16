@@ -250,7 +250,9 @@ impl AgHost for Mock {
     fn set_formation(&mut self, ng: u64, g: u64) {
         self.say(format!("formation {ng} {g}"));
     }
-    fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
+    fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
+        let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
+        let queued = self.group(g).queued != 0;
         self.say(format!("launch {g} {ng} goal {goal} {queued} {action} {target} {command:#x}"));
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
@@ -645,12 +647,13 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     let weak = m.soldier(1.0, 0.0);
     m.set(weak, |u| (u.has_special_attack, u.power) = (1, 1));
     let g = m.group_of(&[caster, weak], 0, ACTION_IDLE);
+    m.groups.get_mut(&g).unwrap().queued = true;
     split_calamity_casters(&mut m, g, 1, 2, target);
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
     assert_eq!(m.log[r + 1], format!("remove {g} {weak}"));
     assert!(m.log[r + 3] == format!("deref {weak}") || m.log[r + 2] == format!("deref {weak}"));
-    assert!(m.log.last().unwrap().contains(&format!("{ACTION_ATTACK_ENEMY_UNIT} 0 0xb8")));
+    assert!(m.log.last().unwrap().contains(&format!("true {ACTION_ATTACK_ENEMY_UNIT} 0 0xb8")));
 }
 
 #[test]
