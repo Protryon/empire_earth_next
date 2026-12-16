@@ -1111,14 +1111,23 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.dropped += 1;
         self.waypoints.clear();
     }
-    fn take_path(&mut self, _: u64, _: &[EePathPoint], _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
-    }
-    fn snap_path(&mut self, _: u64, _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
-        self.snaps += 1;
+    fn deliver_path(&mut self, unit: u64, delivery: crate::astar::pm_host::PathDelivery<'_>) {
+        use crate::astar::pm_host::PathDelivery;
+        if matches!(delivery, PathDelivery::Detour { replace: true, .. }) {
+            self.drop_path(unit);
+        }
+        if !matches!(delivery, PathDelivery::AfterReset) {
+            self.calls += 1;
+            self.unit_ops += 1;
+        }
+        if matches!(delivery, PathDelivery::Found(_)) {
+            self.path_done(unit);
+        }
+        if !matches!(delivery, PathDelivery::Detour { .. }) {
+            self.calls += 1;
+            self.unit_ops += 1;
+            self.snaps += 1;
+        }
     }
     fn auto_path(&mut self, _: u64) -> Option<(Tile, Tile)> {
         self.calls += 1;

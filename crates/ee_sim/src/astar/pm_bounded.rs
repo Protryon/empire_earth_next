@@ -12,6 +12,7 @@ use crate::astar::path_splice::{
     EePathBounds, EePathPoint,
 };
 use crate::astar::pm::PathHost;
+use crate::astar::pm_host::PathDelivery;
 /// PMSP and its kinds
 const PMSP: u32 = 0x5053_4d50;
 const KIND_TRIM: u32 = 1;
@@ -170,9 +171,7 @@ pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         if unit == 0 {
             return;
         }
-        host.take_path(unit, &path, false);
-        host.path_done(unit);
-        host.snap_path(unit, false);
+        host.deliver_path(unit, PathDelivery::Found(&path));
     }
 }
 
@@ -209,7 +208,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
     });
     if !detour_wanted {
         append_unit_waypoints(host, unit, &mut path);
-        host.take_path(unit, &path, true);
+        host.deliver_path(unit, PathDelivery::Failed(&path));
     } else {
         let map = host.current_map();
         host.prepare_bounded(map);
@@ -259,16 +258,15 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
             }
             if !done {
                 append_unit_waypoints(host, unit, &mut path);
-                host.take_path(unit, &path, true);
+                host.deliver_path(unit, PathDelivery::Detour { points: &path, replace: false });
             }
         }
         if done {
-            host.drop_path(unit);
-            host.take_path(unit, &joined, true);
+            host.deliver_path(unit, PathDelivery::Detour { points: &joined, replace: true });
         }
         host.reset_bounded();
+        host.deliver_path(unit, PathDelivery::AfterReset);
     }
-    host.snap_path(unit, true);
 }
 
 /// `TryShortPath`: a short bounded search toward `to` (a few steps, more with the queue and the distance), its

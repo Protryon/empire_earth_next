@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::pm::PathCall;
+use crate::astar::pm_host::PathDelivery;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
     rust_goal::GoalAction,
@@ -547,9 +548,34 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
 }
 
 impl UnitStep<'_> {
+    fn publish_path(mut self, delivery: PathDelivery<'_>) -> Snap {
+        let points = match delivery {
+            PathDelivery::Found(points) | PathDelivery::Failed(points) => points,
+            PathDelivery::Detour { points, replace } => {
+                if replace {
+                    self.drop_path();
+                }
+                points
+            }
+            PathDelivery::AfterReset => return Snap::prepare(self.world, self.handle, true),
+        };
+        let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
+        let found = matches!(delivery, PathDelivery::Found(_));
+        self.take_route(&mut path, !found);
+        if found {
+            if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                crate::astar::pm_apply::complete_path(u);
+            }
+        }
+        if matches!(delivery, PathDelivery::Detour { .. }) {
+            return Snap::Ready(None);
+        }
+        Snap::prepare(self.world, self.handle, !found)
+    }
+
     /// Compute the skip before class adjustment, then install the route
     /// using the same terrain, random stream and unit generation.
-    fn take_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) {
+    fn take_route(&mut self, path: &mut Vec<[f32; 3]>, smooth: bool) {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
@@ -680,30 +706,8 @@ impl AfterPath {
 mod game {
     use super::*;
     use crate::astar::pm;
-    use crate::units::cu_records::RecordQuery;
     use crate::units::dop_records::RecordUpdate;
     use crate::units::rec;
-
-    #[derive(Clone, Copy)]
-    struct MoveAction;
-
-    impl RecordQuery for MoveAction {
-        type Value = crate::units::uck_kinds::ActionChange;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            Self::Value::for_unit(world, unit)
-        }
-    }
-
-    /// Starting the action may change the unit's class. Resolve it afterwards.
-    pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        use crate::units::cu_body;
-        cu_body::start_action(
-            &mut cu_body::game::Game::for_owner(owner),
-            unit,
-            crate::units::location::ACTION_PREPARE_TO_MOVE,
-        );
-        MoveAction.live_in(owner, unit).deliver(owner);
-    }
 
     pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
@@ -803,7 +807,7 @@ mod game {
                     }
                 }
                 Delivery::Move => {
-                    prepare_to_move_in(owner, unit);
+                    crate::units::cu_body::prepare_to_move_in(owner, unit);
                     goals::refresh_both_for(owner, unit);
                     return;
                 }
@@ -820,22 +824,11 @@ mod game {
         UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
     }
 
-    #[derive(Clone, Copy)]
-    struct StartSnap {
-        taken: bool,
-    }
-
-    impl RecordQuery for StartSnap {
-        type Value = Snap;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            Snap::prepare(world, unit, self.taken)
-        }
-    }
-
-    /// Resolving the location can replace the path and the current goal.
-    /// If no snap is needed, the first read can prepare PathTaken itself.
-    pub fn snap_and_take(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, taken: bool) {
-        let after = match (StartSnap { taken }).live_in(owner, unit) {
+    /// Publish the path and prepare the goal callback together. Resolving a
+    /// location may replace the path or the goal before the snap.
+    pub(crate) fn deliver_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, delivery: PathDelivery<'_>) {
+        let taken = !matches!(delivery, PathDelivery::Found(_));
+        let after = match UnitStep::for_owner(owner, unit, |step| step.publish_path(delivery)) {
             Snap::Ready(call) => call,
             Snap::Location(call) => {
                 let at = call.location_for_owner(owner);
@@ -845,17 +838,6 @@ mod game {
         if let Some(call) = after {
             call.invoke_in(owner, (unit, 0));
         }
-    }
-
-    /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
-    /// start (and the unit's own tile).
-    pub fn take_path(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        path: &mut Vec<[f32; 3]>,
-        smooth: bool,
-    ) {
-        UnitStep::for_owner(owner, unit, |step| step.take_route(path, smooth));
     }
 }
 
