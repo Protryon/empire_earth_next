@@ -169,8 +169,9 @@ pub fn clear_rect(rect: [f32; 4]) -> IRect {
     }
 }
 
-/// `GXRGB`: opaque, each component `(unsigned long)(c * 255)` truncated (64-bit conversion, then the low 32 bits).
-pub fn gx_rgb(color: [f32; 3]) -> u32 {
+/// The clear colour as opaque ARGB (`GXRGB`): each component `(unsigned long)(c * 255)` truncated (64-bit
+/// conversion, then the low 32 bits).
+fn opaque_argb(color: [f32; 3]) -> u32 {
     let component = |c: f32| (c * 255.0) as i64 as u32;
     0xff00_0000 | (component(color[0]) << 16) | (component(color[1]) << 8) | component(color[2])
 }
@@ -206,7 +207,7 @@ fn scene_call<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, begin: bool) -
 /// `DX7Rasterizer::Clear`.
 pub fn clear<G: Gx>(gx: &mut G, host: &mut impl Host, device: H, rect: [f32; 4], color: [f32; 3]) -> i32 {
     let r = clear_rect(rect);
-    let c = gx_rgb(color);
+    let c = opaque_argb(color);
     clear_call(gx, host, device, r, GXCLEAR_TARGET, c, 0.0)
 }
 
@@ -956,7 +957,7 @@ mod tests {
         assert_eq!(um_floor_unsigned(2.5), 2);
         assert_eq!(um_floor_unsigned(3.5), 3); // lrintf = 4, 4 > 3.5
         assert_eq!(clear_rect([1.4, 2.5, 100.5, 200.6]), IRect { left: 1, top: 3, right: 101, bottom: 201 });
-        assert_eq!(gx_rgb([0.5, 1.0, 0.25]), 0xff7f_ff3f);
+        assert_eq!(opaque_argb([0.5, 1.0, 0.25]), 0xff7f_ff3f);
     }
 
     struct ActFake {
