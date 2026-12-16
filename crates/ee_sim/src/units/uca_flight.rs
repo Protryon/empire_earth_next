@@ -118,14 +118,15 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
         crate::units::landing::find_landing_point_in(self.records.owner, unit, target);
     }
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        crate::units::uc_body::UcHost::tile_at(self, xy)
-    }
-    fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
-        crate::terrain::ground::closest_tile(self.records.owner, at).0
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        self.map_records(|world| rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height()))
+    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
+        self.map_records(|world| {
+            if let Some((_, tile)) = crate::units::uc_body::placement_tile(world, xy) {
+                return tile.height();
+            }
+            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let (tile, _, _) = crate::terrain::ground::closest_tile_in(map, point);
+            rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
+        })
     }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
