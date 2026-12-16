@@ -130,7 +130,7 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut p = rasterizer(0x10);
     let mut q = rasterizer(0x11);
-    ee_ge_rast_set_active(0x99 as *mut c_void);
+    set_active(0x99 as *mut c_void);
     ACTIVATION.with(|a| a.set(9));
     assert_eq!(p.activate(), 9);
     assert!(active().is_null());

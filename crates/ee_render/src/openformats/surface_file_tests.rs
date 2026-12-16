@@ -244,7 +244,7 @@ fn a_jpeg_saves_a_16_bit_surface() {
     assert_eq!((picture.width, picture.height, picture.comps), (8, 8, 3));
     // every pixel within the encoding's error of the surface's colour as its rows unpack it
     let mut want = [0u8; 3];
-    ee_ge_surf_row_out(surface.format, 16, &surface.pixels[..2], 1, EeGeSurfRow::Rgb, &mut want);
+    row_out(surface.format, 16, &surface.pixels[..2], 1, RowOrder::Rgb, &mut want);
     assert!(want.iter().any(|&c| c > 200), "{want:?}");
     for rgb in picture.rows.as_chunks::<3>().0 {
         assert!(rgb.iter().zip(want).all(|(&got, want)| close_to(got, want, 8)), "{rgb:?} for {want:?}");

@@ -35,7 +35,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{set_texture_stages, tex_reference, StageSetting, TexStage};
+use super::rast::{set_texture_stages, tex_reference, StageSetting};
 use super::P;
 
 /// `kErrorOK`.
@@ -804,9 +804,9 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
     set_texture_stages(
         texture,
         &[
-            TexStage::MinFilterMode.with(0),
-            TexStage::MagFilterMode.with(0),
-            TexStage::MipFilterMode.with(DB_MIP_NONE),
+            StageSetting::MinFilterMode(0),
+            StageSetting::MagFilterMode(0),
+            StageSetting::MipFilterMode(DB_MIP_NONE),
             StageSetting::MipMapBias(0.0),
         ],
     );

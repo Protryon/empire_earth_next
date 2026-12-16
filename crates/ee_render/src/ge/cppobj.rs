@@ -1,10 +1,12 @@
-//! The C++ objects of the Graphics Engine's classes, read in place (R4.3, seventeenth part).
+//! The Graphics Engine's shells: the objects the game and the DX7 plug-in pass around by address (R4.3, seventeenth
+//! part), each over its Rust object.
 //!
-//! Every class whose state is a Rust object (`GETexture`, `GEWindow`, the screen line) keeps one member, that
-//! object. The reference-counted ones
-//! derive from `UReferenceCounter`: a vtable pointer, the count, then the object; the others are the object alone.
-//! A Rust object handed a C++ pointer of one of them reads its Rust object here instead of asking its host, and
-//! the hosts lose the operations that only crossed back into Rust.
+//! The reference-counted ones (`GETexture`, `GESurface`, and ee_base's `FSPath`) start with ee_base's
+//! `UReferenceCounter` header, the kind word then the count ([`CppCounted`]): ee_base's last `Dereference` reads them
+//! there and deletes the object by its kind, so that header keeps its C layout. A host holds such a shell as a typed
+//! handle ([`Shared`], [`TextureShell`], [`SurfaceShell`]), made once from the address its trait hands it; each
+//! handle has one audited dereference. A screen is a plain Rust record ([`GameScreen`]); a window or a texture manager
+//! is its Rust object behind one pointer ([`plain`]).
 //!
 //! Each `UString` and `UWideString` holds a pointer to a Rust-owned record. String operations borrow the handle
 //! for the duration of the call. The text pointers remain valid only until the string changes or is freed.
@@ -12,10 +14,12 @@
 //! No reference made here is held across a call into C++.
 
 use std::ffi::{c_char, c_void};
+use std::ptr::NonNull;
 
 use ee_base::ustring::EeUString;
 
-/// A `UReferenceCounter`-derived C++ object whose only member is its Rust object.
+/// A reference-counted shell: ee_base's `UReferenceCounter` header, then the Rust object.
+// ee_base::util::refcount reads the kind at offset 0 and the count after it
 #[repr(C)]
 pub struct CppCounted {
     /// The class's kind (`UReferenceCounter::mKind`, ee_base util refcount.rs).
@@ -26,8 +30,9 @@ pub struct CppCounted {
     pub rust: *mut c_void,
 }
 
-/// A C++ `GESurface`: the reference-counted object over its Rust surface (`mDX7`; dx7 surfobj.rs), then its logical
-/// members (`mLogicalShift`, `mLogicalWidth`, `mLogicalHeight`). The C++ asserts the layout (DX7Rasterizer.cpp).
+/// A `GESurface`: the reference-counted shell over its Rust surface (`mDX7`; dx7 surfobj.rs), then its logical
+/// members (`mLogicalShift`, `mLogicalWidth`, `mLogicalHeight`).
+// the header first, where ee_base's refcount reads it
 #[repr(C)]
 pub struct CppSurface {
     pub counted: CppCounted,
@@ -42,9 +47,201 @@ pub struct CppSurface {
 /// # Safety
 /// `cpp` is a live `GESurface` over a Rust surface.
 pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
-    let s = &*(cpp as *const CppSurface);
-    let set = if height { s.logical_height } else { s.logical_width };
-    (&*s.counted.rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(set, s.logical_shift, height)
+    SurfaceShell::from_handle(cpp).expect("a surface").logical_size(height)
+}
+
+/// A reference-counted shell a host holds (`GETexture*`, `GESurface*`, `FSPath*`): its header's count and its last
+/// release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shared(NonNull<CppCounted>);
+
+impl Shared {
+    /// The shell at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or a live shell, and stays live while the value (or a copy) is used.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(handle as *mut CppCounted).map(Self)
+    }
+
+    /// The shell's address.
+    pub fn handle(self) -> usize {
+        self.0.as_ptr() as usize
+    }
+
+    fn header<'a>(self) -> &'a mut CppCounted {
+        // SAFETY: live by `from_handle`'s contract; the borrow ends with the caller's statement
+        unsafe { &mut *self.0.as_ptr() }
+    }
+
+    /// `Reference()`.
+    pub fn reference(self) {
+        let count = &mut self.header().count;
+        *count = count.wrapping_add(1);
+    }
+
+    /// `mReferenceCount`.
+    pub fn count(self) -> u32 {
+        self.header().count
+    }
+
+    /// The kind word ee_base's `release` deletes by.
+    pub fn kind(self) -> usize {
+        self.header().kind
+    }
+
+    /// Whether the shell holds its Rust object yet.
+    pub fn has_object(self) -> bool {
+        !self.header().rust.is_null()
+    }
+
+    /// `UReferenceCounter::Dereference()`: the last reference deletes the shell by its kind.
+    pub fn release(self) {
+        // SAFETY: a live shell the caller holds a reference to (`from_handle`'s contract); it is not used after
+        unsafe { ee_base::util::refcount::release(self.0.as_ptr().cast()) }
+    }
+}
+
+/// A `GETexture*` a host holds: its [`Shared`] header and its texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextureShell(Shared);
+
+impl TextureShell {
+    /// The texture shell at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// As [`Shared::from_handle`], over a texture.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        Shared::from_handle(handle).map(Self)
+    }
+
+    /// The reference-counted header.
+    pub fn shared(self) -> Shared {
+        self.0
+    }
+
+    /// The texture, for the calls that may reach it again (`Promote`, `Dereference`).
+    pub fn object(self) -> *mut crate::ge::texobj_tex::EeGeTexture {
+        self.0.header().rust.cast()
+    }
+
+    /// The texture, borrowed for the caller's statement (the handle is live, not owned).
+    pub fn get<'a>(self) -> &'a mut crate::ge::texobj_tex::EeGeTexture {
+        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
+        unsafe { &mut *self.object() }
+    }
+
+    /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
+    pub fn dereference(self) {
+        // SAFETY: a texture shell holds its live texture (`from_handle`'s contract)
+        unsafe { crate::ge::texobj_tex::EeGeTexture::dereference(self.object()) }
+    }
+}
+
+/// A `GESurface*` a host holds: its header, its logical members and its Rust surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceShell(NonNull<CppSurface>);
+
+impl SurfaceShell {
+    /// The surface shell at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// As [`Shared::from_handle`], over a surface.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(handle as *mut CppSurface).map(Self)
+    }
+
+    /// The reference-counted header.
+    pub fn shared(self) -> Shared {
+        Shared(self.0.cast())
+    }
+
+    fn parts<'a>(self) -> (&'a mut CppSurface, &'a mut crate::dx7::surfobj::EeDx7Surface) {
+        // SAFETY: a live surface shell over its live Rust surface (`from_handle`'s contract); the two are distinct
+        unsafe {
+            let shell = &mut *self.0.as_ptr();
+            let surface = &mut *shell.counted.rust.cast::<crate::dx7::surfobj::EeDx7Surface>();
+            (shell, surface)
+        }
+    }
+
+    /// The Rust surface, borrowed for the caller's statement.
+    pub fn surface<'a>(self) -> &'a mut crate::dx7::surfobj::EeDx7Surface {
+        self.parts().1
+    }
+
+    /// The Rust surface's address (the plug-in's calls that take it).
+    pub fn surface_ptr(self) -> *mut crate::dx7::surfobj::EeDx7Surface {
+        self.surface()
+    }
+
+    /// `mLogicalShift`.
+    pub fn logical_shift(self) -> u32 {
+        self.parts().0.logical_shift
+    }
+
+    /// `SetLogicalShift(shift)`.
+    pub fn set_logical_shift(self, shift: u32) {
+        self.parts().0.logical_shift = shift;
+    }
+
+    /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size.
+    pub fn logical_size(self, height: bool) -> u32 {
+        let (shell, surface) = self.parts();
+        let set = if height { shell.logical_height } else { shell.logical_width };
+        surface.logical_size(set, shell.logical_shift, height)
+    }
+
+    /// `GetAllocatedSize()`.
+    pub fn allocated_size(self) -> u32 {
+        // SAFETY: the live Rust surface (`from_handle`'s contract)
+        unsafe { crate::dx7::surfobj::EeDx7Surface::allocated_size(self.surface_ptr()) }
+    }
+
+    /// `CopyTo(target, source, destination)` without transparency, through the game's GX.
+    #[cfg(not(test))]
+    pub fn copy_to(
+        self,
+        target: SurfaceShell,
+        source: ee_base::math::types::GeRectangle,
+        destination: ee_base::math::types::GeRectangle,
+    ) -> i32 {
+        use crate::dx7::gx::{RawGx, RawHost};
+        // SAFETY: both shells live (`from_handle`'s contract); the plug-in reaches the target by its shell
+        unsafe {
+            crate::dx7::surfobj::EeDx7Surface::copy_to(
+                self.surface_ptr(),
+                &mut RawGx,
+                &mut RawHost,
+                target.0.as_ptr().cast(),
+                source,
+                destination,
+                false,
+            )
+        }
+    }
+
+    /// `CopyWithFilter(target, source, destination)`, through the game's GX.
+    #[cfg(not(test))]
+    pub fn copy_with_filter(
+        self,
+        target: SurfaceShell,
+        source: ee_base::math::types::GeRectangle,
+        destination: ee_base::math::types::GeRectangle,
+    ) {
+        use crate::dx7::gx::{RawGx, RawHost};
+        // SAFETY: as `copy_to`
+        unsafe {
+            crate::dx7::surfobj::EeDx7Surface::copy_with_filter(
+                self.surface_ptr(),
+                &mut RawGx,
+                &mut RawHost,
+                target.0.as_ptr().cast(),
+                source,
+                destination,
+            );
+        }
+    }
 }
 
 /// The Rust object of a reference-counted shell (`GETexture*`, `GESurface*`, `GEScreen*`); NULL for NULL.
@@ -94,29 +291,35 @@ pub unsafe fn plain<T>(cpp: usize) -> *mut T {
     *(cpp as *const *mut T)
 }
 
-/// A C++ `GEScreen`: its texture manager, its rasterizer index and its Rust screen (`mDX7`; dx7 scrobj.rs). The C++
-/// asserts the layout (DX7Rasterizer.cpp).
-#[repr(C)]
-pub struct CppScreen {
+/// A `GEScreen`: its texture manager, its rasterizer index and its Rust screen (`mDX7`; dx7 scrobj.rs), reached by
+/// its address (`GEScreen*`).
+pub struct GameScreen {
     pub texture_manager: *mut c_void,
     pub rasterizer_index: u32,
     pub dx7: Option<Box<crate::dx7::scrobj::EeDx7Screen>>,
 }
 
-/// A C++ `GEVertexArray` (no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
-/// the layout): the GPU's vertices (indices), its Rust array (`vertarr.rs`).
-#[repr(C)]
-pub struct CppArray {
-    pub data: *mut c_void,
-    pub rust: *mut c_void,
-}
+/// The name the DX7 plug-in and the game's rasterizer glue know a screen by.
+pub type CppScreen = GameScreen;
 
-/// A `GEVertexArray*`'s vertices (`GetVertices()`).
-///
-/// # Safety
-/// `array` is a live vertex array.
-pub unsafe fn vertices(array: usize) -> *mut c_void {
-    (*(array as *const CppArray)).data
+/// A `GEScreen*` a host holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenShell(NonNull<GameScreen>);
+
+impl ScreenShell {
+    /// The screen at `handle` (None for 0).
+    ///
+    /// # Safety
+    /// `handle` is 0 or a live screen from [`made::screen_make`], live while the value is used.
+    pub unsafe fn from_handle(handle: usize) -> Option<Self> {
+        NonNull::new(handle as *mut GameScreen).map(Self)
+    }
+
+    /// The screen, borrowed for the caller's statement.
+    pub fn get<'a>(self) -> &'a mut GameScreen {
+        // SAFETY: live by `from_handle`'s contract
+        unsafe { &mut *self.0.as_ptr() }
+    }
 }
 
 /// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
@@ -320,35 +523,14 @@ pub mod owned {
     }
 }
 
-/// The GE shells Rust allocates: vertex arrays, textures, surfaces and screens.
+/// The GE shells Rust allocates: textures, surfaces and screens.
 pub mod made {
+    #[cfg(not(test))]
     use super::*;
     #[cfg(not(test))]
     use ee_base::util::refcount::{ee_ref_kind_rust, EeRefKind};
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
-
-    /// `new GEVertexArray(kind, count)` (`NULL` if `kind > 1`).
-    pub fn vertex_array_make(kind: u32, count: u32) -> *mut c_void {
-        use crate::geval::vertarr::{VertexArray, VertexKind};
-        let Some(kind) = VertexKind::from_type(kind) else { return core::ptr::null_mut() };
-        let rust = Box::into_raw(Box::new(VertexArray::new(kind, count)));
-        // SAFETY: fresh vertex array, owned by the C++ object until `vertex_array_free`
-        let data = unsafe { (*rust).as_mut_ptr() };
-        Box::into_raw(Box::new(CppArray { data, rust: rust.cast() })).cast()
-    }
-
-    /// `delete (GEVertexArray*)p`.
-    ///
-    /// # Safety
-    /// `p` is NULL or from [`vertex_array_make`], not used again.
-    pub unsafe fn vertex_array_free(p: *mut c_void) {
-        if p.is_null() {
-            return;
-        }
-        let b = Box::from_raw(p.cast::<CppArray>());
-        drop(Box::from_raw(b.rust.cast::<crate::geval::vertarr::VertexArray>()));
-    }
 
     #[cfg(not(test))]
     unsafe fn texture_free(object: *mut c_void) {
@@ -376,7 +558,7 @@ pub mod made {
     #[cfg(not(test))]
     pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
         let b = texture_make(manager);
-        (*counted::<crate::ge::texobj_tex::EeGeTexture>(b as usize)).construct_on_surface(surface as usize);
+        TextureShell::from_handle(b as usize).expect("a texture").get().construct_on_surface(surface as usize);
         b
     }
 
@@ -420,7 +602,7 @@ pub mod made {
         attached: bool,
         shares_primary: bool,
     ) -> *mut c_void {
-        let s = Box::into_raw(Box::new(CppScreen {
+        let s = Box::into_raw(Box::new(GameScreen {
             texture_manager: core::ptr::null_mut(),
             rasterizer_index: 0,
             dx7: None,
@@ -452,7 +634,7 @@ pub mod made {
         if p.is_null() {
             return;
         }
-        let mut b = Box::from_raw(p.cast::<CppScreen>());
+        let mut b = Box::from_raw(p.cast::<GameScreen>());
         if let Some(screen) = b.dx7.take() {
             screen.destroy(&mut crate::dx7::gx::RawGx);
         }

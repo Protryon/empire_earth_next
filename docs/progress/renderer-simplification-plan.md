@@ -2246,8 +2246,63 @@ Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5b
   run;
 - `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 3000/3002.
-||||||| 14dd6eec2c
-||||||| 5831782e76
+
+### R4 lane r4-ge, round 2: GE's shells as typed handles, the start-up shim gone, no `fn ee_` left in `ge` (2026-12-16)
+
+Base `origin/idiomatic-render` 2966a255b9, then merged with r4-geval (5237198e7d), r4-gx rounds 2 and 3, r4-dx7
+(46e4caab89) and r4-gfx round 2 (0b06b44c33).
+
+Done:
+- `ge::startup`: the `cpp_shims!` `GeStartCpp`, its `direct` module and `GeStartLists` are one plain trait, `GeStart`
+  (`GameStart`, a test fake). The T&L rasterizer is a typed `rastobj::RasterizerRecord`, leaked for the program. The
+  rasterizer host's `activate` reads its plug-in through the record, not at `owner + 1`. The record keeps
+  `repr(C)` because `gamecpp/rast.rs` (`GeRasterizerCxx`) reads the same two fields.
+- `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
+  each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
+  and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
+  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
+  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  `CppArray`, `vertices` and the vertex-array make/free are gone.
+- Deleted wrappers, whose callers use methods now (caller edits committed apart):
+  - `ee_ge_light_set_*`, `ee_ge_win_size`;
+  - `ee_ge_win_origin`, `ee_ge_win_os`, `ee_ge_texman_set_screen`;
+  - `ee_ge_rast_set_active` (now `rastobj::set_active`).
+- Deleted, with no caller left after r4-dx7:
+  - the screen line (`prim.rs`) and its `GELine` reader pair;
+  - `ee_ge_rast_get`/`_set` with `EeGeRastVal`;
+  - the `ee_ge_tex_*` readers and setters with `EeGeTexVal` and `EeGeTexStageField`;
+  - `ee_ge_surf_row_in`.
+- The other `ee_ge_surf_*` rows are `surface_px::row_out`, `store_png` and `RowOrder`.
+
+Left for other lanes: cppobj's free `counted`/`plain`/`reference`/`release`/`reference_count`/`surface_logical_size`
+(callers in dx7, `gamecpp/rast.rs`, `gamecpp/mod.rs`, `gfxops_direct.rs`) and the `CppScreen` alias. The sim-data
+list above is unchanged.
+
+Census over the lane's GE and glue files, from 2966a255b9:
+
+| Form | Before | After |
+|---|---|---|
+| `unsafe` blocks | 75 | 67 |
+| `unsafe fn` | 64 | 50 |
+| raw-pointer uses | 288 | 234 |
+| `fn ee_` | 51 | 29 (none left in `ge/`) |
+| `repr(C)` | 13 | 11 |
+
+Against the final base, ee_render's crate ratchet holds. ee_game's `unsafe` blocks rise by one:
+`rts/ge_direct.rs` had used `records::ref_of(x as *const T)`, a safe call that dereferences an integer. It now
+uses an honest `SurfaceShell`/`ScreenShell::from_handle` block.
+
+Verification on the final tip (all five merges in):
+- `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
+- Oracle seed 2 is identical to 14dd6eec2c (7879 lines).
+- render_compare `core` against r4-geval's c01d612ff9 run: every shot 0%, or the known row-814 strip (0.0202%).
+  Earlier runs had two run-to-run outliers, both 0% when replayed:
+  - `stone-volcano` at 1.43% (the lava's glow);
+  - `industrial-home-far` at 81.9%, captured at the near zoom.
+- `gates.sh` GATES PASS:
+  - tour;
+  - ai-game PT 10386, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  - lan-game PT 2881/2878.
 
 ### R4 idiomatic dx7 lane (`r4-dx7`, 2026-12-16)
 
@@ -2378,8 +2433,9 @@ Base `46e4caab89`.
   alpha test (`SceneState::alpha_test`) and `alpha_tested` cuts the line at the bound (position, colour and uv
   interpolated) before the vertices are built; unit test `an_alpha_tested_line_keeps_only_the_part_that_passes`.
 - `gRasterizer`'s two-pointer record: the repr(C) `CppRasterizer` / `GeRasterizerCxx` read by field offset is gone.
-  `ge/startup.rs` keeps a `GameRasterizer { ge, dx7 }` and the address it handed out (`OnceLock`);
-  `game_rasterizer(address)` returns the record only for that address (`rast.rs` and `app_direct_ops.rs` use it).
+  The record is r4-ge's `RasterizerRecord { rust, dx7 }` (round 2's `GeStart`), without `repr(C)` or the unchecked
+  `from_owner`: `ge/startup.rs` keeps the address it handed out (`TNL`), and `game_rasterizer(address)` returns
+  the record only for that address (the GE host's `activate`, `rast.rs`, `app_direct_ops.rs`).
 - `EeGeRasterizer::activate(&mut self)`: the GE host's `activate` no longer re-enters the GE rasterizer through a
   raw self to add screens; the DX7 plug-in's `activate_rasterizer` returns the screens it found and the GE side adds
   them (`RasterizerHost::activate -> (status, Vec<EeGeRastScreen>)`: the host wraps them as screen records and
