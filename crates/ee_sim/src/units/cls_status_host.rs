@@ -112,7 +112,7 @@ impl StatusHost for ClsGame<'_> {
     }
     fn fade_state(&mut self, unit: u64, capitol: bool) -> (st::StatusFields, bool, Clock) {
         crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.owner, |world, handle| {
                 let unit = world.units().get_by_handle(handle)?;
                 let status = st::StatusFields::from(&unit.complex);
                 let power =

@@ -227,7 +227,7 @@ pub trait PlayerHost {
     }
     fn foundation(&mut self, unit: u64) -> bool {
         super::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.live().owner, |world, handle| {
                 let u = world.units().get_by_handle(handle)?;
                 Some(world.units().get(u.unit.mComplexUnit?)?.complex.mIsFoundation)
             })
@@ -369,7 +369,7 @@ pub trait PlayerHost {
 
     fn next_unit(&mut self, previous: u64) -> u64 {
         super::player_units::UnitQuery::Next { player: self.live().player as u64, previous }
-            .read(|_, unit| unit)
+            .read_for(self.live().owner, |_, unit| unit)
             .unwrap_or(0)
     }
     #[cfg(test)]
@@ -407,7 +407,7 @@ pub trait PlayerHost {
     /// advancing the stream, since its trace observer may reenter the game.
     fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
         super::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.live().owner, |world, handle| {
                 let unit = crate::world::UnitView::from_world_handle(world, handle)?;
                 let class = unit.class_in(world)?;
                 (class.unit_type() as u32 == producer).then(|| world.shared.random.clone())
@@ -1494,15 +1494,20 @@ impl PlayerHost for EeUnitsPlayerRefs {
     }
 
     fn counts_death(&mut self, unit: u64) -> bool {
-        super::player_units::UnitQuery::Unit(unit).read(super::player_units::counts_death).unwrap_or(false)
+        super::player_units::UnitQuery::Unit(unit)
+            .read_for(self.owner, super::player_units::counts_death)
+            .unwrap_or(false)
     }
 
     fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        crate::units::player_units::UnitQuery::Unit(unit).bookkeeping().map(|(_, info)| info).unwrap_or_default()
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .bookkeeping(self.owner)
+            .map(|(_, info)| info)
+            .unwrap_or_default()
     }
 
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
-        crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping()
+        crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping(self.owner)
     }
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         self.read(super::player_units::ImprovedUnits(unit_type))

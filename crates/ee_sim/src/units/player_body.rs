@@ -1396,7 +1396,7 @@ pub mod game {
                     crate::units::town_save::repair(self.world_owner(), player, true);
                 }
                 fn next_player_unit(&mut self, player: u64, previous: u64) -> u64 {
-                    player_units::next(player, previous)
+                    player_units::next(self.world_owner(),player, previous)
                 }
                 fn has_live_state(&mut self, version: (u32, u32)) -> bool {
                     crate::save_versions::EESaveHasLiveState(version.0, version.1)
@@ -1649,7 +1649,7 @@ pub mod game {
                     let _ = self.world_owner().update(|w| native::PlayerEdit::RepairOffMap { player }.apply_in(w));
                 }
                 fn patrol_repair(&mut self, group: u64) {
-                    crate::units::patrol_group::game_repair(group);
+                    crate::units::patrol_group::game_repair(self.world_owner(),group);
                 }
                 fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
                     crate::units::player_rest::adopt_town_patrol(&mut crate::units::player_rest::game::Lists(self.world_owner()), player, town)

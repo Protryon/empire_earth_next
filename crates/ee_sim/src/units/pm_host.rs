@@ -734,7 +734,9 @@ impl PmHost for Game<'_> {
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, obj)
     }
     fn home_base(&mut self, obj: u64) -> crate::units::pm::HomeBase {
-        crate::units::player_units::UnitQuery::Unit(obj).read(crate::units::pm::HomeBase::read).unwrap_or_default()
+        crate::units::player_units::UnitQuery::Unit(obj)
+            .read_for(self.owner, crate::units::pm::HomeBase::read)
+            .unwrap_or_default()
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
         crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.collapse(transform, gate))

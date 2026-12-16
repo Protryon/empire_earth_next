@@ -182,7 +182,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(c.h, i[0] as u32) as i64
+                ee_sim::units::player_units::player_unit(crate::sim_world::cell(), c.h, i[0] as u32) as i64
             }
         }
         #[cfg(test)]

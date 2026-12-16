@@ -94,7 +94,7 @@ mod rust {
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {
-        ee_sim::units::player_units::player_unit(player as u64, id) as usize
+        ee_sim::units::player_units::player_unit(crate::sim_world::cell(), player as u64, id) as usize
     }
 }
 

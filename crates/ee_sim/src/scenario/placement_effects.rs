@@ -282,7 +282,7 @@ mod live {
 
     fn leave_airport(scene: views::ScenarioContext<'_>, id: u32) {
         airport(scene, id, false);
-        if let Some(owner) = units::player_units::UnitQuery::ComplexById(id).selected_panel_owner() {
+        if let Some(owner) = units::player_units::UnitQuery::ComplexById(id).selected_panel_owner(scene.owner()) {
             if let Some(ui) = owner.ui.current() {
                 ui.icon_bar_once();
             }
