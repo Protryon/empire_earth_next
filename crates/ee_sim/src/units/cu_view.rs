@@ -302,15 +302,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
         let (_, part) = parts;
-        if let Some(control) = self.world_owner().inspect(|w| {
-            let traffic = Query::Class(super::cu_records::ClassField::AirTrafficType).get(w, part);
-            if traffic == 0 {
-                return None;
+        crate::units::step::UnitStep::for_owner(self.world_owner(), part, |step| {
+            let traffic = Query::Class(super::cu_records::ClassField::AirTrafficType).get(step.world, part);
+            if traffic != 0 {
+                if let Some(control) = crate::units::uc_view::player_atc(step.world, player, traffic) {
+                    atc::add_airport_in(step.world, control, p(part));
+                }
             }
-            crate::units::uc_view::player_atc(w, player, traffic)
-        }) {
-            atc::host_add_airport(self.world_owner(), control, p(part));
-        }
+        });
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
         if !flag {
@@ -460,9 +459,12 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
     }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = traffic_for(self.world_owner(), unit, Some(traffic_type)) {
-            atc::host_add_airport(self.world_owner(), c, p(unit));
-        }
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
+            let Some(record) = step.world.units().get_by_handle(unit) else { return };
+            if let Some(control) = atc::controller(step.world, record, traffic_type) {
+                atc::add_airport_in(step.world, control, p(unit));
+            }
+        });
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
         if let Some(c) = traffic_for(self.world_owner(), unit, None) {

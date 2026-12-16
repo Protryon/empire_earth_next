@@ -281,11 +281,8 @@ pub(crate) enum UnitQuery {
     /// A saved ID may have no live bucket entry. Let the caller check
     /// alternate owners (such as the ghost list) in the same World.
     WorldId(u32),
-    /// Require the bucket entry itself to be complex. Unlike ComplexById,
-    /// this cast never follows the part's mComplexUnit link.
+    /// Require the bucket entry itself to be complex without following its mComplexUnit link.
     WorldComplex(u32),
-    #[cfg(not(test))]
-    ComplexById(u32),
     Next {
         player: u64,
         previous: u64,
@@ -311,11 +308,6 @@ impl UnitQuery {
                 let handle = super::uu_cases::world_unit_in(world, id);
                 let kind = units.get_by_handle(handle)?.rts.mObjectKind.mValue;
                 (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
-            }
-            #[cfg(not(test))]
-            Self::ComplexById(id) => {
-                let unit = units.get_by_handle(super::uu_cases::world_unit_in(world, id))?;
-                Some(units.get(unit.unit.mComplexUnit?)?.as_handle())
             }
             Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
@@ -356,17 +348,7 @@ impl UnitQuery {
         owner: &dyn crate::world::game_hooks::GameWorld,
         passenger: u64,
     ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.read_for(owner, |world, unit| {
-            let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-            let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
-            if world.player_handle(owner) != local {
-                return None;
-            }
-            let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
-            let members = &world.groups().get_raw(group as u64)?.units;
-            (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
-        })
-        .flatten()
+        self.read_for(owner, |world, unit| selected_panel_in(world, unit, passenger)).flatten()
     }
 
     pub(super) fn bookkeeping(
@@ -375,6 +357,21 @@ impl UnitQuery {
     ) -> Option<(u64, EeUnitsPlayerUnit)> {
         self.read_for(owner, unit_record).flatten()
     }
+}
+
+pub(crate) fn selected_panel_in(
+    world: &crate::World,
+    unit: u64,
+    passenger: u64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
+    let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
+    if world.player_handle(owner) != local {
+        return None;
+    }
+    let group = world.player_by_handle(local)?.objects.mActiveGroup.raw();
+    let members = &world.groups().get_raw(group as u64)?.units;
+    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then(|| world.shared.clone())
 }
 
 pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {

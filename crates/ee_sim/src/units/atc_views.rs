@@ -49,7 +49,7 @@ pub(super) fn plane_weight(world: &crate::World, unit: Unit) -> i32 {
 impl PlaneRecords for Planes {
     fn capacity(&self, world: &crate::World, unit: Unit) -> i32 {
         complex(world, unit)
-            .and_then(|u| u.class().map(|c| c.unit_class().fields.mTransportCapacity))
+            .and_then(|u| u.class_in(world).map(|c| c.unit_class().fields.mTransportCapacity))
             .unwrap_or_default()
     }
     fn tile(&self, world: &crate::World, unit: Unit) -> (i64, i64) {
@@ -243,7 +243,7 @@ mod tests {
         let airport = handle as usize as Unit;
         let holders = || rec::with_world_unit(rec::UnitKey::Id(id), |world, id, _| world.units().holders(id)).flatten();
         let p = alloc_atc(EeUnitsAtc::default());
-        host_add_airport(&Fixture, p, airport);
+        (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));
         assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
@@ -256,7 +256,7 @@ mod tests {
             owner.objects.mAirTraffic[0] = Some(p);
             world.register_unplaced_player(owner)
         });
-        host_add_airport(&Fixture, p, airport);
+        (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
         let mut traffic = RetireTraffic::new(player);
         while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {

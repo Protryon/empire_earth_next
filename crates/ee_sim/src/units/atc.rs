@@ -1089,8 +1089,10 @@ pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
 pub fn host_remove_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
     owner.update(|world| Traffic { world, control: AtcRef(p), planes: &mut Planes }.remove_weight(unit));
 }
-pub fn host_add_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
-    owner.update(|world| Traffic { world, control: AtcRef(p), planes: &mut Planes }.add_airport(airport));
+/// Register an airport while its controller and unit generation are still borrowed.
+/// Taking a reference and accounting for capacity cannot dispatch unit callbacks.
+pub(crate) fn add_airport_in(world: &mut crate::World, p: AtcId, airport: Unit) {
+    Traffic { world, control: AtcRef(p), planes: &mut Planes }.add_airport(airport);
 }
 pub fn host_queue_request(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
     run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)))
