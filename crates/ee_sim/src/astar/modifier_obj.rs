@@ -30,36 +30,8 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex, Weak};
 
-/// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex
-/// unit: the groups' host's; was EEAIAStarBoundedPathGoalModifiers.cpp's own).
-#[cfg(not(test))]
-pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
-    use crate::units::group_obj::GroupHost;
-    if add {
-        crate::units::group_host::GameGroups.reference_unit(unit);
-    } else {
-        crate::units::group_host::GameGroups.dereference_unit(unit);
-    }
-}
 use crate::astar::world_view::view_hill_at;
 use crate::world::game_hooks::GameWorld;
-
-/// Reference accounting for one modifier. Tests retain the log after
-/// the last modifier handle is released, without keeping the modifier alive.
-#[derive(Default, Debug)]
-struct UnitReferences {
-    #[cfg(test)]
-    changes: Arc<Mutex<Vec<(u64, i32)>>>,
-}
-
-impl UnitReferences {
-    fn change(&self, unit: u64, add: bool) {
-        #[cfg(not(test))]
-        mod_host_unit_reference(unit, add);
-        #[cfg(test)]
-        self.changes.lock().unwrap().push((unit, if add { 1 } else { -1 }));
-    }
-}
 
 /// `EECPASGWeights` and the player and enemy of an influence-cost route planner
 /// (`EEAIGPGModiferUseInfluenceCostsBase`).
@@ -90,10 +62,9 @@ pub(crate) enum Kind {
     /// `EEAIBPGModifierSea` / `Space`
     BoundedSea,
     BoundedSpace,
-    /// `EEAIBPGModifierEnemyIsAttackableByUnit`: the walker and its target (both referenced), the range squared
+    /// `EEAIBPGModifierEnemyIsAttackableByUnit`: the walker and its squared range
     Attackable {
         unit: u64,
-        target: u64,
         range_squared: f32,
     },
     /// `EEAIBPGModifierWallsDoNotBlock`
@@ -140,22 +111,16 @@ pub struct EeAStarModifier {
     bounded_goal: GoalLink,
     registry: Weak<Handles>,
     storm_random: Option<Arc<ee_base::random::RandomStream>>,
-    refs: UnitReferences,
     pub(crate) kind: Kind,
 }
 
 pub type Modifier = Arc<EeAStarModifier>;
 
 impl Drop for EeAStarModifier {
-    /// The last reference gone: the attackable modifier drops its units.
     fn drop(&mut self) {
         let key = std::ptr::from_ref(self) as u64;
         if let Some(registry) = self.registry.upgrade() {
             registry.lock().unwrap().remove(&key);
-        }
-        if let Kind::Attackable { unit, target, .. } = self.kind {
-            self.refs.change(unit, false);
-            self.refs.change(target, false);
         }
     }
 }
@@ -177,10 +142,6 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    new_with_references(owner, kind, UnitReferences::default())
-}
-
-fn new_with_references(owner: &dyn GameWorld, kind: Kind, refs: UnitReferences) -> Modifier {
     let (registry, storm_random) = owner.inspect(|world| {
         (world.path_modifiers.0.clone(), matches!(kind, Kind::Storm(_)).then(|| world.shared.random.clone()))
     });
@@ -189,7 +150,6 @@ fn new_with_references(owner: &dyn GameWorld, kind: Kind, refs: UnitReferences) 
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
         registry: Arc::downgrade(&registry),
-        refs,
         kind,
     });
     registry.lock().unwrap().insert(handle(&m), Arc::downgrade(&m));
@@ -607,19 +567,34 @@ pub(crate) fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]
 
 // ---- the makers (one reference, the caller's)
 
-/// `new EEAIBPGModifierEnemyIsAttackableByUnit(unit, target)`: both units referenced, the range the walker's
-/// stats' squared.
-pub fn new_attackable(owner: &dyn GameWorld, unit: u64, target: u64) -> Modifier {
-    let refs = UnitReferences::default();
-    refs.change(unit, true);
-    refs.change(target, true);
+/// The bounded search resets its modifier before returning. Hold the walker
+/// and target for that entire call, then release them through the same owner.
+/// The registry stores no borrowed owner and never needs a global on drop.
+pub(crate) fn with_attackable<R>(owner: &dyn GameWorld, unit: u64, target: u64, search: impl FnOnce(u64) -> R) -> R {
+    use crate::units::group_host::{GameGroups, OwnedGroups};
+    use crate::units::group_obj::GroupHost;
+
+    struct HeldUnits<'a>(OwnedGroups<'a>, [u64; 2]);
+    impl Drop for HeldUnits<'_> {
+        fn drop(&mut self) {
+            for unit in self.1 {
+                self.0.dereference_unit(unit);
+            }
+        }
+    }
+
+    let mut groups = GameGroups::for_owner(owner);
+    groups.reference_unit(unit);
+    groups.reference_unit(target);
+    let _held = HeldUnits(groups, [unit, target]);
     let range = owner
         .inspect(|world| {
             let u = world.units().get_by_handle(unit)?;
             Some(world.upgrade(u.unit.mStats?.raw_u64())?.fields.mRange)
         })
         .unwrap_or(0.0);
-    new_with_references(owner, Kind::Attackable { unit, target, range_squared: range * range }, refs)
+    let modifier = new(owner, Kind::Attackable { unit, range_squared: range * range });
+    search(handle(&modifier))
 }
 
 /// `new EEAIBPGModifierWallsDoNotBlock`.

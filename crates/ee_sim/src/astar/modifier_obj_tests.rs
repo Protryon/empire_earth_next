@@ -26,33 +26,31 @@ fn a_modifier_lives_until_its_last_reference() {
 }
 
 #[test]
-fn the_attackable_modifier_drops_both_units_last() {
+fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::Attackable { unit: 0x10, target: 0x20, range_squared: 25.0 });
-    let refs = m.refs.changes.clone();
-    let m2 = lookup(owner, handle(&m)).unwrap();
-    drop(m2);
-    assert!(refs.lock().unwrap().is_empty());
-    // a goal's reference outlives the maker's
-    let held = lookup(owner, handle(&m)).unwrap();
-    drop(m);
-    assert!(refs.lock().unwrap().is_empty());
-    drop(held);
-    assert_eq!(*refs.lock().unwrap(), vec![(0x10, -1), (0x20, -1)]);
+    let [(a, unit), (b, target), (c, other)] =
+        owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
+    let holders = || owner.inspect(|w| [a, b, c].map(|id| w.units().holders(id).unwrap()));
+    let key = with_attackable(owner, unit, target, |key| {
+        assert!(lookup(owner, key).is_some());
+        assert_eq!(holders(), [2, 2, 1]);
+        with_attackable(owner, unit, other, |_| assert_eq!(holders(), [3, 2, 2]));
+        assert_eq!(holders(), [2, 2, 1]);
+        key
+    });
+    assert!(lookup(owner, key).is_none());
+    assert_eq!(holders(), [1, 1, 1]);
 }
 
 #[test]
-fn attackable_modifiers_track_balanced_references_independently() {
+fn attackable_search_releases_both_units_on_unwind() {
     let owner: &dyn GameWorld = &session();
-    let a = new_attackable(owner, 0x10, 0x20);
-    let b = new_attackable(owner, 0x10, 0x30);
-    let first = a.refs.changes.clone();
-    let second = b.refs.changes.clone();
-    drop(a);
-    assert_eq!(*first.lock().unwrap(), [(0x10, 1), (0x20, 1), (0x10, -1), (0x20, -1)]);
-    assert_eq!(*second.lock().unwrap(), [(0x10, 1), (0x30, 1)]);
-    drop(b);
-    assert_eq!(*second.lock().unwrap(), [(0x10, 1), (0x30, 1), (0x10, -1), (0x30, -1)]);
+    let (id, unit) = owner.update(|w| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_attackable(owner, unit, unit, |_| panic!("interrupted search"));
+    }));
+    assert!(result.is_err());
+    assert_eq!(owner.inspect(|w| w.units().holders(id)), Some(1));
 }
 
 #[test]
@@ -81,7 +79,7 @@ fn the_machine_types_modifiers_and_their_goals() {
 fn the_flat_costs() {
     let owner: &dyn GameWorld = &session();
     let query = |kind| TileModifier { owner, modifier: new(owner, kind), map: 0 };
-    let a = query(Kind::Attackable { unit: 0, target: 0, range_squared: 0.0 });
+    let a = query(Kind::Attackable { unit: 0, range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
     assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
@@ -104,7 +102,7 @@ fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
     goal.destination = EePoint { x: 10, y: 10 };
     goal.goal = EePoint { x: 10, y: 10 };
     let g = Arc::new(Mutex::new(goal));
-    let m = new(owner, Kind::Attackable { unit: 0, target: 0, range_squared: 9.0 });
+    let m = new(owner, Kind::Attackable { unit: 0, range_squared: 9.0 });
     m.attach(&g, false);
     m.attach(&g, true);
     assert!(m.check_node(None));
