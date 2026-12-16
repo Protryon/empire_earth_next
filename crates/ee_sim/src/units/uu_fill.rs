@@ -195,23 +195,9 @@ pub mod game {
     use super::*;
     use crate::units::uu_line::game_host;
 
-    /// `EEGetBallisticPitch` (`from`, `to` three floats; `angle` written)
-    pub fn ee_units_lf_ballistic_pitch(unit: u64, stats: u64, from: [f32; 3], to: [f32; 3], angle: &mut f32) -> u8 {
-        let (reached, a) = ballistic_pitch(&mut game_host(), unit, stats, from, to);
-        *angle = a;
-        u8::from(reached)
-    }
-
     /// `EECanHeal`
     pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8 {
         u8::from(can_heal_target(&mut game_host(), unit, target))
-    }
-
-    /// `EEApproachAttachPoint` (`point` three floats written)
-    pub fn ee_units_lf_attach_point(unit: u64, point: &mut [f32; 3]) -> u8 {
-        let (found, p) = approach_attach_point(&mut game_host(), unit);
-        *point = p;
-        u8::from(found)
     }
 }
 

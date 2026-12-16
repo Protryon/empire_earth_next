@@ -2007,15 +2007,15 @@ pub mod game {
     ) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
         let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
-        let mut tag = [0.; 3];
-        uu_fill::game::ee_units_lf_attach_point(unit, &mut tag);
+        let mut line = uu_line::game::Game::for_owner(Some(owner));
+        let (_, tag) = uu_fill::approach_attach_point(&mut line, unit);
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;
         }
         let mut drop = [0.; 3];
         crate::combat::cg_query::find_drop_location_for(Some(owner), unit, target, &mut drop);
         let stats = rec::with_unit_in(owner, unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or(0);
-        if uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, tag, drop, &mut 0.) == 0 {
+        if !uu_fill::ballistic_pitch(&mut line, unit, stats, tag, drop).0 {
             return false;
         }
         let over = rec::with_unit_and_class_in(owner, unit, |w, u, c| {

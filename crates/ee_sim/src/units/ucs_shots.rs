@@ -283,9 +283,7 @@ mod game {
     use crate::units::{rec, uc_body::game::SessionGame};
     impl ShotHost for SessionGame<'_> {
         fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32) {
-            let mut pitch = 0.;
-            let ok = crate::units::uc_host_fwd::ballistic(unit, from, to, &mut pitch).unwrap_or(0) != 0;
-            (ok, pitch)
+            crate::units::uc_host_fwd::ballistic(self.records.owner, unit, from, to).unwrap_or_default()
         }
         fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
             self.launch_input(unit).1

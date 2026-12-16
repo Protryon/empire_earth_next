@@ -112,8 +112,13 @@ pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::uni
     crate::units::uu_ffi::doppler_pitch(unit, *outs.volume, outs.pitch, false);
 }
 
-pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32) -> Option<i64> {
-    let (stats, owner) = crate::units::host_fwd::with_unit_and_class(unit, |world, u, _| {
+pub(super) fn ballistic(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    from: [f32; 3],
+    to: [f32; 3],
+) -> Option<(bool, f32)> {
+    let (stats, source) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, _| {
         let launcher = world.class(u.complex.mLauncherClass?)?;
         let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
         let stats = world
@@ -123,5 +128,11 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
             .unwrap_or(0);
         Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
     })??;
-    Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
+    Some(crate::units::uu_fill::ballistic_pitch(
+        &mut crate::units::uu_line::game::Game::for_owner(Some(owner)),
+        source,
+        stats,
+        from,
+        to,
+    ))
 }
