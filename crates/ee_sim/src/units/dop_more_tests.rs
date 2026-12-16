@@ -38,8 +38,8 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     class.fields.mTileSize = 1;
     let mut map = Box::new(crate::world::Map::new(1.0));
     map.rts.mSize = 4;
-    map.reset_grid(16);
     map.reserve_tiles(4);
+    map.reset_grid(16);
     for y in 0..4 {
         let (index, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, y, Some(index));

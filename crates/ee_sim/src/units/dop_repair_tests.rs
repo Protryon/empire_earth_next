@@ -95,6 +95,7 @@ fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
         GoalKind::Location(crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() }),
     );
     let mut u = Box::new(Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.unit.mUnitClass = Some(crate::ids::ClassId::new(1));
     u.complex.mCurrentResearch = 37;
     u.pending_load_refs_mut().patrol_group = u32::MAX;
