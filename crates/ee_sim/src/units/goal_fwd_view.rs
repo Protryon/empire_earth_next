@@ -265,7 +265,7 @@ pub(crate) fn goal_fwd(
                 let kind =
                     rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mUnitType as u64))
                         .unwrap_or(0);
-                let player = cu_fwd_view::owner_in(world_owner,a);
+                let player = cu_fwd_view::owner_in(world_owner, a);
                 world_owner.update(|world| crate::units::player_rest::media_check(world, player, kind as i32, false));
                 0
             }
