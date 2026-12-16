@@ -1062,6 +1062,12 @@ impl FinishReset {
     }
 }
 
+/// The database copy can replace the tree. Bind the current one only
+/// after that callback returns.
+pub(super) fn finish_editor_reset(world: &mut crate::World, player: u64) {
+    FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: true }.finish(world);
+}
+
 enum RetireAssets {
     Tree,
     Unlink,
@@ -1194,21 +1200,6 @@ pub mod game {
         pl.lists = None;
         pl.group_lists = None;
         Some(pl)
-    }
-
-    /// Database copying can call back into the editor. Resolve the current player
-    /// again before binding the copied tree and resetting the economy.
-    pub(in crate::units) fn reset_editor_tree(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let id = owner.update(|world| {
-            crate::units::player_units::share_bonus_in(world, true);
-            world.player_by_handle(player)?.objects.mTechnologies
-        });
-        if let Some(id) = id {
-            to::copy_database_in(owner, id);
-        }
-        owner.update(|world| {
-            FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: true }.finish(world)
-        });
     }
 
     pub(crate) struct CreateTechTree(pub u64);
