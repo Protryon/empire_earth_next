@@ -152,7 +152,7 @@ impl EeSoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> usize {
-    let lock = sys::ee_ts_section_new();
+    let lock = sys::ts_section_new();
     let c = Arc::new(EeSoundConductor {
         lock,
         performance: AtomicUsize::new(0),
@@ -183,7 +183,7 @@ pub(crate) fn destroy(c: usize) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ee_ts_section_free(cond.lock);
+    sys::ts_section_free(cond.lock);
     if let Some(slot) = conductors().get_mut(c.wrapping_sub(1)) {
         *slot = None;
     }

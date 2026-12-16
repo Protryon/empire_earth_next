@@ -45,7 +45,7 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
 
 /// `CreateSoundPoolLock`: a new section (a previous one is left as it was, as the original left it).
 pub(crate) fn create_pool_lock() {
-    POOL_LOCK.store(sys::ee_ts_section_new(), Ordering::SeqCst);
+    POOL_LOCK.store(sys::ts_section_new(), Ordering::SeqCst);
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
@@ -126,7 +126,7 @@ pub fn ee_sound_pool_cleanup() {
             }
         }
     });
-    sys::ee_ts_section_free(lock);
+    sys::ts_section_free(lock);
     POOL_LOCK.store(0, Ordering::SeqCst);
 }
 

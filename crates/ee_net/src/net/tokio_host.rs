@@ -2,7 +2,7 @@
 //!
 //! Replaces `tcp_host.rs`'s `PlatSocketSelectEvent` + POSIX poll-thread + Winsock re-arm machinery with
 //! `tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket}` tasks running on the game's single
-//! [`crate::runtime::NetHandle`], signalling `ee_base::ts::safe` events directly in safe Rust.
+//! [`crate::runtime::NetHandle`], signalling `native::handles` events directly in safe Rust.
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
@@ -86,7 +86,7 @@ fn from_v4(addr: SocketAddrV4) -> SockAddr {
 
 fn signal_event(event: usize) {
     if event != 0 {
-        let _ = ee_base::ts::safe::event_set(event);
+        let _ = crate::net::native::handles::event_set(event);
     }
 }
 
