@@ -82,12 +82,10 @@ pub fn modify_unit_attribute<H: Host + super::class_effects::ClassEffects>(
     change: AttributeChange,
 ) {
     let seed = h.read(ScenarioRead::CaptureSeed);
-    let upgrade = unit_type.filter(|&ty| player >= 0 && h.modify_class(player, ty, change));
-    if let Some(ty) = upgrade {
-        h.queue_class_change(player, ty, change);
-    }
-    if seed >= 0 {
-        h.capture_class_change(player, upgrade, change, seed as u32);
+    let seed = (seed >= 0).then_some(seed as u32);
+    let unit_type = unit_type.filter(|_| player >= 0);
+    if unit_type.is_some() || seed.is_some() {
+        h.change_class(player, unit_type, change, seed);
     }
 }
 
