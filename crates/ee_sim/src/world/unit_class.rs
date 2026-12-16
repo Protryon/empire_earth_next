@@ -352,6 +352,14 @@ impl UnitClassTable {
         self.get(id)
     }
 
+    /// Placement checks the category before the class necessarily has a slot.
+    pub(crate) fn by_handle_or_pending(&self, handle: u64) -> Option<&UnitClass> {
+        if handle == 0 {
+            return None;
+        }
+        self.by_handle(handle).or_else(|| self.pending.iter().map(Box::as_ref).find(|c| c.as_handle() == handle))
+    }
+
     /// Mutably looks up a class (registered or pending) by its stable handle (`u64`).
     pub fn by_handle_mut(&mut self, handle: u64) -> Option<&mut UnitClass> {
         if handle == 0 {

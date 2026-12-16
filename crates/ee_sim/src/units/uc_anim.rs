@@ -259,8 +259,8 @@ pub(super) fn animation_model(
 }
 
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
-    let mut i =
-        EeUnitsAnimateIn { state: h.animation_state(unit), paused: h.animation_paused(unit), ..Default::default() };
+    let (state, paused, _) = h.animation_progress(unit);
+    let mut i = EeUnitsAnimateIn { state, paused, ..Default::default() };
     h.animation_model(unit, &mut i);
     i.can_fire_over_walls = i.paused && i.loops && i.state == 8 && h.fires_over_walls(unit);
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
@@ -348,19 +348,21 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 /// The turrets' turn for one tick (turret.rs): aim at (`x`, `y`) or turn back; each angle stored back where it
 /// differs.
 fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, unit: u64, aim: bool, x: f32, y: f32) {
-    let alive = h.living(unit);
-    if !aim && !alive {
-        return;
-    }
-    let (scale, turn_rate, tick_seconds) = h.turret_motion(unit);
-    let mut input =
-        EeUnitsTurretsIn { aim, alive, turn_rate, tick_seconds, scale, target_x: x, target_y: y, ..Default::default() };
-    h.read_transform(unit, &mut input.location);
-    let mut parts = h.turret_parts(unit);
-    turn(&input, &mut parts);
-    for (index, part) in parts.iter().enumerate() {
-        if h.turret_yaw(unit, index) != part.angle {
-            h.edit_unit(unit, UnitEdit::TurretAngle(index, part.angle));
+    h.turn_mounts(unit, EeUnitsTurretsIn { aim, target_x: x, target_y: y, ..Default::default() });
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn turn_mounts(self, input: &EeUnitsTurretsIn, parts: &mut [super::turret::EeUnitsTurretPart]) {
+        let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return };
+        let angles = &mut unit.complex.mTurretAngles;
+        for (index, part) in parts.iter_mut().enumerate() {
+            part.angle = angles[index];
+        }
+        turn(input, parts);
+        for (angle, part) in angles.iter_mut().zip(parts) {
+            if *angle != part.angle {
+                *angle = part.angle;
+            }
         }
     }
 }
