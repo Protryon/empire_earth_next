@@ -770,9 +770,9 @@ pub mod live {
         state.minimap.visit(|map| f(&mut map.layers, &mut Viewer { world, free: state.camera.free() }));
     }
 
-    struct Item {
-        dot: EeAppMiniMapItem,
-        at: [i32; 2],
+    /// All inputs required to move a dot after the world borrow ends.
+    pub(crate) struct UnitDot {
+        item: EeAppMiniMapItem,
         display: SightDisplay,
         publication: WorldPublication,
     }
@@ -780,38 +780,6 @@ pub mod live {
     pub(crate) enum Building {
         AddAt(u64),
         RemoveAt([i32; 2]),
-    }
-
-    /// A building may be drawn at a different unit's tile. Resolve its
-    /// image, source class and placement together before entering the renderer.
-    fn item(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        handle: u64,
-        building: Option<(Building, bool)>,
-    ) -> Option<Item> {
-        use crate::units::rec::{with_unit_and_class_in, UnitKey};
-        let (key, dot, site) = match building {
-            Some((change, wall)) => {
-                let image = crate::units::obj_fields::doppelganger_id(handle)?;
-                (UnitKey::Doppelganger(image), Dot::Building(Some(wall)), Some(change))
-            }
-            None => (UnitKey::Handle(handle), Dot::Unit, None),
-        };
-        with_unit_and_class_in(owner, key, |world, unit, class| {
-            let at = match site {
-                Some(Building::AddAt(source)) => {
-                    world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
-                }
-                Some(Building::RemoveAt(at)) => at,
-                None => [0, 0],
-            };
-            Some(Item {
-                dot: EeAppMiniMapItem::from_class(world, unit, class?, dot)?,
-                at,
-                display: SightDisplay::new(world),
-                publication: WorldPublication::from_world(world),
-            })
-        })?
     }
 
     pub(crate) fn count_cell(display: &SightDisplay, world: Option<WorldView<'_>>, x: i32, y: i32, on: bool) {
@@ -824,19 +792,53 @@ pub mod live {
         MoveTo([i32; 2]),
     }
     pub fn move_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, movement: Movement) {
-        let Some(Item { dot: item, display, publication, .. }) = item(owner, unit, None) else { return };
-        let current = [item.x, item.y];
-        let (from, to) = match movement {
-            Movement::Show => ([OFF_MAP; 2], current),
-            Movement::Hide => (current, [OFF_MAP; 2]),
-            Movement::MoveTo(to) => (current, to),
-        };
-        edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
+        if let Some(dot) =
+            crate::units::rec::with_world_unit_in(owner, unit, |world, _, record| UnitDot::read(world, record))
+                .flatten()
+        {
+            dot.apply(movement);
+        }
     }
 
+    impl UnitDot {
+        pub(crate) fn read(world: &crate::World, record: &crate::world::Unit) -> Option<Self> {
+            Some(Self {
+                item: EeAppMiniMapItem::read(world, record, Dot::Unit)?,
+                display: SightDisplay::new(world),
+                publication: WorldPublication::from_world(world),
+            })
+        }
+
+        pub(crate) fn apply(self, movement: Movement) {
+            let Self { item, display, publication } = self;
+            let current = [item.x, item.y];
+            let (from, to) = match movement {
+                Movement::Show => ([OFF_MAP; 2], current),
+                Movement::Hide => (current, [OFF_MAP; 2]),
+                Movement::MoveTo(to) => (current, to),
+            };
+            edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
+        }
+    }
+
+    /// Resolve a building's image and placement before entering the renderer.
     pub(crate) fn building(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, change: Building, wall: bool) {
         let add = matches!(change, Building::AddAt(_));
-        let Some(Item { dot: item, at: [x, y], display, publication }) = item(owner, handle, Some((change, wall)))
+        use crate::units::rec::{with_unit_and_class_in, UnitKey};
+        let Some(image) = crate::units::obj_fields::doppelganger_id(handle) else {
+            return;
+        };
+        let Some(Some((item, [x, y], display, publication))) =
+            with_unit_and_class_in(owner, UnitKey::Doppelganger(image), |world, unit, class| {
+                let at = match change {
+                    Building::AddAt(source) => {
+                        world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
+                    }
+                    Building::RemoveAt(at) => at,
+                };
+                let item = EeAppMiniMapItem::from_class(world, unit, class?, Dot::Building(Some(wall)))?;
+                Some((item, at, SightDisplay::new(world), WorldPublication::from_world(world)))
+            })
         else {
             return;
         };

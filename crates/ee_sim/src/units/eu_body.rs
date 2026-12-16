@@ -89,7 +89,7 @@ pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)
     Some(crate::units::rec::unit_in(world, unit)?.rts.mTile.is_some())
 }
 
-fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> Option<MoveOrigin> {
+pub(super) fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool) -> Option<MoveOrigin> {
     let record = crate::units::rec::unit_in(world, unit);
     let coords = record.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
     if coords == to {
@@ -285,8 +285,8 @@ pub(super) trait UnitLife {
     fn begin_death(&mut self) -> bool;
     /// Set health to zero, deliver death media and restore sight. Report whether the unit is complex.
     fn mark_dead(&mut self, killed: bool) -> bool;
-    /// Report whether the exhausted unit itself must be removed.
-    fn take(&mut self, amount: i32) -> bool;
+    /// Remove an exhausted resource dot and report whether the unit must be removed.
+    fn take_and_hide(&mut self, amount: i32) -> bool;
     fn leave_minimap(&mut self);
     fn release_camera(&mut self);
     fn taken(&mut self, keep: bool);
@@ -479,8 +479,7 @@ pub(super) fn take_resource(world: &mut crate::World, unit: u64, amount: i32) ->
 }
 
 fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
-    if h.take(amount as i32) {
-        h.leave_minimap();
+    if h.take_and_hide(amount as i32) {
         h.taken(false);
         h.remove();
     }
@@ -501,11 +500,12 @@ pub mod game {
     }
 
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
-        let mut live = OwnedLiveUnit { owner, unit };
-        let mut records = OwnedRecords(owner);
-        if let Some(origin) = records.records(|world| begin_move(world, unit, to, update)) {
-            update_move(&mut records, &mut live, unit, origin, to);
+        if let Some(origin) = OwnedRecords(owner).records(|world| begin_move(world, unit, to, update)) {
+            finish_move(owner, unit, origin, to);
         }
+    }
+    pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
+        update_move(&mut OwnedRecords(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         OwnedLiveUnit { owner, unit }.set_points(points)

@@ -783,9 +783,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 1, 0, &mut [0.0; 4]) as u32),
         )
     }
-    fn unload_failed_text(&mut self, unit: u64) -> i32 {
-        self.record(Trace::UnloadFailedText, unit, 0, 0, 0, &mut [0.0; 4]) as i32
-    }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         self.record(Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.0; 4]);
     }

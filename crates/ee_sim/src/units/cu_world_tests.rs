@@ -332,6 +332,24 @@ fn waypoint_height_requires_a_new_tile_a_route_and_a_flying_unit() {
 }
 
 #[test]
+fn fast_moves_capture_contacts_before_the_position_write() {
+    use crate::units::step::UnitStep;
+    let mut w = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.complex.mIsCollidable = 1;
+    u.rts.mTileX = 3;
+    u.rts.mTileY = 4;
+    let (_, unit) = w.units_mut().insert(u, true);
+    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), false);
+    assert!(movement.moved);
+    assert!(origin.is_none());
+    assert_eq!(Query::TileX.get(&w, unit), 5);
+    let (movement, origin) = ContactMove::start(UnitStep::new(&mut w, unit, false), (5, 4), true);
+    assert!(!movement.moved);
+    assert!(origin.is_none());
+}
+
+#[test]
 fn a_move_refreshes_the_contacts_and_the_swim_animation() {
     let mut h = Mock::default()
         .answer(Trace::FloorCoordinate, 0, bits(3.5), 3)

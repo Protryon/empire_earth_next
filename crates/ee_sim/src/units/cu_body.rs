@@ -109,9 +109,11 @@ pub trait UnitProperties {
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
+    #[cfg(test)]
     fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32));
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]);
 
+    #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64;
     fn goal_queue_count(&mut self, unit: u64) -> usize;
     #[cfg(test)]
@@ -206,6 +208,7 @@ pub trait UnitServices {
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
     fn unit_checksum(&mut self, flags: i64) -> i32;
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
+    #[cfg(test)]
     fn swim_animation(&mut self, unit: u64) -> Option<(bool, i64)>;
     #[cfg(test)]
     fn fanaticism_period(&mut self) -> i32;
@@ -298,6 +301,7 @@ pub trait UnitActions {
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
+    #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
     /// Set the expiry and return the hit point cost from the same world entry.
     fn start_fanaticism(&mut self, unit: u64) -> f32;
@@ -323,7 +327,6 @@ pub trait UnitActions {
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     #[cfg(test)]
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
-    fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
     fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]
@@ -1738,7 +1741,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
 
 /// Resolve the source once and keep tile and unit order. Adding contacts
 /// only retains arena entries and prepends links. Neither can run a callback.
-fn find_contacts_in(world: &mut crate::World, unit: u64) {
+pub(super) fn find_contacts_in(world: &mut crate::World, unit: u64) {
     use super::rec;
     let Some(actor) = rec::unit_in(world, unit) else { return };
     let x = actor.physical_model.location.m[0][3];

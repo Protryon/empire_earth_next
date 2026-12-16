@@ -850,27 +850,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
-    fn follow_waypoint(&mut self, unit: u64, old_tile: u64) {
-        use super::cu_records::Query;
-        let owner = self.world_owner();
-        // Contacts can move the unit or replace its route. Resolve both
-        // after contact callbacks and before height calculation re-enters.
-        let Some((class, point)) = owner.inspect(|world| {
-            let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
-            if tile == old_tile {
-                return None;
-            }
-            let (point, _) = super::waypoints::list_in(world, unit)?.path_start()?;
-            super::cu_world::follows_height(|field| Query::Class(field).get(world, unit))
-                .then(|| (super::rec::unit_class_handle_in(world, unit), point))
-        }) else {
-            return;
-        };
-        let height = super::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
-        owner.update(|world| {
-            UnitEdit::Height(height).apply_in(world, unit);
-        });
-    }
     fn start_fanaticism(&mut self, unit: u64) -> f32 {
         UnitStep::for_owner(self.world_owner(), unit, |step| {
             let rule = step.world.data.entry(W::kWorldFanaticism as u32);
@@ -958,12 +937,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
-    }
-    fn unload_failed_text(&mut self, unit: u64) -> i32 {
-        crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-        ))
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(

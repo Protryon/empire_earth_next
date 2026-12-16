@@ -37,14 +37,18 @@ impl UnitLife for Mock {
         self.log.push("sight on");
         self.complex
     }
-    fn take(&mut self, v: i32) -> bool {
+    fn take_and_hide(&mut self, v: i32) -> bool {
         self.amount -= v;
         if self.amount > 0 {
             return false;
         }
         self.amount = 0;
         self.log.push("clear");
-        self.category == CATEGORY_RESOURCE
+        if self.category != CATEGORY_RESOURCE {
+            return false;
+        }
+        self.leave_minimap();
+        true
     }
     fn leave_minimap(&mut self) {
         self.log.push("minimap")
