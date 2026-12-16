@@ -1289,14 +1289,12 @@ impl EeAStarCmRecord {
     }
 }
 
-/// Resolve the wall footprint before borrowing the manager. Queue its
-/// sectors in that session, then release the read before notifying paths.
+/// Queue the wall footprint using its own world's sector table before
+/// notifying the path manager outside the edit.
 #[cfg(not(test))]
-pub(super) fn queue_wall_tiles(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[EeHullPoint]) {
-    RegionOwner(owner).inspect(|world| {
-        let mut cm = Cm::from_world(world).expect("live continent manager");
-        cm.rec_mut().add_sector_tiles_in(world.areas(), tiles);
-    });
+pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[EeHullPoint]) {
+    let mut cm = Cm::from_world(world).expect("live continent manager");
+    cm.rec_mut().add_sector_tiles_in(world.areas(), tiles);
 }
 
 fn pass_in<'a>(owner: &crate::World, session: RegionOwner<'a>, map: u64) -> Option<Pass<'a>> {

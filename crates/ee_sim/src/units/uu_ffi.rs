@@ -386,15 +386,19 @@ pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Se
     (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
 
+/// Accumulate the utility record in the caller's existing world read.
+/// Drop the returned note after releasing the borrow, before any region query.
+pub(crate) fn footprint_note(world: &crate::World, unit: u64, tiles: &mut Vec<Tile>) -> Note<'static> {
+    let (actor, session) = recorded_actor(world, unit);
+    let note = Note::for_session(36, Some(session));
+    note.i(recorded_id(&actor)).t(tiles);
+    uu::footprint_from(&mut super::uu_cases::View(world), actor, tiles);
+    note.t(tiles);
+    note
+}
+
 pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    let n = super::uu_cases::read_records_in(owner, |reader| {
-        let (actor, session) = recorded_actor(reader.0, unit);
-        let n = Note::for_session(36, Some(session));
-        n.i(recorded_id(&actor)).t(tiles);
-        uu::footprint_from(reader, actor, tiles);
-        n
-    });
-    n.t(tiles);
+    drop(super::uu_cases::read_records_in(owner, |reader| footprint_note(reader.0, unit, tiles)));
 }
 
 struct ResourceSpots {

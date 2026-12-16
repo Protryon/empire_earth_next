@@ -359,7 +359,7 @@ fn dock_tile(map: &crate::world::Map, x: i32, y: i32) -> Option<(i64, bool)> {
 
 /// The published map determines space mode. During map replacement
 /// the actual tile probe still uses the active terrain.
-fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
+pub(crate) fn assign_planet(world: &mut crate::World, complex: crate::ids::UnitId) -> Option<u16> {
     let unit = world.units().get(complex)?;
     let origin = [unit.rts.mTileX, unit.rts.mTileY];
     let space = crate::units::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map());

@@ -150,79 +150,96 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
     (i64::from(u.id()), flags)
 }
 
+/// Record every footprint tile in order, including those after the first match.
+pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
+    let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
+    let regions: Vec<_> = tiles.iter().map(|&[x, y]| manager.region_id_in(world, TilePoint { x, y }, kind)).collect();
+    first_region(regions)
+}
+
+fn footprint_matches(world: &crate::World, tiles: &[[i32; 2]], to: (i32, i32), kind: i32) -> bool {
+    let id = footprint_region_in(world, tiles, kind);
+    region_matches(world, id, to, kind)
+}
+
+fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+    let planet = world
+        .units()
+        .id_of_handle(unit)
+        .and_then(|id| crate::units::uu_cloak::assign_planet(world, id))
+        .expect("live aircraft");
+    region_matches(world, planet, to, PATH_NON_SPACE)
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
     use crate::astar::cm_capture::{Kind, Query};
+    use crate::units::{step::UnitStep, uu_ffi::footprint_note, uu_note::Note};
     use crate::world::{game_hooks::GameWorld, UnitView};
-
-    /// Record every footprint tile in order, including those after the first match.
-    pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
-        let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
-        let regions: Vec<_> =
-            tiles.iter().map(|&[x, y]| manager.region_id_in(world, TilePoint { x, y }, kind)).collect();
-        first_region(regions)
-    }
 
     pub(crate) enum Destination {
         Tile(i32, i32),
         Unit(u64),
     }
 
-    enum RegionSource {
-        Planet(u16),
-        Footprint(Vec<[i32; 2]>),
+    enum ReachResult {
+        Done(bool),
+        Planet(u64),
+        Recorded { tiles: Vec<[i32; 2]>, kind: i32, note: Note<'static> },
     }
 
-    /// Prepare the CNTQ record and the reachability decision under the
-    /// caller's existing read. Keep the outer query open over callbacks.
+    /// Read-only callers can finish ordinary and unrecorded footprint checks
+    /// immediately. Keep the outer CNTQ open across any utility writer.
     pub(crate) struct ReachCheck {
-        decision: ReachDecision,
+        result: ReachResult,
         to: (i32, i32),
         query: Query,
     }
-
     impl ReachCheck {
         pub(crate) fn read(world: &crate::World, unit: u64, to: (i32, i32)) -> Self {
             let input = ReachInput::read(world, unit).expect("a live unit");
             let query = Query::in_world(world, Kind::CanGetTo);
             query.i(i64::from(input.id));
             query.tile(i64::from(to.0), i64::from(to.1));
-            Self { decision: input.decide(world, to), to, query }
+            let result = match input.decide(world, to) {
+                ReachDecision::Done(result) => ReachResult::Done(result),
+                ReachDecision::AssignPlanet(unit) => ReachResult::Planet(unit),
+                ReachDecision::Footprint { unit, kind } => {
+                    let mut tiles = Vec::new();
+                    let note = footprint_note(world, unit, &mut tiles);
+                    if note.on() {
+                        ReachResult::Recorded { tiles, kind, note }
+                    } else {
+                        ReachResult::Done(footprint_matches(world, &tiles, to, kind))
+                    }
+                }
+            };
+            Self { result, to, query }
         }
 
         pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
-            let Self { decision, to, query: q } = self;
-            let (kind, source) = match decision {
-                ReachDecision::Done(result) => {
-                    q.i(result as i64);
-                    return result;
+            let Self { result, to, query } = self;
+            let result = match result {
+                ReachResult::Done(value) => value,
+                ReachResult::Planet(unit) => {
+                    UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to))
                 }
-                ReachDecision::AssignPlanet(unit) => {
-                    let planet = crate::units::uu_cloak::game::set_land_planet(owner, unit).expect("live aircraft");
-                    (PATH_NON_SPACE, RegionSource::Planet(planet))
-                }
-                ReachDecision::Footprint { unit, kind } => {
-                    let mut tiles = Vec::new();
-                    crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
-                    (kind, RegionSource::Footprint(tiles))
+                ReachResult::Recorded { tiles, kind, note } => {
+                    drop(note);
+                    owner.inspect(|world| footprint_matches(world, &tiles, to, kind))
                 }
             };
-            let result = owner.inspect(|world| {
-                let id = match source {
-                    RegionSource::Planet(id) => id,
-                    RegionSource::Footprint(tiles) => footprint_region_in(world, &tiles, kind),
-                };
-                region_matches(world, id, to, kind)
-            });
-            q.i(result as i64);
+            query.i(result as i64);
             result
         }
     }
 
-    /// A vanished target does not emit a CNTQ record.
+    /// A vanished target does not emit a CNTQ record. Assign the planet
+    /// in the same edit that determined the complex unit needs one.
     pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
-        let check = owner.inspect(|world| {
+        let check = UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
             let tile = match destination {
                 Destination::Tile(x, y) => (x, y),
                 Destination::Unit(target) => {
@@ -230,7 +247,11 @@ mod game {
                     (target.rts.mTileX, target.rts.mTileY)
                 }
             };
-            Some(ReachCheck::read(world, unit, tile))
+            let mut check = ReachCheck::read(world, unit, tile);
+            if let ReachResult::Planet(complex) = check.result {
+                check.result = ReachResult::Done(assign_and_check(world, complex, tile));
+            }
+            Some(check)
         });
         check.is_some_and(|check| check.finish(owner))
     }
@@ -248,7 +269,13 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        let (q, id, queue_tiles) = owner.inspect(|world| {
+        enum Wall {
+            Skip,
+            Queued,
+            Recorded(Note<'static>, Vec<crate::astar::hull::EeHullPoint>),
+        }
+        let (q, wall) = UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let ready = world.map().is_some()
@@ -260,17 +287,37 @@ mod game {
                     && u.class_in(world)
                         .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
             });
-            (Query::in_world(world, Kind::UpdateWallUnit), id, ready && blocks)
-        });
-        q.i(id);
-        q.i(now as i64);
-        if queue_tiles {
+            let q = Query::in_world(world, Kind::UpdateWallUnit);
+            q.i(id);
+            q.i(now as i64);
+            if !ready || !blocks {
+                if q.on() {
+                    if let Some(r) = RegisteredManager::in_world(world).record() {
+                        q.state_in(world, r);
+                    }
+                }
+                return (q, Wall::Skip);
+            }
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
+            let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
-            crate::astar::cm_passes::queue_wall_tiles(owner, &points);
-            crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
+            let wall = if note.on() {
+                Wall::Recorded(note, points)
+            } else {
+                crate::astar::cm_passes::queue_wall_tiles(world, &points);
+                Wall::Queued
+            };
+            (q, wall)
+        });
+        match wall {
+            Wall::Skip => return,
+            Wall::Queued => {}
+            Wall::Recorded(note, points) => {
+                drop(note);
+                UnitStep::for_owner(owner, unit, |step| crate::astar::cm_passes::queue_wall_tiles(step.world, &points));
+            }
         }
+        crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
         if q.on() {
             owner.inspect(|world| {
                 if let Some(r) = RegisteredManager::in_world(world).record() {
