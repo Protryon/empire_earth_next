@@ -450,9 +450,19 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut t = GeTransformation { m: transformation };
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::Matrix);
+    create_placed(h, class, GeTransformation { m: transformation }, placement, foundation, creator)
+}
+
+pub(super) fn create_placed<H: PlacementHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    mut t: GeTransformation,
+    placement: PlacementWorld,
+    foundation: bool,
+    creator: u64,
+) -> u64 {
     let mut complex = 0u64;
-    let placement = h.placement_world(class, player_id as usize, None);
     let player = placement.player;
     let unit;
     let kind = placement.profile;
@@ -499,7 +509,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let placement = h.placement_world(class, player_id as usize, Some(&mut point));
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::TileCenter(&mut point));
     let player = placement.player;
     let map = placement.map;
     let unit;

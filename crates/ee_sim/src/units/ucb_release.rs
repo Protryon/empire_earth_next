@@ -726,17 +726,25 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut t = GeTransformation { m };
-    let unit_type = h.class_profile(class).unit_type;
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix);
+    let t = building_transform(GeTransformation { m }, placement.profile.unit_type);
+    create_placed(h, class, t, placement, foundation, creator)
+}
+
+fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformation {
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         t.m[2][3] = 0.0;
     } else if unit_type != UNIT_TYPE_CAMERA_OBJECT {
         t.m[2][3] += BUILDING_LIFT;
     }
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    t
 }
 
-fn building_site(unit_type: i64, [x, y]: [i32; 2], project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>) -> [f32; 3] {
+pub(super) fn building_site(
+    unit_type: i64,
+    [x, y]: [i32; 2],
+    project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>,
+) -> [f32; 3] {
     let center = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
     if matches!(unit_type, UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD) {
         return center;
@@ -761,20 +769,10 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
     let tile = [x as i32, y as i32];
-    #[cfg(not(test))]
-    let point = h.map_records(|world| {
-        let unit_type = ClassProfile::in_world(world, class).unwrap_or_default().unit_type;
-        building_site(unit_type, tile, |center| {
-            placement_tile(world, tile)?;
-            Some(crate::terrain::ground::project_in(world, 0, center))
-        })
-    });
-    #[cfg(test)]
-    let point = building_site(h.class_profile(class).unit_type, tile, |center| {
-        (h.tile_at(tile) != 0).then(|| h.project_ground(0, center))
-    });
+    let mut point = [0.; 3];
+    let placement = h.placement_world(class, player as usize, PlacementSite::Building(tile, &mut point));
     [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    create_placed(h, class, t, placement, foundation, creator)
 }
 
 /// Mining scans use widened bounds, unlike the wrapping footprint traversal.
@@ -812,9 +810,22 @@ pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let origin = [floor(m[0][3]), floor(m[1][3])];
-    let size = h.class_profile(class).tile_size;
-    let mine = create_unit_at(h, class, m, player, foundation, creator);
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix);
+    create_mine(h, class, GeTransformation { m }, placement, foundation, creator)
+}
+
+fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
+    h: &mut H,
+    class: u64,
+    t: GeTransformation,
+    placement: PlacementWorld,
+    foundation: bool,
+    creator: u64,
+) -> u64 {
+    let origin = [floor(t.m[0][3]), floor(t.m[1][3])];
+    let size = placement.profile.tile_size;
+    let t = building_transform(t, placement.profile.unit_type);
+    let mine = create_placed(h, class, t, placement, foundation, creator);
     #[cfg(not(test))]
     h.attach_mine(mine, origin, size);
     #[cfg(test)]
@@ -838,11 +849,11 @@ pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let ground = h.ground_height_at([x as i32, y as i32]);
+    let placement =
+        h.placement_world(class, player as usize, PlacementSite::Mine([x as i32, y as i32], &mut t.m[2][3]));
     t.m[0][3] = x as i32 as f32;
     t.m[1][3] = y as i32 as f32;
-    t.m[2][3] = ground;
-    mining_create_unit_at(h, class, t.m, player, foundation, creator)
+    create_mine(h, class, t, placement, foundation, creator)
 }
 
 /// `SpaceBuildingCreateUnitAt(t, ...)` / `SpaceBuildingCreateUnit(x, y, ...)`: a space building at the cruise
@@ -855,8 +866,9 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    t.m[2][3] = h.class_profile(class).cruise;
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix);
+    t.m[2][3] = placement.profile.cruise;
+    create_placed(h, class, *t, placement, foundation, creator)
 }
 
 /// `BuildingGetSurroundingTiles(unit, tiles, corners, append)`: the tiles around a building; an airport's include

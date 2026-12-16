@@ -1,7 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
+use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
@@ -170,6 +170,14 @@ pub struct Mock {
 }
 
 impl Mock {
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        if self.tile_at(xy) == 0 {
+            0.
+        } else {
+            self.elevation
+        }
+    }
+
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
         self
@@ -370,12 +378,19 @@ impl crate::units::uc_body::PlacementHost for Mock {
         &mut self,
         class: u64,
         _: usize,
-        tile_center: Option<&mut [f32; 3]>,
+        site: PlacementSite<'_>,
     ) -> crate::units::uc_body::PlacementWorld {
         self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
         let profile = self.class_profile(class);
-        if let Some(center) = tile_center.filter(|_| profile.needs_transform()) {
-            *center = self.project_ground(0, *center);
+        match site {
+            PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),
+            PlacementSite::Building(tile, point) => {
+                *point = crate::units::ucb_release::building_site(profile.unit_type, tile, |center| {
+                    (self.tile_at(tile) != 0).then(|| self.project_ground(0, center))
+                });
+            }
+            PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
+            PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
         }
         crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
     }
@@ -722,13 +737,6 @@ impl UcHost for Mock {
     }
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
-    }
-    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
-        if self.tile_at(xy) == 0 {
-            0.
-        } else {
-            self.elevation
-        }
     }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation

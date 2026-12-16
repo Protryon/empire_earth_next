@@ -1126,9 +1126,6 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
     }
-    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
-        self.map_records(|world| placement_tile(world, xy).map_or(0., |(_, tile)| tile.height()))
-    }
     #[cfg(test)]
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
         panic!("unexpected ground height query for {unit}")
@@ -1758,6 +1755,14 @@ pub(super) fn spawn_owner_in(world: &crate::World, unit: u64) -> Option<u32> {
 pub trait TileSpawn: UcHost {
     fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64;
 }
+/// Resolve terrain against the same class and player as the placement.
+pub enum PlacementSite<'a> {
+    Matrix,
+    TileCenter(&'a mut [f32; 3]),
+    Building([i32; 2], &'a mut [f32; 3]),
+    Mine([i32; 2], &'a mut f32),
+}
+
 pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn spawn_at(&mut self, class: u64, creator: Option<u64>, m: [[f32; 4]; 4], player: i32) -> u64;
     fn place_death_class(&mut self, class: u64, unit: u64);
@@ -1765,7 +1770,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64;
-    fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld;
+    fn placement_world(&mut self, class: u64, slot: usize, site: PlacementSite<'_>) -> PlacementWorld;
     fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32);
     /// Return the dispatch class from before movement can trigger callbacks.
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64;
@@ -2018,7 +2023,7 @@ pub(crate) mod game {
                 ),
             }
         }
-        fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld {
+        fn placement_world(&mut self, class: u64, slot: usize, site: PlacementSite<'_>) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
             self.records.records(|world| {
                 let placement =
@@ -2031,8 +2036,21 @@ pub(crate) mod game {
                         true,
                     );
                 }
-                if let Some(center) = tile_center.filter(|_| placement.profile.needs_transform()) {
-                    *center = crate::terrain::ground::project_in(world, placement.map, *center);
+                match site {
+                    PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
+                        *center = crate::terrain::ground::project_in(world, placement.map, *center);
+                    }
+                    PlacementSite::Building(tile, point) => {
+                        *point =
+                            crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
+                                placement_tile(world, tile)?;
+                                Some(crate::terrain::ground::project_in(world, 0, center))
+                            });
+                    }
+                    PlacementSite::Mine(tile, height) => {
+                        *height = placement_tile(world, tile).map_or(0., |(_, tile)| tile.height());
+                    }
+                    PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
                 }
                 placement
             })
