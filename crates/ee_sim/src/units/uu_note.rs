@@ -219,14 +219,6 @@ impl<'a> Note<'a> {
         }
         self
     }
-    #[cfg(not(test))]
-    pub(crate) fn u_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> &Self {
-        if self.on {
-            self.i(owner.inspect(|world| unit_id_in(world, unit)));
-        }
-        self
-    }
-
     /// Already resolved units in original traversal order.
     pub(crate) fn ids(&self, ids: impl ExactSizeIterator<Item = u32>) -> &Self {
         if self.on {
