@@ -462,9 +462,18 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::PhysicsAction(2));
         !self.wall
     }
-    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        if self.current_goal(unit) == 0 {
+            self.edit_unit(unit, UnitEdit::PhysicsAction(0));
+            return None;
+        }
+        let (edit, pose) = super::uc_create::centre_pose(self.tile_coords(unit), self.physical_position(unit), 0.25);
+        self.edit_unit(unit, edit);
+        Some(pose)
+    }
+    fn centre_goal(&mut self, unit: u64) -> u64 {
         let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
-        [x, y, self.flying.unwrap_or(self.elevation)]
+        self.new_location([x, y, self.flying.unwrap_or(self.elevation)])
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
@@ -555,12 +564,20 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
-        if self.tile_at(tile) != 0 {
-            return tile;
-        }
-        self.projections_to_tile.push(point);
-        [0, 0]
+    fn launch_site(
+        &mut self,
+        _: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        _: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        let tile = if self.tile_at(tile) != 0 {
+            tile
+        } else {
+            self.projections_to_tile.push(point);
+            [0, 0]
+        };
+        (tile, super::uc_create::SpecialShot::Ordinary)
     }
     fn turn_mounts(&mut self, unit: u64, mut input: super::turret::EeUnitsTurretsIn) {
         input.alive = self.living(unit);
@@ -598,12 +615,6 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
         self.edit_unit(unit, UnitEdit::Velocity(0.));
         self.edit_unit(unit, UnitEdit::LoadoutFrom(class));
-    }
-    fn stray_distance(&mut self) -> f32 {
-        0.25
-    }
-    fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
-        super::uc_create::SpecialShot::Ordinary
     }
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);

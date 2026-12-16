@@ -892,17 +892,12 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
-    /// Resolve the current tile and height after the path release.
-    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            let Some(u) = target.unit() else { return [0.5, 0.5, 0.] };
-            let z = if u.unit.mUnitClass.and_then(|id| target.world.class(id)).is_some_and(|c| c.fields.mCanFly) {
-                u.complex.mHeight
-            } else {
-                super::rec::TileSource::Unit(unit).in_world(target.world).map_or(0., |t| t.height())
-            };
-            [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
-        })
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
+    }
+    fn centre_goal(&mut self, unit: u64) -> u64 {
+        use super::goal_obj::GoalMutation;
+        super::uc_create::TileCentre(unit).commit_for(self.action_owner())
     }
     fn initialize_health(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -920,14 +915,23 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
-    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
-        self.map_records(|world| launch_tile_in(world, tile, point))
-    }
     #[cfg(not(test))]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot);
     #[cfg(test)]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
-        panic!("unexpected special shot check {unit} {flaming}")
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        _tile: [i32; 2],
+        _point: [f32; 3],
+        _flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        panic!("unexpected launch site check for {unit}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -941,19 +945,6 @@ pub trait UcHost {
             panic!("unexpected can_attack_target {unit:?} {target:?}")
         }
     }
-    fn stray_distance(&mut self) -> f32 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32).mFloatValue
-            })
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected stray_distance ")
-        }
-    }
-
     #[cfg(test)]
     fn tick_ms(&mut self) -> i32 {
         0
@@ -2179,8 +2170,18 @@ pub(crate) mod game {
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
         }
-        fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
+        fn launch_site(
+            &mut self,
+            unit: u64,
+            tile: [i32; 2],
+            point: [f32; 3],
+            flaming: bool,
+        ) -> ([i32; 2], crate::units::uc_create::SpecialShot) {
+            self.records.records(|world| {
+                let tile = launch_tile_in(world, tile, point);
+                let special = crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming);
+                (tile, special)
+            })
         }
         fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
             self.records.records(|world| {
