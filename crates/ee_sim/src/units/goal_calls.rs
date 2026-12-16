@@ -110,11 +110,11 @@ struct LoadOrder<'a> {
 }
 impl GoalMutation for LoadOrder<'_> {
     type Pending = u64;
-    fn prepare_in(self, world: &mut crate::World, registered: bool) -> u64 {
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
         if self.handles.len() > 1 {
             sort_load_units_in(world.units(), self.handles);
         }
-        GoalSeed::Bare(self.kind).insert_in(world, self.arg, registered).expect("load goals allow an empty unit list")
+        GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("load goals allow an empty unit list")
     }
 }
 
@@ -125,9 +125,9 @@ pub fn new_load_in(
     container: u64,
     handles: &mut Vec<u64>,
 ) -> u64 {
-    let (service, goal) = LoadOrder { kind, arg, handles }.commit_for(owner);
+    let goal = LoadOrder { kind, arg, handles }.commit_for(owner);
     let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
-    initialize_for_owner(owner, service, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
+    initialize_for_owner(owner, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
     goal
 }
 
@@ -285,7 +285,7 @@ pub fn goal_location_yaw_any_in(world: &crate::World, goal: u64) -> f32 {
 
 /// The saved kind is a wire value. All of its default fields belong to the
 /// same world as the base. Only a patrol needs a second arena entry.
-pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -> Option<crate::world::GoalKind> {
+pub(super) fn empty_goal(world: &mut crate::World, kind: u8) -> Option<crate::world::GoalKind> {
     use crate::units::{build, calamity, gather, load, patrol, patrol_group, unload};
     use crate::world::GoalKind;
     Some(match kind {
@@ -297,10 +297,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -
         6 => GoalKind::Gather(gather::Gather::empty()),
         7 | 12 => GoalKind::Load(load::Load::empty(kind).into()),
         1 => GoalKind::Location(Default::default()),
-        9 if registered => {
-            GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut())))
-        }
-        9 => GoalKind::Empty,
+        9 => GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut()))),
         8 => GoalKind::Unload(unload::EMPTY),
         15 => GoalKind::Heal(Default::default()),
         _ => return None,
@@ -374,9 +371,10 @@ mod tests {
     fn saved_goal_initializes_each_kind_without_consuming_an_id() {
         use crate::world::GoalKind;
         let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
         world.goals_mut().set_counter(29);
         for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
-            let handle = GoalSeed::Saved(kind).insert_in(&mut world, false, true).unwrap();
+            let handle = GoalSeed::Saved(kind).insert_in(&mut world, false).unwrap();
             let record = world.goals().get_raw(handle).unwrap();
             assert_eq!(record.kind, kind);
             assert_eq!(record.id, 29);
@@ -397,7 +395,7 @@ mod tests {
             ));
         }
         for unknown in [0u8, 5, 13, 14, 16, 255] {
-            assert_eq!(GoalSeed::Saved(unknown).insert_in(&mut world, false, true), None);
+            assert_eq!(GoalSeed::Saved(unknown).insert_in(&mut world, false), None);
         }
         assert_eq!(world.goals().len(), 12);
         assert_eq!(world.goals().counter(), 29);

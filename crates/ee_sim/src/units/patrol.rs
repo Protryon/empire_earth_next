@@ -184,7 +184,7 @@ struct NewPatrol(u64);
 
 impl NewPatrol {
     fn attach(self, world: &mut crate::World) {
-        let state = super::goal_calls::empty_goal(world, super::rust_goal::GOAL_PATROL, true);
+        let state = super::goal_calls::empty_goal(world, super::rust_goal::GOAL_PATROL);
         let _ = world.goals_mut().replace_kind_state(self.0, state);
     }
 }

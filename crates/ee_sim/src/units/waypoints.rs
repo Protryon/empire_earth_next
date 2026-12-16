@@ -670,7 +670,7 @@ mod game {
 
     impl GoalMutation for AutoWaypoint {
         type Pending = u64;
-        fn prepare_in(self, world: &mut crate::World, registered: bool) -> u64 {
+        fn prepare_in(self, world: &mut crate::World) -> u64 {
             let (arg, forced_move) = waypoint_flags(world, self.unit, self.source);
             let record = crate::units::location::EeUnitsLocationGoal {
                 location: self.at,
@@ -678,7 +678,7 @@ mod game {
                 auto_waypoint: true,
                 ..Default::default()
             };
-            goal_obj::GoalSeed::Location(record).insert_in(world, arg, registered).expect("waypoints need no target")
+            goal_obj::GoalSeed::Location(record).insert_in(world, arg).expect("waypoints need no target")
         }
     }
 
@@ -689,7 +689,7 @@ mod game {
         source: WaypointSource,
         at: [f32; 3],
     ) -> u64 {
-        owner.update(|world| AutoWaypoint { unit, source, at }.bind_in(world).1)
+        AutoWaypoint { unit, source, at }.commit_for(owner)
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its

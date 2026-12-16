@@ -7,8 +7,8 @@
 //!
 //! The container's save and load (`save`, `load`: its `EEGoalQueueContainer` record) and the per-tick update
 //! (`update_unit`: the timer's expiry, then the goals' refresh) are Rust over a host ([`GoalQueueHost`]): the C++
-//! file's typed reads and writes (ee_base's `CppFile`), the goals' own `Save`/`CreateGoal`+`Load` (goal_obj.rs over
-//! the registered goal host) and the unit's refresh (units round 11: EEGoalQueueContainer.cpp deleted).
+//! file's typed reads and writes (ee_base's `CppFile`), the goals' own `Save`/`CreateGoal`+`Load`
+//! in the simulation and the unit's refresh.
 
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -603,7 +603,7 @@ fn update_unit(
 }
 
 /// The goals' own records in a queue's file (`theGoal->Save(...)`, `CreateGoal(kind)` and its `Load`, `delete
-/// theGoal`): goal_obj.rs's bodies over the registered goal host, or a fake in the tests.
+/// theGoal`): goal bodies in the owning world, or a fake in the tests.
 pub trait GoalRecords {
     /// `EEUnitGoal::CreateGoal(kind)`: an empty goal (0 for an unknown kind)
     fn create(&mut self, kind: u8) -> u64;
@@ -822,7 +822,7 @@ impl RecordUpdate for QueueVisit {
             Front {
                 goal,
                 automatic: record.is_some_and(automatic_location),
-                suits: goal_obj::GoalCall::from_record(world.goals().service, goal, GoalAction::Suits, record),
+                suits: goal_obj::GoalCall::from_record(goal, GoalAction::Suits, record),
             }
         };
         if let QueueCheck::Relink(links) = check {
@@ -834,8 +834,7 @@ impl RecordUpdate for QueueVisit {
         let Some(&goal) = q.goals.first() else { return Some(None) };
         if matches!(check, QueueCheck::Keep) {
             let action = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-            let bound = world.goals().service.is_some();
-            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), bound);
+            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), false);
             return Some(None);
         }
         let mut front = candidate(world, goal);
@@ -1040,7 +1039,7 @@ mod tests {
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(queue(77, &[])));
         let goals = world.goals_mut();
-        goals.set_service(|_| panic!("attack ownership must not call a service"));
+        goals.enable_fixture_orders();
         let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();
         goals.set_kind_state(
             goal,
@@ -1250,7 +1249,7 @@ mod tests {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let goals = world.goals_mut();
-        goals.set_service(|_| 0);
+        goals.enable_fixture_orders();
         let [first, removed, replacement, appended] =
             std::array::from_fn(|_| goals.alloc(crate::units::location::GOAL_LOCATION, false, 0).to_raw());
         let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();

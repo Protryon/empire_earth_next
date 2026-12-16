@@ -11,7 +11,7 @@ use std::ffi::c_void;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
-use crate::units::goal_obj::{self, GoalMutation, GoalSeed};
+use crate::units::goal_obj::{GoalMutation, GoalSeed};
 use crate::units::host::EeGoalSpec;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::location::GOAL_LOCATION;
@@ -133,12 +133,8 @@ fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
 
 /// Seed self-contained orders in the allocation borrow. Orders acquiring
 /// external references must keep their original constructor and callback order.
-/// Without a registered host even a location only receives its final movement edit.
-fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>) {
+fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
     let deferred = |p: GoalPlan| (GoalSeed::Bare(p.kind), p.arg, Some(p));
-    if !has_host {
-        return deferred(plan);
-    }
     let [x, y, z, yaw] = plan.f;
     let seed = match (plan.kind, plan.op, plan.group_movement) {
         (GOAL_LOCATION, GoalAction::NewLocation, movement) => {
@@ -166,21 +162,25 @@ enum Order<'a> {
 }
 impl GoalMutation for Order<'_> {
     type Pending = Option<(u64, Option<GoalPlan>)>;
-    fn prepare_in(self, world: &mut crate::World, registered: bool) -> Self::Pending {
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let plan = match self {
             Self::Spec(spec) => plan_in(world, spec)?,
             Self::Plan(plan) => plan.clone(),
         };
-        let (seed, arg, deferred) = prepare(plan, registered);
-        Some((seed.insert_in(world, arg, registered)?, deferred))
+        #[cfg(test)]
+        if !world.goals().executes_orders() {
+            let goal = GoalSeed::Bare(plan.kind).insert_in(world, plan.arg)?;
+            return Some((goal, Some(plan)));
+        }
+        let (seed, arg, deferred) = prepare(plan);
+        Some((seed.insert_in(world, arg)?, deferred))
     }
 }
 
 fn make_from(owner: &dyn crate::world::game_hooks::GameWorld, order: Order<'_>) -> Option<u64> {
-    let (service, prepared) = order.commit_for(owner);
-    let (goal, deferred) = prepared?;
+    let (goal, deferred) = order.commit_for(owner)?;
     if let Some(body) = deferred {
-        initialize(owner, service, goal, &body);
+        initialize(owner, goal, &body);
     }
     Some(goal)
 }
@@ -228,7 +228,6 @@ pub(super) fn transport_assignment(
     let complex =
         crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
     let call = crate::units::goal_obj::GoalCall::from_record(
-        world.goals().service,
         goal,
         GoalAction::UnloadSetTransport,
         world.goals().get_raw(goal),
@@ -246,16 +245,11 @@ pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan) ->
     make_from(owner, Order::Plan(p)).expect("a resolved plan has no missing inputs")
 }
 
-fn initialize(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    service: Option<goal_obj::GoalServiceFn>,
-    goal: u64,
-    p: &GoalPlan,
-) {
+fn initialize(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, p: &GoalPlan) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::initialize_for_owner(owner, service, goal, p.kind, p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize_for_owner(owner, goal, p.kind, p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
         crate::units::goal_calls::set_group_movement_for(owner, goal, g);
     }

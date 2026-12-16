@@ -392,13 +392,8 @@ fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
 }
 
 /// Read the current flight goal and its target from one generation of the
-/// arena. Patrol and exploration used host queries which yield zero values
-/// before goal registration. A missing attack target means no goal point.
-pub(super) fn flight_target(
-    world: &crate::World,
-    unit: &crate::world::Unit,
-    host_registered: bool,
-) -> Option<[f32; 3]> {
+/// arena. A missing attack target means no goal point.
+pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> Option<[f32; 3]> {
     use crate::unit_ids::EEUnitGoalKind as K;
     use crate::world::{goal::GoalKind, UnitView};
     let goal = world.goals().get(unit.complex.mGoalState?)?;
@@ -427,14 +422,14 @@ pub(super) fn flight_target(
         }
         k if k == K::kGoalPatrol as u8 => {
             let target = match &goal.state {
-                GoalKind::Patrol(p) if host_registered => p.target_handle(),
+                GoalKind::Patrol(p) => p.target_handle(),
                 _ => 0,
             };
             Some(UnitView::from_world_handle(world, target).map(|u| u.location_in(world)).unwrap_or_default())
         }
         k if k == K::kGoalExplore as u8 => {
             let (x, y) = match &goal.state {
-                GoalKind::Explore(e) if host_registered => e.tile(),
+                GoalKind::Explore(e) => e.tile(),
                 _ => (0, 0),
             };
             Some([x as f32 + 0.5, y as f32 + 0.5, 0.])
@@ -627,7 +622,7 @@ mod tests {
         let mut flyer = Unit::new(true);
         let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
         flyer.complex.mGoalState = Some(goal);
-        assert_eq!(flight_target(&world, &flyer, true), None);
+        assert_eq!(flight_target(&world, &flyer), None);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 2;
         map.reserve_tiles(1);
@@ -644,13 +639,13 @@ mod tests {
                 target: handle,
                 ..Default::default()
             });
-        assert_eq!(flight_target(&world, &flyer, true), Some([1.5, 0.5, 3.5]));
+        assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));
         world.units_mut().remove(id);
-        assert_eq!(flight_target(&world, &flyer, true), Some([0.; 3]));
+        assert_eq!(flight_target(&world, &flyer), Some([0.; 3]));
         world.goals_mut().get_mut(goal).unwrap().kind = K::kGoalExplore as u8;
-        assert_eq!(flight_target(&world, &flyer, false), Some([0.5, 0.5, 0.]));
+        assert_eq!(flight_target(&world, &flyer), Some([0.5, 0.5, 0.]));
         world.goals_mut().remove(goal);
-        assert_eq!(flight_target(&world, &flyer, true), None);
+        assert_eq!(flight_target(&world, &flyer), None);
     }
 
     #[test]
