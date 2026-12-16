@@ -100,12 +100,9 @@ impl UhHost for Mock {
     fn mesh_height(&mut self, _point: [f32; 2]) -> f32 {
         self.floats[&Trace::MapHeight]
     }
-    fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
+    fn create_on_ground(&mut self, unit_type: i32, player: i32, [x, y]: [f32; 2]) -> u64 {
         self.log.push((Trace::GroundPoint, 0, 0, 0, 0));
-        [x + 1., y + 2., 7.]
-    }
-    fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
-        self.created = Some(transform);
+        self.created = Some(ground_transform([x + 1., y + 2., 7.]));
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {

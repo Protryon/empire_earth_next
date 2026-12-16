@@ -129,7 +129,7 @@ pub struct BombLaunch {
 }
 
 impl BombLaunch {
-    fn read(world: &crate::World, class: u64, unit: u64) -> Self {
+    pub(super) fn read(world: &crate::World, class: u64, unit: u64) -> Self {
         let aircraft = super::rec::unit_in(world, unit);
         let goal = aircraft.and_then(|u| u.complex.mGoalState).and_then(|id| world.goals().get(id));
         let projectile = world.unit_classes().by_handle(class).and_then(|c| world.class(c.links.mProjectileClass?));
@@ -209,7 +209,6 @@ pub trait UcaRust: UcHost {
     fn range(&mut self, unit: u64) -> f32;
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32;
     fn transform(&mut self, unit: u64) -> GeTransformation;
-    fn bomb_launch(&mut self, class: u64, unit: u64) -> BombLaunch;
     fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32);
     fn drop_path(&mut self, unit: u64);
     fn ground_under(&mut self, unit: u64) -> f32;
@@ -445,8 +444,8 @@ pub fn air_animal_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) 
 
 /// `IsBombOnTarget(unit)`: whether a bomb dropped now lands within reach of the attack target along its ballistic
 /// arc (reach: half the area effect for the last bomb on a moving target, else 0.25 for the last bomb or none).
-pub fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let BombLaunch { transform: mut t, mut offset, attack, gravity, speed, scale } = h.bomb_launch(class, unit);
+pub(super) fn bomb_on_target<H: UcaRust + ?Sized>(h: &mut H, unit: u64, launch: BombLaunch) -> bool {
+    let BombLaunch { transform: mut t, mut offset, attack, gravity, speed, scale } = launch;
     if !attack {
         return false;
     }

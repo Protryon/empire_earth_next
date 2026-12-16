@@ -69,12 +69,9 @@ pub trait WorldHost: SaveIo {
     fn save_part(&mut self, part: WorldPart);
     fn after_load(&mut self, pending: Pending);
     fn debug(&mut self, text: &str);
-    fn unit_id(&self, unit: u64) -> u32;
-    fn chain(&self) -> Vec<u64>;
-    fn unit(&self, id: u32) -> u64;
-    fn in_chain(&self, unit: u64) -> bool;
-    fn tile_x(&self, unit: u64) -> i32;
-    fn link(&mut self, unit: u64, previous: u64);
+    fn chain_ids(&self) -> Vec<u32>;
+    fn restore_chain(&mut self, saved: &[u32]) -> bool;
+    fn step_ids(&self, list: StepList) -> Vec<u32>;
     fn complex(&self, id: u32) -> u64;
     fn step_list(&self, list: StepList) -> Vec<u64>;
     fn set_step_list(&mut self, list: StepList, units: &[u64]);
@@ -85,8 +82,8 @@ pub trait WorldHost: SaveIo {
     fn set_renewal(&mut self, forest: u64, time: u32);
     fn forest_size(&self, forest: u64) -> usize;
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule);
-    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists;
-    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]);
+    fn tile_order(&self) -> Vec<(u32, Vec<u32>)>;
+    fn restore_tiles(&mut self, saved: &[(u32, Vec<u32>)]) -> u32;
     fn region_order(&self) -> Vec<u32>;
     fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32;
     /// Complex ghosts precede simple ghosts. Return their count with the list.
@@ -433,21 +430,62 @@ fn write_ids<F: SaveIo + ?Sized>(h: &mut F, ids: &[u32]) -> i32 {
     result
 }
 
-fn ids_of<H: WorldHost + ?Sized>(h: &mut H, units: &[u64]) -> Vec<u32> {
-    units.iter().map(|&u| h.unit_id(u)).collect()
+fn placed_units(world: &crate::World) -> impl Iterator<Item = Option<&crate::world::Unit>> {
+    std::iter::successors(world.units().first_placed().map(Some), |unit| {
+        let next = unit.as_ref()?.tile_node?.next;
+        (next != 0).then(|| world.units().get_by_handle(next as u64))
+    })
+}
+
+pub fn chain_ids(world: &crate::World) -> Vec<u32> {
+    placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
+}
+
+fn checked_chain(count: usize, saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
+    if count != saved.len() {
+        return None;
+    }
+    let mut last_x = i32::MIN;
+    let mut units = Vec::with_capacity(count);
+    for &id in saved {
+        let (unit, x) = lookup(id)?;
+        if x < last_x {
+            return None;
+        }
+        last_x = x;
+        units.push(unit);
+    }
+    Some(units)
+}
+
+/// Validate against the loading world's own player buckets. No links change
+/// until every saved ID resolves to a placed unit in nondecreasing X order.
+pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
+    let order = checked_chain(placed_units(world).count(), saved, |id| {
+        let handle = super::uu_cases::world_unit_in(world, id);
+        let unit = world.units().get_by_handle(handle)?;
+        let placed =
+            unit.tile_node?.prev != 0 || world.units().first_placed().is_some_and(|head| head.as_handle() == handle);
+        placed.then_some((handle, unit.rts.mTileX))
+    });
+    let Some(order) = order else { return false };
+    let mut previous = super::placement::HEAD;
+    for handle in order {
+        super::placement::link_in(world, handle, previous);
+        previous = handle as usize;
+    }
+    true
 }
 
 /// `SaveUnitOrder`.
 fn save_unit_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let chain = h.chain();
-    let chain = ids_of(h, &chain);
+    let chain = h.chain_ids();
     let mut result = write_ids(h, &chain);
     for l in StepList::SAVE_ORDER {
         if result != OK {
             break;
         }
-        let units = h.step_list(l);
-        let ids = ids_of(h, &units);
+        let ids = h.step_ids(l);
         result = write_ids(h, &ids);
     }
 }
@@ -493,6 +531,8 @@ fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, saved: SavedSchedule) {
 #[derive(Default)]
 pub struct TileLists(std::collections::BTreeMap<u32, Vec<u64>>);
 
+struct TileChanges(Vec<(u32, Vec<u64>)>);
+
 impl TileLists {
     fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [u64]) -> Self {
         let mut tiles = Self::default();
@@ -514,79 +554,117 @@ impl TileLists {
         tiles
     }
 
-    pub fn capture(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        map: u64,
-        saved: Option<&[(u32, Vec<u32>)]>,
-    ) -> Self {
-        super::rec::MapSource::Installed(map)
-            .read(owner, |_, map| {
-                Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
-                    map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
-                })
-            })
-            .unwrap_or_default()
+    fn capture(world: &crate::World, map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
+        let Some(map) = world.map_by_handle(map) else { return Self::default() };
+        Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
+            map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
+        })
     }
 
-    pub fn apply(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, changes: &[(u32, Vec<u64>)]) {
-        super::rec::MapSource::Installed(map).edit(owner, |map| {
-            for (index, units) in changes {
-                if let Some(tile) = map.tile_by_grid_index_mut(*index as usize) {
-                    for (slot, &unit) in units.iter().enumerate() {
+    fn ids(self, unit_id: impl Fn(u64) -> u32) -> Vec<(u32, Vec<u32>)> {
+        self.0
+            .into_iter()
+            .map(|(index, units)| {
+                let ids = units.into_iter().map(|u| if u == 0 { u32::MAX } else { unit_id(u) }).collect();
+                (index, ids)
+            })
+            .collect()
+    }
+
+    fn changes(self, tiles: &[(u32, Vec<u32>)], unit_id: impl Fn(u64) -> u32) -> (TileChanges, u32) {
+        let Self(mut lists) = self;
+        let mut changes = TileChanges(Vec::new());
+        let mut other: u32 = 0;
+        for (index, ids) in tiles {
+            let Some(nodes) = lists.get_mut(index) else {
+                break;
+            };
+            let mut units: Vec<u64> = Vec::new();
+            if nodes.len() == ids.len() {
+                for &id in ids {
+                    let mut found = 0u64;
+                    for &unit in nodes.iter() {
+                        if found != 0 {
+                            break;
+                        }
+                        if unit != 0 && unit_id(unit) == id && !units.contains(&unit) {
+                            found = unit;
+                        }
+                    }
+                    if found == 0 {
+                        break;
+                    }
+                    units.push(found);
+                }
+            }
+            if units.len() != nodes.len() || units.len() != ids.len() {
+                other += 1;
+                continue;
+            }
+            nodes.copy_from_slice(&units);
+            changes.0.push((*index, units));
+        }
+
+        (changes, other)
+    }
+
+    /// Resolve each node in the world that supplied its tile, before file writes.
+    pub fn save(world: &crate::World, map: u64) -> Vec<(u32, Vec<u32>)> {
+        Self::capture(world, map, None).ids(|u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID)
+    }
+
+    /// Stage the requested slots before replacing their order. Repeated indices
+    /// compare against the order produced by the previous entry.
+    pub fn restore(world: &mut crate::World, map: u64, saved: &[(u32, Vec<u32>)]) -> u32 {
+        let (changes, other) = Self::capture(world, map, Some(saved))
+            .changes(saved, |u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID);
+        if let Some(map) = world.map_by_handle_mut(map) {
+            for (index, units) in changes.0 {
+                if let Some(tile) = map.tile_by_grid_index_mut(index as usize) {
+                    for (slot, unit) in units.into_iter().enumerate() {
                         tile.set_unit_at(slot, unit);
                     }
                 }
             }
-        });
+        }
+        other
     }
 }
 
 /// Version 0.283 saves the entire grid, including holes, in row-major runs.
 /// The published map can be different from the most recently installed one.
-pub fn terrain_runs(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> (i32, Vec<(u32, i32)>) {
-    super::rec::MapSource::Installed(map)
-        .read(owner, |_, map| {
-            let size = map.size() as i32;
-            let mut runs = Vec::new();
-            for i in 0..size * size {
-                let kind = map.tile_by_grid_index(i as usize).map_or(-1, |tile| tile.terrain_type());
-                match runs.last_mut() {
-                    Some((count, prev)) if *prev == kind => *count += 1,
-                    _ => runs.push((1, kind)),
-                }
-            }
-            (size, runs)
-        })
-        .unwrap_or_default()
+pub fn terrain_runs(world: &crate::World, map: u64) -> (i32, Vec<(u32, i32)>) {
+    let Some(map) = world.map_by_handle(map) else { return (0, Vec::new()) };
+    let size = map.size() as i32;
+    let mut runs = Vec::new();
+    for i in 0..size * size {
+        let kind = map.tile_by_grid_index(i as usize).map_or(-1, |tile| tile.terrain_type());
+        match runs.last_mut() {
+            Some((count, prev)) if *prev == kind => *count += 1,
+            _ => runs.push((1, kind)),
+        }
+    }
+    (size, runs)
 }
 
-pub fn restore_terrain(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, types: &[i32]) {
-    super::rec::MapSource::Installed(map).edit(owner, |map| {
-        let size = map.size() as i32;
-        if types.len() as i32 != size.wrapping_mul(size) {
-            return;
-        }
-        for (i, &kind) in types.iter().enumerate() {
-            if kind >= 0 {
-                if let Some(tile) = map.tile_by_grid_index_mut(i) {
-                    tile.set_terrain_type(kind);
-                }
+pub fn restore_terrain(world: &mut crate::World, map: u64, types: &[i32]) {
+    let Some(map) = world.map_by_handle_mut(map) else { return };
+    let size = map.size() as i32;
+    if types.len() as i32 != size.wrapping_mul(size) {
+        return;
+    }
+    for (i, &kind) in types.iter().enumerate() {
+        if kind >= 0 {
+            if let Some(tile) = map.tile_by_grid_index_mut(i) {
+                tile.set_terrain_type(kind);
             }
         }
-    });
+    }
 }
 
 /// `SaveTileOrder`: every tile with two units or more (a node without a unit as id -1); the writes' results ignored.
 fn save_tile_order<H: WorldHost + ?Sized>(h: &mut H) {
-    let TileLists(nodes) = h.tile_lists(None);
-    let tiles: Vec<_> = nodes
-        .into_iter()
-        .map(|(index, units)| {
-            let ids: Vec<_> =
-                units.into_iter().map(|unit| if unit == 0 { u32::MAX } else { h.unit_id(unit) }).collect();
-            (index, ids)
-        })
-        .collect();
+    let tiles = h.tile_order();
     h.write_ulong(tiles.len() as u32);
     for (index, ids) in tiles {
         h.write_ulong(index);
@@ -699,30 +777,7 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H) {
 /// `RestoreUnitOrder`: the chain relinked in the saved order when it holds the same units x-sorted; the stepped
 /// lists made the saved ones (a saved unit the load lacks left out), with their references.
 fn restore_unit_order<H: WorldHost + ?Sized>(h: &mut H, chain: &[u32], lists: &[Vec<u32>; 3]) {
-    let count = h.chain().len();
-    let mut same = count == chain.len();
-    let mut units: Vec<u64> = Vec::new();
-    let mut last_x: Option<i32> = None;
-    for &id in chain {
-        if !same {
-            break;
-        }
-        let unit = h.unit(id);
-        same = unit != 0 && h.in_chain(unit);
-        if same {
-            let x = h.tile_x(unit);
-            same = last_x.is_none_or(|l| l <= x);
-            last_x = Some(x);
-        }
-        units.push(unit);
-    }
-    if same {
-        let mut prev = 0u64;
-        for &unit in &units {
-            h.link(unit, prev);
-            prev = unit;
-        }
-    } else {
+    if !h.restore_chain(chain) {
         h.debug("EEPWorldHelper: the loaded units are not the saved ones: their order is the load's\n");
     }
     for (l, saved) in StepList::SAVE_ORDER.into_iter().zip(lists) {
@@ -772,39 +827,7 @@ fn restore_forests<H: WorldHost + ?Sized>(h: &mut H, forests: &[ForestRenewal]) 
 
 /// `RestoreTileOrder`: each tile holding the saved units, its nodes given them in the saved order.
 fn restore_tile_order<H: WorldHost + ?Sized>(h: &mut H, tiles: &[(u32, Vec<u32>)]) {
-    let TileLists(mut lists) = h.tile_lists(Some(tiles));
-    let mut changes = Vec::new();
-    let mut other: u32 = 0;
-    for (index, ids) in tiles {
-        let Some(nodes) = lists.get_mut(index) else {
-            break;
-        };
-        let mut units: Vec<u64> = Vec::new();
-        if nodes.len() == ids.len() {
-            for &id in ids {
-                let mut found = 0u64;
-                for &unit in nodes.iter() {
-                    if found != 0 {
-                        break;
-                    }
-                    if unit != 0 && h.unit_id(unit) == id && !units.contains(&unit) {
-                        found = unit;
-                    }
-                }
-                if found == 0 {
-                    break;
-                }
-                units.push(found);
-            }
-        }
-        if units.len() != nodes.len() || units.len() != ids.len() {
-            other += 1;
-            continue;
-        }
-        nodes.copy_from_slice(&units);
-        changes.push((*index, units));
-    }
-    h.set_tile_lists(&changes);
+    let other = h.restore_tiles(tiles);
     if other != 0 {
         h.debug(&format!(
             "EEPWorldHelper: {other} tiles hold other units than the saved ones: their order is the load's\n"
@@ -986,22 +1009,71 @@ fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) ->
     request_ghost(world, id)
 }
 
-#[cfg(not(test))]
-pub(super) fn restore_goal_target(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, complex: bool) -> u64 {
-    let request =
-        owner.inspect(|world| saved_goal_target(world, id, super::uu_cases::world_unit_in(world, id), complex));
-    // A constructor may reenter. Only the owned request leaves the read.
-    let handle = match request {
-        GhostRequest::Ready(ghost) => ghost,
-        GhostRequest::Create(init) => {
-            let unit = init.create(owner);
-            init.record.commit_in(owner, unit)
+/// Install just the selected gather link. A ghost constructor can reenter
+/// the goal, so the other link and motion state must remain untouched.
+#[derive(Clone, Copy)]
+pub enum SavedTarget {
+    Resource(u32),
+    Storage(u32),
+}
+
+impl SavedTarget {
+    pub(super) fn request(self) -> (u32, bool) {
+        match self {
+            Self::Resource(id) => (id, false),
+            Self::Storage(id) => (id, true),
         }
-    };
-    if complex {
-        handle.complex
-    } else {
-        handle.unit
+    }
+
+    pub(super) fn link(self, handle: u64) -> super::gather::Edit {
+        let held = super::rust_goal::Held::of(handle);
+        match self {
+            Self::Resource(_) => super::gather::Edit::Resource(held),
+            Self::Storage(_) => super::gather::Edit::Storage(held),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RestoreTarget {
+    pub goal: u64,
+    pub target: SavedTarget,
+}
+
+impl RestoreTarget {
+    fn install(self, world: &mut crate::World, ghost: GhostHandle) -> u64 {
+        let handle = match self.target {
+            SavedTarget::Resource(_) => ghost.unit,
+            SavedTarget::Storage(_) => ghost.complex,
+        };
+        self.target.link(handle).apply_in(world.goals_mut(), self.goal);
+        handle
+    }
+}
+
+pub(super) enum TargetRestore {
+    Installed(u64),
+    Create(GhostInit),
+}
+
+impl super::goal_obj::GoalMutation for RestoreTarget {
+    type Pending = TargetRestore;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let (id, complex) = self.target.request();
+        let live = super::uu_cases::world_unit_in(world, id);
+        match saved_goal_target(world, id, live, complex) {
+            GhostRequest::Ready(ghost) => TargetRestore::Installed(self.install(world, ghost)),
+            GhostRequest::Create(init) => TargetRestore::Create(init),
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl RecordUpdate for (RestoreTarget, EeUnitsWorldGhost) {
+    type Output = u64;
+    fn apply(self, world: &mut crate::World, unit: u64) -> u64 {
+        let ghost = self.1.apply(world, unit);
+        self.0.install(world, ghost)
     }
 }
 

@@ -254,16 +254,6 @@ impl UcaRust for Flight {
     fn transform(&mut self, _: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn bomb_launch(&mut self, _: u64, unit: u64) -> BombLaunch {
-        BombLaunch {
-            transform: self.transform(unit),
-            offset: [0., 0., 0.5],
-            gravity: 2.,
-            speed: 0.,
-            scale: 1.,
-            attack: self.kind == K::kGoalAttackUnit as u8,
-        }
-    }
     fn bomb_range(&mut self, _: u64, _: u64) -> (f32, bool, u32) {
         (0., false, 0)
     }
@@ -388,10 +378,19 @@ fn the_death_roll_copies_the_yaw_into_the_roll() {
 #[test]
 fn a_bomb_lands_on_a_target_right_below() {
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, drop_at: [0., 0., -2.], ..Default::default() };
-    assert!(bomb_on_target(&mut h, 1, 2));
+    let launch = BombLaunch {
+        transform: GeTransformation::IDENTITY,
+        offset: [0., 0., 0.5],
+        gravity: 2.,
+        speed: 0.,
+        scale: 1.,
+        attack: true,
+    };
+    assert!(bomb_on_target(&mut h, 2, launch));
     assert_eq!(h.events, [Drop]);
     let mut h = Flight::default();
-    assert!(!bomb_on_target(&mut h, 1, 2));
+    let launch = BombLaunch::read(&crate::World::new(), 1, 2);
+    assert!(!bomb_on_target(&mut h, 2, launch));
     assert!(h.events.is_empty());
 }
 

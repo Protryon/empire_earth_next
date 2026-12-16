@@ -661,8 +661,8 @@ impl PlayerSaveHost for UnitIo {
     }
 }
 impl UnitArchive for UnitIo {
-    fn write_unit(&mut self, _: u64) -> i32 {
-        self.log.push((Trace::UnitSave, 0, 0));
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
+        self.log.push((Trace::UnitSave, unit.handle as i64, unit.snapshot.depth() as u8));
         7
     }
 }
@@ -677,17 +677,18 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
 }
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
-    let unit = SavedUnit { handle: 1, unit_type: 5, complex: true };
+    let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
+    let unit = SavedUnit { snapshot: snapshot(), handle: 1, unit_type: 5, complex: true };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, unit, 0, 0xe0), 7);
+    assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
-    let path = SavedUnit { handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
+    let path = SavedUnit { snapshot: snapshot(), handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, path, 0, 0xe0), 0);
+    assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
     assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
-    save_unit(&mut h, path, 0, 0x110);
+    save_unit(&mut h, &path, 0, 0x110);
     assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
 }
 

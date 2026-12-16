@@ -17,16 +17,6 @@ use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, TileView};
 
-/// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
-pub(crate) fn ee_units_uu_host_mesh_z(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    map: u64,
-    x: i32,
-    y: i32,
-) -> f32 {
-    crate::units::rec::MapSource::terrain(map).read(owner, |_, m| m.terrain.z(x as u32, y as u32)).expect("terrain map")
-}
-
 /// `f` on a live `ClassView` (default when 0).
 pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_>) -> R) -> R {
     crate::units::rec::with_class(class_obj, f).unwrap_or_default()

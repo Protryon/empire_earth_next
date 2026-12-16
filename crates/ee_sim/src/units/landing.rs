@@ -13,6 +13,12 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     if can(target[0] as i32, target[1] as i32) {
         return;
     }
+    fallback_landing(can, at, target)
+}
+
+/// Keep the location from the first reach check. Every fallback query runs
+/// after the previous check has published its note.
+fn fallback_landing(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], target: &mut [f32; 3]) {
     let (mut x, mut y) = (at[0], at[1]);
     let (mut tx, mut ty) = (target[0], target[1]);
     let mut found = false;
@@ -64,6 +70,12 @@ pub enum AheadTile {
 }
 
 impl AheadTile {
+    pub(crate) fn read(self, world: &crate::World) -> Option<u16> {
+        let grid = crate::astar::cm_unit::RegionGrid::in_world(world).expect("the continent manager's record");
+        let (width, height) = grid.dimensions();
+        self.resolve(width, height, |x, y| grid.region((x, y), LAND_MASS))
+    }
+
     fn resolve(self, width: u32, height: u32, land: impl FnOnce(i32, i32) -> u16) -> Option<u16> {
         match self {
             Self::Origin(x, y) => Some(land(x, y)),
@@ -122,8 +134,15 @@ fn abs(v: f32) -> f32 {
 /// `EEFindLandingPoint(unit, ioTarget)` in `owner`.
 #[cfg(not(test))]
 pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
-    let l = crate::units::unit_geom::geometry_for(owner, unit, |_, u| Some(u.location())).expect("a live unit");
-    find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), [l[0], l[1]], target);
+    let (at, initial) = super::unit_geom::geometry_for(owner, unit, |world, u| {
+        let [x, y, _] = u.location();
+        let to = (target[0] as i32, target[1] as i32);
+        Some(([x, y], crate::astar::cm_unit::ReachCheck::read(world, unit, to)))
+    })
+    .expect("a live unit");
+    if !initial.finish(owner) {
+        fallback_landing(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), at, target);
+    }
 }
 
 #[cfg(not(test))]
@@ -139,14 +158,7 @@ impl AheadWorld for Ahead<'_> {
         ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
     }
     fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
-        self.owner.inspect(|w| {
-            let r = crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("the continent manager's record");
-            tile.resolve(r.width, r.height, |x, y| {
-                r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, LAND_MASS)
-            })
-        })
+        super::uu_cases::read_records_in(self.owner, |view| tile.read(view.0))
     }
     fn radius(&mut self) -> f32 {
         self.shared.random.generate() * 8.0 + 4.0
