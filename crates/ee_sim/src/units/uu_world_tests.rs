@@ -288,11 +288,8 @@ impl UuHost for World {
     fn tile_visible_to(&mut self, tile: u64, _player: u64) -> bool {
         tile_of(tile).0 >= 3
     }
-    fn group_units(&mut self, _player: u64) -> i32 {
-        0
-    }
-    fn group_continent(&mut self, _player: u64) -> u16 {
-        1
+    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
+        None
     }
     fn citizen_passability(&mut self, _player: u64) -> i32 {
         1

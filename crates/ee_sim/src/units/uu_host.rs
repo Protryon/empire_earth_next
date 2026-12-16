@@ -223,12 +223,6 @@ impl UuHost for Session<'_> {
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
     }
-    fn part(&mut self, complex: u64, next: bool) -> u64 {
-        self.0.inspect(|w| {
-            let Some(u) = rec::unit_in(w, complex) else { return 0 };
-            w.units().handle_of_opt(if next { u.complex.mNextPart } else { u.complex.mPreviousPart })
-        })
-    }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
         crate::units::ucn_noted::facing_quarter(self.0, x, y)
     }
@@ -264,27 +258,19 @@ impl UuHost for Session<'_> {
         use crate::units::player::PlayerQuery;
         self.manager(|w, _| crate::units::tile_sight::VisibleTile(tile).query_in(w, player))
     }
-    fn group_units(&mut self, player: u64) -> i32 {
-        self.0.inspect(|world| {
-            PlayerView::from_world_handle(world, player)
-                .and_then(|p| world.groups().get_raw(p.active_group_handle()))
-                .map_or(0, |group| group.units.len() as i32)
-        })
-    }
-    fn group_continent(&mut self, player: u64) -> u16 {
+    fn selection_continent(&mut self, player: u64) -> Option<u16> {
         let group = self.0.inspect(|world| {
-            world.player_by_handle(player).map_or(std::ptr::null_mut(), |p| p.objects.mActiveGroup.cast())
-        });
-        crate::units::group_obj::continent(&mut crate::units::group_host::GameGroups::for_owner(self.0), group)
+            let player = world.player_by_handle(player)?;
+            let group = player.objects.mActiveGroup;
+            (!world.groups().get_raw(group.raw() as u64)?.units.is_empty()).then_some(group.cast())
+        })?;
+        Some(crate::units::group_obj::continent(&mut crate::units::group_host::GameGroups::for_owner(self.0), group))
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
         crate::units::player_body::citizen_passability(
             &mut crate::units::group_host::GameGroups::for_owner(self.0),
             player,
         )
-    }
-    fn saves_visibility(&mut self, player: u64) -> bool {
-        self.0.inspect(|w| PlayerView::from_world_handle(w, player).is_some_and(|p| p.save_vis_map()))
     }
     fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
         self.manager(|w, m| {
@@ -352,12 +338,6 @@ impl UuHost for Session<'_> {
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)
-    }
-    fn part_left_out(&mut self, _piece: u64) -> bool {
-        false
-    }
-    fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        uu_world_ops::path_area_id(&mut super::uu_cases::OwnedOps(self.0), x, y)
     }
     fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
         use crate::units::uc_body::{EditTarget, UnitEdit};

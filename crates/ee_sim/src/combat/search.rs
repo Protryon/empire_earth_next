@@ -101,16 +101,8 @@ pub trait SearchHost {
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate's class is a wall and not a tower.
     fn wall(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EECanTargetClass(unit, candidate's class)`.
-    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate (its complex unit) `IsFoundation`.
-    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EEIsSeenBy(candidate, unit's player, true)`.
-    fn seen(&mut self, unit: EeCombatHandle) -> bool;
-    /// `unit->IsOnOtherContinentThan(candidate)`.
-    fn other_continent(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's class `IsPartLeftOut(candidate)`.
-    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    /// Targetable, built and visible, including the search-specific health or continent check.
+    fn visible_target(&mut self, unit: EeCombatHandle, list: bool) -> bool;
     /// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
     fn priest(&mut self, unit: EeCombatHandle) -> bool;
     /// `EECanPriestConvert(unit, candidate)` (false for a list unit without a complex unit).
@@ -123,8 +115,6 @@ pub trait SearchHost {
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
     /// Check enemy status and technology in the candidate's tree.
     fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
-    /// The candidate's hit points are positive.
-    fn alive(&mut self, unit: EeCombatHandle) -> bool;
     /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
     /// gathers from it.
     fn pursues(&mut self, unit: EeCombatHandle) -> bool;
@@ -298,11 +288,7 @@ impl Search {
         let rejected = distance > self.reach_squared
             || (host.nature(unit) && !host.attacked_by(unit))
             || host.wall(unit)
-            || !host.can_target_class(unit)
-            || host.foundation(unit)
-            || !host.seen(unit)
-            || host.other_continent(unit)
-            || host.part_left_out(unit)
+            || !host.visible_target(unit, false)
             || (host.priest(unit) && !host.can_priest_convert(unit) && !host.can_attack_class(unit))
             || host.ignored(unit);
         if rejected {
@@ -516,11 +502,7 @@ impl Search {
         // the technology's kind is read before the tests, as the original did
         let check = host.list_target(unit);
         let passes = check.acceptable(|| host.attacked_by(unit))
-            && host.can_target_class(unit)
-            && !host.foundation(unit)
-            && host.alive(unit)
-            && host.seen(unit)
-            && !host.part_left_out(unit)
+            && host.visible_target(unit, true)
             && (!host.priest(unit) || host.can_priest_convert(unit) || host.can_attack_class(unit))
             && !host.ignored(unit);
         if !passes {

@@ -41,7 +41,6 @@ enum Event {
     SetPaid,
     Category,
     ComplexBuilt,
-    PathArea,
     ComplexStatsScale,
     ComplexHitPoints,
     ComplexMaxHitPoints,
@@ -51,7 +50,6 @@ enum Event {
     Scale,
     Apply,
     Position,
-    PathAreaId,
     GateCarrierPosition,
     GateLinkedPosition,
     BoxTop,
@@ -245,12 +243,6 @@ impl UuOps for Mock {
             self.record(SetPaid, unit, 0);
         }
     }
-    fn path_area(&mut self, x: i32, _y: i32) -> u64 {
-        self.record(PathArea, 0, x)
-    }
-    fn path_area_id(&mut self, area: u64) -> u16 {
-        self.record_point(PathAreaId, area) as u16
-    }
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
         (self.record_point(TopPoint, unit) != 0).then_some([1., 2., 3.])
     }
@@ -401,14 +393,7 @@ fn drop_point_of_the_dead_and_the_living() {
 }
 
 #[test]
-fn path_area_and_gate_ends() {
-    let mut m = Mock::default();
-    assert_eq!(path_area_id(&mut m, 1, 2), 0);
-    assert_eq!(m.which(), vec![PathArea]);
-    m.world_any.insert(PathArea, 0x1234);
-    m.spots.insert(PathAreaId, 9);
-    assert_eq!(path_area_id(&mut m, 1, 2), 9);
-    assert_eq!(m.log.last().unwrap(), &('s', PathAreaId, 0x1234, 0));
+fn gate_ends_share_one_read() {
     let mut m = Mock::default();
     assert_eq!(m.read(|r| r.gate_positions(5)), [[7.0, 8.0, 9.0], [4.0, 5.0, 6.0]]);
     assert_eq!(m.reads, 1);

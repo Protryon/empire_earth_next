@@ -17,11 +17,7 @@ pub trait SearchCallbacks {
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     fn candidate(&mut self, unit: EeCombatHandle) -> bool;
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
-    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
-    fn seen(&mut self, unit: EeCombatHandle) -> bool;
-    fn other_continent(&mut self, unit: EeCombatHandle) -> bool;
-    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    fn visible_target(&mut self, unit: EeCombatHandle, list: bool) -> bool;
     fn priest(&mut self, unit: EeCombatHandle) -> bool;
     fn can_priest_convert(&mut self, unit: EeCombatHandle) -> bool;
     fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
@@ -100,20 +96,8 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
             c.wall() && !c.unit_class().fields.mIsTower
         })
     }
-    fn can_target_class(&mut self, t: u64) -> bool {
-        self.calls.can_target_class(t)
-    }
-    fn foundation(&mut self, t: u64) -> bool {
-        self.calls.foundation(t)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        self.calls.seen(t)
-    }
-    fn other_continent(&mut self, t: u64) -> bool {
-        self.calls.other_continent(t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        self.calls.part_left_out(t)
+    fn visible_target(&mut self, t: u64, list: bool) -> bool {
+        self.calls.visible_target(t, list)
     }
     fn priest(&mut self, t: u64) -> bool {
         self.calls.priest(t)
@@ -132,9 +116,6 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     }
     fn list_target(&mut self, t: u64) -> TargetCheck {
         self.calls.list_target(t)
-    }
-    fn alive(&mut self, t: u64) -> bool {
-        self.with_unit(t, |_, u| u.hit_points() > 0)
     }
     fn pursues(&mut self, t: u64) -> bool {
         self.calls.pursues(t)

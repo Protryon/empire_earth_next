@@ -374,6 +374,10 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    fn placement_visible(&mut self, tile: u64, player: u64) -> bool;
+    fn linked_part(&mut self, complex: u64, next: bool) -> u64;
+    fn excluded_part(&mut self, piece: u64) -> bool;
+    fn path_area(&mut self, tile: Tile) -> u16;
     #[cfg(not(test))]
     fn passable(&self, obj: u64, by: u64) -> bool;
     fn capture(&self) -> crate::units::uu_line::CombatCapture;
@@ -395,6 +399,30 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn placement_visible(&mut self, tile: u64, player: u64) -> bool {
+        use crate::units::player::PlayerQuery;
+        !crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.save_vis_map())
+            || crate::units::tile_sight::VisibleTile(tile).query_in(self.0, player)
+    }
+    fn linked_part(&mut self, complex: u64, next: bool) -> u64 {
+        let Some(u) = super::rec::unit_in(self.0, complex) else { return 0 };
+        self.0.units().handle_of_opt(if next { u.complex.mNextPart } else { u.complex.mPreviousPart })
+    }
+    fn excluded_part(&mut self, _piece: u64) -> bool {
+        false
+    }
+    fn path_area(&mut self, [x, y]: Tile) -> u16 {
+        let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(self.0).record() else { return 0 };
+        let area = manager.area_at_in(
+            self.0,
+            crate::astar::cm_queries::CmArea::PathArea,
+            crate::astar::continent_grid::EePoint { x, y },
+        );
+        if area == 0 {
+            return 0;
+        }
+        self.0.areas().path_area(area).map_or(0, |pa| pa.rec.id)
+    }
     #[cfg(not(test))]
     fn passable(&self, obj: u64, by: u64) -> bool {
         super::unit_calls::game::is_passable_by_in(self.0, obj, by)
@@ -454,6 +482,18 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn placement_visible(&mut self, tile: u64, player: u64) -> bool {
+        !self.saves_visibility(player) || self.tile_visible_to(tile, player)
+    }
+    fn linked_part(&mut self, complex: u64, next: bool) -> u64 {
+        self.part(complex, next)
+    }
+    fn excluded_part(&mut self, piece: u64) -> bool {
+        self.part_left_out(piece)
+    }
+    fn path_area(&mut self, [x, y]: Tile) -> u16 {
+        self.path_area_id(x, y)
+    }
     fn capture(&self) -> crate::units::uu_line::CombatCapture {
         Default::default()
     }
@@ -588,6 +628,7 @@ pub trait UuHost {
     /// `gWorld.mPlayers[index]`'s unit list (`mFirstUnit`, `mNext`)
     fn player_units(&mut self, index: i32) -> Vec<u64>;
     /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
+    #[cfg(test)]
     fn part(&mut self, complex: u64, next: bool) -> u64;
     /// `EEGetFacingQuarter(x, y)`
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
@@ -599,11 +640,10 @@ pub trait UuHost {
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool;
-    /// the player's selection (`mActiveGroup`): `GetNumUnits()`, `GetContinent()`; `GetCitizenPassability()`,
-    /// `mSaveVisMap`
-    fn group_units(&mut self, player: u64) -> i32;
-    fn group_continent(&mut self, player: u64) -> u16;
+    /// Continent of the active selection, if any units are selected.
+    fn selection_continent(&mut self, player: u64) -> Option<u16>;
     fn citizen_passability(&mut self, player: u64) -> i32;
+    #[cfg(test)]
     fn saves_visibility(&mut self, player: u64) -> bool;
     /// a continent's `GetCategory()`; `gContinentManager.AreConnectedByID(a, b, flags)`
     fn continent_category_by_id(&mut self, id: u16) -> Option<u8>;
@@ -628,8 +668,10 @@ pub trait UuHost {
     /// else `GetPosition`
     fn drop_point(&mut self, target: u64) -> [f32; 3];
     /// `piece->mUnitClass->IsPartLeftOut(piece)`
+    #[cfg(test)]
     fn part_left_out(&mut self, piece: u64) -> bool;
     /// `gContinentManager.GetPathAreaAt(U2DPoint(x, y))`'s id (0: none)
+    #[cfg(test)]
     fn path_area_id(&mut self, x: i32, y: i32) -> u16;
     /// a gate's two ends: the positions of its outermost carrier's last linked carrier and last linked piece
     #[cfg(test)]
@@ -976,23 +1018,25 @@ pub(super) fn footprint_from<H: UuHost + ?Sized>(h: &mut H, unit: UuView, out: &
     let mut size = cls.tile_size() as u32;
     let x = unit.tile_x() as u32;
     if cls.category() == UU_CATEGORY_GATE {
-        let mut piece = unit.0.complex;
-        loop {
-            let prev = h.part(piece, false);
-            if prev == 0 {
-                break;
+        h.read_placement(|reader| {
+            let mut piece = unit.0.complex;
+            loop {
+                let prev = reader.linked_part(piece, false);
+                if prev == 0 {
+                    break;
+                }
+                piece = prev;
             }
-            piece = prev;
-        }
-        loop {
-            let p = UuView(h.unit(piece));
-            out.push([p.tile_x(), p.tile_y()]);
-            let next = h.part(piece, true);
-            if next == 0 {
-                break;
+            loop {
+                let p = reader.record(piece);
+                out.push([p.tile_x(), p.tile_y()]);
+                let next = reader.linked_part(piece, true);
+                if next == 0 {
+                    break;
+                }
+                piece = next;
             }
-            piece = next;
-        }
+        });
         return;
     }
     let mut height = size;
