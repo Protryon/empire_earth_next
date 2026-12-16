@@ -287,8 +287,8 @@ fn set_disabled(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, disable
     );
 }
 
-fn set_target(c: P, u: P) {
-    super::calamity_objects::calamity_set_unit(c, u, true);
+fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
+    super::calamity_objects::calamity_set_unit(owner, c, u, true);
 }
 
 fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
@@ -435,13 +435,13 @@ fn create_storm(owner: &crate::sim_world::WorldCell, kl: P, c: P) -> bool {
     let index = klass(kl).mUnitClassIndex as i64;
     let half = ucf(crate::tech_tree::objects::class_at(index)).mTileSize as f32 * 0.5;
     set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight);
-    let u = super::calamity_objects::create_unit(c, index as i32, t.m, -1);
+    let u = super::calamity_objects::create_unit(owner, c, index as i32, t.m, -1);
     if u == 0 {
         return false;
     }
     eff_unit(u, effect(kl, 2), None);
     crate::gamecpp::gameops_direct::cx_set_built(owner, complex(u), &[1, 0, 1], &[]);
-    set_target(c, u);
+    set_target(owner, c, u);
     true
 }
 
@@ -686,11 +686,11 @@ fn create_volcano(run: &Run<'_>) {
     let uc = crate::tech_tree::objects::class_at(index);
     let half = ucf(uc).mTileSize as f32 * 0.5;
     set_position(&mut t, at.x - half, at.y - half, cal(c).mHeight - 0.9);
-    let u = super::calamity_objects::create_unit(c, index as i32, t.m, cal(c).mPlayerNumber as i32);
+    let u = super::calamity_objects::create_unit(run.owner, c, index as i32, t.m, cal(c).mPlayerNumber as i32);
     if u != 0 {
         crate::gamecpp::gameops_direct::cx_set_built(run.owner, complex(u), &[1, 0, 1], &[]);
         volcano_clear_area(run, uc, floor(at.x - 0.5) as i32, floor(at.y - 0.5) as i32);
-        set_target(c, u);
+        set_target(run.owner, c, u);
     }
 }
 
@@ -1433,7 +1433,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 &[pa(u)],
                 &[],
             );
-            set_target(c, 0);
+            set_target(r.owner, c, 0);
         }
         C::CasterSightOff => {
             ee_sim::units::unit_calls::game::sight_here_in(r.owner, complex(caster(c)) as u64, false);
