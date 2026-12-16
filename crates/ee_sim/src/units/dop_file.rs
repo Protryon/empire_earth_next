@@ -178,7 +178,15 @@ pub(crate) mod game {
 
     #[cfg(not(test))]
     pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
+        use dm_dop::ImageRecord;
+        let mut game = Game::for_owner(owner);
+        let (complex, unit) = (dm_dop::BeginCopy { other, player }).commit_in(owner, dop);
+        game.reference(unit);
+        let linked = dm_dop::CopyLinks(other).commit_in(owner, dop);
+        if linked.complex.is_none() {
+            game.media(linked.unit, true);
+        }
+        if complex {
             RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
         }
     }

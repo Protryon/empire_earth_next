@@ -39,6 +39,9 @@ impl SaveView for Rec {
     }
 }
 impl Records for Rec {
+    fn seen_by(&self, _: u64, _: u64) -> bool {
+        unreachable!()
+    }
     fn land_building(&self, _: u64) -> bool {
         unreachable!()
     }
@@ -166,21 +169,26 @@ fn initialize_sets_player_unit_media_reference_tile_in_order() {
     );
 }
 #[test]
-fn initialize_copy_takes_the_other_ones_unit_and_tile() {
-    let mut r = Rec::default();
-    r.other.unit = 0x200;
-    r.other.tile = 0x400;
-    r.image.complex = true;
-    assert!(initialize_copy(&mut r, D, 0x500, 0x300));
-    assert_eq!(
-        r.log,
-        [
-            Change(Links { player: Some(0x300), ..Default::default() }),
-            Reference(0x200),
-            Change(Links { unit: Some(0x200), tile: Some(0x400), player: None })
-        ]
-    );
+fn copy_keeps_target_kind_but_rechecks_source_after_reference() {
+    use crate::units::dop_records::{NewImage, RecordUpdate};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (_, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let target = NewImage::Saved(true).apply(&mut world, 0).id;
+    let other = NewImage::Saved(false).apply(&mut world, 0).id;
+    Links { unit: Some(0x200), ..Default::default() }.apply(&mut world, other);
+    let (complex, unit) = BeginCopy { other, player: 0x300 }.apply(&mut world, target);
+    assert!(complex);
+    assert_eq!(unit, 0x200);
+    assert_eq!(world.image(target).player, 0x300);
+    Links { unit: Some(0x400), tile: Some(tile), player: None }.apply(&mut world, other);
+    let linked = CopyLinks(other).apply(&mut world, target);
+    assert_eq!(linked.unit, 0x400);
+    assert_eq!(world.image(target).tile, tile);
 }
+
 #[test]
 fn load_keeps_the_ids_and_returns_the_second_read() {
     let mut world = crate::World::new();
