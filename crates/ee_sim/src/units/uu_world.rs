@@ -154,12 +154,6 @@ fn view<H: UuHost + ?Sized>(h: &mut H, obj: u64) -> UuView {
     UuView(h.unit(obj))
 }
 
-fn tile_units<H: UuHost + ?Sized>(h: &mut H, tile: u64) -> Vec<u64> {
-    let mut out = Vec::new();
-    h.tile_units(tile, &mut out);
-    out
-}
-
 fn vec3(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
@@ -1006,38 +1000,51 @@ pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, 
 /// `height`: its rise (`wall_rise`; one tile without the model when `bare` or unplaced) on the tile's height. With
 /// `bare`, a tile without a wall is never above. The wall found (0: none) goes back with the answer.
 pub fn tile_top_above<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-    let tile = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        reader.tile_handle(map, [x, y])
-    });
-    top_above(h, tile, height, bare)
+    let top = h.read_placement(|reader| TileTop::read(reader, [x, y]));
+    top.above(h, height, bare)
 }
 
-pub(super) fn top_above<H: UuWorld + ?Sized>(h: &mut H, tile: u64, height: f32, bare: bool) -> (bool, u64) {
-    let mut wall = 0;
-    if tile == 0 {
-        return (false, wall);
+/// Resolve occupants and passability before touching graphics. A model
+/// lookup may take the asset locks and must run outside the world borrow.
+#[derive(Default)]
+pub(super) struct TileTop {
+    ground: Option<f32>,
+    pub wall: u64,
+    placed: bool,
+}
+
+impl TileTop {
+    pub(super) fn read(reader: &mut dyn PlacementReader, at: Tile) -> Self {
+        let map = reader.map_handle();
+        let tile = reader.tile_handle(map, at);
+        if tile == 0 {
+            return Self::default();
+        }
+        let ground = Some(reader.height(tile));
+        for wall in reader.occupants(map, at) {
+            if wall == 0 {
+                continue;
+            }
+            let unit = reader.record(wall);
+            if unit.class().is_wall() && !reader.passable(wall, 0) {
+                return Self { ground, wall, placed: unit.on_map() };
+            }
+        }
+        Self { ground, ..Default::default() }
     }
-    let mut top = h.tile_height(tile);
-    for u in tile_units(h, tile) {
-        if wall != 0 {
-            break;
-        }
-        wall = u;
-        if u == 0 {
-            continue;
-        }
-        let v = view(h, u);
-        if !v.class().is_wall() || h.passable_by(u, 0) {
-            wall = 0;
-        } else if !bare && v.on_map() {
-            top += h.wall_rise(u);
-        } else {
-            top += 1.0;
-        }
+    fn bare_above(&self, height: f32) -> bool {
+        self.wall != 0 && self.ground.is_some_and(|ground| ground + 1.0 > height)
     }
-    let above = (!bare || wall != 0) && top > height;
-    (above, wall)
+    pub(super) fn above(self, h: &mut (impl UuWorld + ?Sized), height: f32, bare: bool) -> (bool, u64) {
+        if bare {
+            return (self.bare_above(height), self.wall);
+        }
+        let Some(mut top) = self.ground else { return (false, 0) };
+        if self.wall != 0 {
+            top += if self.placed { h.wall_rise(self.wall) } else { 1.0 };
+        }
+        (top > height, self.wall)
+    }
 }
 
 /// `EEIsLineBlocked` (0x24dd2e): whether a wall blocks the tile line (thin, without its ends) from the first tile at
@@ -1077,45 +1084,50 @@ impl LineEndpoints {
 
 pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoints) -> (bool, Option<u64>, i32, i32) {
     let LineEndpoints { start: [x1, y1], end: [x2, y2], capture, from, to } = endpoints;
-    let mut last_y = 0;
-    let mut last_x = 0;
-    let mut blocked = false;
-    let mut blocker = None;
     if from == 0 || to == 0 {
-        return (blocked, blocker, last_x, last_y);
+        return (false, None, 0, 0);
     }
     let line = h.tile_line(&capture, [x1, y1], [x2, y2], false, true);
-    last_y = y1;
-    let height = h.tile_height(from);
-    let mut above = |h: &mut H, x: i32, y: i32| {
-        let (a, w) = tile_top_above(h, x, y, height, true);
-        blocker = Some(w);
-        a
+    h.read_placement(|reader| scan_line(reader, [x1, y1], [x2, y2], from, &line))
+}
+
+fn scan_line(
+    reader: &mut dyn PlacementReader,
+    [x1, y1]: Tile,
+    [x2, y2]: Tile,
+    from: u64,
+    line: &[Tile],
+) -> (bool, Option<u64>, i32, i32) {
+    let mut last_y = y1;
+    let mut blocked = false;
+    let mut blocker = None;
+    let height = reader.height(from);
+    let mut above = |x, y| {
+        let tile = TileTop::read(reader, [x, y]);
+        blocker = Some(tile.wall);
+        tile.bare_above(height)
     };
     let mut cx = x1;
-    let mut i = 0;
-    loop {
-        last_x = cx;
-        if !(!line.is_empty() && i < line.len()) || blocked {
-            break;
-        }
-        let [x, y] = line[i];
+    for &[x, y] in line {
         let dx = x.wrapping_sub(cx);
         let dy = y.wrapping_sub(last_y);
-        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(h, x, last_y) && above(h, cx, y) {
+        if dx.unsigned_abs() == 1 && dy.unsigned_abs() == 1 && above(x, last_y) && above(cx, y) {
             blocked = true;
         } else {
-            blocked = above(h, x, y);
+            blocked = above(x, y);
             last_y = y;
         }
         cx = x;
-        i += 1;
+        if blocked {
+            break;
+        }
     }
+    let mut last_x = cx;
     if !blocked
         && x2.wrapping_sub(cx).unsigned_abs() == 1
         && y2.wrapping_sub(last_y).unsigned_abs() == 1
-        && above(h, x2, last_y)
-        && above(h, cx, y2)
+        && above(x2, last_y)
+        && above(cx, y2)
     {
         blocked = true;
         last_x = x2;

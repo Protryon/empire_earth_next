@@ -748,8 +748,13 @@ fn a_wall_on_the_line_blocks_it() {
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, false), (true, wall));
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, true), (false, 0));
     assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, false), (true, 0));
+    let reads = w.placement_reads;
     let (blocked, blocker, x, y) = line_blocked(&mut w, 1, 1, 5, 1);
     assert_eq!((blocked, blocker, x, y), (true, Some(wall), 3, 1));
+    assert_eq!(w.placement_reads - reads, 2, "endpoints and one scan after the line capture");
+    assert_eq!(tile_top_above(&mut w, 20, 1, -1., false), (false, 0));
+    assert_eq!(tile_top_above(&mut w, 3, 1, 1., true), (false, wall));
+    assert_eq!(tile_top_above(&mut w, 3, 1, 1., false), (true, wall));
     assert_eq!(line_blocked(&mut w, 1, 1, 20, 1), (false, None, 0, 0));
 }
 

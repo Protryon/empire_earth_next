@@ -1150,14 +1150,16 @@ impl WallShape {
 
 /// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).
 pub fn tile_top_above_in(owner: &dyn GameWorld, [x, y]: Tile, height: f32, bare: bool) -> (bool, u64) {
-    let (tile, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let map = reader.map_handle();
-        (reader.tile_handle(map, [x, y]), Session::from_world(reader.0))
+    let (top, id, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let session = Session::from_world(reader.0);
+        let top = uu_world::TileTop::read(reader, [x, y]);
+        let id = session.unit_id(reader.0, top.wall);
+        (top, id, session)
     });
     let n = Note::for_session(77, Some(session));
     n.i(x.into()).i(y.into()).f(height).i(i64::from(bare));
-    let (above, found) = uu_world::top_above(&mut Scoped(owner), tile, height, bare);
-    n.u_in(owner, found).b(above);
+    let (above, found) = top.above(&mut Scoped(owner), height, bare);
+    n.i(id).b(above);
     (above, found)
 }
 
