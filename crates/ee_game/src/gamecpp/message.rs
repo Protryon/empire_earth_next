@@ -1049,11 +1049,7 @@ pub fn msg_select(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: 
 /// EEPlayer::SetGameResult.
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, state: i64) {
     // SAFETY: the live player
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(owner),
-        pl as u64,
-        state as i32,
-    );
+    crate::gamecpp::world::set_result_in(owner, pl as u64, state as i32);
 }
 
 /// EEPlayer::UnselectAllUnits.

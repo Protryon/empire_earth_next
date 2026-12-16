@@ -453,7 +453,8 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
 
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
-struct GameResult {
+pub struct GameResult {
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     player: u64,
     state: u32,
     announcement: Vec<u8>,
@@ -485,7 +486,7 @@ impl GameResult {
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
-        Some(Self { player, state, announcement })
+        Some(Self { shared: world.shared.clone(), player, state, announcement })
     }
 
     fn store(self, world: &mut crate::World) {
@@ -493,18 +494,31 @@ impl GameResult {
     }
 }
 
-/// Post the result before committing it. String lookup and the chat queue
-/// run outside both the read of the old result and the following write.
-#[cfg(not(test))]
-pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
-    let Some((change, shared)) =
-        game.0.update(|world| GameResult::prepare(world, player, state).map(|change| (change, world.shared.clone())))
-    else {
-        return;
-    };
-    {
-        let name = &change.announcement;
-        let id = if change.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
+/// Resolve the allocation once before posting, then recheck that allocation
+/// in a fresh borrow for the commit. Silent changes need only the first edit.
+pub enum ResultChange {
+    Request { player: u64, state: i32 },
+    Announced(GameResult),
+}
+impl ResultChange {
+    pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
+        match self {
+            Self::Request { player, state } => GameResult::prepare(world, player, state),
+            Self::Announced(change) => {
+                change.store(world);
+                None
+            }
+        }
+    }
+}
+
+impl GameResult {
+    /// String lookup and posting both run without a World borrow.
+    #[cfg(not(test))]
+    pub fn post(self) -> ResultChange {
+        let name = &self.announcement;
+        let shared = &self.shared;
+        let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
         let resource = |id: i64| {
             let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
             text.pop();
@@ -514,8 +528,8 @@ pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
         let line = format_s(&reason, name);
         let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
         shared.ui.post_chat(message);
+        ResultChange::Announced(self)
     }
-    game.0.update(|world| change.store(world));
 }
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).

@@ -440,11 +440,7 @@ fn settings() -> crate::app::settings::EeAppSettingsFields {
 /// `EEPlayer::SetGameResult` (player_rest.rs).
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
     // SAFETY: a live player of the world, on the physics thread
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(owner),
-        player as u64,
-        result,
-    );
+    crate::gamecpp::world::set_result_in(owner, player as u64, result);
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
