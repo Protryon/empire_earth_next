@@ -1098,7 +1098,7 @@ impl ExploreHost for OpHost<'_> {
         {
             let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
             if target != 0 {
-                super::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
+                super::step::UnitStep::for_owner(self.owner, unit, |mut step| step.notice_foreign(target));
             }
         }
         #[cfg(test)]

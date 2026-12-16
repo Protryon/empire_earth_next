@@ -197,10 +197,6 @@ fn restore_cloaks(step: UnitStep<'_>, mut index: usize) -> Option<(usize, crate:
     }
 }
 
-pub(super) fn tile_stray_distance(world: &crate::World) -> f32 {
-    world.data.entry(W::kWorldTileStrayDistance as u32).mFloatValue
-}
-
 use ee_data::world_constants::EEWorldConstant as W;
 
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)

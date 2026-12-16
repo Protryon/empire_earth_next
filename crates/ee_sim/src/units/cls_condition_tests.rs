@@ -223,7 +223,31 @@ impl CondHost for Mock {
                     state.attack = Some(self.attack.unwrap_or_default());
                 }
             }
-            Focus::Target(target) => state.distance_squared = float(Trace::DistanceTo, target),
+            Focus::Response(target) => {
+                let target = target.unwrap_or(state.last_attacker);
+                if target != 0 {
+                    self.log.push((Trace::ResponseRange, 0));
+                    state.response_range = float(Trace::ResponseRange, 0);
+                    state.distance_squared = float(Trace::DistanceTo, target);
+                }
+            }
+            Focus::Owner => {
+                self.log.push((Trace::Owner, 0));
+                state.owner = self.owner;
+            }
+            Focus::Map(MapCheck::BelowGround) => {
+                self.log.push((Trace::GroundZ, 0));
+                let pos = self.points.get(&(Trace::Position, unit)).copied().unwrap_or(self.units[&unit].location);
+                state.map_match = pos[2] < float(Trace::GroundZ, 0);
+            }
+            Focus::Map(test) => {
+                self.log.push((Trace::OffMap, test as i64));
+                state.map_match = int(Trace::OffMap, test as i64) != 0;
+            }
+            Focus::BuildQueue => {
+                state.build_queued = self.answer(Trace::BuildQueue, unit, 0, 0) != 0;
+            }
+
             Focus::Orders => {
                 state.location_queued = int(Trace::LocationQueued, 0) != 0;
                 state.fighter_goal = int(Trace::QueuedGoal, 1) != 0;
@@ -329,20 +353,6 @@ impl CondHost for Mock {
             self.points.get(&(key.0, key.1)).copied().unwrap_or_default(),
         )
     }
-    fn response_range(&mut self, unit: u64) -> f32 {
-        let key = (Trace::ResponseRange, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default()
-    }
-    fn owner(&mut self, _unit: u64) -> Owner {
-        self.log.push((Trace::Owner, 0));
-        self.owner
-    }
-    fn map_test(&mut self, unit: u64, test: MapCheck) -> bool {
-        let key = (Trace::OffMap, unit, 0, test as i64);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
     fn obstacle(&mut self, unit: u64) -> bool {
         let key = (Trace::Obstacle, unit, 0, 0);
         self.log.push((key.0, key.3));
@@ -356,14 +366,6 @@ impl CondHost for Mock {
         let key = (Trace::AttackNearby, unit, class, goal as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
-    }
-    fn ground_z(&mut self, unit: u64, _point: [f32; 3]) -> f32 {
-        let key = (Trace::GroundZ, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.floats.get(&key).copied().unwrap_or_default()
-    }
-    fn has_build_target(&mut self, unit: u64) -> bool {
-        self.answer(Trace::BuildQueue, unit, 0, 0) != 0
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         self.answer(Trace::BuildQueue, unit, 0, 1) != 0
@@ -890,6 +892,12 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     let mut world = crate::World::new();
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut cp = Box::new(crate::world::Player::new_computer());
+    cp.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(1);
+    cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 26.;
+    world.set_player(owner, cp);
+    source.rts.mPlayer = Some(owner);
     source.physical_model.location.m[0][3] = 3.;
     source.physical_model.location.m[1][3] = -4.;
     source.physical_model.location.m[2][3] = 0.25;
@@ -902,9 +910,18 @@ fn trigger_uses_the_borrowed_record_for_contact_terrain_and_distance() {
     assert_eq!(state.initial_contact[0], 7.);
     assert_eq!(state.line_of_sight, 2.75);
     assert_eq!(TriggerState::read(&world, Some(&source), Focus::Terrain).position, [3., -4., 0.25]);
-    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 25.);
+    source.complex.mLastAttacker = Some(id);
+    let response = TriggerState::read(&world, Some(&source), Focus::Response(None));
+    assert_eq!((response.distance_squared, response.response_range), (25., 26.));
+    assert!(TriggerState::read(&world, Some(&source), Focus::Owner).owner.computer);
+    assert_eq!(MapCheck::tile([2.6, 5.2, 0.]), [2, 5]);
+    assert!(TriggerState::read(&world, Some(&source), Focus::Map(MapCheck::OffMap)).map_match);
+    assert!(!TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
+    source.complex.mCitizenBuildQueue.push(Some(id));
+    assert!(TriggerState::read(&world, Some(&source), Focus::BuildQueue).build_queued);
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(handle))).distance_squared, 25.);
     world.units_mut().remove(id);
-    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Target(handle)).distance_squared, 0.);
+    assert_eq!(TriggerState::read(&world, Some(&source), Focus::Response(Some(handle))).distance_squared, 0.);
 }
 
 #[test]
