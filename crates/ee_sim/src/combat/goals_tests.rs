@@ -388,11 +388,9 @@ impl Actions for World {
     fn physics_action(&mut self, arg: i32) {
         self.answer(Step::PhysicsAction, arg);
     }
-    fn faces(&mut self) -> bool {
-        self.answer(Step::Faces, 0) != 0
-    }
-    fn animation(&mut self) -> i32 {
-        self.answer(Step::Animation, 0)
+    fn stop_for_turn(&mut self) -> Option<i32> {
+        self.physics_action(1);
+        (self.answer(Step::Faces, 0) == 0).then(|| self.answer(Step::Animation, 0))
     }
     fn set_animation(&mut self, arg: i32) {
         self.answer(Step::SetAnimation, arg);
@@ -403,7 +401,8 @@ impl Actions for World {
     fn retarget_gate(&mut self) {
         self.answer(Step::RetargetGate, 0);
     }
-    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32) {
+    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32) {
+        self.physics_action(1);
         let set = match source {
             ShotSource::Unit => self.answer(Step::AttackFrameSet, 0),
             ShotSource::Ground { over_walls: true } if self.answer(Step::FiringHigh, 0) != 0 => HIGH_FIRING_ANIMATION,
@@ -411,11 +410,12 @@ impl Actions for World {
         };
         (set, self.answer(Step::SoundFrame, set))
     }
-    fn frame(&mut self) -> i32 {
-        self.answer(Step::Frame, 0)
-    }
-    fn fire_shot(&mut self) {
-        self.answer(Step::FireShot, 0);
+    fn fire_on_frame(&mut self, sound: i32) -> i32 {
+        let frame = self.answer(Step::Frame, 0);
+        if sound == frame {
+            self.answer(Step::FireShot, 0);
+        }
+        frame
     }
     fn reload_timer(&mut self, arg: i32) {
         self.answer(Step::ReloadTimer, arg);
