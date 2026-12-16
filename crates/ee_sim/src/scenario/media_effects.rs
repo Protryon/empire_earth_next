@@ -271,7 +271,11 @@ fn queue_dialogue(
     path.extend_from_slice(&file);
     message.mSound.assign_bytes(&path);
     if let Some(current) = manager() {
-        super::store::with_manager_mut(scene.owner(), current, |manager| manager.messages.items.push(message));
+        scene.edit(|edit| {
+            if let Some(manager) = edit.manager(current) {
+                manager.messages.items.push(message);
+            }
+        });
     }
 }
 
@@ -301,7 +305,8 @@ mod live {
             G::scenario_form();
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
                 let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
-                entry::edit_current_scenario(self.scene, |s, id| {
+                self.scene.edit(|edit| {
+                    let Some((s, id)) = edit.current() else { return };
                     let desc = (!clear).then(|| {
                         effect
                             .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
@@ -340,7 +345,7 @@ mod live {
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
             let seed = (matches!(target, MessageTarget::Dialogue { .. }) && scene.capturing()).then(|| scene.seed());
-            let message = scene.current_lists(|lists| TimedMessage::prepare(lists, effect, target, seed));
+            let message = scene.records(|records| TimedMessage::prepare(records.current_lists(), effect, target, seed));
             match message {
                 TimedMessage::Log(duration) => G::chat_log(run.text.bytes(), duration),
                 TimedMessage::Dialogue(request) => queue_dialogue(
@@ -389,7 +394,7 @@ mod live {
         }
 
         fn camera_key(&mut self, id: u32, duration: i32) {
-            let unit = self.scene.saved_unit(id as i32, |_, unit| unit as usize);
+            let unit = self.scene.records(|records| records.saved(id).handle as usize);
             if self.ctx.run_mut().is_some() {
                 let key = camera_key(G::camera_offset(), G::unit_focus(unit), G::unit_turn(unit), duration);
                 G::append_camera_key(key);
@@ -424,7 +429,6 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::store;
 
     #[test]
     fn change_text_selects_sections_and_preserves_the_leading_newline() {
@@ -555,7 +559,8 @@ mod tests {
             },
             || Some(manager),
         );
-        store::with_manager(owner, manager, |m| {
+        owner.inspect(|world| {
+            let m = world.scenario().manager(manager).expect("live manager");
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
             assert_eq!(first.mText.bytes_vec(), b"inner");
             assert_eq!(first.mFields.mDuration, u32::MAX.wrapping_mul(1000));
@@ -566,8 +571,7 @@ mod tests {
             assert_eq!(second.mFields.mDuration, 4000);
             assert!(second.mFields.mIsCinematic);
             assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (0, 0, -1));
-        })
-        .expect("live manager");
-        store::remove_manager(owner, manager);
+        });
+        owner.update(|world| world.scenario_mut().remove_manager(manager));
     }
 }

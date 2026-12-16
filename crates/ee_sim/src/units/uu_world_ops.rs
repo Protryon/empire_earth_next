@@ -18,6 +18,7 @@ pub trait Records {
     fn utility_stream(&self) -> Option<super::notes::NoteStream<128>>;
     fn unit_id(&mut self, unit: u64) -> i32;
     fn class_type(&mut self, unit: u64) -> i32;
+    fn space_wall_available(&mut self, player: u64) -> bool;
     fn deletable(&mut self, unit: u64) -> bool;
     fn resource_amount(&mut self, unit: u64) -> i32;
     fn complex(&mut self, unit: u64) -> u64;
@@ -61,7 +62,6 @@ pub trait UuOps {
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, class: u64, player: u64);
     fn add_construction_site(&mut self, unit: u64);
-    fn space_wall_available(&mut self, player: u64) -> bool;
     fn space_energy_wall(&mut self, unit: u64);
     fn ensure_paid(&mut self, unit: u64);
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
@@ -161,7 +161,7 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             let maximum = h.read(|r| r.max_hit_points(piece));
             h.set_hit_points(piece, maximum);
             complete(complex);
-            if h.read(|r| r.class_type(complex)) == TYPE_WALL_SPACE && h.space_wall_available(player) {
+            if h.read(|r| r.class_type(complex) == TYPE_WALL_SPACE && r.space_wall_available(player)) {
                 h.space_energy_wall(complex);
             }
         }

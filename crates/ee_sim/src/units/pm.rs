@@ -580,8 +580,7 @@ pub trait PmHost {
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint;
-    fn terrain_pitch(&mut self, t: &GeTransformation) -> f32;
-    fn terrain_roll(&mut self, t: &GeTransformation) -> f32;
+    fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
     fn edge_planes(&mut self) -> [Ge3DPlane; 4];
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
@@ -1346,7 +1345,7 @@ fn speed_mode_for(
     i.ticks_per_second = c.t.ticks_per_second;
     if !helicopter && i.slope_penalty < 1.0 {
         let location = c.h.location(u.obj);
-        i.terrain_pitch = c.h.terrain_pitch(&location);
+        i.terrain_pitch = c.h.terrain_slopes(&location, true, false).0;
     }
     let mode = physics::speed_mode(&i, distance, turn, helicopter);
     if c.h.noting() {

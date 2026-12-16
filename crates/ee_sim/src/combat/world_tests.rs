@@ -424,19 +424,15 @@ impl ShotHost for World {
                 Special
             }
             ShotVisual::Muzzle => Flash,
-            ShotVisual::Trail { target, point } => {
-                assert_eq!(point, [1., 2., 3.]);
-                if target == 0 {
-                    At
-                } else {
-                    Between
-                }
-            }
         });
     }
 
     fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
         use crate::combat::query_views::QueryReads;
+        if let Some((target, point)) = end.trail {
+            assert_eq!(point, [1., 2., 3.]);
+            self.log.push(if target == 0 { At } else { Between });
+        }
         let changes = end.changes(
             capital(self.unit_type(unit)),
             self.special_attack(unit),
@@ -472,14 +468,18 @@ fn after_effects_the_last_round_ends_flight_and_skips_the_special_tag() {
     unit.complex.mFlightTime = 200;
     unit.complex.mIsSpecialAttack = true;
     unit.complex.mAmmunition = 1;
-    let (key, handle) = world.units_mut().insert(unit, false);
-    let end = ShotEnd { tags: 3, uses_ammunition: true };
-    end.commit(&mut world, handle);
+    let (key, _) = world.units_mut().insert(unit, false);
+    let end = ShotEnd { tags: 3, uses_ammunition: true, trail: None };
+    end.commit(&mut world, key);
     let u = &world.units().get(key).unwrap().complex;
     assert_eq!((u.mAmmunition, u.mFlightTime, u.mWeaponTagPoint), (0, 0, 0));
     assert!(!u.mIsSpecialAttack);
     world.units_mut().remove(key);
-    end.commit(&mut world, handle);
+    let mut replacement = Box::new(crate::world::Unit::new(true));
+    replacement.complex.mAmmunition = 4;
+    let (new_key, _) = world.units_mut().insert(replacement, false);
+    end.commit(&mut world, key);
+    assert_eq!(world.units().get(new_key).unwrap().complex.mAmmunition, 4);
 }
 
 fn shot_world(shot: ShotClass) -> World {

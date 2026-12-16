@@ -745,29 +745,47 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
     }
 }
 
+/// Copied while the event walk still holds the matching class and upgrade.
+/// Each later swap starts from the next live unit's own animation.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub struct AnimationProgress {
+    pub(crate) unit: u64,
+    pub(crate) state: u32,
+    pub(crate) frame: u32,
+    #[cfg(not(test))]
+    pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl AnimationProgress {
+    pub(crate) fn read(world: &crate::World, unit: u64, class: u64) -> Option<Self> {
+        let record = world.units().get_by_handle(unit);
+        let current = record.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.as_handle());
+        (current == class).then(|| Self {
+            unit,
+            state: record.map_or(0, |u| u.complex.mAnimation),
+            frame: record.map_or(0, |u| u.physical_model.frame),
+            #[cfg(not(test))]
+            assets: world.shared.clone(),
+        })
+    }
+
+    fn model(&self, handle: u64) -> AnimationModel {
+        AnimationModel {
+            handle,
+            #[cfg(not(test))]
+            assets: self.assets.clone(),
+        }
+    }
+}
+
 /// `SwapGraphic(old, new)`: the unit on another graphic, keeping its animation progress and turret, orbital and
 /// wheel angles.
 #[allow(clippy::manual_clamp)] // the original's tests, in its order
-pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
+pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, old: u64, new: u64) {
+    let unit = progress.unit;
     let s = &mut S { h, unit };
-    #[cfg(test)]
-    let (state, frame, old, new) = (
-        s.h.read_record(s.unit, Query::Animation),
-        s.h.model_frame(s.unit),
-        AnimationModel { handle: old },
-        AnimationModel { handle: new },
-    );
-    #[cfg(not(test))]
-    let (state, frame, old, new) = s.h.world_owner().inspect(|world| {
-        let record = world.units().get_by_handle(unit);
-        let model = |handle| AnimationModel { handle, assets: world.shared.clone() };
-        (
-            record.map_or(0, |u| i64::from(u.complex.mAnimation)),
-            record.map_or(0, |u| u.physical_model.frame),
-            model(old),
-            model(new),
-        )
-    });
+    let (state, frame) = (i64::from(progress.state), progress.frame);
+    let (old, new) = (progress.model(old), progress.model(new));
     let old_start = s.h.graphic_start_frame(&old, state);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state) as f32;

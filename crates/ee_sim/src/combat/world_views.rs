@@ -1,11 +1,13 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
 use super::world::Obstruction;
 use crate::world::effects::{EffectPlace, EffectRequest};
+#[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 use ee_base::math::types::Ge3DPoint;
 
 /// Resolves a unit handle to its typed [`crate::ids::UnitId`] against `w`.
+#[cfg(not(test))]
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
@@ -16,12 +18,11 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
     crate::world::view::StatsView::from_world_handle(w, h)
 }
 
-pub(crate) fn write_unit_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&mut crate::world::Unit) -> R,
-) -> Option<R> {
-    owner.update(|w| w.units_mut().get_by_handle_mut(handle).map(f))
+impl<'w> crate::units::step::UnitStep<'w> {
+    /// Only the generation resolved on entry may receive this change.
+    pub(super) fn combat_unit(self) -> Option<&'w mut crate::world::Unit> {
+        self.world.units_mut().get_mut(self.key?)
+    }
 }
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
@@ -29,8 +30,8 @@ pub(crate) fn write_unit_for<R>(
 const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
 pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
-    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, |_| XActionCapture { func: XA_APPLY_HIT, unit, target, before: 0 });
+    use crate::combat::capture_units::game::capture_x_action_for;
+    capture_x_action_for(owner, unit, (XA_APPLY_HIT, 0), |_| target);
 }
 #[cfg(not(test))]
 const XA_AREA_DAMAGE: u32 = 4;

@@ -369,7 +369,7 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
 
 /// The class used for gather-point capture belongs to the same source
 /// that passed the gather test. No other query intervenes.
-pub(super) fn gather_class_in(
+pub(crate) fn gather_class_in(
     world: &crate::World,
     units: (u64, u64),
     tile: (i64, i64),
@@ -574,10 +574,21 @@ pub mod game {
     }
 
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
+        nearest_tile_from(world, crate::units::rec::unit_in(world, unit), other)
+    }
+
+    pub(crate) fn nearest_tile_from(
+        world: &crate::World,
+        source: Option<&crate::world::Unit>,
+        other: u64,
+    ) -> (f32, i64, i64) {
         let coords = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
-        let source = crate::units::rec::unit_in(world, unit).map(coords).unwrap_or_default();
-        let (target, size) = crate::units::rec::unit_and_class_in(world, if other == 0 { unit } else { other })
-            .map(|(u, class)| (coords(u), class.map_or(0, |c| c.fields.mTileSize as i32)))
+        let target = if other == 0 { source } else { crate::units::rec::unit_in(world, other) };
+        let source = source.map(coords).unwrap_or_default();
+        let (target, size) = target
+            .map(|u| {
+                (coords(u), u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize as i32))
+            })
             .unwrap_or_default();
         nearest_footprint_tile(source, target, size)
     }

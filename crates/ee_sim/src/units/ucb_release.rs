@@ -81,7 +81,8 @@ pub trait BuildingActions: UcbRust + TickHost {
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn regenerate_power(&mut self, class: u64, unit: u64);
-    fn update_healing(&mut self, class: u64, unit: u64);
+    /// Returns whether regeneration should run after any healing work.
+    fn update_healing(&mut self, class: u64, unit: u64) -> bool;
 }
 
 pub trait UcbRust {
@@ -115,7 +116,6 @@ pub trait UcbRust {
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
-    fn regenerates(&mut self, unit: u64) -> bool;
     fn converting(&mut self, unit: u64) -> bool;
     fn end_conversion(&mut self, class: u64, unit: u64);
 
@@ -649,8 +649,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     h.advance_camouflage(class, unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
-    h.update_healing(class, unit);
-    if h.regenerates(unit) {
+    if h.update_healing(class, unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
     h.regenerate_power(class, unit);
@@ -882,8 +881,8 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
-    fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
-        rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
+        rec::unit_in(world, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32) {
@@ -904,19 +903,31 @@ pub(crate) mod game {
         fn regenerate_power(&mut self, class: u64, unit: u64) {
             crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
         }
-        fn update_healing(&mut self, class: u64, unit: u64) {
-            let call = self.records.owner.update(|world| {
-                let medic = crate::world::ClassView::from_world_handle(world, class)?.unit_class().fields.mIsMedic;
-                if !medic {
-                    return None;
+        fn update_healing(&mut self, class: u64, unit: u64) -> bool {
+            use crate::units::eu_more::UnitRecords;
+            use std::ops::ControlFlow;
+            let query = crate::units::unit_queries::UnitQueries { class, unit };
+            let regenerates =
+                |world: &crate::World| query.resolve(world).stats().is_some_and(|stats| stats.mRegeneration > 0);
+            let work = self.records.records(|world| {
+                if crate::world::ClassView::from_world_handle(world, class)
+                    .is_some_and(|c| c.unit_class().fields.mIsMedic)
+                {
+                    ucp_people::game::heal_search(world, unit);
+                    let goal = query.resolve(world).current_goal();
+                    if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit) {
+                        return ControlFlow::Continue(goal.prepare(crate::units::rust_goal::GoalAction::Work));
+                    }
                 }
-                ucp_people::game::heal_search(world, unit);
-                let goal = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
-                goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit)
-                    .then(|| goal.prepare(crate::units::rust_goal::GoalAction::Work))
+                ControlFlow::Break(regenerates(world))
             });
-            if let Some(call) = call {
-                call.invoke_in(self.records.owner, (unit, 0));
+            match work {
+                ControlFlow::Continue(call) => {
+                    call.invoke_in(self.records.owner, (unit, 0));
+                    // Work can replace the priest's stats.
+                    self.map_records(regenerates)
+                }
+                ControlFlow::Break(ready) => ready,
             }
         }
     }
@@ -976,14 +987,16 @@ pub(crate) mod game {
             })
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let owner = self.records.owner;
-            let [x, y] = tile(owner, unit);
-            ucn_noted::navy_yard_facing(owner, x, y)
+            self.map_records(|world| {
+                let [x, y] = tile(world, unit);
+                ucn_noted::navy_yard_facing_in(world, x, y)
+            })
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let owner = self.records.owner;
-            let [x, y] = tile(owner, unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
+            self.map_records(|mut world| {
+                let [x, y] = tile(world, unit);
+                uu_cloak::space_dock_yaw(&mut world, x.wrapping_add(1), y.wrapping_add(1))
+            })
         }
         fn disabled(&mut self, unit: u64) -> bool {
             rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
@@ -993,13 +1006,6 @@ pub(crate) mod game {
         }
         fn turn_turrets(&mut self, unit: u64) {
             self.update_turrets(unit);
-        }
-
-        fn regenerates(&mut self, unit: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |target| {
-                    target.stats().is_some_and(|stats| stats.mRegeneration > 0)
-                })
         }
 
         fn converting(&mut self, unit: u64) -> bool {
@@ -1037,13 +1043,6 @@ pub(crate) mod game {
             .unwrap_or_default();
         let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
         crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append, false);
-    }
-
-    /// `EEGetWallPiecePart(index, flag)`.
-    pub fn ee_units_ucb_wall_piece_part(index: i32, flag: &mut bool) -> i32 {
-        let (part, corner) = wall_piece_part(i64::from(index));
-        *flag = corner;
-        part as i32
     }
 }
 

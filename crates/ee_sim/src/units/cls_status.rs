@@ -320,36 +320,48 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
 }
 
 /// Combat damage and tracer impacts both rock a moving, living space unit.
-/// The two physics draws may run a trace observer. Release the borrow first
-/// and apply the result to the same generation, even if the address is reused.
-pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
-    const MIN_ROLL: f32 = 0.05;
-    const MAX_ROLL: f32 = 0.2;
-    let Some((key, random)) = owner.inspect(|world| {
-        let victim = world.units().get_by_handle(victim)?;
-        if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
-            return None;
-        }
-        let key = victim.unit.mComplexUnit?;
-        let unit = world.units().get(key)?;
-        (unit.unit.mHitPoints > 0 && crate::units::pm_flight::rates_in(world, unit).linear.max > 0.)
-            .then(|| (key, world.shared.random.clone()))
-    }) else {
-        return;
-    };
-    let (min, max) = if random.generate() < 0.5 { (MIN_ROLL, MAX_ROLL) } else { (-MAX_ROLL, -MIN_ROLL) };
-    let delta = random.generate() * (max - min) + min;
-    owner.update(|world| {
-        if let Some(unit) = world.units_mut().get_mut(key) {
-            let mut value = unit.complex.mRoll + delta;
-            if value > MAX_ROLL {
-                value = MAX_ROLL;
-            } else if value < -MAX_ROLL {
-                value = -MAX_ROLL;
+/// Only the generational key survives the two physics draws. A trace
+/// observer can replace the victim, even at its original address.
+pub(crate) struct DamageRoll {
+    key: crate::ids::UnitId,
+    delta: f32,
+}
+
+impl DamageRoll {
+    const MIN: f32 = 0.05;
+    const MAX: f32 = 0.2;
+    pub(crate) fn draw(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) -> Option<Self> {
+        let (key, random) = super::rec::with_world_unit_in(owner, victim, |world, _, victim| {
+            if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
+                return None;
+            }
+            let key = victim.unit.mComplexUnit?;
+            let unit = world.units().get(key)?;
+            (unit.unit.mHitPoints > 0 && super::pm_flight::rates_in(world, unit).linear.max > 0.)
+                .then(|| (key, world.shared.random.clone()))
+        })??;
+        let (min, max) = if random.generate() < 0.5 { (Self::MIN, Self::MAX) } else { (-Self::MAX, -Self::MIN) };
+        let delta = random.generate() * (max - min) + min;
+        Some(Self { key, delta })
+    }
+    pub(crate) fn apply_in(self, world: &mut crate::World) {
+        if let Some(unit) = world.units_mut().get_mut(self.key) {
+            let mut value = unit.complex.mRoll + self.delta;
+            if value > Self::MAX {
+                value = Self::MAX;
+            } else if value < -Self::MAX {
+                value = -Self::MAX;
             }
             unit.complex.mRoll = value;
         }
-    });
+    }
+}
+
+/// Tracer impacts have no hit settlement phase.
+pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
+    if let Some(roll) = DamageRoll::draw(owner, victim) {
+        owner.update(|world| roll.apply_in(world));
+    }
 }
 
 #[cfg(test)]

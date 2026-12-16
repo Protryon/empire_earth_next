@@ -78,8 +78,8 @@ trait CitizenHost: UcHost {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(self.action_owner(), params);
     }
-    fn advance_work(&mut self, unit: u64) -> Option<i32>;
-    fn work_timer(&self, unit: u64) -> i32;
+    fn advance_work(&mut self, unit: u64) -> Option<DueWork>;
+    fn finish_work(&mut self, unit: u64, step: i32);
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
     fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)>;
@@ -144,23 +144,28 @@ fn advance_work_timer(timer: i32, tick: i32, store: impl FnOnce(i32)) -> Option<
     }
 }
 
+struct DueWork {
+    goal: u64,
+    step: i32,
+}
+
+fn is_work(action: u32) -> bool {
+    action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE
+}
+
+fn restarted_timer(work: i32, step: i32) -> Option<i32> {
+    (work > 0).then(|| if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 })
+}
+
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(step) = h.advance_work(unit) {
-        let action = h.unit_command(unit);
-        if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            let goal = h.current_goal(unit);
-            if goal != 0 {
-                h.work(goal, unit);
-            }
-            // Goal work may have restarted the timer.
-            let work = h.work_timer(unit);
-            if work > 0 {
-                let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
-                h.edit_unit(unit, UnitEdit::WorkTimer(value));
-            }
+    if let Some(DueWork { goal, step }) = h.advance_work(unit) {
+        if goal != 0 {
+            h.work(goal, unit);
         }
+        // Goal work may have restarted the timer.
+        h.finish_work(unit, step);
     }
     h.fanaticism(unit);
     let Some((production_time, mut frame, instant)) = h.research_step(unit) else { return };
@@ -245,15 +250,12 @@ fn convert_target<H: ConversionHost + ?Sized>(
     s.h.release(unit);
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
-    let stats = s.h.stats(converted);
-    if let Some(radius) = s.h.area_conversion_radius(unit) {
-        let location = s.h.physical_position(converted);
-        let near = s.h.nearby(location, radius);
-        for &other in near.iter().rev() {
-            let complex = s.h.complex_handle(other);
-            if complex != 0 && s.h.seen(unit, other) && can_convert(s.h, unit, complex).0 {
-                convert(s.h, other);
-            }
+    let (stats, near) = s.h.conversion_area(unit, converted);
+    for other in near.into_iter().rev() {
+        // A previous conversion can replace a unit, so resolve the part afresh.
+        let Some(complex) = s.h.visible_complex(unit, other) else { continue };
+        if can_convert(s.h, unit, complex).0 {
+            convert(s.h, other);
         }
     }
     let cost = s.h.cost(unit);
@@ -375,10 +377,8 @@ trait ConversionHost: UcHost {
     fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
-    fn stats(&self, unit: u64) -> u64;
-    fn area_conversion_radius(&self, unit: u64) -> Option<f32>;
-    fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64>;
-    fn seen(&self, unit: u64, other: u64) -> bool;
+    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>);
+    fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64>;
     fn started(&self, unit: u64) -> bool;
     fn conversion_sound(&self, unit: u64, source: ConversionSource) -> Option<crate::units::audio::Cue>;
     fn play_full(&mut self, sound: crate::units::audio::Cue);
@@ -674,17 +674,27 @@ pub mod game {
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound_in(self.records.owner, 1., at)
         }
-        fn advance_work(&mut self, unit: u64) -> Option<i32> {
+        fn advance_work(&mut self, unit: u64) -> Option<DueWork> {
             self.records.records(|world| {
                 let id = world.units().id_of_handle(unit)?;
                 let timer = world.units().get(id)?.complex.mWorkTimer;
                 let tick = if timer > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
                 let fields = &mut world.units_mut().get_mut(id)?.complex;
-                advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)
+                let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
+                let goal = fields.mGoalState.map_or(0, crate::ids::GoalId::to_raw);
+                let action = crate::world::UnitView::from_world_handle(world, unit)?.command_type();
+                is_work(action).then_some(DueWork { goal, step })
             })
         }
-        fn work_timer(&self, unit: u64) -> i32 {
-            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mWorkTimer).unwrap_or_default()
+        fn finish_work(&mut self, unit: u64, step: i32) {
+            self.records.records(|world| {
+                let Some(id) = world.units().id_of_handle(unit) else { return };
+                let Some(worker) = world.units_mut().get_mut(id) else { return };
+                let timer = &mut worker.complex.mWorkTimer;
+                if let Some(value) = restarted_timer(*timer, step) {
+                    *timer = value;
+                }
+            });
         }
         fn work(&mut self, goal: u64, unit: u64) {
             crate::units::goal_obj::invoke_in(
@@ -777,36 +787,42 @@ pub mod game {
                 rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
             })
         }
-        fn stats(&self, unit: u64) -> u64 {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    t.unit().map(|u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                })
-                .unwrap_or_default()
-        }
-        fn area_conversion_radius(&self, unit: u64) -> Option<f32> {
+        fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
             use ee_data::world_constants::EEWorldConstant;
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
-                t.view()?
-                    .player()?
-                    .player()
-                    .fields
-                    .mAreaConversion
-                    .then(|| t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue)
-            })
+            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
+                self.records.owner,
+                |t| {
+                    let source = rec::unit_in(t.world, converted);
+                    let stats = crate::ids::StatsHandle::opt_u64(source.and_then(|u| u.unit.mStats));
+                    if !t.view().and_then(|u| u.player()).is_some_and(|p| p.player().fields.mAreaConversion) {
+                        return (stats, Vec::new());
+                    }
+                    let radius = t.world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+                    let location = source.map_or([0.; 3], |u| {
+                        let m = &u.physical_model.location.m;
+                        [m[0][3], m[1][3], m[2][3]]
+                    });
+                    (stats, crate::units::uu_ffi::units_near_in(t.world, location, radius))
+                },
+            )
         }
-        fn nearby(&self, at: [f32; 3], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_near_in(self.records.owner, at, radius)
-        }
-        fn seen(&self, unit: u64, other: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.records.owner, |t| {
-                let player = t.view().and_then(|u| u.player());
-                let pid = player.as_ref().map_or(0, |p| p.id() as usize);
-                crate::world::UnitView::from_world_handle(t.world, other)
-                    .and_then(|u| u.tile())
-                    .is_some_and(|tile| tile.visibility(pid) > 1)
-                    || player.is_some_and(|p| p.sees_all())
-            })
+        fn visible_complex(&mut self, priest: u64, other: u64) -> Option<u64> {
+            crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.inspect_target_for(
+                self.records.owner,
+                |t| {
+                    let complex = rec::complex_handle_in(t.world, other);
+                    if complex == 0 {
+                        return None;
+                    }
+                    let player = t.view().and_then(|u| u.player());
+                    let pid = player.as_ref().map_or(0, |p| p.id() as usize);
+                    let visible = crate::world::UnitView::from_world_handle(t.world, other)
+                        .and_then(|u| u.tile())
+                        .is_some_and(|tile| tile.visibility(pid) > 1)
+                        || player.is_some_and(|p| p.sees_all());
+                    visible.then_some(complex)
+                },
+            )
         }
         fn started(&self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }

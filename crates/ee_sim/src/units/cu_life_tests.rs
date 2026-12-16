@@ -340,8 +340,6 @@ fn free_node_drops_parts_before_clearing_the_model() {
 fn swap_graphic_keeps_the_animation_progress() {
     let (old, new) = (20u64, 30u64);
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Animation), 0, 0, 1)
-        .answer(Trace::ModelFrame, 0, 0, 15)
         .answer(Trace::GraphicStartFrame, old, 1, 10)
         .answer(Trace::GraphicFrameCount, old, 1, 10)
         .answer(Trace::GraphicStartFrame, new, 1, 100)
@@ -353,7 +351,7 @@ fn swap_graphic_keeps_the_animation_progress() {
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
 
-    swap_graphic(&mut h, 1, old, new);
+    swap_graphic(&mut h, AnimationProgress { unit: 1, state: 1, frame: 15 }, old, new);
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
     assert!(h.asked(Trace::SetNextFrame, 0, 111));
     assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);

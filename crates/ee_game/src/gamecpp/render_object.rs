@@ -1309,7 +1309,10 @@ fn fill_doppelganger_unit(
 fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut record = EeGfxListGhost::default();
     let _guard = session.ghost_units.section.lock();
-    for obj in ee_sim::app::ghosts::draw_records(owner, &session.ghost_units) {
+    let mut cursor = None;
+    while let Some(obj) = owner.inspect(std::panic::Location::caller(), |world| {
+        cursor.get_or_insert_with(|| session.ghost_units.draw_cursor(world)).next_in(world)
+    }) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
         let upgrade = obj.upgrade as P;

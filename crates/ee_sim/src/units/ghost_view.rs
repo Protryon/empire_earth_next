@@ -49,7 +49,6 @@ impl Placement {
 
 #[cfg(not(test))]
 mod live {
-    use super::game::{PlacementQueries, Preview};
     use super::*;
     use crate::app::ghosts;
     use crate::units::{
@@ -98,77 +97,19 @@ mod live {
             });
         }
     }
-    impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
-        type Records = World;
-        fn read_ghosts<R>(&self, read: impl FnOnce(&World) -> R) -> R {
-            self.owner.inspect(read)
+    impl Placement {
+        pub fn space_site_open(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+            let [x, y] = self.tile;
+            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(owner), x, y, self.player)
         }
-        fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut World) -> R) -> R {
-            self.owner.update(edit)
-        }
-        type Guard = ee_base::ts::ReentrantArcGuard;
-        fn lock(&self) -> Self::Guard {
-            self.preview.section.lock_arc()
-        }
-        fn changed(&mut self, on: bool) {
-            self.preview.set_visible(on);
-        }
-        fn clear(&mut self) {
-            ghosts::clear(self.owner);
-        }
-        fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
-            crate::units::ghost_more::construct(self.owner, class, player, no_media)
-        }
-        fn wall_piece(&mut self, index: i32) -> (usize, bool) {
-            let mut flag = false;
-            let part = crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(index, &mut flag);
-            (part as usize, flag)
-        }
-        fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32) -> bool {
-            crate::units::uu_adapt::can_place_at(
-                self.owner,
-                p.free_camera,
-                (p.player, p.class.kind as i32),
-                at,
-                [x, y],
-                false,
-                0,
-            )
-        }
-        fn space_site_open(&self, p: Placement) -> bool {
-            let [x, y] = p.tile;
-            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(self.owner), x, y, p.player)
-        }
-        fn space_yaw(&self, tile: [i32; 2]) -> f32 {
-            let [x, y] = tile;
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(self.owner), x, y)
-        }
-        fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
-            (if airport {
-                ucn_noted::facing_quarter(self.owner, x, y)
+
+        pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {
+            let facing = if airport {
+                ucn_noted::facing_quarter_in(world, x, y)
             } else {
-                ucn_noted::dock_facing(self.owner, x, y)
-            }) as usize
-        }
-        fn in_view(&self) -> bool {
-            self.queries.in_view()
-        }
-        fn ground(&mut self) -> (bool, [f32; 3]) {
-            self.queries.ground()
-        }
-        fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-            crate::units::uu_ffi::slot_tile(self.owner, tile[0], tile[1], direction)
-        }
-        fn pick(&self) -> u64 {
-            self.queries.pick_unit()
-        }
-        fn release(&mut self, unit: u64) {
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
-        }
-        fn cursor_tile(&self) -> [i32; 2] {
-            let mut out = [0; 2];
-            self.queries.tile(&mut out);
-            out
+                ucn_noted::dock_facing_in(world, x, y)
+            };
+            facing as usize
         }
     }
 

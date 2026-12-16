@@ -307,8 +307,8 @@ pub trait GatherHost: BuildHost {
     /// `BuildFarms`' search: a build goal for each unfinished own settlement or town centre in sight, each set as
     /// the goal's storage (through the goal's accessor)
     fn build_farms(&mut self, unit: u64, goal: u64);
-    /// the hunt of a living animal (`new EEUGAttackUnit`, the attack action) when the unit can (false: not)
-    fn hunt(&mut self, unit: u64, resource: u64, arg: bool) -> bool;
+    /// Clear movement on arrival and try to hunt a living animal using the current goal flag.
+    fn hunt(&mut self, unit: u64, goal_and_resource: (u64, u64)) -> bool;
     /// the unit's `SetGatheredResource(resource)`
     fn set_gathered(&mut self, unit: u64, resource: u64);
     /// `HasGatherRoom(unit, resource)`
@@ -472,14 +472,13 @@ fn arrive(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     if ru.is_tree {
         return;
     }
-    host.set_physics_action(unit, 0);
     if ru.family == FAMILY_ANIMAL || ru.family == FAMILY_FISH {
-        let arg = host.goal_arg(goal);
-        if !host.hunt(unit, r, arg) {
+        if !host.hunt(unit, (goal, r)) {
             host.start_action(unit, ACTION_MOVE_TO_RESOURCE);
         }
         return;
     }
+    host.set_physics_action(unit, 0);
     if !find_gather_spot(goal, unit, host) {
         host.start_action(unit, ACTION_IDLE);
         return;
@@ -1154,7 +1153,9 @@ mod tests {
             // the C++ sets the storage through the goal's accessor
             set_storage(g, S2, self);
         }
-        fn hunt(&mut self, _u: u64, r: u64, a: bool) -> bool {
+        fn hunt(&mut self, unit: u64, (goal, r): (u64, u64)) -> bool {
+            crate::units::rust_goal::GoalHost::set_physics_action(self, unit, 0);
+            let a = self.goal_arg(goal);
             self.log.push(format!("hunt {r:x} {a}"));
             knob(self, "hunt") != 0
         }

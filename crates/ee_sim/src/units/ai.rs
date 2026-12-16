@@ -7,6 +7,7 @@ use crate::units::eu_more::record::UnitEdit;
 use crate::units::script::{self, Trigger};
 use crate::units::step::UnitStep;
 use crate::units::store::EeUnitRecord;
+use crate::units::uck_kinds::{ActionChange, ClassUpdate};
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use crate::unit_ids::EEUnitActionID;
@@ -176,9 +177,9 @@ impl UnitStep<'_> {
             .and_then(|u| self.world.class(u.unit.mUnitClass?))
             .map_or(0, |c| c.as_handle())
     }
-    fn change_command(&mut self, action: u64) -> u64 {
+    fn change_command(&mut self, action: u64) -> ActionChange {
         UnitEdit::Command(action).apply_in(self.world, self.handle);
-        self.script_class()
+        ActionChange::for_unit(self.world, self.handle)
     }
 }
 
@@ -280,7 +281,7 @@ impl ScriptCursor {
 enum Effect {
     Check { class: u64, trigger: u32 },
     Start(u32),
-    Changed(u64),
+    Changed(ActionChange),
     DropGoals,
     Camouflage(u64),
 }
@@ -321,6 +322,20 @@ impl AiStep {
 
     /// Run until an operation may reenter simulation. No live record, class
     /// or script reference crosses that boundary.
+    /// The final AI note and class selection share the same unit generation.
+    /// An intermediate effect must complete before the next selection.
+    fn tick(
+        &mut self,
+        world: &mut crate::World,
+        unit: u64,
+        answer: Option<Answer>,
+    ) -> ControlFlow<Option<ClassUpdate>, Effect> {
+        match self.advance(UnitStep::for_tick(world, unit), answer) {
+            Some(effect) => Continue(effect),
+            None => Break(crate::units::rec::unit_in(world, unit).and_then(|u| ClassUpdate::for_unit(world, u))),
+        }
+    }
+
     fn advance(&mut self, mut step: UnitStep<'_>, answer: Option<Answer>) -> Option<Effect> {
         let mut event = answer.map(|answer| {
             if self.capture {
@@ -389,7 +404,7 @@ impl AiStep {
                     if check_idle {
                         self.phase = Phase::CheckIdle;
                     }
-                    return Some(Effect::Changed(step.script_class()));
+                    return Some(Effect::Changed(ActionChange::for_unit(step.world, step.handle)));
                 }
                 Phase::AfterCamouflage(action) => {
                     self.phase = Phase::CheckIdle;
@@ -416,10 +431,17 @@ impl AiStep {
 pub mod game {
     use super::*;
 
-    pub fn ee_units_cu_ai_step(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub(in crate::units) fn prepare_update(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+    ) -> Option<ClassUpdate> {
         let mut ai = AiStep::new();
         let mut answer = None;
-        while let Some(effect) = owner.update(|w| ai.advance(UnitStep::for_tick(w, unit), answer.take())) {
+        loop {
+            let effect = match owner.update(|w| ai.tick(w, unit, answer.take())) {
+                Break(update) => return update,
+                Continue(effect) => effect,
+            };
             match effect {
                 Effect::Check { class, trigger } => {
                     let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger);
@@ -428,9 +450,7 @@ pub mod game {
                 Effect::Start(action) => {
                     crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action));
                 }
-                Effect::Changed(class) => {
-                    crate::units::uck_kinds::game::action_for_owner(owner, class, unit);
-                }
+                Effect::Changed(change) => change.deliver(owner),
                 Effect::DropGoals => {
                     crate::units::goals::unit_drop_finished_goals_in(owner, unit, false);
                 }
@@ -641,7 +661,10 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), answer), Some(Effect::Camouflage(idle)));
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), command);
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
-        assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), Some(Effect::Changed(0)));
+        assert_eq!(
+            ai.advance(UnitStep::new(&mut w, handle, true), None),
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+        );
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), idle);
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
@@ -688,7 +711,10 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
         UnitEdit::Command(replacement).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Camouflage(idle)));
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Changed(0)));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+        );
         // The action notification changes the command again before the idle check.
         UnitEdit::Command(command).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
@@ -709,11 +735,27 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), Some(Effect::DropGoals));
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
         UnitEdit::Command(idle).apply_in(&mut w, handle);
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Changed(0)));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+        );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, u32::MAX));
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
         assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 3);
+    }
+
+    #[test]
+    fn final_ai_phase_resolves_the_class_installed_by_the_action_callback() {
+        let mut world = crate::World::new();
+        let (id, unit) = add_unit(&mut world, 0);
+        let mut ai = AiStep::new();
+        ai.phase = Phase::AfterStart { check_idle: false };
+        assert!(matches!(ai.tick(&mut world, unit, None), Continue(Effect::Changed(_))));
+        let class = crate::ids::ClassId::new(1);
+        world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+        assert!(matches!(ai.tick(&mut world, unit, None), Break(Some(_))));
     }
 
     #[test]
@@ -730,7 +772,10 @@ mod tests {
         cx.mIsCitizen = true;
         let mut ai = AiStep::new();
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Changed(0)));
+        assert_eq!(
+            ai.advance(UnitStep::for_tick(&mut w, handle), None),
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+        );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.path, ai.out.action), (1, 5000));
         assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 2);

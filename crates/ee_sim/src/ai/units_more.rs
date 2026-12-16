@@ -875,8 +875,8 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL);
-    let line = crate::ai::chat::poll(&crate::ai::lua_host::session(l));
+    let state = StateRef::charged(l, me_ptr, COST_CALL);
+    let line = state.change(crate::ai::chat::Poll);
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -1744,24 +1744,21 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         st.sites.len()
     });
     for k in 0..sites_len {
-        let (a, b, _) = s.with(|st| st.sites[k]);
-        let (a, b) = (a as usize, b as usize);
-        let mut level = false;
-        let mut m = 0usize;
-        while a + m + 4 <= b && !level {
-            let mut five: [(i32, i32); 5] = [(0, 0); 5];
-            s.with(|st| five.copy_from_slice(&st.tiles[a + m..a + m + 5]));
-            let tiles: [[i32; 2]; 5] = five.map(|(x, y)| [x, y]);
-            level = crate::units::ucn_noted::tiles_level(input.owner, &tiles);
-            m += 1;
-        }
-        let (pa, pb) = s.with(|st| (st.tiles[a], st.tiles[b]));
+        let (pa, pb, len, level) = s.scan(|world, st| {
+            let (a, b, _) = st.sites[k];
+            let run = &st.tiles[a as usize..=b as usize];
+            let level = run.windows(5).any(|five| {
+                let tiles: [[_; 2]; 5] = std::array::from_fn(|i| [five[i].0, five[i].1]);
+                crate::units::ucn_noted::tiles_level_in(world, &tiles)
+            });
+            (run[0], run[run.len() - 1], b - a + 1, level)
+        });
         l.create_table(0, 6);
         set_int(l, c"ax", pa.0);
         set_int(l, c"ay", pa.1);
         set_int(l, c"bx", pb.0);
         set_int(l, c"by", pb.1);
-        set_int(l, c"len", (b - a + 1) as i32);
+        set_int(l, c"len", len);
         set_bool(l, c"level", level);
         l.raw_seti(-2, k as i64 + 1);
     }

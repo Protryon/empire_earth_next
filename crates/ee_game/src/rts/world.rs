@@ -15,7 +15,11 @@ use ee_sim::units::player_body::TreeBinding;
 /// Player operations that need the caller's simulation session.
 #[cfg(not(test))]
 pub trait PlayerLifecycle {
-    fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld;
+    fn install_player(
+        &mut self,
+        world: usize,
+        change: ee_sim::units::player_body::InstallPlayer,
+    ) -> Option<ee_sim::ids::TechTreeId>;
     fn player_delete(&mut self, player: usize);
     fn player_clear(&mut self, player: usize);
     fn player_checksum(&mut self, player: usize, checksum: usize);
@@ -101,14 +105,17 @@ fn set_player_slot<C: WorldCpp + PlayerLifecycle>(
     p: usize,
     binding: TreeBinding,
 ) -> Option<ee_sim::ids::TechTreeId> {
-    f(c, world).mPlayers[i] = p as *mut _;
     #[cfg(not(test))]
     {
-        let slot = ee_sim::ids::PlayerId::from_index(i)?;
-        ee_sim::units::player_body::game::install_player(c.owner(), Some(slot), p as u64, binding)
+        let slot = ee_sim::ids::PlayerId::from_index(i).expect("RTS player slot");
+        c.install_player(
+            world,
+            ee_sim::units::player_body::InstallPlayer { slot: Some(slot), handle: p as u64, binding },
+        )
     }
     #[cfg(test)]
     {
+        f(c, world).mPlayers[i] = p as *mut _;
         let _ = binding;
         None
     }
@@ -257,7 +264,10 @@ pub fn set_player<C: WorldCpp + PlayerLifecycle>(
     if p == old {
         #[cfg(not(test))]
         if matches!(binding, TreeBinding::Bind) {
-            return ee_sim::units::player_body::game::install_player(c.owner(), None, p as u64, binding);
+            return c.install_player(
+                world,
+                ee_sim::units::player_body::InstallPlayer { slot: None, handle: p as u64, binding },
+            );
         }
         return None;
     }
@@ -311,8 +321,22 @@ pub(crate) mod ffi {
     struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
 
     impl PlayerLifecycle for WorldHost<'_> {
-        fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld {
-            self.0
+        fn install_player(
+            &mut self,
+            world: usize,
+            change: ee_sim::units::player_body::InstallPlayer,
+        ) -> Option<ee_sim::ids::TechTreeId> {
+            // Publish both slot records under one borrow. Release the old
+            // allocation only after the simulation is unlocked.
+            let (old, tree) = self.0.update(std::panic::Location::caller(), |arena| {
+                if let Some(slot) = change.slot {
+                    crate::gamecpp::records::world_rts(world).mPlayers[slot.index()] =
+                        std::ptr::with_exposed_provenance_mut(change.handle as usize);
+                }
+                change.install(arena)
+            });
+            drop(old);
+            tree
         }
         fn player_checksum(&mut self, player: usize, checksum: usize) {
             rust::player_checksum(self.0, player, checksum);

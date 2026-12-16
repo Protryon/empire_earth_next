@@ -46,6 +46,13 @@ pub struct Cast {
 }
 
 impl Cast {
+    pub(super) fn goal_location_in(&self, world: &crate::World) -> [f32; 3] {
+        match self.target {
+            Held::Object(unit) => super::unit_geom::position_of_in(world, unit),
+            _ => world.map().and_then(|map| map.tile_location(self.x, self.y)).unwrap_or([0.; 3]),
+        }
+    }
+
     pub(super) fn technology(&self) -> i32 {
         self.technology
     }
@@ -444,18 +451,13 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
     let mut result = 3;
     let source = c.source.saved_id();
     if source != u32::MAX {
-        let unit = host.find_unit(source, true);
+        let unit = host.retain_saved_unit(source, super::ffi::UnitLookup::Live);
         c.source = Held::of(unit);
         if unit != 0 {
-            host.reference(unit);
             result = 0;
             let target = c.target.saved_id();
             if target != u32::MAX {
-                let t = host.find_unit(target, false);
-                c.target = Held::of(t);
-                if t != 0 {
-                    host.reference(t);
-                }
+                c.target = Held::of(host.retain_saved_unit(target, super::ffi::UnitLookup::Held));
             } else {
                 c.target = Held::None;
             }
@@ -477,7 +479,6 @@ pub(super) enum CastRead {
     Location,
     CalamityTargetLocation,
     Destination,
-    CalamityFields,
 }
 impl CastRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -486,7 +487,6 @@ impl CastRead {
             GoalAction::Location => Self::Location,
             GoalAction::CalamityTargetLocation => Self::CalamityTargetLocation,
             GoalAction::Destination => Self::Destination,
-            GoalAction::CalamityFields => Self::CalamityFields,
             _ => return None,
         })
     }
@@ -506,13 +506,6 @@ impl CastRead {
                 let p = target_location_of(c, host);
                 point(io, p);
                 host.tell_group(a, p);
-            }
-            Self::CalamityFields => {
-                let (technology, x, y, target) = (c.technology, c.x, c.y, c.target.object());
-                io.i[0] = i64::from(technology);
-                io.i[1] = i64::from(x);
-                io.i[2] = i64::from(y);
-                return target as i64;
             }
         }
         0
@@ -620,13 +613,14 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
+        fn retain_saved_unit(&mut self, id: u32, lookup: crate::units::ffi::UnitLookup) -> u64 {
+            let complex = matches!(lookup, crate::units::ffi::UnitLookup::Live);
             self.log.push(format!("find {id} {complex}"));
-            if id == 0x55 {
-                0
-            } else {
-                u64::from(id) << 8
+            let u = if id == 0x55 { 0 } else { u64::from(id) << 8 };
+            if u != 0 {
+                self.reference(u);
             }
+            u
         }
         fn unit_position(&mut self, u: u64) -> [f32; 3] {
             self.positions.get(&u).copied().unwrap_or_default()

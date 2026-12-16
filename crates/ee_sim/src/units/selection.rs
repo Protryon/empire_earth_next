@@ -22,8 +22,9 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
     fn viewed_unit(&self, player: u64) -> u64 {
         self.inspect(|_, records| records.viewed_unit(player))
     }
+    /// Store and retain the new unit after the previous reference is released.
     fn set_viewed_unit(&mut self, player: u64, unit: u64);
-    fn try_acknowledge(&mut self, player: u64, speaker: Speaker) -> Option<u64>;
+    fn acknowledge(&mut self, player: u64, speaker: Speaker);
     /// Finish the USPK capture before adding any members.
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
@@ -54,9 +55,6 @@ pub fn update_selection<H: SelectionHost>(h: &mut H, player: u64, unit: u64, fla
         h.dereference_unit(old);
     }
     h.set_viewed_unit(player, unit);
-    if unit != 0 {
-        h.reference_unit(unit);
-    }
 }
 
 enum Selection {
@@ -289,6 +287,18 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
     }
 }
 
+impl super::step::UnitStep<'_> {
+    pub(super) fn install_view(mut self, player: u64) {
+        let unit = self.handle;
+        super::player::with_player_mut_in(self.world, player, |p| {
+            p.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+        });
+        if unit != 0 {
+            self.retain();
+        }
+    }
+}
+
 /// Resolve a speaker after any random draw observer, in the edit that checks the delay.
 pub enum Speaker {
     Unit(u64),
@@ -306,9 +316,7 @@ impl Speaker {
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: u64) {
-        if let Some(unit) = h.try_acknowledge(player, self) {
-            h.play_sound(player, unit, Sound::Acknowledgement);
-        }
+        h.acknowledge(player, self);
     }
 }
 
@@ -365,9 +373,8 @@ pub struct UpgradeValues {
 pub trait UpgradesHost: SelectionHost {
     /// the upgrade's `Init()`
     fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<(UpgradeValues, UpgradeValues)>;
-    /// the unit's `SetHitPoints(v)`, the complex unit's `SetFlightTime(v)` and `MakeAreaEffects()`
-    fn set_hit_points(&mut self, unit: u64, value: i32);
-    fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32);
+    /// Return the complex unit after any hit point callback and flight adjustment.
+    fn upgrade_member(&mut self, unit: u64, before: UpgradeValues, after: UpgradeValues) -> Option<u64>;
     fn make_area_effects(&mut self, complex: u64);
 }
 
@@ -393,6 +400,30 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+pub(super) struct MemberUpgrade {
+    pub complex: u64,
+    pub hit_points: Option<i32>,
+}
+
+impl MemberUpgrade {
+    pub(super) fn plan(
+        records: &impl GroupRecords,
+        unit: u64,
+        before: UpgradeValues,
+        after: UpgradeValues,
+    ) -> Option<Self> {
+        let u = records.snapshot(unit);
+        if u.unit_type != after.unit_type {
+            return None;
+        }
+        let complex = u.complex;
+        let hit_points = (before.hit_points != after.hit_points && (complex == 0 || records.snapshot(complex).built))
+            .then(|| rescale(u.hit_points as i32, before.hit_points, after.hit_points))
+            .filter(|v| *v > 0);
+        Some(Self { complex, hit_points })
+    }
+}
+
 /// `EEPlayer::RefreshUpgrades`: each class's upgrade made again from its class; where its hit points, flight time or
 /// first area effect changed, the player's units of the class take them (hit points and flight time scaled, at least
 /// one), before the game reapplies civilization upgrades.
@@ -400,36 +431,33 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
     let mut cursor = UpgradeCursor::default();
     while let Some((before, after)) = h.refresh_next(player, &mut cursor) {
         let UpgradeValues { flight: old_flight, hit_points: old_hit_points, kind: old_kind, .. } = before;
-        let UpgradeValues { flight, hit_points, kind, unit_type } = after;
+        let UpgradeValues { flight, hit_points, kind, .. } = after;
         if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
             continue;
         }
         for unit in h.inspect(|_, records| records.player_units(player)) {
-            let Some((u, built)) = h.inspect(|_, records| {
-                let u = records.snapshot(unit);
-                if u.unit_type != unit_type {
-                    return None;
+            if let Some(complex) = h.upgrade_member(unit, before, after) {
+                if old_kind != kind {
+                    h.make_area_effects(complex);
                 }
-                Some((u, u.complex != 0 && records.snapshot(u.complex).built))
-            }) else {
-                continue;
-            };
-            let complex = u.complex;
-            if old_hit_points != hit_points && (complex == 0 || built) {
-                let v = rescale(u.hit_points as i32, old_hit_points, hit_points);
-                if v > 0 {
-                    h.set_hit_points(unit, v);
-                }
-            }
-            if complex == 0 {
-                continue;
-            }
-            if old_flight != flight {
-                h.rescale_flight_time(complex, old_flight, flight);
-            }
-            if old_kind != kind {
-                h.make_area_effects(complex);
             }
         }
     }
+}
+
+#[test]
+fn installing_a_view_publishes_the_same_unit_it_retains() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let owner = Box::new(crate::world::Player::new());
+    let player = owner.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let count = world.units().holders(id).unwrap();
+    UnitStep::for_tick(&mut world, handle).install_view(player);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw() as u64, handle);
+    assert_eq!(world.units().holders(id), Some(count + 1));
+    UnitStep::for_tick(&mut world, 0).install_view(player);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw(), 0);
+    assert_eq!(world.units().holders(id), Some(count + 1));
 }

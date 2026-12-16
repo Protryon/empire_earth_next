@@ -150,7 +150,10 @@ impl Completion {
     }
 
     fn finish(self, owner: &dyn GameWorld, unit: u64) -> CompletionPlan {
-        let mut plan = owner.inspect(|world| self.plan(world, unit)).unwrap_or_default();
+        let mut plan = UnitQuery::Unit(unit)
+            .read_for(owner, |world, handle| self.plan(world, handle))
+            .flatten()
+            .unwrap_or_default();
         if let Some(pending) = plan.research.take() {
             pending.tree.walk_in(owner).research(pending.technology, pending.researcher);
         }
@@ -452,9 +455,8 @@ pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWor
 }
 
 #[cfg(not(test))]
-pub(crate) fn gate_plan(owner: &dyn GameWorld, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
-    let Product { player, class, .. } =
-        owner.inspect(|w| TechnologyClass(technology).query_in(w, Roster::Slot(index as usize)));
+pub(crate) fn gate_plan(world: &crate::World, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
+    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, Roster::Slot(index as usize));
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
     let class = class.unwrap_or(0);
@@ -535,19 +537,12 @@ impl PlayerQuery for TechnologyCalamity {
     }
 }
 
-pub(crate) fn wall_class(owner: &dyn GameWorld, player: u64, tech: i64) -> u64 {
-    owner.inspect(|w| wall_class_in(w, player, tech))
-}
-
 pub(super) fn wall_class_in(world: &crate::World, player: u64, tech: i64) -> u64 {
     TechnologyClass(tech as i32).query_in(world, player).class.unwrap_or(0)
 }
 
 #[cfg(not(test))]
 impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhGame<'_> {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        wall_class(self.0, player, technology)
-    }
     fn research_properties(
         &mut self,
         player: u64,
@@ -587,21 +582,15 @@ pub(crate) fn research_building(owner: &dyn GameWorld, worker: u64, building: u6
     Completion::Building(building).finish(owner, worker).player
 }
 
-pub(super) fn tech_available(owner: &dyn GameWorld, player: u64, technology: i64) -> bool {
-    owner.inspect(|w| technology_available(w, player, technology as i32))
-}
-
 /// Both the command's range and the goal's class come from the caster's
 /// current player. A missing technology has no snapshot. A missing slot
 /// leaves the technology's index intact but requires reaching the target.
-#[cfg(not(test))]
 pub(super) struct Caster {
     pub origin: [f32; 3],
     pub index: u32,
     pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
 }
 
-#[cfg(not(test))]
 impl Caster {
     pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
@@ -614,8 +603,8 @@ impl Caster {
     }
 }
 
-pub(super) fn space_wall_available(owner: &dyn GameWorld, player: u64) -> bool {
-    tech_available(owner, player, T::kTechWallSpace as i64)
+pub(super) fn space_wall_available(world: &crate::World, player: u64) -> bool {
+    technology_available(world, player, T::kTechWallSpace as i32)
 }
 
 #[cfg(test)]

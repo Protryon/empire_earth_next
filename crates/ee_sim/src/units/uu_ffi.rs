@@ -386,15 +386,19 @@ pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Se
     (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
 
+/// Accumulate the utility record in the caller's existing world read.
+/// Drop the returned note after releasing the borrow, before any region query.
+pub(crate) fn footprint_note(world: &crate::World, unit: u64, tiles: &mut Vec<Tile>) -> Note<'static> {
+    let (actor, session) = recorded_actor(world, unit);
+    let note = Note::for_session(36, Some(session));
+    note.i(recorded_id(&actor)).t(tiles);
+    uu::footprint_from(&mut super::uu_cases::View(world), actor, tiles);
+    note.t(tiles);
+    note
+}
+
 pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    let n = super::uu_cases::read_records_in(owner, |reader| {
-        let (actor, session) = recorded_actor(reader.0, unit);
-        let n = Note::for_session(36, Some(session));
-        n.i(recorded_id(&actor)).t(tiles);
-        uu::footprint_from(reader, actor, tiles);
-        n
-    });
-    n.t(tiles);
+    drop(super::uu_cases::read_records_in(owner, |reader| footprint_note(reader.0, unit, tiles)));
 }
 
 struct ResourceSpots {
@@ -759,35 +763,25 @@ pub(crate) struct PlaceTileCheck {
 
 /// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
 pub(crate) fn can_place_unit_on_tile_in(owner: &dyn GameWorld, req: PlaceTileCheck) -> (bool, Option<bool>) {
-    let (site, player_id, unit_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (
-            uu_place::PlacementSite::read(reader, req.unit_type, req.tile),
-            session.player_id(reader.0, req.player),
-            session.unit_id(reader.0, req.unit),
-            session,
-        )
-    });
-    let n = Note::for_session(49, Some(session));
-    n.i(player_id)
-        .i(unit_id)
-        .i(req.unit_type.into())
-        .i(req.tile[0].into())
-        .i(req.tile[1].into())
-        .i(u8::from(req.skip_player_checks).into());
-    n.i(i64::from(req.ignore_owner));
-    let mut f = None;
-    let ok = uu_place::check_site(
-        &mut Scoped(owner),
-        req.player,
-        req.unit,
-        site,
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-    );
-    n.b(ok);
-    (ok, f)
+        let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
+        let player_id = session.player_id(reader.0, req.player);
+        let unit_id = session.unit_id(reader.0, req.unit);
+        let n = Note::for_session(49, Some(session));
+        n.i(player_id)
+            .i(unit_id)
+            .i(req.unit_type.into())
+            .i(req.tile[0].into())
+            .i(req.tile[1].into())
+            .i(u8::from(req.skip_player_checks).into());
+        n.i(i64::from(req.ignore_owner));
+        let mut f = None;
+        let ok =
+            uu_place::check_site(reader, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
+        n.b(ok);
+        (ok, f)
+    })
 }
 
 /// Check a new building without an existing unit or blocker flag.
@@ -807,16 +801,15 @@ pub(crate) fn block_takes_in(
     [x, y]: Tile,
     [width, height]: [i32; 2],
 ) -> bool {
-    let (player_id, session) = owner.inspect(|world| {
-        let session = Session::from_world(world);
-        (session.player_id(world, player), session)
-    });
-    let n = Note::for_session(13, Some(session));
-    // Each caller checks ownership. Keep the ignore-owner word in UUTL.
-    n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
-    let r = uu_place::block_takes(&mut Scoped(owner), player, unit_type, x, y, width, height, false);
-    n.b(r);
-    r
+    super::uu_cases::read_records_in(owner, |reader| {
+        let session = Session::from_world(reader.0);
+        let player_id = session.player_id(reader.0, player);
+        let n = Note::for_session(13, Some(session));
+        n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
+        let r = uu_place::block_takes(reader, player, unit_type, [x, y], [width, height], false);
+        n.b(r);
+        r
+    })
 }
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.
@@ -1094,13 +1087,18 @@ pub fn plan_wall_in(
     pieces: &mut Vec<u64>,
 ) {
     let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
-    let (wall, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (wall, player_id, prefix, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (uu_world::WallClass::read(reader, class), session.player_id(reader.0, player), session)
+        (
+            uu_world::WallClass::read(reader, class),
+            session.player_id(reader.0, player),
+            session.unit_ids(reader.0, pieces),
+            session,
+        )
     });
     let n = Note::for_session(74, Some(session));
     n.f(start_x).f(start_y).f(end_x).f(end_y).i(wall.record_type()).i(player_id).i(i64::from(foundation));
-    n.i(i64::from(skip_player_checks)).us_in(owner, pieces);
+    n.i(i64::from(skip_player_checks)).ids(prefix.into_iter());
     uu_world::plan_wall(
         &mut Scoped(owner),
         [start_x, start_y],
@@ -1111,7 +1109,15 @@ pub fn plan_wall_in(
         skip_player_checks,
         pieces,
     );
-    n.us_in(owner, pieces);
+    // Placement can replace existing handles as well as append pieces.
+    if n.on() {
+        if pieces.is_empty() {
+            n.i(0);
+        } else {
+            let ids = super::uu_cases::read_records_in(owner, |v| super::uu_note::unit_ids_in(v.0, pieces));
+            n.ids(ids.into_iter());
+        }
+    }
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
@@ -1260,13 +1266,52 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
 
 // ---- round 3: the plain reads (uu_reads.rs) over the world views
 
-/// `EEIsUnitMovable`.
-pub fn is_unit_movable_in(owner: &dyn GameWorld, unit: u64) -> bool {
-    with_unit_in(owner, unit, |w, u| {
-        let class = u.class_in(w).expect("a unit has a class");
-        let speed: f32 = class.unit_class().fields.mMaxVelocity;
-        uu_reads::is_unit_movable(u.hit_points(), class.category(), speed)
-    })
+/// The caller applies the transform before any path reset or idle action.
+pub struct Displacement {
+    pub unit: u64,
+    pub point: [f32; 3],
+    pub reset_path: bool,
+}
+
+impl uu_reads::VolcanoSite {
+    /// Resolve each current complex unit after the previous movement callback.
+    /// A surviving outside waypoint takes priority over the surrounding ring.
+    pub fn displacement(&self, world: &mut crate::World, part: u64, tiles: &mut Vec<Tile>) -> Option<Displacement> {
+        let unit = world.units().handle_of(world.units().get_by_handle(part)?.unit.mComplexUnit?)?;
+        let actor = UnitView::from_world_handle(world, unit)?;
+        let class = actor.class_in(world).expect("a unit has a class");
+        if !uu_reads::is_unit_movable(actor.hit_points(), class.category(), class.unit_class().fields.mMaxVelocity) {
+            return None;
+        }
+        let source = super::rec::unit_mut_in(world, unit)?;
+        if let Some(point) = super::waypoints::advance_outside(source, self.area) {
+            return Some(Displacement { unit, point, reset_path: false });
+        }
+        let z = source.physical_model.location.z();
+        block_ring_in(world, 0, self.square, tiles, false, true);
+        self.order_ring(tiles);
+        let map = super::rec::MapSource::Published.select(world)?;
+        let mut reader = super::uu_cases::View(world);
+        for &[x, y] in tiles.iter() {
+            if !map.tile(i64::from(x as u32), i64::from(y as u32)).is_some_and(|tile| tile.is_units_empty()) {
+                continue;
+            }
+            let tile = reader.tile_handle(map.as_handle(), [x, y]);
+            if !stand_check(&mut reader, [x, y], unit, tile) {
+                continue;
+            }
+            let actor = world.units().get_by_handle(unit).expect("displaced unit");
+            let class = world.class(actor.unit.mUnitClass.expect("displaced unit class")).expect("live class");
+            let mut point = [x as f32 + 0.5, y as f32 + 0.5, z];
+            if class.fields.mDomains & uu::k::UU_MOVEMENT_AIR != 0 {
+                point[2] = super::ucn_noted::height_at_in(world, class.as_handle(), unit, point);
+            } else if map.terrain.is_valid_tile(x as u32, y as u32) {
+                point[2] = map.terrain.mesh_z(point[0], point[1]);
+            }
+            return Some(Displacement { unit, point, reset_path: true });
+        }
+        None
+    }
 }
 
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
@@ -1276,24 +1321,6 @@ pub fn distance_squared_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 
             .map(|handle| UnitView::from_world_handle(reader.0, handle).map_or([0.0; 3], |u| u.location_in(reader.0)))
     });
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
-}
-
-/// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
-pub fn lead_unit_id_in(owner: &dyn GameWorld, player: u64) -> i64 {
-    if player == 0 {
-        return -1;
-    }
-    owner.inspect(|w| {
-        let Some(p) = w.player_by_handle(player) else { return 0 };
-        let unit_id = |handle| w.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
-        let first = w
-            .groups()
-            .get_raw(p.objects.mSelectedGroup.raw() as u64)
-            .and_then(|g| g.units.first())
-            .map(|&u| unit_id(u));
-        let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
-        uu_reads::lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
-    })
 }
 
 /// `EEGetAimPoint` (63).
@@ -1319,15 +1346,6 @@ pub(crate) enum RegionFilter<'a> {
     Alive,
     Near([f32; 3], f32),
     Morale { slot: usize, area: &'a crate::tech::area_effect::BuildingSearch, types: &'a [i32] },
-}
-
-pub(crate) fn collect_matching_in(
-    owner: &dyn GameWorld,
-    rect: uu_reads::TileRect,
-    filter: RegionFilter<'_>,
-    out: &mut Vec<u64>,
-) -> i32 {
-    owner.inspect(|world| collect_matching(world, rect, filter, out))
 }
 
 pub(crate) fn collect_matching(
@@ -1370,22 +1388,18 @@ pub(crate) fn collect_matching(
     uu_reads::units_in_rectangle(regions, rect, footprint, keep, out)
 }
 
-pub fn collect_units_in(owner: &dyn GameWorld, rect: uu_reads::TileRect, out: &mut Vec<u64>) -> i32 {
-    collect_matching_in(owner, rect, RegionFilter::All, out)
-}
-
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
-pub fn units_near_in(owner: &dyn GameWorld, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_in(world: &crate::World, center: [f32; 3], radius: f32) -> Vec<u64> {
     let mut out = Vec::new();
-    collect_matching_in(owner, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
+    collect_matching(world, uu_reads::near_rect(center, radius), RegionFilter::Near(center, radius), &mut out);
     out
 }
 
 /// `EEGetUnitsInRadius`: the units around (x, y).
-pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) -> Vec<u64> {
+pub fn units_in_radius_in(world: &crate::World, [x, y]: [f32; 2], radius: f32) -> Vec<u64> {
     let mut units = Vec::new();
     if let Some(rect) = uu_reads::radius_rect([x, y], radius) {
-        collect_units_in(owner, rect, &mut units);
+        collect_matching(world, rect, RegionFilter::All, &mut units);
     }
     units
 }

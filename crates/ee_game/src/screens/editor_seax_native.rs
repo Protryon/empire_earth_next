@@ -20,9 +20,9 @@ mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
-    pub(crate) use ee_sim::units::cls_level_host::ee_units_lv_level_ground;
+    pub(crate) use ee_sim::units::cls_level::LevelSite;
     pub(crate) use ee_sim::units::player_rest::game::CloakChange;
-    pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
+    pub(crate) use ee_sim::units::ucn_noted::facing_quarter_in;
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
@@ -264,11 +264,17 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_CLASS | EE_SCREENS_SEAX_COMPLEX_CLASS => u_class(p) as isize,
-        EE_SCREENS_SEAX_LEVEL_GROUND => {
-            // the levelling's terrain handle: the map's
+        EE_SCREENS_SEAX_LEVEL_GROUND | SEP_LEVEL => {
+            let site = if op == SEP_LEVEL {
+                if owner.is_none() {
+                    return Some(0);
+                }
+                sys::LevelSite::Preview { id: i(0) as u32, tile: [i(1) as u64, i(2) as u64] }
+            } else {
+                sys::LevelSite::Placed(p as u64)
+            };
             let mesh = map() as u64;
-            let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-            sys::ee_units_lv_level_ground(cell, u_class(p) as u64, mesh, x, y, &mut f[0]);
+            cell.update(std::panic::Location::caller(), |w| site.level(w, mesh, &mut f[0]));
             0
         }
         // the terrain mesh's statements (GETerrainMesh's inline members over its Rust object)
@@ -412,21 +418,6 @@ pub(crate) fn native(
             sys::ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true);
             0
         }
-        SEP_LEVEL => {
-            let cls = owner
-                .and_then(|owner| {
-                    owner.inspect(std::panic::Location::caller(), |w| {
-                        let unit = ee_sim::units::ffi::resolve_unit_in(w, i(0) as u32)?;
-                        let complex = w.units().get(unit.unit.mComplexUnit?)?;
-                        Some(w.class(complex.unit.mUnitClass?)?.as_handle())
-                    })
-                })
-                .unwrap_or(0);
-            // the levelling's terrain handle: the map's
-            let m = map() as u64;
-            sys::ee_units_lv_level_ground(cell, cls, m, i(1) as u64, i(2) as u64, &mut f[0]);
-            0
-        }
         EE_SCREENS_SEAX_SLEEP => {
             ee_base::plat_core::time::sleep(1);
             0
@@ -450,7 +441,9 @@ pub(crate) fn native(
         }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::facing_quarter(cell, r.mTileX as i32, r.mTileY as i32) as isize
+            cell.inspect(std::panic::Location::caller(), |w| {
+                sys::facing_quarter_in(w, r.mTileX as i32, r.mTileY as i32)
+            }) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);

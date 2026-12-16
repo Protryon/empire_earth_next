@@ -9,6 +9,24 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Keep the original epoch order across callbacks. A callback may edit
+/// the remaining node kinds, so cache only the next matching node.
+pub(super) struct EpochMedia(std::vec::IntoIter<crate::ids::TechNodeId>);
+
+impl EpochMedia {
+    pub fn new(nodes: Vec<crate::ids::TechNodeId>) -> Self {
+        Self(nodes.into_iter())
+    }
+
+    pub fn has_remaining(&self) -> bool {
+        !self.0.as_slice().is_empty()
+    }
+
+    pub fn next_in(&mut self, store: &crate::tech::store::TechStore) -> Option<crate::tech::node_media::NodeMedia> {
+        self.0.find_map(|node| crate::tech::node_media::NodeMedia::for_kind(store, node, 7))
+    }
+}
+
 /// Tick deadlines share the same player snapshot. A regroup can run
 /// callbacks, so finish reads the current fields again after regrouping.
 pub(super) struct TickTimers {
@@ -101,6 +119,7 @@ pub(super) enum TurnCursor {
     #[default]
     Start,
     Strategy(Tick),
+    Engine,
     Kills,
     AfterKill(usize),
     AfterRelease(usize),
@@ -140,7 +159,17 @@ impl TurnCursor {
         world.player_by_handle_mut(player)
     }
 
+    /// Flee orders, centre lookups and price capture can each pause a
+    /// strategy step. Its kill list becomes visible only after Lua returns.
+    pub fn finish_engine(&mut self) {
+        debug_assert!(matches!(self, Self::Engine));
+        *self = Self::Kills;
+    }
+
     pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
+        if matches!(self, Self::Engine) {
+            return Some(TurnAction::Engine);
+        }
         if matches!(self, Self::AfterRelease(0)) {
             return None;
         }
@@ -156,7 +185,7 @@ impl TurnCursor {
                     return Some(TurnAction::Population);
                 }
                 Tick::Engine => {
-                    *self = Self::Kills;
+                    *self = Self::Engine;
                     return Some(TurnAction::Engine);
                 }
                 Tick::Skip => *self = Self::Kills,
@@ -167,7 +196,7 @@ impl TurnCursor {
         let kills = &p.computer().expect("computer player").fields.lists().kill;
         let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
         let remaining = match *self {
-            Self::Start | Self::Strategy(_) => unreachable!(),
+            Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),
             Self::AfterKill(i) => {
                 *self = Self::AfterRelease(i);
@@ -529,6 +558,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn epoch_media_checks_remaining_kinds_only_after_a_matching_callback() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let mut node = |kind| {
+            let n = store.new_node(false);
+            let data = store.new_data();
+            store.fields_mut(n).mData = Some(data);
+            store.data_mut(data).unwrap().fields.mKind = kind;
+            n
+        };
+        let nodes = [node(1), node(7), node(7), node(2)];
+        let mut walk = super::EpochMedia::new(nodes.to_vec());
+        assert!(walk.next_in(store).is_some());
+        assert_eq!(walk.0.as_slice(), &nodes[2..]);
+        store.node_data_mut(nodes[2]).unwrap().fields.mKind = 1;
+        store.node_data_mut(nodes[3]).unwrap().fields.mKind = 7;
+        assert!(walk.next_in(store).is_some());
+        assert!(!walk.has_remaining());
+        assert!(walk.next_in(store).is_none());
+    }
+
+    #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.mExtraResources = 5;
@@ -576,7 +627,17 @@ mod tests {
         w.unit_ids.register(2, 202);
         assert!(cursor.begin_in(&mut w, player, None).is_none());
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Population));
-        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+        // Movement and capture can resume the engine multiple times. A
+        // later callback may append a kill before Lua completes.
+        for _ in 0..3 {
+            assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+            assert!(cursor.begin_in(&mut w, player, None).is_none());
+        }
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
+        w.unit_ids.register(3, 303);
+        cursor.finish_engine();
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(303)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(303)));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
     }
 

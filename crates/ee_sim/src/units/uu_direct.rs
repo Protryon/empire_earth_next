@@ -209,11 +209,6 @@ pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile)
     })
 }
 
-/// `EEGetUnitsInRadius`.
-pub fn units_in_radius(owner: &dyn GameWorld, x: f32, y: f32, radius: f32) -> Vec<u64> {
-    game!(ffi::units_in_radius_in(owner, [x, y], radius))
-}
-
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
 pub fn clear_site(owner: &dyn GameWorld, unit: u64) {
     game!(ffi::clear_site(owner, unit))

@@ -7,9 +7,7 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{GameWorld, SharedWorld};
-#[cfg(test)]
-use std::panic::Location;
+use crate::world::game_hooks::SharedWorld;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -36,18 +34,20 @@ pub fn count_in(w: &crate::World) -> usize {
     w.app_ghosts.len()
 }
 
-/// The draw pass fixes the upper bound before any media callbacks. Resolve
-/// the first slot with that bound, then sample subsequent slots lazily as
-/// a callback may have replaced or removed a pending placement.
-pub fn draw_records<'a>(world: &'a dyn GameWorld, preview: &GhostPreview) -> impl Iterator<Item = GhostSnapshot> + 'a {
-    let (end, first) = if preview.visible() {
-        inspect(world, GhostKey::Index(0), |list| (list.count, list.snapshot()))
-    } else {
-        (0, None)
-    };
-    first
-        .into_iter()
-        .chain((1..end).filter_map(move |index| inspect(world, GhostKey::Index(index), |list| list.snapshot())))
+/// Freeze the slot count before the first media callback. A later callback
+/// may replace or remove any remaining placement, so retain only indices.
+pub struct DrawCursor(std::ops::Range<usize>);
+
+impl GhostPreview {
+    pub fn draw_cursor(&self, world: &crate::World) -> DrawCursor {
+        DrawCursor(0..if self.visible() { count_in(world) } else { 0 })
+    }
+}
+
+impl DrawCursor {
+    pub fn next_in(&mut self, world: &crate::World) -> Option<GhostSnapshot> {
+        self.0.find_map(|index| window_in(world, GhostKey::Index(index), |list| list.snapshot()))
+    }
 }
 
 /// The ordered suffix for indexed placement, or a single handle for an
@@ -148,10 +148,6 @@ fn projected_tile(world: &crate::World, id: GhostId, position: [f32; 3]) -> Opti
     }))
 }
 
-pub(crate) fn inspect<R>(owner: &dyn GameWorld, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
-    owner.inspect(|world| window_in(world, key, read))
-}
-
 pub(crate) fn window_in<R>(world: &crate::World, key: GhostKey, read: impl FnOnce(Window<'_>) -> R) -> R {
     let handle;
     let slots = match key {
@@ -189,21 +185,21 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 /// A ghost is registered before its first media callback and removed after
 /// its last one. Both boundaries need the current player, class and camera.
 #[derive(Clone, Copy)]
-pub(crate) enum MediaStep {
+pub enum MediaStep {
     Create { kind: usize, player: u64 },
     DestroyNext { finished: Option<GhostId> },
 }
 
 /// A callback may reenter the game. Keep the queue belonging to the same
 /// world that supplied the player and class without retaining a world borrow.
-pub(crate) struct GhostMedia {
+pub struct GhostMedia {
     pub id: GhostId,
-    pub placement: Placement,
-    pub owner: Arc<SharedWorld>,
+    pub(crate) placement: Placement,
+    pub(crate) owner: Arc<SharedWorld>,
 }
 
 impl MediaStep {
-    fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
+    pub fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
         let mut id = match self {
             Self::Create { kind, player } => {
                 let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
@@ -243,36 +239,21 @@ impl MediaStep {
             id = pop_in(w)?;
         }
     }
-
-    pub(crate) fn begin(self, world: &dyn GameWorld) -> Option<GhostMedia> {
-        world.update(|w| self.prepare(w))
-    }
-}
-
-/// Clear placement ghosts in reverse order. The count check precedes the
-/// recursive lock, and each removal releases its world borrow before callbacks.
-/// Borrowed fixture records leave the list without media callbacks or deletion.
-pub fn clear(world: &dyn GameWorld) {
-    let Some(section) = world.inspect(|w| (count_in(w) != 0).then(|| w.shared.ghost_units.section.clone())) else {
-        return;
-    };
-    let _guard = section.lock();
-    let mut destroyed = None;
-    while let Some(GhostMedia { id, placement, owner }) =
-        (MediaStep::DestroyNext { finished: destroyed.take() }).begin(world)
-    {
-        #[cfg(not(test))]
-        crate::units::ghost_more::destroy(world, placement, &owner);
-        #[cfg(test)]
-        let _ = (placement, owner);
-        destroyed = Some(id);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::game_hooks::{with_world, with_world_mut};
+
+    fn clear() {
+        let preview = with_world(|w| w.shared.ghost_units.clone());
+        let _guard = preview.section.lock();
+        let mut finished = None;
+        while let Some(media) = with_world_mut(|w| MediaStep::DestroyNext { finished }.prepare(w)) {
+            finished = Some(media.id);
+        }
+    }
 
     fn count() -> usize {
         with_world(count_in)
@@ -281,15 +262,6 @@ mod tests {
         with_world(|w| at_in(w, index))
     }
 
-    struct Fixture;
-    impl GameWorld for Fixture {
-        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            with_world(f);
-        }
-        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            with_world_mut(f);
-        }
-    }
     use crate::units::obj_fields::{GhostEdit, GhostObj};
 
     fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
@@ -306,26 +278,31 @@ mod tests {
         };
         add(1);
         let b = add(2);
-        assert!(draw_records(&Fixture, &preview).next().is_none());
+        assert!(with_world(|w| preview.draw_cursor(w).next_in(w)).is_none());
         preview.set_visible(true);
-        let mut records = draw_records(&Fixture, &preview);
-        assert_eq!(records.next().unwrap().fields.mTileX, 1);
+        let mut records = with_world(|w| preview.draw_cursor(w));
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 1);
         with_ghost_mut(b.to_raw(), |g| {
             g.fields.mTileX = 7;
             g.fields.mCanPlace = true;
         });
-        assert!(inspect(&Fixture, GhostKey::Index(1), |list| list.placeable()));
-        assert_eq!(inspect(&Fixture, GhostKey::Handle(b.to_raw()), |list| list.placement()).unwrap().tile[0], 7);
+        assert!(with_world(|w| window_in(w, GhostKey::Index(1), |list| list.placeable())));
+        assert_eq!(
+            with_world(|w| window_in(w, GhostKey::Handle(b.to_raw()), |list| list.placement())).unwrap().tile[0],
+            7
+        );
         add(3);
-        assert_eq!(records.next().unwrap().fields.mTileX, 7);
-        assert!(records.next().is_none());
+        assert_eq!(with_world(|w| records.next_in(w)).unwrap().fields.mTileX, 7);
+        assert!(with_world(|w| records.next_in(w)).is_none());
         with_world_mut(|w| {
             let first = at_in(w, 0).unwrap();
             w.remove_ghost(first).unwrap();
         });
-        assert_eq!(draw_records(&Fixture, &preview).map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
+        let mut records = with_world(|w| preview.draw_cursor(w));
+        let draws = std::iter::from_fn(|| with_world(|w| records.next_in(w)));
+        assert_eq!(draws.map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
-        clear(&Fixture);
+        clear();
     }
 
     #[test]
@@ -401,7 +378,7 @@ mod tests {
         });
         assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
         assert_eq!(at(1), Some(id));
-        clear(&Fixture);
+        clear();
         with_world_mut(|w| {
             assert!(w.remove_ghost(replacement).is_some());
         });
@@ -419,7 +396,7 @@ mod tests {
         first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
-        clear(&Fixture);
+        clear();
         assert_eq!(count(), 0);
     }
 
@@ -432,7 +409,7 @@ mod tests {
             push_in(world, borrowed);
             (owned, borrowed)
         });
-        clear(&Fixture);
+        clear();
         with_world_mut(|world| {
             assert_eq!(count_in(world), 0);
             assert!(world.ghost(owned).is_none());
@@ -512,7 +489,7 @@ mod tests {
         assert_eq!(with_world(|w| parts::<3>(w, 1)).1, [Some(b), None, None]);
         assert_eq!(with_world(|w| parts::<3>(w, usize::MAX)).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
-        clear(&Fixture);
+        clear();
         assert_eq!((count(), preview.visible()), (0, true));
         preview.set_visible(false);
         assert_eq!(count(), 0);

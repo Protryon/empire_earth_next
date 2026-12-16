@@ -296,13 +296,26 @@ pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
 #[cfg(not(test))]
 pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
-    let (flags, player) = owner.inspect(|world| {
+    let (path, flags) = super::pm::call_with_inputs(owner, |world| {
         let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
         let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
-        (flags, u.player_in(world).map_or(0, |p| i64::from(p.id())))
-    });
-    let to64 = (i64::from(to.0), i64::from(to.1));
-    let path = request_path(owner, player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
+        let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
+        (
+            super::pm::PathCall::RequestPath {
+                player,
+                from,
+                to,
+                flags,
+                kind: 1,
+                revs: 10,
+                modifier: 0,
+                unlimited: true,
+            },
+            flags,
+        )
+    })
+    .map(|(reply, flags)| (reply.request(), flags))
+    .unwrap_or_default();
     owner.update(|w| {
         let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
         let reachable = last.is_some_and(|last| {

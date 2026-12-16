@@ -1770,7 +1770,7 @@ pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
 }
 
 /// Restore the queues even if a host callback unwinds.
-struct Running {
+pub(super) struct Running {
     slot: Arc<ManagerSlot>,
     manager: PathManager,
 }
@@ -1808,12 +1808,8 @@ pub(crate) fn with_manager<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
 ) -> Option<R> {
-    with_path_host(owner, |host, slot| {
-        let manager = slot.lock().unwrap().take()?;
-        let mut running = Running { slot, manager };
-        Some(body(&mut running.manager, host))
-    })
-    .flatten()
+    let (mut host, mut running, ()) = prepare_path(owner, |_, _, _| ())?.into_manager()?;
+    Some(body(&mut running.manager, &mut host))
 }
 
 /// A first-tick path operation takes the manager while the world is
@@ -1860,24 +1856,48 @@ pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<Save
 /// The physics tick supplies its own world. Take only the manager and
 /// services, releasing the borrow before running nested path callbacks.
 pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
-    with_manager(owner, |m, host| {
-        let capture = super::pm_capture::open_update(m, host);
-        m.update(host, owner);
-        if let Some(scope) = capture {
-            super::pm_capture::close(scope, m, None);
-        }
-    });
+    let Some((mut host, mut running, scope)) =
+        prepare_path(owner, super::pm_capture::open_update).and_then(Prepared::into_manager)
+    else {
+        return;
+    };
+    running.manager.update(&mut host, owner);
+    if let Some(scope) = scope {
+        super::pm_capture::close(scope, &running.manager, None);
+    }
 }
 
-/// Bind the installed services once. Bounded searches leave the slot
-/// available while ordinary calls take its queues until the next callback.
-pub(super) fn with_path_host<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    body: impl FnOnce(&mut PathServices, Arc<ManagerSlot>) -> R,
-) -> Option<R> {
-    let installed = owner.inspect(|world| world.path_manager.clone())?;
-    let mut services = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording };
-    Some(body(&mut services, installed.slot))
+/// Bounded searches can use the installed services even when another
+/// operation has the queues. They give the queues back before searching.
+pub(super) struct Prepared<'a, T> {
+    pub(super) host: PathServices<'a>,
+    pub(super) queues: Option<(Running, T)>,
+}
+
+impl<'a, T> Prepared<'a, T> {
+    fn into_manager(self) -> Option<(PathServices<'a>, Running, T)> {
+        let (running, inputs) = self.queues?;
+        Some((self.host, running, inputs))
+    }
+}
+
+/// Take the queues, snapshot caller inputs and retain any recorded requests
+/// together. No slot lock or World borrow spans a search or a capture writer.
+pub(super) fn prepare_path<'a, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    prepare: impl FnOnce(&mut crate::World, &PathManager, &PathServices<'a>) -> T,
+) -> Option<Prepared<'a, T>> {
+    owner.update(|world| {
+        let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+        let host = PathServices { owner, closest_tile, recording };
+        let manager = slot.lock().unwrap().take();
+        let queues = manager.map(|manager| {
+            let running = Running { slot, manager };
+            let inputs = prepare(world, &running.manager, &host);
+            (running, inputs)
+        });
+        Some(Prepared { host, queues })
+    })
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
@@ -2003,15 +2023,26 @@ impl PathManager {
 
 /// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
 pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
-    with_manager(owner, |m, host| {
-        let scope = crate::astar::pm_capture::open_call(m, host, &c);
-        let r = m.run(host, c);
-        if let Some(scope) = scope {
-            crate::astar::pm_capture::close(scope, m, Some((&c, &r)));
-        }
-        r
-    })
-    .unwrap_or(PathReply::Done)
+    call_with_inputs(owner, |_| (c, ())).map_or(PathReply::Done, |(reply, ())| reply)
+}
+
+/// Read a caller's simulation inputs in the manager's opening snapshot.
+/// The returned data belongs to this call even if the search reenters.
+pub(super) fn call_with_inputs<T>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    inputs: impl FnOnce(&crate::World) -> (PathCall, T),
+) -> Option<(PathReply, T)> {
+    let (mut host, mut running, (c, data, scope)) = prepare_path(owner, |world, m, host| {
+        let (c, data) = inputs(world);
+        let scope = super::pm_capture::open_call(world, m, host, &c);
+        (c, data, scope)
+    })?
+    .into_manager()?;
+    let reply = running.manager.run(&mut host, c);
+    if let Some(scope) = scope {
+        super::pm_capture::close(scope, &running.manager, Some((&c, &reply)));
+    }
+    Some((reply, data))
 }
 
 /// The saved game's parts of the manager.
@@ -2063,38 +2094,35 @@ pub fn load_part(
     Ok(())
 }
 
-/// The dumps of the game's manager.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathDump {
-    /// `DumpSim`
-    Sim,
-    /// `DumpOutOfSynch`
-    OutOfSynch,
+/// Snapshot the queues and bounded machine alongside the game's roster.
+pub fn dump_sim(world: &crate::World) -> String {
+    let Some(installed) = &world.path_manager else { return String::new() };
+    let slot = installed.slot.lock().unwrap();
+    slot.as_ref().map_or_else(String::new, |m| m.dump(world) + &dump_bounded(world))
 }
 
-#[cfg(test)]
-#[path = "pm_tests.rs"]
-pub(super) mod tests;
+#[derive(Default)]
+pub struct PathSyncDump {
+    text: String,
+    missing: super::pm_host::MissingUnit,
+}
 
-/// A dump's text (empty before the manager is made).
-pub fn dump_text(owner: &dyn crate::world::game_hooks::GameWorld, dump: PathDump) -> String {
-    // Read the queues, bounded machine, sector table and units from one
-    // generation. No host callback or capture delivery runs under the slot.
-    let Some((text, missing)) = owner.update(|world| {
-        let slot = world.path_manager.as_ref()?.slot.lock().unwrap();
-        let m = slot.as_ref()?;
-        let (text, missing) = match dump {
-            PathDump::Sim => (m.dump(world) + &dump_bounded(world), None),
-            PathDump::OutOfSynch => m.dump_out_of_synch(world),
-        };
-        drop(slot);
-        let notice = super::pm_host::MissingUnit::record(world, missing);
-        Some((text, notice))
-    }) else {
-        return String::new();
-    };
-    missing.emit();
-    text
+impl PathSyncDump {
+    /// Report a missing ID only after leaving the world and manager slot.
+    pub fn into_text(self) -> String {
+        self.missing.emit();
+        self.text
+    }
+}
+
+pub fn dump_out_of_synch(world: &mut crate::World) -> PathSyncDump {
+    let Some(installed) = &world.path_manager else { return PathSyncDump::default() };
+    let slot = installed.slot.lock().unwrap();
+    let Some(manager) = slot.as_ref() else { return PathSyncDump::default() };
+    let (text, missing) = manager.dump_out_of_synch(world);
+    drop(slot);
+    let missing = super::pm_host::MissingUnit::record(world, missing);
+    PathSyncDump { text, missing }
 }
 
 /// `DumpSim`'s last line: the bounded machine (0 for none) and its storage's digest.
@@ -2173,3 +2201,7 @@ impl PathManager {
         (s, missing)
     }
 }
+
+#[cfg(test)]
+#[path = "pm_tests.rs"]
+pub(super) mod tests;

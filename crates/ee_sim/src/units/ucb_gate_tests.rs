@@ -27,7 +27,6 @@ struct Mock {
     player_lists: std::collections::VecDeque<Vec<u64>>,
     sides: [Option<Vec<u64>>; 4],
     fits: Vec<([i32; 2], i32, u32)>,
-    rings: Vec<i32>,
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
@@ -60,8 +59,11 @@ impl GateSite for Mock {
 }
 
 impl GateConstruction for Mock {
-    fn walls(&mut self, tile: [i32; 2], direction: i32) -> Vec<(u64, u32)> {
-        walls_on_site(self, tile, direction)
+    fn survey(&mut self, tile: [i32; 2], direction: i32, _: (i32, i32)) -> Option<GateSurvey> {
+        let walls = walls_on_site(self, tile, direction);
+        let &(_, kind) = walls.first()?;
+        self.fits(tile, direction, kind, &mut Vec::new())
+            .then_some(GateSurvey { plan: GatePlan { player: 5, class: 42 }, walls })
     }
     fn player_walls(&mut self, _: i32, _: u64) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
@@ -97,9 +99,6 @@ impl GateConstruction for Mock {
 }
 
 impl GateHost for Mock {
-    fn owner_class(&mut self, _: i32, _: i32) -> GatePlan {
-        GatePlan { player: 5, class: 42 }
-    }
     fn wall_replacement(&mut self, _: u64, plan: GatePlan) -> (f32, u32) {
         assert_eq!(plan.player, 5);
         (self.ratios.pop_front().unwrap(), u32::MAX)
@@ -167,12 +166,6 @@ impl GateHost for Mock {
     }
     fn waypoint(&mut self, _: u64) -> [f32; 3] {
         self.point
-    }
-    fn nearest_target(&mut self, _: u64) -> u64 {
-        search_rings(|radius| {
-            self.rings.push(radius);
-            self.occupants.iter().copied().find(|&u| radius == 2 && u == 8)
-        })
     }
 }
 
@@ -272,9 +265,13 @@ fn the_gate_wall_is_the_first_tinted_wall_on_the_tile() {
 }
 #[test]
 fn the_nearest_target_building_is_found_ring_by_ring() {
-    let mut h = Mock { occupants: vec![9, 8], ..Default::default() };
-    assert_eq!(nearest_target_building(&mut h, 1, 2), 8);
-    assert_eq!(h.rings, [1, 2]);
+    let mut rings = Vec::new();
+    let result = search_rings(|radius| {
+        rings.push(radius);
+        (radius == 2).then_some(8)
+    });
+    assert_eq!(result, 8);
+    assert_eq!(rings, [1, 2]);
 }
 #[test]
 fn a_gate_lists_the_tiles_of_its_pieces_not_left_out() {
@@ -339,6 +336,8 @@ fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
     unit.unit.mHitPoints = 1;
     let (key, handle) = world.units_mut().insert(unit, true);
     assert!(targetable_building(&world, handle));
+    // A targetable unit without a published tile is not a ring candidate.
+    assert_eq!(nearest_target_building(&world, handle), 0);
     assert!(!targetable_building(&crate::World::new(), handle));
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
     assert!(!targetable_building(&world, handle));

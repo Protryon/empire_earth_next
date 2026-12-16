@@ -611,6 +611,17 @@ mod tests {
     const T: u64 = 0x7700;
     const OTHER: u64 = 0x8800;
 
+    impl World {
+        pub(crate) fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
+            self.log.push(format!("find {id:x} {complex}"));
+            if id == u32::MAX {
+                0
+            } else {
+                u64::from(id) << 8
+            }
+        }
+    }
+
     impl GoalHost for World {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
@@ -637,14 +648,7 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-            self.log.push(format!("find {id:x} {complex}"));
-            if id == u32::MAX {
-                0
-            } else {
-                u64::from(id) << 8
-            }
-        }
+
         fn unit_position(&mut self, _u: u64) -> [f32; 3] {
             [0.0; 3]
         }

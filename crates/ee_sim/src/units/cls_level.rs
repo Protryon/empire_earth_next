@@ -91,6 +91,36 @@ pub fn level_ground(world: &mut World, cls: u64, mesh: u64, x0: u64, y0: u64, z:
     }
 }
 
+/// Editor levelling resolves the unit, class and terrain in the same edit.
+/// Placed units use their own class. A placement preview uses its complex
+/// unit's class at the requested tile.
+pub enum LevelSite {
+    Placed(u64),
+    Preview { id: u32, tile: [u64; 2] },
+}
+
+impl LevelSite {
+    pub fn level(self, world: &mut World, mesh: u64, z: &mut f32) {
+        let (unit, [x, y]) = match self {
+            Self::Placed(handle) => {
+                let Some(unit) = world.units().get_by_handle(handle) else { return };
+                (unit, [unit.rts.mTileX as u64, unit.rts.mTileY as u64])
+            }
+            Self::Preview { id, tile } => {
+                let Some(complex) = super::ffi::resolve_unit_in(world, id)
+                    .and_then(|u| u.unit.mComplexUnit)
+                    .and_then(|id| world.units().get(id))
+                else {
+                    return;
+                };
+                (complex, tile)
+            }
+        };
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.as_handle()) else { return };
+        level_ground(world, class, mesh, x, y, z);
+    }
+}
+
 fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
     let Some(map) = MapSource::Published.select(world) else { return };
     let Some(tile) = map.tile(x, y) else { return };
@@ -124,8 +154,48 @@ fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
 pub trait RunwayHost {
     /// `class->CreateUnit(x, y, player, foundation, creator)->mComplexUnit`
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64;
-    fn link_part(&mut self, unit: u64, other: u64);
-    fn set_facing(&mut self, unit: u64, facing: u64);
+    fn finish(&mut self, chain: RunwayChain);
+}
+
+pub struct RunwayChain {
+    pub(super) airport: u64,
+    pub(super) parts: [u64; 3],
+    pub(super) heading: u32,
+}
+
+impl RunwayChain {
+    pub(super) fn links(&self) -> [(u64, u64); 3] {
+        let [first, second, third] = self.parts;
+        [(third, second), (second, first), (first, self.airport)]
+    }
+
+    pub(super) fn face(&self, world: &mut World) {
+        for part in self.parts {
+            super::uc_body::UnitEdit::Facing(self.heading).apply_in(world, part);
+        }
+    }
+
+    /// A pre-existing link can release its last reference. In that case
+    /// leave every part untouched and let LinkPart run the callbacks.
+    pub(super) fn attach_new(&self, world: &mut World) -> bool {
+        let [a, b, c] = self.parts;
+        if a == b
+            || b == c
+            || a == c
+            || self
+                .parts
+                .iter()
+                .any(|&part| world.units().get_by_handle(part).is_none_or(|unit| unit.complex.mPreviousPart.is_some()))
+        {
+            return false;
+        }
+        for (part, previous) in self.links() {
+            let mut step = super::step::UnitStep::for_tick(world, part);
+            super::cu_misc::attach_part(&mut step, previous);
+        }
+        self.face(world);
+        true
+    }
 }
 
 pub struct RunwayPlan {
@@ -168,12 +238,7 @@ impl RunwayPlan {
         y += dy;
         let second = h.create_unit(runway, x, y, player, foundation, first);
         let third = h.create_unit(runway, x + dx, y + dy, player, foundation, second);
-        h.link_part(third, second);
-        h.link_part(second, first);
-        h.link_part(first, unit);
-        h.set_facing(first, heading);
-        h.set_facing(second, heading);
-        h.set_facing(third, heading);
+        h.finish(RunwayChain { airport: unit, parts: [first, second, third], heading: heading as u32 });
         camera.set_following(false);
     }
 }

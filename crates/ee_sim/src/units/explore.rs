@@ -109,10 +109,9 @@ pub struct RingSearch {
 }
 
 /// Re-read the map and the unit after the last search callback.
-pub struct Fallback {
-    on_map: bool,
-    limits: [i32; 2],
-    random: Arc<ee_base::random::RandomStream>,
+pub enum Fallback<T = Option<(i32, i32)>> {
+    OnMap(T),
+    OffMap { limits: [i32; 2], random: Arc<ee_base::random::RandomStream> },
 }
 
 fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
@@ -160,12 +159,20 @@ impl Explore {
         })
     }
 
-    pub(super) fn fallback_in(&mut self, world: &crate::World, u: &crate::world::UnitView) -> Fallback {
+    pub(super) fn fallback_in(
+        &mut self,
+        world: &crate::World,
+        u: &crate::world::UnitView,
+    ) -> Fallback<Option<crate::astar::cm_inline::ContinentChoice>> {
         self.no_unexplored |= small_group(world, u);
         let (x, y) = u.tile_xy();
         let map = crate::astar::world_view::search_map_in(world);
         let (width, height) = map.dimensions.unwrap_or_default();
-        Fallback { on_map: (x as u32) < width && (y as u32) < height, limits: map.limits, random: map.random }
+        if (x as u32) < width && (y as u32) < height {
+            Fallback::OnMap(crate::astar::cm_inline::ContinentChoice::read(world, u))
+        } else {
+            Fallback::OffMap { limits: map.limits, random: map.random }
+        }
     }
 }
 
@@ -198,9 +205,6 @@ pub trait ExploreHost: GoalHost {
     fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// A reachable path, or both tiles still in the same path area after release.
     fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
-    /// a random point of the unit's continent (a random continent for an air unit or a space fighter); none
-    /// without one
-    fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)>;
     /// `gPhysics->GetRandom(low, high)`
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     /// a nearby target (`EEFindNearbyTarget`) noticed by the unit's player
@@ -283,16 +287,15 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
         }
     }
     if !found {
-        let Fallback { on_map, limits: [across, down], random } = host.fallback(unit, e);
-        if on_map {
-            if let Some((x, y)) = host.continent_point(unit) {
-                (e.x, e.y) = (x, y);
+        match host.fallback(unit, e) {
+            Fallback::OnMap(Some(point)) => (e.x, e.y) = point,
+            Fallback::OnMap(None) => {}
+            Fallback::OffMap { limits: [across, down], random } => {
+                let rx = host.random(0, across.wrapping_sub(1), &random);
+                let ry = host.random(0, down.wrapping_sub(1), &random);
+                e.x = ry.wrapping_add(rx);
+                e.y = ry.wrapping_add(down.wrapping_sub(rx));
             }
-        } else {
-            let rx = host.random(0, across.wrapping_sub(1), &random);
-            let ry = host.random(0, down.wrapping_sub(1), &random);
-            e.x = ry.wrapping_add(rx);
-            e.y = ry.wrapping_add(down.wrapping_sub(rx));
         }
     }
     e.radius = 0;
@@ -599,9 +602,6 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, _c: bool) -> u64 {
-            u64::from(id)
-        }
         fn unit_position(&mut self, _u: u64) -> [f32; 3] {
             [0.0; 3]
         }
@@ -677,7 +677,12 @@ mod tests {
         fn fallback(&mut self, unit: u64, search: &mut Explore) -> Fallback {
             search.no_unexplored |= self.group < GROUP_LARGE;
             let (x, y) = self.unit_tile(unit);
-            Fallback { on_map: (x as u32) < 100 && (y as u32) < 100, limits: [140, 140], random: Default::default() }
+            if (x as u32) < 100 && (y as u32) < 100 {
+                self.log.push("continent".into());
+                Fallback::OnMap(self.continent)
+            } else {
+                Fallback::OffMap { limits: [140, 140], random: Default::default() }
+            }
         }
         fn ring_tiles(
             &mut self,
@@ -698,10 +703,6 @@ mod tests {
         }
         fn reachable(&mut self, _unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
             !self.unreachable.contains(&to) || self.other_area.contains(&to) == self.other_area.contains(&from)
-        }
-        fn continent_point(&mut self, _u: u64) -> Option<(i32, i32)> {
-            self.log.push("continent".into());
-            self.continent
         }
         fn random(&mut self, low: i32, high: i32, _: &ee_base::random::RandomStream) -> i32 {
             self.log.push(format!("random {low} {high}"));

@@ -192,13 +192,13 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
-        capture_read_with(self.world_owner(), |w| ReadCapture {
+        capture_read_with(self.world_owner(), unit, |view| ReadCapture {
             which: 0,
             func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
             unit,
             target,
             result: i32::from(reach),
-            extra: [before as u32, rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+            extra: [before as u32, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
         });
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
@@ -325,14 +325,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::action_changed_in(self.world_owner(), class_for(self.world_owner(), unit), unit);
+        crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::action_changed_in(
-            self.world_owner(),
-            class_for(self.world_owner(), other),
-            other,
-        );
+        crate::units::uck_kinds::game::current_action(self.world_owner(), other, false);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);
@@ -480,18 +476,24 @@ impl Relocation for OwnedLiveUnit<'_> {
         if !same_region {
             game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave);
         }
-        let current_class = if same_region { class } else { class_for(self.owner, unit) };
-        game::tile_membership(self.owner, current_class, unit, false);
+        game::remove_from_tiles(self.owner, unit);
         same_region
     }
     fn enter(&mut self, to: (i64, i64), same_region: bool) {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        game::tile_membership(self.owner, class_for(self.owner, unit), unit, true);
+        let class = UnitStep::for_owner(self.owner, unit, |step| {
+            let class = rec::unit_class_handle_in(step.world, unit);
+            crate::units::uck_dispatch::add_to_tiles(
+                step.world,
+                crate::units::unit_queries::UnitQueries { unit, class },
+            );
+            class
+        });
         if !same_region {
             game::region_membership(
                 self.owner,
-                class_for(self.owner, unit),
+                class,
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );

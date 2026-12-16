@@ -77,12 +77,6 @@ pub(super) struct MiningTick {
     pub mine: Option<u64>,
 }
 
-/// One unit of a harvested resource for the owner at the time of the harvest.
-pub(super) struct Harvest {
-    pub player: u64,
-    pub resource: i32,
-}
-
 /// Reads and edits available during one World borrow. No callback can run here.
 pub(super) trait TickData {
     #[cfg(not(test))]
@@ -116,7 +110,8 @@ pub(super) trait TickData {
     fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32);
     fn mining_tick(&self) -> MiningTick;
     fn mine_resource_type(&self) -> i32;
-    fn harvest(&self, resource: i32) -> Harvest;
+    fn harvest(&mut self, resource: i32);
+    fn record_farm_food(&mut self);
     fn gate_opening(&self) -> Option<f32>;
     fn combat_timers(&mut self);
     fn clear_conversion_start(&mut self);
@@ -137,7 +132,6 @@ pub(super) trait UpdateSteps {
     type Data<'w>: TickData;
     fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
     fn calamity_camouflage(&self) -> bool;
-    fn saved_groups_reset(&mut self);
     fn opacity_chain(&mut self, opacity: f32);
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
@@ -165,7 +159,6 @@ pub(super) trait UpdateSteps {
     fn next_flight_state(&mut self) -> u32;
     fn update_armed(&mut self);
     fn deplete_mine(&mut self, mine: u64);
-    fn add_resource(&mut self, harvest: Harvest);
 }
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum GatePart {
@@ -645,14 +638,12 @@ fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
         }
         BuildingAction::Armed => u.host.update_armed(),
     }
-    let harvest = u.phase(|t| {
-        (t.unit_type() == UNIT_TYPE_ROBOTIC_FARM && t.host.game_time() >= t.host.graze_time() && t.built())
-            .then(|| t.host.harvest(RESOURCE_FOOD))
-    });
-    let Some(harvest) = harvest else { return };
-    u.host.add_resource(harvest);
-    u.host.saved_groups_reset();
     u.phase(|t| {
+        if t.unit_type() != UNIT_TYPE_ROBOTIC_FARM || t.host.game_time() < t.host.graze_time() || !t.built() {
+            return;
+        }
+        t.host.harvest(RESOURCE_FOOD);
+        t.host.record_farm_food();
         let time = t.host.game_time();
         let (delay, scale) = t.grazing_rate();
         let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
@@ -706,9 +697,9 @@ fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     let Some(mine) = mine else { return };
     u.host.deplete_mine(mine);
     // Depletion can replace or remove the mine. Resolve its resource again.
-    let harvest = u.phase(|t| t.host.harvest(t.host.mine_resource_type()));
-    u.host.add_resource(harvest);
     u.phase(|t| {
+        let resource = t.host.mine_resource_type();
+        t.host.harvest(resource);
         let gather = t.gather_time_2();
         t.host.set_work_timer(gather);
     });
@@ -829,6 +820,7 @@ mod tests {
         mine_resource_type: i32,
         after_depletion: Option<(u32, i32)>,
         after_credit: Option<i32>,
+        credited_owner: Option<u32>,
         first_part: bool,
         has_next_part: bool,
         open_fraction: f32,
@@ -966,8 +958,15 @@ mod tests {
         fn mining_tick(&self) -> MiningTick {
             MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }
         }
-        fn harvest(&self, resource: i32) -> Harvest {
-            Harvest { resource, player: u64::from(self.owner) }
+        fn harvest(&mut self, resource: i32) {
+            self.credited_owner = Some(self.owner);
+            self.log.push((TRACE_ADD_RESOURCE, i64::from(resource), 1));
+            if let Some(delay) = self.after_credit {
+                self.gather_time_2 = delay;
+            }
+        }
+        fn record_farm_food(&mut self) {
+            self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
         }
         fn mine_resource_type(&self) -> i32 {
             self.mine_resource_type
@@ -1022,9 +1021,6 @@ mod tests {
         }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
-        }
-        fn saved_groups_reset(&mut self) {
-            self.log.push((TRACE_SAVED_GROUPS_RESET, 0, 0));
         }
         fn opacity_chain(&mut self, opacity: f32) {
             self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
@@ -1115,13 +1111,6 @@ mod tests {
             if let Some((owner, resource)) = self.after_depletion {
                 self.owner = owner;
                 self.mine_resource_type = resource;
-            }
-        }
-        fn add_resource(&mut self, harvest: Harvest) {
-            assert_eq!(harvest.player, u64::from(self.owner));
-            self.log.push((TRACE_ADD_RESOURCE, i64::from(harvest.resource), 1));
-            if let Some(delay) = self.after_credit {
-                self.gather_time_2 = delay;
             }
         }
     }
@@ -1483,7 +1472,9 @@ mod tests {
                 (TRACE_SET_GRAZE_TIME, 11_500, 0)
             ]
         );
-        assert_eq!(farm(9_999, 10_000, true).log.len(), 1);
+        let early = farm(9_999, 10_000, true);
+        assert_eq!(m.phases, early.phases);
+        assert_eq!(early.log.len(), 1);
         assert_eq!(farm(10_000, 10_000, false).log.len(), 1);
         // the times compare unsigned
         assert_eq!(farm(u32::MAX, 10_000, true).log.last(), Some(&(TRACE_SET_GRAZE_TIME, 1499, 0)));
@@ -1521,6 +1512,7 @@ mod tests {
             ..building_mock()
         };
         run(UpdateSequence::MiningBuilding, &mut m);
+        assert_eq!(m.credited_owner, Some(7));
         assert_eq!(m.log[1..], [(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 4, 1), (TRACE_SET_WORK_TIMER, 73, 0)]);
     }
 

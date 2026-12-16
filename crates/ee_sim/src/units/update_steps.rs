@@ -10,7 +10,7 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::{Harvest, MiningTick, TickData, UpdateSteps};
+use super::update::{MiningTick, TickData, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
 
 use crate::units::ucp_people::game as people;
@@ -178,12 +178,18 @@ impl TickData for LiveTick<'_> {
             elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
         }
     }
-    fn harvest(&self, resource: i32) -> Harvest {
+    fn harvest(&mut self, resource: i32) {
         if let Some(recording) = self.capture {
             recording.unit_notes().update(55, i64::from(resource), 1);
         }
         let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.mPlayer);
-        Harvest { resource, player: crate::units::rec::player_handle_in(self.world, id) }
+        let player = crate::units::rec::player_handle_in(self.world, id);
+        crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
+    }
+    fn record_farm_food(&mut self) {
+        self.timer_note(56);
+        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
+        crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> i32 {
         let w = &*self.world;
@@ -272,11 +278,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn calamity_camouflage(&self) -> bool {
         self.calamities.is_active(0x17)
-    }
-    fn saved_groups_reset(&mut self) {
-        self.note(56, 0, 0);
-        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
-        crate::units::player_stats::series(player, 7).raise(self.owner, 1);
     }
     fn opacity_chain(&mut self, opacity: f32) {
         self.note(52, i64::from(opacity.to_bits()), 0);
@@ -442,8 +443,5 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn deplete_mine(&mut self, mine: u64) {
         self.note(60, 0, 0);
         crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1);
-    }
-    fn add_resource(&mut self, harvest: Harvest) {
-        crate::units::player_kind::add_resource(self.owner, harvest.player, harvest.resource, 1);
     }
 }

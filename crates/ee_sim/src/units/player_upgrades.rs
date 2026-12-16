@@ -256,19 +256,22 @@ impl Improvement {
     }
 }
 
-pub(crate) struct Production {
-    pub source: u64,
-    pub made: usize,
+/// The selected producer may have changed during the free-unit draw.
+/// Copy both classes and the current complex link from its live generation.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Production {
+    pub producer_class: u64,
+    pub producer: u64,
+    pub product_class: u64,
 }
-impl PlayerQuery for Production {
-    type Output = Option<(u64, u64, u64)>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        let unit = super::rec::unit_in(w, self.source)?;
-        Some((
-            w.class(unit.unit.mUnitClass?)?.as_handle(),
-            w.units().handle_of_opt(unit.unit.mComplexUnit),
-            w.unit_classes().handle_at(self.made).unwrap_or(0),
-        ))
+impl super::unit_queries::Target<'_> {
+    pub(super) fn production(&self, made: usize) -> Option<Production> {
+        let unit = self.unit()?;
+        Some(Production {
+            producer_class: self.world.class(unit.unit.mUnitClass?)?.as_handle(),
+            producer: self.world.units().handle_of_opt(unit.unit.mComplexUnit),
+            product_class: self.world.unit_classes().handle_at(made).unwrap_or(0),
+        })
     }
 }
 

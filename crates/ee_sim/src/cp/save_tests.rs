@@ -1,6 +1,19 @@
 use super::*;
 use crate::cp::file::test_file::Bytes;
 
+#[test]
+fn truncated_town_section_keeps_each_transferred_coordinate() {
+    let mut bytes = Bytes::default();
+    assert_eq!(town_section(&mut SaveFile::new(&mut bytes), &mut [-17, 35], false), OK);
+    for (size, expected) in [(0, [1, 2]), (4, [-17, 2]), (8, [-17, 35])] {
+        let mut prefix = Bytes { data: bytes.data[..size].to_vec(), at: 0 };
+        let mut tile = [1, 2];
+        let result = town_section(&mut SaveFile::new(&mut prefix), &mut tile, true);
+        assert_eq!(result == OK, size == 8);
+        assert_eq!(tile, expected);
+    }
+}
+
 /// The host of the tests: a byte file, the placement's block as one marker word, a list of centre "records" (one
 /// word each; the record's own lists hold as many centres).
 #[derive(Default)]
@@ -281,7 +294,7 @@ fn a_short_file_keeps_the_first_error_and_the_history_s_first_values_are_read_on
 
 #[test]
 fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player() {
-    use crate::cp::Change;
+    use crate::units::player::PlayerMutation;
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let new_player = || {
@@ -328,7 +341,8 @@ fn first_tick_restores_favorites_before_running_state_only_for_the_loaded_player
 
 #[test]
 fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
-    use crate::cp::{Change, Owner, Selection};
+    use crate::cp::{Owner, Selection};
+    use crate::units::player::PlayerMutation;
     let mut first = crate::World::new();
     let mut second = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();

@@ -198,6 +198,9 @@ impl Records for View<'_> {
         }
         unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
     }
+    fn space_wall_available(&mut self, player: u64) -> bool {
+        crate::units::tech_cases::space_wall_available(self.0, player)
+    }
     fn class_type(&mut self, unit: u64) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
     }
@@ -289,12 +292,6 @@ impl Records for View<'_> {
         let p = GeTransformation { m }.apply_point(Ge3DPoint::new(point[0], point[1], point[2]));
         [p.x, p.y, p.z]
     }
-}
-
-#[cfg(not(test))]
-pub(super) fn clear_garrison_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use crate::units::cu_records::{Change, Field};
-    owner.update(|w| crate::units::step::UnitStep::for_tick(w, unit).change(Change::Field(Field::ClearGarrison)));
 }
 
 impl UnitStep<'_> {
@@ -461,9 +458,6 @@ mod game {
         }
         fn add_construction_site(&mut self, unit: u64) {
             crate::units::player_lists::register_site(self.0, unit);
-        }
-        fn space_wall_available(&mut self, player: u64) -> bool {
-            crate::units::tech_cases::space_wall_available(self.0, player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(

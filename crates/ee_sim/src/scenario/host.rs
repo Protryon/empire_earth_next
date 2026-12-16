@@ -252,7 +252,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        self.scene.current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
+        self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -260,7 +260,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        self.scene.current_lists(|lists| {
+        self.scene.records(|records| {
+            let lists = records.current_lists();
             let r = lists.trigger(index as usize)?;
             Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
         })
@@ -269,7 +270,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.records(|records| records.technology_available(player, technology))
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-        self.scene.saved_unit(id, crate::scenario::world_views::object_unit)
+        self.scene.records(|records| records.saved(id as u32).object_unit())
     }
 
     fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
@@ -282,11 +283,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        self.scene.saved_unit(id, crate::scenario::world_views::unit_tile)
+        self.scene.records(|records| records.saved(id as u32).unit_tile())
     }
 
     fn line_of_sight(&mut self, id: i32) -> f32 {
-        self.scene.saved_unit(id, crate::scenario::world_views::line_of_sight)
+        self.scene.records(|records| records.saved(id as u32).line_of_sight())
     }
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
@@ -294,16 +295,12 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        let unit = self.scene.saved_unit(id, |_, unit| unit);
+        let unit = self.scene.records(|records| records.saved(id as u32).handle);
         crate::units::uu_adapt::footprint_distance_in(self.scene.owner(), unit, x, y)
     }
 
     fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        self.scene.saved_unit(id, |world, unit| {
-            let other = crate::units::uu_cases::world_unit_in(world, other as u32);
-            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(world, (unit, other));
-            (x as i32, y as i32)
-        })
+        self.scene.records(|records| records.saved(id as u32).nearest_tile(other as u32))
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         self.scene.records(|records| {
@@ -353,10 +350,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             }
             PlayerChange::PendingPopulation(id, amount) => {
                 let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                let queued = crate::scenario::entry::edit_current_scenario(self.scene, |store, manager| {
+                self.scene.edit(|edit| {
+                    let (store, manager) = edit.current().expect("live manager");
                     crate::scenario::read_compose::pending_population(store, manager, source, id, amount);
                 });
-                assert!(queued, "live manager");
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
                 if let Some(handle) = self.scene.player(player as usize) {
@@ -413,7 +410,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.records(|records| records.geography().tile(x, y).map(crate::world::Tile::height))
     }
     fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
-        self.scene.saved_unit(id as i32, crate::scenario::world_views::flare_tile)
+        self.scene.records(|records| records.saved(id).flare_tile())
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
@@ -451,10 +448,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         G::between(units, graphic)
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
-        G::on_unit(self.scene.saved_unit(id as i32, |_, unit| unit), graphic)
+        G::on_unit(self.scene.records(|records| records.saved(id).handle), graphic)
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
-        self.scene.effect_unit(id)
+        self.scene.records(|records| records.saved(id).effect())
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(self.scene, index)

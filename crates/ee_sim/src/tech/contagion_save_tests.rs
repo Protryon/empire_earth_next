@@ -37,7 +37,7 @@ impl ContagionFile for MockIo {
     }
 }
 
-impl ManagerIo for MockIo {
+impl ManagerLoad for MockIo {
     fn clear(&mut self) {
         self.ops += 1;
         self.cleared = true;
@@ -47,6 +47,9 @@ impl ManagerIo for MockIo {
         self.loaded.push(calamity_index);
         self.at += 1; // the helper's own words: one here
     }
+}
+
+impl ManagerSave for MockIo {
     fn helper_count(&mut self) -> u32 {
         self.ops += 1;
         self.helpers.len() as u32

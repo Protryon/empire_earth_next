@@ -34,6 +34,7 @@ pub(crate) struct CaptureScope {
 }
 
 impl CaptureScope {
+    #[cfg(test)]
     pub(crate) fn in_query(self) -> Self {
         Self { query: true, ..self }
     }
@@ -179,12 +180,14 @@ struct Measurement {
 #[cfg(not(test))]
 fn measure_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    measure: impl FnOnce(&crate::World) -> Measurement,
+    unit: u64,
+    measure: impl FnOnce(&crate::World, &crate::world::Unit) -> Measurement,
 ) -> bool {
-    let (recording, result) = owner.inspect(|world| {
+    let (recording, result) = crate::units::rec::with_world_unit_in(owner, unit, |world, _, source| {
         let recording = world.shared.recording.active().then(|| world.shared.recording.clone());
-        (recording, measure(world))
-    });
+        (recording, measure(world, source))
+    })
+    .expect("a live unit");
     if let Some(rec) = recording {
         rec.commit(result.tag, &result.bytes);
     }
@@ -223,11 +226,14 @@ fn reach_bytes(i: &crate::combat::EeCombatReachIn, out: i32) -> Vec<u8> {
 
 /// Gathering receives the caller's distance. Work reach computes it from
 /// the same arena that supplied both classes.
-fn reach_in(world: &crate::World, pair: [u64; 2], gather_distance: Option<f32>) -> Measurement {
-    let [unit, target] = pair.map(|unit| {
-        let unit = world.units().get_by_handle(unit).expect("a live unit");
-        &unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class").fields
-    });
+fn reach_in(
+    world: &crate::World,
+    source: &crate::world::Unit,
+    pair: [u64; 2],
+    gather_distance: Option<f32>,
+) -> Measurement {
+    let [unit, target] = [source, world.units().get_by_handle(pair[1]).expect("a live unit")]
+        .map(|unit| &unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class").fields);
     let mut input = crate::combat::EeCombatReachIn {
         radius: unit.mInnerCollisionSphere,
         other_radius: target.mInnerCollisionSphere,
@@ -252,8 +258,8 @@ const CBFS: u32 = u32::from_le_bytes(*b"CBFS");
 
 /// `EEFOFindNewTargetNearOldTarget::Virtual04/08` (EENearOldScreen): ee_combat's screen of a living candidate
 /// within `range` (squared) of the old target, its CBFS record (the screen record, the result).
-fn near_old_in(world: &crate::World, pair: [u64; 2], range: f32) -> Measurement {
-    let hit_points = world.units().get_by_handle(pair[0]).expect("a live unit").unit.mHitPoints;
+fn near_old_in(world: &crate::World, source: &crate::world::Unit, pair: [u64; 2], range: f32) -> Measurement {
+    let hit_points = source.unit.mHitPoints;
     let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
         crate::combat::screen::EE_COMBAT_SCREEN_KIND_NEAR_OLD as u32,
@@ -328,7 +334,10 @@ pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u6
 /// Resolve both classes, the current model and its angles together. Access
 /// independently locked graphic parts only after releasing the unit arena.
 #[cfg(not(test))]
-struct Aim {
+pub(crate) struct Aim {
+    source: (u64, u64),
+    xy: [f32; 2],
+    sample: Option<crate::combat::capture_units::game::ReadSample>,
     arc: (f32, f32, bool),
     facts: ([[f32; 4]; 4], i32, bool),
     model: crate::units::host_fwd::UnitModel,
@@ -336,18 +345,54 @@ struct Aim {
     angles: Vec<f32>,
 }
 
+/// Keep the simple-unit tile centre distinct from the corner used by distance tests.
+fn aim_target(world: &crate::World, target: u64) -> [f32; 2] {
+    let row = world.units().get_by_handle(target);
+    if let Some(complex) = row.and_then(|u| u.unit.mComplexUnit).and_then(|id| world.units().get(id)) {
+        return crate::units::unit_geom::physical_xy(Some(complex));
+    }
+    row.map_or([0.5; 2], |u| [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5])
+}
+
+#[cfg(not(test))]
+pub(crate) enum AimAt {
+    Target(u64),
+    Point([f32; 2]),
+}
+
 #[cfg(not(test))]
 impl Aim {
-    fn read(w: &crate::World, class: u64, unit: u64) -> Self {
-        let u = crate::world::UnitView::from_world_handle(w, unit).expect("a live unit");
-        let kind = u.class_in(w).expect("a unit's class").unit_type() as i32;
+    pub(crate) fn for_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        source: (u64, u64),
+        at: AimAt,
+        tolerance: bool,
+    ) -> bool {
+        let aim = crate::units::rec::with_world_unit_in(owner, source.1, |w, _, u| Self::read(w, source, u, at))
+            .expect("a live unit");
+        aim.faces(tolerance)
+    }
+
+    pub(super) fn read(w: &crate::World, source: (u64, u64), u: &crate::world::Unit, at: AimAt) -> Self {
+        use crate::combat::capture_units::game::{ReadCapture, ReadSample};
+        let (class, unit) = source;
+        let unit_type = u.unit.mUnitClass.and_then(|id| w.class(id)).expect("a unit's class").fields.mUnitType;
         let c = &w.unit_classes().by_handle(class).expect("a live class").fields;
+        let (xy, func, target, extra) = match at {
+            AimAt::Target(target) => (aim_target(w, target), EE_COMBAT_HR_FACES_TARGET, target, [0, 0, 0]),
+            AimAt::Point([x, y]) => ([x, y], EE_COMBAT_HR_FACES_POINT, 0, [x.to_bits(), y.to_bits(), 0]),
+        };
+        let sample =
+            ReadSample::read(w, u.rts.mUnitID, || ReadCapture { which: 0, func, unit, target, result: 0, extra });
         Self {
+            source,
+            xy,
+            sample,
             arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
-            facts: (u.transform_in(w), kind, u.complex_fields().mIsSpecialAttack),
-            model: crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)),
-            scale: crate::combat::world_views::stats_in(w, &u).map_or(0., |s| s.scale()),
-            angles: u.complex_fields().mTurretAngles.clone(),
+            facts: (u.physical_model.location.m, unit_type as i32, u.complex.mIsSpecialAttack),
+            model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
+            scale: w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mScale),
+            angles: u.complex.mTurretAngles.clone(),
         }
     }
 }
@@ -383,14 +428,16 @@ impl Facing for Aim {
 pub(crate) mod rust_calls {}
 
 #[cfg(not(test))]
-pub(crate) fn faces_point_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    (class, unit): (u64, u64),
-    (x, y): (f32, f32),
-    use_tolerance: bool,
-) -> bool {
-    let mut aim = owner.inspect(|w| Aim::read(w, class, unit));
-    faces_point(&mut aim, class, unit, x, y, use_tolerance)
+impl Aim {
+    pub(super) fn faces(mut self, tolerance: bool) -> bool {
+        let (class, unit) = self.source;
+        let [x, y] = self.xy;
+        let faces = faces_point(&mut self, class, unit, x, y, tolerance);
+        if let Some(sample) = self.sample {
+            sample.finish(faces, tolerance);
+        }
+        faces
+    }
 }
 
 /// cbindgen:ignore
@@ -583,13 +630,13 @@ pub fn cgq_near_old_screen(
     target: u64,
     range: f32,
 ) -> bool {
-    measure_for(owner, |w| near_old_in(w, [candidate, target], range))
+    measure_for(owner, candidate, |w, source| near_old_in(w, source, [candidate, target], range))
 }
 
 /// `EEIsInWorkReach(unit, target)` with its CBRW record
 #[cfg(not(test))]
 pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    measure_for(owner, |w| reach_in(w, [unit, target], None))
+    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], None))
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
@@ -600,7 +647,7 @@ pub fn cgq_in_gather_reach(
     unit: u64,
     target: u64,
 ) -> bool {
-    measure_for(owner, |w| reach_in(w, [unit, target], Some(distance_squared)))
+    measure_for(owner, unit, |w, source| reach_in(w, source, [unit, target], Some(distance_squared)))
 }
 
 #[cfg(not(test))]
@@ -775,6 +822,20 @@ mod tests {
         (w, handles)
     }
 
+    #[test]
+    fn facing_uses_the_linked_transform_then_tile_centre_after_retirement() {
+        let (mut w, [source, target]) = measured_units();
+        let id = w.units().id_of_handle(source).unwrap();
+        let row = w.units_mut().get_by_handle_mut(target).unwrap();
+        row.rts.mTileX = -3;
+        row.rts.mTileY = 8;
+        row.unit.mComplexUnit = Some(id);
+        assert_eq!(aim_target(&w, target), [3., 0.]);
+        w.units_mut().remove(id);
+        assert_eq!(aim_target(&w, target), [-2.5, 8.5]);
+        assert_eq!(aim_target(&w, source), [0.5; 2]);
+    }
+
     fn words(b: &[u8]) -> Vec<u32> {
         b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
     }
@@ -782,12 +843,12 @@ mod tests {
     #[test]
     fn the_near_old_screen_reads_the_distance_of_a_living_candidate_only() {
         let (mut world, pair) = measured_units();
-        let result = near_old_in(&world, pair, 25.);
+        let result = near_old_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, 25.);
         assert!(result.accepted);
         assert_eq!(result.tag, 0x5346_4243);
         assert_eq!(words(&result.bytes), [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
         world.units_mut().get_by_handle_mut(pair[0]).unwrap().unit.mHitPoints = 0;
-        let result = near_old_in(&world, [pair[0], 0], 25.);
+        let result = near_old_in(&world, world.units().get_by_handle(pair[0]).unwrap(), [pair[0], 0], 25.);
         assert!(!result.accepted);
         assert_eq!(words(&result.bytes), [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
     }
@@ -795,14 +856,14 @@ mod tests {
     #[test]
     fn the_reach_tests_record_their_inputs_and_result() {
         let (mut world, pair) = measured_units();
-        let work = reach_in(&world, pair, None);
+        let work = reach_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, None);
         assert_eq!(work.tag, CBRW);
         assert_eq!(
             words(&work.bytes),
             [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
         );
         world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
-        let gather = reach_in(&world, pair, Some(100.));
+        let gather = reach_in(&world, world.units().get_by_handle(pair[0]).unwrap(), pair, Some(100.));
         assert_eq!(gather.tag, CBRT);
         assert_eq!(
             words(&gather.bytes),

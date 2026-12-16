@@ -49,7 +49,7 @@ pub mod command_improve;
 pub(crate) mod command_trade;
 pub mod next_value;
 pub mod personality;
-mod reflex_times;
+pub(crate) mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
@@ -77,8 +77,6 @@ pub struct Session {
     switches: std::sync::OnceLock<switches::Switches>,
     pub(crate) shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     traces: trace_line::Traces,
-    reflexes: reflex_times::ReflexTimes,
-    inbox: chat::Inbox,
     names: names_db::Tables,
 }
 
@@ -94,14 +92,8 @@ impl Session {
             modules: Default::default(),
             switches: Default::default(),
             traces: Default::default(),
-            reflexes: Default::default(),
-            inbox: Default::default(),
             names: Default::default(),
         }
-    }
-
-    pub(crate) fn clear(&self) {
-        self.inbox.clear();
     }
 }
 
@@ -123,22 +115,6 @@ impl crate::cp::Selection for CpHandle {
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    /// Snapshot the publication from this installed or staged player before
-    /// calling game code. No player reference or arena guard spans the callback.
-    pub(super) fn read_world<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
-    ) -> R {
-        use crate::cp::Selection;
-        let publication = crate::cp::Owner::Player(self.0)
-            .read_for(owner, |_, player| {
-                crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(player)))
-            })
-            .unwrap_or_else(|| crate::world::view::WorldPublication::for_player(None));
-        read(&publication.read_for(owner))
-    }
-
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)
@@ -194,5 +170,5 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Free the strategy and per-unit script states before starting a new AI.
 #[cfg(not(test))]
 pub fn reset_cp_states(owner: &dyn crate::world::game_hooks::GameWorld, cp: u64) {
-    next_game::retire_scripts_in(owner, CpHandle(cp), units_state::Retirement::Reset);
+    drop(crate::units::player_body::game::retire(owner, cp, units_state::Retirement::Reset));
 }

@@ -167,28 +167,23 @@ pub(crate) fn continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld
     RegionOwner(owner).inspect(|w| ContinentSample::read(w, area)).draw()
 }
 
-/// Select an exploration continent for `unit` in `owner` and draw a point from it,
-/// preserving choice-before-snapshot draw order so an observer on the choice draw
-/// runs before the chosen continent's tile set is snapshotted.
-pub(crate) fn explore_continent_point_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-) -> Option<(i32, i32)> {
-    const MOVEMENT_AIR: u8 = 1;
-    const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
-    enum Selection {
-        Ready(ContinentSample),
-        Choose(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
-    }
-    let session = RegionOwner(owner);
-    let selection = session.inspect(|world| {
+/// Snapshot ground tiles with the fallback map check. An air unit chooses its
+/// continent first, so its random observer may change the tiles we later read.
+pub(crate) enum ContinentChoice {
+    Ground(ContinentSample),
+    Air(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
+}
+
+impl ContinentChoice {
+    pub(crate) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Option<Self> {
+        const MOVEMENT_AIR: u8 = 1;
+        const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
         let manager = super::world_view::RegisteredManager::in_world(world).record()?;
-        let u = crate::world::UnitView::from_world_handle(world, unit);
-        let class = u.as_ref().and_then(|u| u.class_in(world));
+        let class = u.class_in(world);
         let domains = class.as_ref().map_or(0, |c| c.domains());
         let blocked = domains & MOVEMENT_AIR != 0
             && super::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
-            && !u.as_ref().zip(class.as_ref()).is_some_and(|(u, c)| {
+            && !class.as_ref().is_some_and(|c| {
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
                     u.stats().map(|s| &s.upgrade().fields),
@@ -198,31 +193,53 @@ pub(crate) fn explore_continent_point_in(
         let ground = (domains & MOVEMENT_AIR == 0 || blocked)
             && class.as_ref().map_or(0, |c| c.unit_type()) != UNIT_TYPE_SP15_SPACE_FIGHTER;
         if ground {
-            let (_, x, y) = cm_queries::unit_facts_in(world, unit);
-            let area = manager.continent_at_in(world, TilePoint { x, y });
-            return (area != 0).then(|| Selection::Ready(ContinentSample::read(world, area)));
+            let (x, y) = u.tile_xy();
+            let area = manager.continent_at_in(world, TilePoint { x: x as i32, y: y as i32 });
+            return (area != 0).then(|| Self::Ground(ContinentSample::read(world, area)));
         }
         let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
-        Some(Selection::Choose(candidates, world.shared.random.clone()))
-    });
-    let sample = match selection? {
-        Selection::Ready(sample) => sample,
-        Selection::Choose(candidates, random) => {
-            let area = super::cm_query::random_of(&candidates, || random.generate());
-            if area == 0 {
-                return None;
+        Some(Self::Air(candidates, world.shared.random.clone()))
+    }
+
+    pub(crate) fn draw(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<(i32, i32)> {
+        let point = match self {
+            Self::Ground(sample) => sample.draw(),
+            Self::Air(candidates, random) => {
+                let area = super::cm_query::random_of(&candidates, || random.generate());
+                if area == 0 {
+                    return None;
+                }
+                sample_from(owner, area, AreaRead::Continent)
             }
-            session.inspect(|w| ContinentSample::read(w, area))
-        }
-    };
-    let point = sample.draw();
-    Some((point.mX, point.mY))
+        };
+        Some((point.mX, point.mY))
+    }
 }
 
-enum AreaSample {
-    Hull(EeHullRect),
-    Sparse(Option<ee_base::sparse::set::SparseArray>),
-    Chosen(EeHerdPoint),
+#[cfg(test)]
+fn explore_continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(i32, i32)> {
+    owner
+        .inspect(|world| {
+            let view = crate::world::UnitView::from_world_handle(world, unit)?;
+            ContinentChoice::read(world, &view)
+        })?
+        .draw(owner)
+}
+
+enum AreaRead {
+    Start,
+    Continent,
+    Vertical { x: i32, remaining: u8 },
+    Check { point: EeHullPoint, remaining: u8 },
+    Rectangle(EeHullPoint),
+}
+
+enum AreaDraw {
+    Horizontal(EeHullRect, u8),
+    Vertical { bounds: EeHullRect, x: i32, remaining: u8 },
+    Sparse { set: Option<ee_base::sparse::set::SparseArray>, rectangle: bool },
+    Shuffle { first: EeHullPoint, tiles: Vec<TilePoint> },
+    Chosen(EeHullPoint),
 }
 
 fn hull_bounds(world: &crate::World, area: u64) -> EeHullRect {
@@ -233,52 +250,96 @@ fn coordinate(random: &ee_base::random::RandomStream, lo: i32, hi: i32) -> i32 {
     lo.wrapping_add(random.generate_int(0, hi.wrapping_sub(lo)))
 }
 
-/// Towns and herds try up to sixteen points in the hull before falling
-/// back to the sparse tiles. Each draw can mutate the hull, so read the
-/// vertical bounds after drawing X and check both map and hull after Y.
-pub fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    use super::objects::AreaKind;
-    let session = RegionOwner(owner);
-    let (random, kind, mut sample) = session.inspect(|w| {
-        let kind = w.areas().area_kind_of(area).or_else(|| w.towns().contains(area).then_some(AreaKind::Town));
-        let sample = if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) && w.map().is_some() {
-            AreaSample::Hull(hull_bounds(w, area))
-        } else {
-            AreaSample::Sparse(tile_set(w, area))
-        };
-        (w.shared.random.clone(), kind, sample)
-    });
-    let mut remaining = 16;
-    let set = loop {
-        let bounds = match sample {
-            AreaSample::Chosen(point) => return point,
-            AreaSample::Sparse(set) => break set,
-            AreaSample::Hull(bounds) => bounds,
-        };
-        let x = coordinate(&random, bounds.left, bounds.right);
-        let bounds = session.inspect(|world| hull_bounds(world, area));
-        let y = coordinate(&random, bounds.top, bounds.bottom);
-        remaining -= 1;
-        sample = session.inspect(|world| {
-            if world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some()
-                && super::area_ops::hull_contains_in(world, area, EeHullPoint::new(x, y))
-            {
-                AreaSample::Chosen(EeHerdPoint::new(x, y))
-            } else if remaining == 0 {
-                AreaSample::Sparse(tile_set(world, area))
-            } else {
-                AreaSample::Hull(hull_bounds(world, area))
+impl AreaRead {
+    /// Only a draw or a capture needs to leave the current map. Keep the
+    /// hull and sparse fallback in the same generation as the validation.
+    fn resolve(self, world: &crate::World, area: u64) -> (AreaDraw, Option<crate::app::capture_record::Record>) {
+        use super::objects::AreaKind;
+        let mut record = None;
+        let draw = match self {
+            Self::Start => {
+                let kind =
+                    world.areas().area_kind_of(area).or_else(|| world.towns().contains(area).then_some(AreaKind::Town));
+                if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) && world.map().is_some() {
+                    AreaDraw::Horizontal(hull_bounds(world, area), 16)
+                } else {
+                    AreaDraw::Sparse {
+                        set: tile_set(world, area),
+                        rectangle: kind == Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)),
+                    }
+                }
             }
-        });
-    };
-    let first = area_random_point(set, || random.generate());
-    if kind == Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) {
-        let tiles = session.inspect(|w| rect_candidates(w, area, first));
-        if let Some(p) = rect_on_map_point(tiles, |min, max| random.generate_int(min, max)) {
-            return EeHerdPoint::new(p.x, p.y);
-        }
+            Self::Continent => AreaDraw::Sparse { set: tile_set(world, area), rectangle: false },
+            Self::Vertical { x, remaining } => AreaDraw::Vertical { bounds: hull_bounds(world, area), x, remaining },
+            Self::Check { point, remaining } => {
+                let inside = world
+                    .map()
+                    .and_then(|m| m.tile(i64::from(point.x), i64::from(point.y)))
+                    .and_then(|_| super::objects::area_ref_in(world.areas(), world.towns(), area))
+                    .is_some_and(|a| {
+                        let (inside, capture) = super::area_ops::hull_test(
+                            &world.shared.recording,
+                            &a.area,
+                            point,
+                            super::area_ops::GeometryCapture::TopLevel,
+                        );
+                        record = capture;
+                        inside
+                    });
+                if inside {
+                    AreaDraw::Chosen(point)
+                } else if remaining == 0 {
+                    AreaDraw::Sparse { set: tile_set(world, area), rectangle: false }
+                } else {
+                    AreaDraw::Horizontal(hull_bounds(world, area), remaining)
+                }
+            }
+            Self::Rectangle(first) => AreaDraw::Shuffle { first, tiles: rect_candidates(world, area, first) },
+        };
+        (draw, record)
     }
-    EeHerdPoint::new(first.x, first.y)
+}
+
+/// Towns and herds try sixteen hull points before the sparse fallback.
+/// Re-read vertical bounds after drawing X and validate after drawing Y.
+pub fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
+    sample_from(owner, area, AreaRead::Start)
+}
+
+fn sample_from(owner: &dyn crate::world::game_hooks::GameWorld, area: u64, mut next: AreaRead) -> EeHerdPoint {
+    let mut stream = None;
+    let point = loop {
+        let (draw, record) = RegionOwner(owner).inspect(|world| {
+            stream.get_or_insert_with(|| world.shared.random.clone());
+            next.resolve(world, area)
+        });
+        if let Some(record) = record {
+            record.commit();
+        }
+        let random = stream.as_deref().expect("the area session");
+        next = match draw {
+            AreaDraw::Horizontal(bounds, remaining) => {
+                AreaRead::Vertical { x: coordinate(random, bounds.left, bounds.right), remaining }
+            }
+            AreaDraw::Vertical { bounds, x, remaining } => AreaRead::Check {
+                point: EeHullPoint::new(x, coordinate(random, bounds.top, bounds.bottom)),
+                remaining: remaining - 1,
+            },
+            AreaDraw::Chosen(point) => break point,
+            AreaDraw::Sparse { set, rectangle } => {
+                let first = area_random_point(set, || random.generate());
+                if !rectangle {
+                    break first;
+                }
+                AreaRead::Rectangle(first)
+            }
+            AreaDraw::Shuffle { first, tiles } => {
+                break rect_on_map_point(tiles, |min, max| random.generate_int(min, max))
+                    .map_or(first, |p| EeHullPoint::new(p.x, p.y))
+            }
+        };
+    };
+    EeHerdPoint::new(point.x, point.y)
 }
 
 pub(super) fn area_random_point(
@@ -413,6 +474,48 @@ mod tests {
         // Two initial draws, sixteen missed pairs, then sparse column, run and Y.
         assert_eq!(draws.load(Ordering::Relaxed), 2 + 2 * 16 + 3);
         random.set_trace(None);
+    }
+
+    #[test]
+    fn hull_record_is_written_after_releasing_the_area() {
+        use crate::world::game_hooks::TestOwner;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Weak,
+        };
+        struct Probe {
+            owner: Weak<TestOwner>,
+            writes: Arc<AtomicUsize>,
+        }
+        impl std::io::Write for Probe {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                let owner = self.owner.upgrade().unwrap();
+                assert!(owner.0.try_lock().is_ok());
+                self.writes.fetch_add(1, Ordering::Relaxed);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let owner = Arc::new(TestOwner::default());
+        let (town, recording) = RegionOwner(owner.as_ref()).update(|world| {
+            let mut map = Box::new(crate::world::Map::new(1.0));
+            map.rts.mSize = 1;
+            map.rts.mU19561C = 1;
+            map.reserve_tiles(1);
+            map.reset_grid(1);
+            let (idx, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(0, 0, Some(idx));
+            world.install_map(map);
+            let (_, town) = world.towns_mut().alloc_town(0);
+            world.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(0, 0)]);
+            (town, world.shared.recording.clone())
+        });
+        let writes = Arc::new(AtomicUsize::new(0));
+        recording.attach(Probe { owner: Arc::downgrade(&owner), writes: writes.clone() }, &[]).unwrap();
+        assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(0, 0));
+        assert_eq!(writes.load(Ordering::Relaxed), 1);
     }
 
     #[test]

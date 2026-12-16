@@ -27,6 +27,24 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
+/// The file transfers x before y, stopping on error. Keep a partially
+/// loaded town, including the value returned by the failing transfer.
+pub(super) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
+    for axis in tile {
+        let result = if load {
+            let (result, value) = file.read_long(*axis);
+            *axis = value;
+            result
+        } else {
+            file.write_long(*axis)
+        };
+        if result != OK {
+            return result;
+        }
+    }
+    OK
+}
+
 /// The live placement and resource centres are stored separately from the
 /// player's copied fields. Keep the shared stream position across sections.
 pub trait Sections {
@@ -77,7 +95,7 @@ pub(super) struct Restore {
     running: Option<EeCpLoaded>,
 }
 
-impl super::Change for LoadedPlayer {
+impl crate::units::player::PlayerMutation for LoadedPlayer {
     type Output = Restore;
     fn apply_in(self, world: &mut crate::World) -> Restore {
         let player = world.player_by_handle_mut(self.player).expect("registered player");

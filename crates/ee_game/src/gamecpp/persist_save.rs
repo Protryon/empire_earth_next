@@ -137,12 +137,14 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     #[cfg(not(test))]
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        ee_sim::scenario::store::with_manager(super::records::user_interface().owner, mid, |mgr| {
-            super::persist_parts::hdr_media(header, |to| {
-                for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                    dst.assign_bytes(src.bytes());
-                }
-            });
+        super::records::user_interface().owner.inspect(std::panic::Location::caller(), |world| {
+            if let Some(mgr) = world.scenario().manager(mid) {
+                super::persist_parts::hdr_media(header, |to| {
+                    for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
+                        dst.assign_bytes(src.bytes());
+                    }
+                });
+            }
         });
     }
     super::options::ee_gamecpp_options_assign(

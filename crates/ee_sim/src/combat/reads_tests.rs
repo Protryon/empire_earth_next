@@ -444,18 +444,18 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     gate.complex.mPreviousPart = Some(head);
     gate.complex.mNextPart = Some(next);
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    assert!(gate_closed(&world, first, goal.to_raw()));
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
     world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: ACTION_CLOSED, ..Default::default() });
-    assert!(!gate_closed(&world, first, goal.to_raw()));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
     world.combat_records.put_unit(EeCombatStoredUnit { object: first, command: 0, ..Default::default() });
-    assert!(gate_closed(&world, first, goal.to_raw()));
+    assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
-    assert!(!gate_closed(&world, first, goal.to_raw()));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
     world.class_mut(class).unwrap().fields.mCategory = CATEGORY_BUILDING;
-    assert!(!gate_closed(&world, first, goal.to_raw()));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
     world.goals_mut().remove(goal);
-    assert!(!gate_closed(&world, first, goal.to_raw()));
+    assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal.to_raw()), first));
 }
 
 fn chain_world() -> World {

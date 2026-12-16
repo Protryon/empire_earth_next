@@ -148,6 +148,7 @@ fn write_request(world: &crate::World, rec: &mut Record, request: u64) {
 }
 
 fn open<'a>(
+    world: &mut crate::World,
     owner: &'a dyn GameWorld,
     m: &PathManager,
     recording: &Arc<Recording>,
@@ -162,21 +163,18 @@ fn open<'a>(
     rec.u32(kind);
     // Capture inputs and retain the same queue generation until the closing
     // snapshot. No capture output or host callback runs during this borrow.
-    let before = owner.update(|world| {
-        let before = entries(world, m);
-        inputs(world, &mut rec);
-        for e in &before {
-            if e.request != 0 {
-                request::reference_in(world, e.request);
-            }
+    let before = entries(world, m);
+    inputs(world, &mut rec);
+    for e in &before {
+        if e.request != 0 {
+            request::reference_in(world, e.request);
         }
-        before
-    });
+    }
     Some(Scope { owner, active: Some(active), kind, rec, before })
 }
 
-pub(super) fn open_update<'a>(m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
-    open(host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
+pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
+    open(world, host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
 pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
@@ -227,7 +225,12 @@ pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall
 }
 
 /// Begin the outer call's record before yielding to its implementation.
-pub(crate) fn open_call<'a>(m: &PathManager, host: &mut PathServices<'a>, c: &PathCall) -> Option<Scope<'a>> {
+pub(crate) fn open_call<'a>(
+    world: &mut crate::World,
+    m: &PathManager,
+    host: &PathServices<'a>,
+    c: &PathCall,
+) -> Option<Scope<'a>> {
     use PathCall as C;
     let kind = match c {
         C::Reset => KIND_RESET,
@@ -244,7 +247,7 @@ pub(crate) fn open_call<'a>(m: &PathManager, host: &mut PathServices<'a>, c: &Pa
         C::RequestUnitPath { .. } => KIND_UNIT_PATH,
         _ => return None,
     };
-    open(host.owner, m, &host.recording, kind, |world, rec| {
+    open(world, host.owner, m, &host.recording, kind, |world, rec| {
         let tile = |r: &mut Record, t: (i32, i32)| {
             r.i32(t.0);
             r.i32(t.1);
@@ -310,24 +313,21 @@ pub(crate) fn open_call<'a>(m: &PathManager, host: &mut PathServices<'a>, c: &Pa
 /// Keep the scope local while the manager remains available to callbacks.
 #[cfg(not(test))]
 pub(super) fn bounded<R>(
-    host: &mut PathServices,
+    owner: &dyn GameWorld,
     kind: u32,
     unit: u64,
     inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
-) -> R {
-    if !host.recording.active() {
-        return search(host, None);
-    }
-    let Some(mut scope) = with_manager(host.owner, |m, _| {
-        open(host.owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
-    })
-    .flatten() else {
-        return search(host, None);
+) -> Option<R> {
+    let Prepared { mut host, queues } = prepare_path(owner, |world, m, host| {
+        open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
+    })?;
+    let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
+        return Some(search(&mut host, None));
     };
-    let result = search(host, Some(&mut scope.rec));
-    with_manager(host.owner, |m, _| close(scope, m, None));
-    result
+    let result = search(&mut host, Some(&mut scope.rec));
+    with_manager(owner, |m, _| close(scope, m, None));
+    Some(result)
 }
 
 #[cfg(test)]
@@ -367,10 +367,9 @@ mod tests {
         });
         let m = PathManager::default();
         let bytes = recorded(|recording| {
-            let mut services =
-                PathServices { owner, recording: recording.clone(), closest_tile: |_, _| unreachable!() };
+            let services = PathServices { owner, recording: recording.clone(), closest_tile: |_, _| unreachable!() };
             let call = PathCall::CompletePath { unit };
-            let scope = open_call(&m, &mut services, &call).unwrap();
+            let scope = services.owner.update(|world| open_call(world, &m, &services, &call)).unwrap();
             close(scope, &m, Some((&call, &PathReply::Done)));
         });
         let words = [
@@ -405,27 +404,30 @@ mod tests {
         let m = PathManager::default();
         let mut inner = Vec::new();
         let bytes = recorded(|owner| {
-            let mut services = PathServices {
+            let services = PathServices {
                 owner: &crate::world::game_hooks::TestOwner::default(),
                 recording: owner.clone(),
                 closest_tile: |_, _| unreachable!(),
             };
-            assert!(open_call(&m, &mut services, &PathCall::Clear).is_none());
-            let scope = open_call(&m, &mut services, &PathCall::Reset).unwrap();
-            assert!(open_call(&m, &mut services, &PathCall::Reset).is_none());
+            assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Clear)).is_none());
+            let scope = services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).unwrap();
+            assert!(services.owner.update(|world| open_call(world, &m, &services, &PathCall::Reset)).is_none());
             inner = recorded_as("path", |other| {
-                let mut nested = PathServices {
+                let nested = PathServices {
                     owner: &crate::world::game_hooks::TestOwner::default(),
                     recording: other.clone(),
                     closest_tile: |_, _| unreachable!(),
                 };
-                let own = open_call(&m, &mut nested, &PathCall::Reset).unwrap();
+                let own = nested.owner.update(|world| open_call(world, &m, &nested, &PathCall::Reset)).unwrap();
                 close(own, &m, Some((&PathCall::Reset, &PathReply::Done)));
             });
-            assert!(open(services.owner, &m, owner, KIND_UPDATE, |_, _| {}).is_none());
+            assert!(services
+                .owner
+                .update(|world| open(world, services.owner, &m, owner, KIND_UPDATE, |_, _| {}))
+                .is_none());
             close(scope, &m, Some((&PathCall::Reset, &PathReply::Done)));
-            drop(open(services.owner, &m, owner, 3, |_, _| {}).unwrap());
-            assert!(open(services.owner, &m, owner, 4, |_, _| {}).is_some());
+            drop(services.owner.update(|world| open(world, services.owner, &m, owner, 3, |_, _| {})).unwrap());
+            assert!(services.owner.update(|world| open(world, services.owner, &m, owner, 4, |_, _| {})).is_some());
         });
         let payload = [KIND_RESET, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         assert_eq!(bytes, record_bytes(TAG, &payload));

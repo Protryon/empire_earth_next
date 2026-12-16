@@ -340,6 +340,37 @@ fn begin_tiles(
     edit_tiles(world, handle, tiles, add, fixed_map)
 }
 
+pub(super) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> bool {
+    use crate::world::UnitView;
+    const ACTION_CLOSED: u32 = 15001;
+    if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
+        return false;
+    }
+    let mut piece = UnitView::from_world_handle(world, unit);
+    if piece.as_ref().and_then(|u| crate::combat::reads::side_part_in(world, u)) == Some(true) {
+        return false;
+    }
+    while let Some(part) = piece {
+        let previous = part.previous_part_handle();
+        if previous == 0 {
+            return part.command_type() != ACTION_CLOSED;
+        }
+        piece = UnitView::from_world_handle(world, previous);
+    }
+    true
+}
+
+/// Adding a tile retains the unit, so the caller can continue placing it
+/// without releasing the world. Only removal can trigger final destruction.
+pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries::UnitQueries) {
+    let mut capture = None;
+    let result = begin_tiles(world, actor, true, &mut capture);
+    debug_assert!(matches!(result, TileWork::Done));
+    if let Some(note) = capture {
+        note.finish(world);
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -350,14 +381,17 @@ pub mod game {
         owner.inspect(|world| class_kinds(world, class))
     }
 
-    pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
-        let actor = crate::units::unit_queries::UnitQueries { unit, class };
+    pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let mut resume = None;
         let mut capture = None;
         loop {
-            let work = owner.update(|world| {
+            let work = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                let world = step.world;
                 let work = match resume.take() {
-                    None => begin_tiles(world, actor, add, &mut capture),
+                    None => {
+                        let class = crate::units::rec::unit_class_handle_in(world, unit);
+                        begin_tiles(world, crate::units::unit_queries::UnitQueries { unit, class }, false, &mut capture)
+                    }
                     Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
                 };
                 if matches!(work, TileWork::Done) {
@@ -453,30 +487,6 @@ pub mod game {
         };
         ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, start);
     }
-    pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        owner.inspect(|world| part_left_out_in(world, class, unit))
-    }
-
-    pub(in crate::units) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> bool {
-        use crate::world::UnitView;
-        const ACTION_CLOSED: u32 = 15001;
-        if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
-            return false;
-        }
-        let mut piece = UnitView::from_world_handle(world, unit);
-        if piece.as_ref().and_then(|u| crate::combat::cg_context::side_part_in(world, u)) == Some(true) {
-            return false;
-        }
-        while let Some(part) = piece {
-            let previous = part.previous_part_handle();
-            if previous == 0 {
-                return part.command_type() != ACTION_CLOSED;
-            }
-            piece = UnitView::from_world_handle(world, previous);
-        }
-        true
-    }
-
     pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
         let kinds = kinds_in(owner, class);

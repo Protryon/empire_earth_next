@@ -16,7 +16,7 @@
 //! `heal_work` (the original's `Work` already called it).
 
 use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
-use crate::units::goal_obj::GoalFile;
+use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::world::goal::GoalKind;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
@@ -93,9 +93,7 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
         h.dereference(x.target);
     }
     // Dereferencing the previous unit can run its destructor and change the goal.
-    super::goal_objects::replace_goal(h.session(), goal, goal, |record| {
-        Some(GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, location: record.heal().location }))
-    });
+    super::goal_objects::GoalPatch::Healee { goal, target }.commit_for(h.session());
     if target != 0 {
         h.reference(target);
     }
@@ -138,11 +136,26 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
     h.can_heal(unit, target)
 }
 
-/// `Work(inUnit)`: while healing a living target that is not an enemy (not in cinematics), the healer's healing
-/// points each full second, up to the target's maximum (shots.rs's `heal_work` over the store's reads); CBSO records
-/// the outcome.
-pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
-    let (target, out) = h.session().update(|w| {
+struct HealTick {
+    goal: u64,
+    unit: u64,
+}
+
+enum HealResult {
+    Capture(super::goal_objects::GoalObservation),
+    SetHealth { target: u64, hp: i32 },
+}
+
+fn observation(record: super::goal_objects::GoalRecord<'_>, unit: u64) -> super::goal_objects::GoalObservation {
+    let state = record.heal();
+    record.observe(unit, state.target, GoalCapture::HealWork { elapsed: state.elapsed })
+}
+
+impl GoalMutation for HealTick {
+    type Pending = HealResult;
+
+    fn prepare_in(self, w: &mut crate::World) -> HealResult {
+        let Self { goal, unit } = self;
         let mut state = super::goal_objects::GoalRecord::in_world(w, goal).heal();
         let mut input = crate::combat::shots::EeCombatHealWorkIn::default();
         crate::combat::store::fill_heal_work(w, &mut input, unit, state.target);
@@ -156,16 +169,26 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
             state.elapsed = out.elapsed;
             w.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
         }
-        (state.target, out)
-    });
-    if out.heal != 0 {
-        h.set_hit_points(target, out.hit_points);
+        if out.heal != 0 {
+            HealResult::SetHealth { target: state.target, hp: out.hit_points }
+        } else {
+            HealResult::Capture(observation(super::goal_objects::GoalRecord::in_world(w, goal), unit))
+        }
     }
-    super::goal_objects::read_goal(h.session(), goal, |record| {
-        let x = record.heal();
-        record.observe(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed })
-    })
-    .commit(h);
+}
+
+/// Only a health change can reenter the goal. On clock-only ticks capture
+/// the target and elapsed time in the same borrow as the timer update.
+pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
+    let tick = HealTick { goal, unit };
+    let capture = match tick.commit_for(h.session()) {
+        HealResult::Capture(capture) => capture,
+        HealResult::SetHealth { target, hp } => {
+            h.set_hit_points(target, hp);
+            super::goal_objects::read_goal(h.session(), goal, |record| observation(record, unit))
+        }
+    };
+    capture.commit(h);
 }
 
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
@@ -214,17 +237,8 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
     if x.target == 0 {
         return 0;
     }
-    let mut result = 3;
-    let unit = h.find_unit(x.target as u32, false);
-    if unit != 0 {
-        x.target = h.complex(unit);
-        if x.target != 0 {
-            h.reference(x.target);
-            result = 0;
-        }
-    } else {
-        x.target = 0;
-    }
+    x.target = h.restore_heal_target(x.target as u32);
+    let result = if x.target == 0 { 3 } else { 0 };
     crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::Heal(x));
     result
 }

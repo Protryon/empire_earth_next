@@ -356,14 +356,14 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
 
 #[test]
 fn capture_rejects_an_object_id_when_querying_an_area() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let _f = fixture();
-    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
+    let oid =
+        write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects));
     read_world(|world| {
         let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
         assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
     });
-    crate::scenario::store::remove_element(owner, oid);
+    write_world(|world| world.scenario_mut().remove_element(oid));
 }
 
 #[test]
@@ -473,6 +473,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let view = WorldView::fixture(&fixture.world);
     let read = |op| read_from(fixture_scene(Some(view)), op);
     fixture_scene(Some(view)).records(|records| {
+        assert!(records.current_lists().manager().is_none());
+        assert!(records.lists().manager().is_some());
         assert!(records.selection(0).is_none());
         assert!(records.selection(1).is_some());
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);
@@ -504,4 +506,34 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(pick(0), Some(-1));
+}
+
+#[test]
+fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
+    use crate::scenario::{lists::ScenarioElementKind::Objects, objeval::ObjectEdit};
+    let owner = TestOwner::new();
+    let scene = owner.scene();
+    let id = owner.update(|world| world.scenario_mut().new_element(Objects));
+    assert!(scene.edit(|edit| edit.current().is_none()));
+    assert!(scene.edit(|edit| edit.player(-1).is_none()));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
+    owner.update(|world| {
+        let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
+        assert_eq!(object.mUnits.items, [1, 2, 3]);
+        object.mFields.mIsDynamic = false;
+        object.mFields.mMaxCount = 1;
+    });
+    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild, Some(vec![3, 1, 2])));
+    let replacement = owner.update(|world| {
+        let store = world.scenario_mut();
+        let object = store.element(id).unwrap().as_object().unwrap();
+        assert_eq!(object.mUnits.items, [3]);
+        assert!(object.mFields.mIsSelectOnMap);
+        store.remove_element(id);
+        store.new_element(Objects)
+    });
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9]), None));
+    owner.inspect(|world| {
+        assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
+    });
 }

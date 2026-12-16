@@ -99,14 +99,17 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         self.sounds.push((sound.handle, params));
     }
-    fn advance_work(&mut self, unit: u64) -> Option<i32> {
-        advance_work_timer(self.timer, self.base.clock.ms, |value| {
+    fn advance_work(&mut self, unit: u64) -> Option<DueWork> {
+        let step = advance_work_timer(self.timer, self.base.clock.ms, |value| {
             self.timer = value;
             self.edit_unit(unit, UnitEdit::WorkTimer(value));
-        })
+        })?;
+        is_work(self.unit_command(unit)).then(|| DueWork { goal: self.current_goal(unit), step })
     }
-    fn work_timer(&self, _: u64) -> i32 {
-        self.timer
+    fn finish_work(&mut self, unit: u64, step: i32) {
+        if let Some(value) = restarted_timer(self.timer, step) {
+            self.edit_unit(unit, UnitEdit::WorkTimer(value));
+        }
     }
     fn work(&mut self, goal: u64, unit: u64) {
         assert_eq!((goal, unit), (9, 2));
@@ -163,6 +166,22 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
         let mut update = None;
         assert_eq!(advance_work_timer(timer, tick, |next| update = Some(next)), due);
         assert_eq!(update, stored);
+    }
+}
+
+#[test]
+fn work_overshoot_cannot_erase_a_new_interval_or_start_an_idle_worker() {
+    for (action, worked) in [(ACTION_REPAIR_BUILDING, true), (0, false)] {
+        let mut h = Citizen {
+            base: Mock::default().with_ms(400).with_command(action).with_goal(9),
+            timer: 50,
+            research: TECH_NONE,
+            ..Default::default()
+        };
+        update_citizen(&mut h, 1, 2);
+        assert_eq!(h.worked, worked);
+        assert_eq!(h.base.edits.len(), if worked { 2 } else { 1 });
+        assert!(matches!(h.base.edits.last(), Some((_, 2, UnitEdit::WorkTimer(value))) if *value == i32::from(worked)));
     }
 }
 
@@ -331,19 +350,13 @@ impl ConversionHost for Priest {
     fn owner(&self, _: u64) -> u64 {
         3
     }
-    fn stats(&self, unit: u64) -> u64 {
-        assert_eq!(unit, 50);
-        60
+    fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>) {
+        assert_eq!((priest, converted), (2, 50));
+        (60, if self.area { vec![11, 12] } else { Vec::new() })
     }
-    fn area_conversion_radius(&self, _: u64) -> Option<f32> {
-        self.area.then_some(3.75)
-    }
-    fn nearby(&self, _: [f32; 3], radius: f32) -> Vec<u64> {
-        assert_eq!(radius, 3.75);
-        vec![11, 12]
-    }
-    fn seen(&self, _: u64, _: u64) -> bool {
-        true
+    fn visible_complex(&mut self, _: u64, other: u64) -> Option<u64> {
+        let complex = self.base.complex_handle(other);
+        (complex != 0).then_some(complex)
     }
     fn started(&self, _: u64) -> bool {
         false
@@ -496,6 +509,15 @@ fn area_conversion_walks_the_seen_units_backwards() {
     assert_eq!(h.base.conversion_records.len(), 2);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert_eq!(h.conversion_checks, [13, 13]);
+}
+#[test]
+fn area_conversion_skips_missing_complexes_before_formula_capture() {
+    let mut h = Priest { area: true, base: Mock::default().with_complex(0), ..Default::default() };
+    convert_target(&mut h, 1, 2, 7, convert);
+    assert_eq!(h.base.complex_reads, [12, 11]);
+    assert!(h.conversion_checks.is_empty());
+    assert!(h.base.conversion_records.is_empty());
+    assert_eq!(h.events, [Release, Converted(7), Spend(5), Play(70)]);
 }
 #[test]
 fn can_convert_records_its_decision() {

@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::editor_records::Fields;
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
 use crate::screens::editor_effects::*;
 use crate::screens::editor_form::SharedEditorModel;
@@ -161,15 +162,15 @@ impl ConditionScreen {
         // as the body runs host calls that take the World (the store) themselves; what the body changed is written
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before = id
-            .and_then(|id| ee_sim::scenario::store::with_condition(self.owner, id, |c| c.mFields))
-            .unwrap_or_default();
+        let before = id.and_then(|id| Fields::read(self.owner, id)?.condition()).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_condition_mut(self.owner, id, |c| {
-                write_back_numbers(&mut c.mFields, before, local, std::convert::identity)
+            self.owner.update(std::panic::Location::caller(), |world| {
+                if let Some(c) = world.scenario_mut().element_mut(id).and_then(|element| element.as_condition_mut()) {
+                    write_back_numbers(&mut c.mFields, before, local, std::convert::identity);
+                }
             });
         }
         r
@@ -326,14 +327,15 @@ impl EffectScreen {
         // as the condition screen's: the entry's numbers a copy out of the scenario store by id, the body's changes
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
-        let before =
-            id.and_then(|id| ee_sim::scenario::store::with_effect(self.owner, id, |ef| ef.mFields)).unwrap_or_default();
+        let before = id.and_then(|id| Fields::read(self.owner, id)?.effect()).unwrap_or_default();
         let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
         let r = f(&mut c);
         let local = c.fields;
         if let Some(id) = id {
-            ee_sim::scenario::store::with_effect_mut(self.owner, id, |ef| {
-                write_back_numbers(&mut ef.mFields, before, local, effect_key)
+            self.owner.update(std::panic::Location::caller(), |world| {
+                if let Some(ef) = world.scenario_mut().element_mut(id).and_then(|element| element.as_effect_mut()) {
+                    write_back_numbers(&mut ef.mFields, before, local, effect_key);
+                }
             });
         }
         r
@@ -445,14 +447,14 @@ mod tests {
 
     /// A host logging each op, answering an entry (a scenario store effect of type `ty`) and a combo box selection.
     struct Log {
+        owner: &'static crate::sim_world::WorldCell,
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
         effect: ee_sim::ids::ScenarioElementId,
     }
 
     impl Drop for Log {
         fn drop(&mut self) {
-            crate::sim_world::cell()
-                .update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(self.effect));
+            self.owner.update(std::panic::Location::caller(), |world| world.scenario_mut().remove_element(self.effect));
         }
     }
 
@@ -476,19 +478,19 @@ mod tests {
         }
     }
 
-    fn log(ty: u32) -> Log {
-        let effect = crate::sim_world::cell().update(std::panic::Location::caller(), |world| {
+    fn log(owner: &'static crate::sim_world::WorldCell, ty: u32) -> Log {
+        let effect = owner.update(std::panic::Location::caller(), |world| {
             let store = world.scenario_mut();
             let effect = store.new_element(ee_sim::scenario::lists::ScenarioElementKind::Effects);
             let e = store.element_mut(effect).unwrap().as_effect_mut().unwrap();
             e.mFields = EeScenarioEffectFields { mType: ty, ..Default::default() };
             effect
         });
-        Log { ops: Vec::new(), effect }
+        Log { owner, ops: Vec::new(), effect }
     }
 
     fn effect_type(h: &Log) -> u32 {
-        ee_sim::scenario::store::with_effect(crate::sim_world::cell(), h.effect, |e| e.mFields.mType).unwrap()
+        Fields::read(h.owner, h.effect).unwrap().effect().unwrap().mType
     }
 
     #[test]
@@ -532,7 +534,7 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.ops.clear();
@@ -549,7 +551,7 @@ mod tests {
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
         let screen = EffectScreen { ty: AtomicU32::new(0), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(4);
+        let mut h = log(screen.owner, 4);
         screen.call(&mut h, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(effect_type(&h), 0);
@@ -572,7 +574,7 @@ mod tests {
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let owner = crate::sim_world::cell();
         let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
-        let mut h = log(3);
+        let mut h = log(screen.owner, 3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
         {
@@ -581,7 +583,7 @@ mod tests {
             target.select(5);
         }
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0);
-        let numbers = ee_sim::scenario::store::with_effect(owner, h.effect, |e| e.mFields).unwrap();
+        let numbers = Fields::read(owner, h.effect).unwrap().effect().unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
     }
 
@@ -589,13 +591,13 @@ mod tests {
     fn change_type_does_nothing_for_the_shown_type() {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(h.ops.len(), 1);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 1);
     }
@@ -603,7 +605,7 @@ mod tests {
     #[test]
     fn effect_load_publishes_the_builtin_type() {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
         assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
@@ -626,7 +628,7 @@ mod tests {
             owner: crate::sim_world::cell(),
             types: Default::default(),
         };
-        let mut h = log(0);
+        let mut h = log(screen.owner, 0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
         assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));

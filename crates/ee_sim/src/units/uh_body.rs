@@ -69,6 +69,7 @@ impl ResearchProperties {
 /// One resolution pass over the live order registry. The recorder logs
 /// each lookup, while a running simulation supplies only a shared World.
 pub trait OrderRecords {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64;
     fn object_id(&mut self, unit: u64) -> u32;
     fn player_id(&mut self, player: u64) -> u32;
     fn patrol_group(&mut self, goal: u64) -> u64;
@@ -79,6 +80,9 @@ pub trait OrderRecords {
 }
 
 impl OrderRecords for &crate::World {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        super::tech_cases::wall_class_in(self, player, technology)
+    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
     }
@@ -119,7 +123,6 @@ pub struct Transport {
 }
 
 pub trait ResearchQueries {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64;
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
 
@@ -364,7 +367,7 @@ pub fn wall_plan<H: UhHost + ?Sized>(
     start: (f32, f32),
     end: (f32, f32),
 ) -> Vec<u64> {
-    let class = h.tech_class(player, i64::from(technology));
+    let class = h.read_orders(|mut records| records.tech_class(player, i64::from(technology)));
     h.plan_wall(start, end, class, player)
 }
 

@@ -615,7 +615,8 @@ fn improvement_progress_reads_the_current_queue_and_upgrade() {
     assert_eq!(improvement::Progress(order).read(&w, player), Some((5, 1)));
     w.player_by_handle_mut(player).unwrap().objects.upgrades.clear();
     assert_eq!(improvement::Progress(order).read(&w, player), None);
-    assert!(matches!(improvement::advance(&mut w, player, 2), improvement::Advance::Missing));
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+    assert!(matches!(EconomyEdit::run(&owner, player, |edit| edit.advance(2)), improvement::Advance::Missing));
 }
 
 #[test]
@@ -638,4 +639,75 @@ fn only_purchase_compares_wrapped_improvement_points_as_unsigned() {
     assert!(offer.can_improve());
     assert!(!offer.maxed());
     assert!(matches!(offer.can_buy(|_, _| panic!("must reject before pricing")), Err(Rejection::Improvements)));
+}
+
+#[test]
+fn granting_technology_rechecks_construction_after_enabling_the_original_class() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let mut p = Box::new(crate::world::Player::new());
+    p.objects.mTechnologies = Some(world.tech_mut().create_player_tree());
+    let player = world.register_unplaced_player(p);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTechnology = 1025;
+    let class_id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(class_id, class);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mUnitClass = Some(class_id);
+    unit.unit.mComplexUnit = Some(key);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mIsBuilt = false;
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let mut grant = UnitGrant::Begin;
+    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Enable(1025)))));
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.unit.mUnitClass = None;
+    unit.complex.mIsBuilt = true;
+    assert!(matches!(grant.next(source.resolve(&world), player), Some((_, GrantAction::Research(1025)))));
+    assert!(grant.next(source.resolve(&world), player).is_none());
+}
+
+#[test]
+fn live_cancellation_and_queue_repair_each_publish_once() {
+    use crate::world::game_hooks::GameWorld;
+    use std::panic::Location;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    };
+    struct Session {
+        world: Mutex<crate::World>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            panic!("queue decisions must share the edit")
+        }
+        fn write(&self, _: &'static Location<'static>, apply: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            apply(&mut self.world.try_lock().unwrap());
+        }
+    }
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.fields.mQueued.map.insert(2, (3., vec![1, 1, 2]));
+    pl.fields.mQueued.map.insert(3, (7., vec![5]));
+    let player = world.register_unplaced_player(pl);
+    let owner = Session { world: Mutex::new(world), writes: AtomicUsize::new(0) };
+    let current = || owner.world.lock().unwrap().player_by_handle(player).unwrap().fields.mQueued.map.clone();
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        p.remove_queued(&owner, 2, 1, true);
+        assert_eq!(current()[&2], (3., vec![1, 2]));
+        p.remove_queued(&owner, 2, 1, false);
+        assert_eq!(current()[&2], (0., vec![2]));
+        // Neither class exists in the newly loaded database.
+        p.requeue();
+        assert!(current().is_empty());
+    });
+    assert_eq!(owner.writes.load(Ordering::Relaxed), 3);
 }

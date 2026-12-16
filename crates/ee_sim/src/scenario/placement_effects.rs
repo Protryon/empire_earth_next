@@ -2,6 +2,7 @@
 //! placement point and transforms. Release world and scenario-store borrows
 //! before a callback can run another effect.
 use super::run_state::EeScenarioRunState;
+use super::unit_change::UnitMutation;
 use crate::scenario::fields::EeScenarioObjectFields;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
@@ -196,23 +197,27 @@ enum Preparation {
 
 /// Initialize uninterrupted units in one borrow. Building completion and
 /// transformation can run other effects, so re-resolve the unit after each.
-fn prepare_created(world: &mut crate::World, unit: u64, stage: Creation) -> Option<Preparation> {
-    use super::world_views as views;
-    match stage {
-        Creation::New => {
-            let uid = views::unit_id_in(world, unit)?;
-            if world.units().get(uid)?.rts.mTileNode.is_some() {
-                let complex = views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle);
-                return Some(Preparation::FinishBuilding(complex));
+impl UnitMutation for Creation {
+    type Output = Option<Preparation>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        use super::world_views as views;
+        match self {
+            Creation::New => {
+                let uid = views::unit_id_in(world, unit)?;
+                if world.units().get(uid)?.rts.mTileNode.is_some() {
+                    let complex = views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle);
+                    return Some(Preparation::FinishBuilding(complex));
+                }
+            }
+            Creation::Completed => {}
+            Creation::Oriented => {
+                set_initial_power(world, unit);
+                return None;
             }
         }
-        Creation::Completed => {}
-        Creation::Oriented => {
-            set_initial_power(world, unit);
-            return None;
-        }
+        initialize_created(world, unit).map(Preparation::Orient)
     }
-    initialize_created(world, unit).map(Preparation::Orient)
 }
 
 #[derive(Default)]
@@ -431,7 +436,7 @@ enum PlacementPhase {
 enum PlacementAction {
     JoinGroup,
     Depart(DepartureAction),
-    Find(AreaPlacement, u32, Box<super::placement::Search>),
+    Find(AreaPlacement, u32, super::placement::Search),
     Move(AreaPlacement, Destination),
     Start(AreaPlacement, u64, i64),
     Notify(AreaPlacement, crate::units::uck_kinds::ActionChange),
@@ -519,6 +524,28 @@ impl AreaPlacement {
     }
 }
 
+/// Carry only the run and its publication across callbacks. Each resumption
+/// resolves the saved unit anew except when restoring the object filter.
+struct PlacementStep<'a, 'view> {
+    phase: PlacementPhase,
+    state: &'a mut EeScenarioRunState,
+    view: Option<crate::world::WorldView<'view>>,
+}
+
+impl UnitMutation for PlacementStep<'_, '_> {
+    type Output = Option<PlacementAction>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let manager = match self.phase {
+            PlacementPhase::Assign(_) | PlacementPhase::Begin(_) | PlacementPhase::Found(_) => {
+                super::world_views::published_manager(self.view)
+            }
+            _ => None,
+        };
+        self.phase.advance(world, manager, unit, self.state)
+    }
+}
+
 impl PlacementPhase {
     /// Keep the temporary object filter installed through the last action
     /// callback, including when the search fails or a unit is removed.
@@ -547,7 +574,7 @@ impl PlacementPhase {
                 if let Some(kind) = area.search_kind {
                     let lists = super::store::ScenarioLists::new(world.scenario(), manager);
                     let search = super::placement::Search::read(&lists, area.object);
-                    return Some(PlacementAction::Find(area, kind, Box::new(search)));
+                    return Some(PlacementAction::Find(area, kind, search));
                 }
                 area
             }
@@ -632,18 +659,14 @@ mod live {
             } else {
                 PlacementPhase::Assign(entry::opt_elem_id(run.ctx.effect))
             };
-            while let Some(action) = owner.update(|world| {
-                let handle = if matches!(phase, PlacementPhase::Restore(_)) {
-                    0
+            loop {
+                let source = if matches!(phase, PlacementPhase::Restore(_)) {
+                    views::ScenarioUnit::Handle(0)
                 } else {
-                    units::uu_cases::world_unit_in(world, id)
+                    views::ScenarioUnit::PlayerBucket(id)
                 };
-                let manager = match phase {
-                    PlacementPhase::Assign(_) | PlacementPhase::Found(_) => scene.manager(),
-                    _ => None,
-                };
-                phase.advance(world, manager, handle, state)
-            }) {
+                let step = PlacementStep { phase, state, view: scene.view };
+                let Some(action) = scene.edit_unit(source, step) else { break };
                 phase = match action {
                     PlacementAction::JoinGroup => return true,
                     PlacementAction::Depart(action) => {
@@ -658,7 +681,7 @@ mod live {
                         PlacementPhase::Depart(next)
                     }
                     PlacementAction::Find(area, kind, search) => {
-                        if entry::find_placement::<G>(scene, *search, kind, &mut state.mPlace) {
+                        if entry::find_placement::<G>(scene, search, kind, &mut state.mPlace) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -753,7 +776,7 @@ mod live {
         };
         let scene = host.scene;
         let mut stage = Creation::New;
-        while let Some(action) = scene.owner().update(|world| prepare_created(world, unit, stage)) {
+        while let Some(action) = scene.edit_unit(unit, stage) {
             stage = match action {
                 Preparation::FinishBuilding(complex) => {
                     finish_building(scene.owner(), complex);
@@ -909,7 +932,8 @@ mod tests {
         let step = |phase: PlacementPhase, state: &mut EeScenarioRunState| {
             owner.update(|world| phase.advance(world, Some(manager), handle, state))
         };
-        assert!(matches!(step(PlacementPhase::Assign(None), &mut state), Some(PlacementAction::JoinGroup)));
+        let assign = PlacementStep { phase: PlacementPhase::Assign(None), state: &mut state, view: None };
+        assert!(matches!(owner.scene().edit_unit(handle, assign), Some(PlacementAction::JoinGroup)));
         let Some(PlacementAction::Find(area, kind, search)) = step(PlacementPhase::Begin(effect), &mut state) else {
             panic!("search")
         };
@@ -1018,14 +1042,14 @@ mod tests {
         ));
         super::super::world_views::write_world(|world| {
             world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
-            assert!(matches!(prepare_created(world, handle, Creation::New),
+            assert!(matches!(Creation::New.apply(world, handle),
                 Some(Preparation::FinishBuilding(h)) if h == handle));
             let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
             class.fields.mDomains = crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8;
             assert!(
-                matches!(prepare_created(world, handle, Creation::Completed), Some(Preparation::Orient(aircraft)) if aircraft.handle == handle)
+                matches!(Creation::Completed.apply(world, handle), Some(Preparation::Orient(aircraft)) if aircraft.handle == handle)
             );
-            assert!(prepare_created(world, handle, Creation::Oriented).is_none());
+            assert!(Creation::Oriented.apply(world, handle).is_none());
 
             let object = world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
             let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields;

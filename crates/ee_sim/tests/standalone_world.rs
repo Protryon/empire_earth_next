@@ -269,21 +269,20 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let (cls_a, player_a, unit_a) = setup(&first, 111);
     let (cls_b, player_b, unit_b) = setup(&second, 222);
 
-    // Flares snapshot the ally list before callbacks. A foreign handle cannot
+    // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
-    use ee_sim::units::player_kind::{flare_allies, flare_received};
+    use ee_sim::units::player_events::{notify_flare, send_flare};
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
         lists[PlayerList::Allies].push(player_a);
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
-    let allies = flare_allies(&first, player_a);
-    assert!(flare_allies(&second, player_a).is_empty());
+    assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
+    assert_eq!(second.update(|w| notify_flare(w, player_a, (1, 1))), 0);
+    send_flare(&first, player_a, (1, 1));
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
-    assert_eq!(allies, [player_a]);
-    assert!(flare_allies(&first, player_a).is_empty());
-    flare_received(&first, player_a, player_a, (1, 1));
+    assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
     assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);

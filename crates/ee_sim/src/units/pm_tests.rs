@@ -425,11 +425,8 @@ impl PmHost for World {
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
         Ge3DPoint { z: 0.0, ..p }
     }
-    fn terrain_pitch(&mut self, _t: &GeTransformation) -> f32 {
-        0.0
-    }
-    fn terrain_roll(&mut self, _t: &GeTransformation) -> f32 {
-        0.0
+    fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
+        (0.0, 0.0)
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         [Ge3DPlane::default(); 4]
