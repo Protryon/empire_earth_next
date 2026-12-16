@@ -448,7 +448,7 @@ mod goals {
         assert_eq!(route, patrol::group(&second, other));
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
-        patrol_group::set_group_points(&first, route, &[previous, current]);
+        first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
         let order = patrol_in(&first, true, route, current);
         let copy = clone_goal_in(&first, order);
         assert_eq!(patrol::group(&first, copy), route);
@@ -457,7 +457,7 @@ mod goals {
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));
 
         // Clear the route's point list. Each goal still owns its individual target.
-        patrol_group::set_group_points(&first, route, &[]);
+        first.update(|w| patrol_group::set_group_points(w, route, &[]));
         goal_delete_in(&first, seed);
         goal_delete_in(&first, order);
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 1));

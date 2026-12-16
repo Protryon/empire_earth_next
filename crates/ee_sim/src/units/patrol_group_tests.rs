@@ -143,7 +143,7 @@ fn the_group_object_counts_references_and_kills_its_points_last() {
     let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     let f = owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().fields);
     assert!(!f.is_loop && !f.is_town_patrol);
-    set_group_points(owner, group, &[1, 2]);
+    owner.update(|w| set_group_points(w, group, &[1, 2]));
     assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
     reference(owner, group);
     assert!(!dereference(owner, group, &mut host));
@@ -160,7 +160,7 @@ fn a_reference_given_back_during_the_body_wraps() {
     let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
     reference(owner, group);
     let point = 13;
-    set_group_points(owner, group, &[point]);
+    owner.update(|w| set_group_points(w, group, &[point]));
     host.release_during_detach = Some(group);
     assert!(!dereference(owner, group, &mut host));
     assert!(dereference(owner, group, &mut host));
@@ -342,7 +342,9 @@ fn point(world: &mut crate::World, x: i32, y: i32) -> u64 {
     unit.rts.mPlayer = crate::ids::PlayerId::new(1);
     unit.physical_model.location.m[0][3] = x as f32;
     unit.physical_model.location.m[1][3] = y as f32;
-    world.units_mut().insert(unit, true).1
+    let (id, handle) = world.units_mut().insert(unit, true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    handle
 }
 
 #[test]
@@ -359,7 +361,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     let b = point(&mut world, 5, 0);
     let c = point(&mut world, 9, 9);
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points = vec![a, b, c];
-    let mut edit = TownEdit::new(owner, &[(9, 9), (1, 1), (0, 0)]);
+    let mut edit = RouteEdit::Town(TownEdit::new(owner, &[(9, 9), (1, 1), (0, 0)]));
     assert_eq!(edit.advance(&mut world, group, Resume::Start), Some(RouteAction::Delete(b)));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.clear();
     assert_eq!(
@@ -370,6 +372,8 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert_eq!(edit.advance(&mut world, group, Resume::Created { after: c, unit: d }), None);
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [c, d, a]);
+    assert_eq!(route.refs, 3);
+    assert_eq!(world.units().get_by_handle(d).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
     assert!(route.is_loop());
     assert!(!remove_point(&mut world, group, a));
     assert!(!remove_point(&mut world, group, d));
@@ -377,6 +381,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert_eq!(route.neighbor(world.units(), c, Direction::Next), c);
     assert_eq!(route.neighbor(world.units(), c, Direction::Previous), c);
     assert!(remove_point(&mut world, group, c));
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 2);
     assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
 }
 
@@ -394,7 +399,7 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     map.tile_mut(0, 0).unwrap().add_unit_raw(a);
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.push(a);
-    assert_eq!(append_after(&mut world, group, [0, 0]), None);
+    assert_eq!(RouteEdit::Single.advance(&mut world, group, Resume::Append { at: [0, 0], player: 1 }), None);
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert!(route.is_loop());
     assert_eq!(route.points(), [a]);
@@ -449,4 +454,34 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [a]);
     assert_eq!(route.refs, 3);
+}
+
+#[test]
+fn relinking_waits_for_release_and_inserts_against_the_changed_route() {
+    let mut world = crate::World::new();
+    let group = new_group_in(world.patrol_groups_mut());
+    let old = new_group_in(world.patrol_groups_mut());
+    let a = point(&mut world, 0, 0);
+    let b = point(&mut world, 1, 0);
+    let c = point(&mut world, 2, 0);
+    set_group_points(&mut world, group, &[a]);
+    let mut edit = RouteEdit::Single;
+    assert_eq!(
+        edit.advance(&mut world, group, Resume::Append { at: [1, 0], player: 1 }),
+        Some(RouteAction::Create { at: [1, 0], after: a, player: 1 })
+    );
+    super::super::cu_records::Change::PatrolGroup(old).apply(&mut world, b);
+    assert_eq!(
+        edit.advance(&mut world, group, Resume::Created { after: a, unit: b }),
+        Some(RouteAction::Relink { after: a, unit: b })
+    );
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().points(), [a]);
+    assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 1);
+    assert!(ReleaseRoute(PatrolGroupId::from_raw(old).unwrap()).apply_in(&mut world).is_none());
+    super::super::cu_records::Change::PatrolGroup(group).apply(&mut world, b);
+    set_group_points(&mut world, group, &[a, c]);
+    assert_eq!(edit.advance(&mut world, group, Resume::Relinked { after: a, unit: b }), None);
+    let route = world.patrol_groups().get_raw(group).unwrap();
+    assert_eq!(route.points(), [a, b, c]);
+    assert_eq!(route.refs, 2);
 }
