@@ -125,6 +125,9 @@ impl ag::AgRecords for crate::World {
             _ => (0, 0),
         })
     }
+    fn has_action(&self, class: u64, action: i32) -> bool {
+        self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
+    }
     fn patrol_point(&self, goal: u64) -> u64 {
         super::patrol::order_point(self, goal)
     }
@@ -270,9 +273,6 @@ impl AgHost for AgGame<'_> {
             target as usize as *mut c_void,
             flag,
         )
-    }
-    fn has_action(&mut self, class: u64, action: i32) -> bool {
-        super::goal_view::class_has_action(self.owner, class, action)
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
