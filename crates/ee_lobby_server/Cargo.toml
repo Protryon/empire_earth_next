@@ -31,4 +31,4 @@ futures-util = { version = "0.3.31", default-features = false, features = ["std"
 argon2 = "0.6.0"
 
 [dev-dependencies]
-reqwest = { workspace = true, features = ["json"] }
+reqwest = { workspace = true, features = ["json", "stream"] }

@@ -27,6 +27,8 @@ pub struct ServerConfig {
     /// `EE_LOBBY_TERMS_FILE` (its text) and `EE_LOBBY_TERMS_VERSION`: the terms of use a new account must accept.
     /// Without them, no acceptance is checked.
     pub terms: Option<Terms>,
+    /// Rooms, chat and presence ([`crate::social::SocialConfig`]).
+    pub social: crate::social::SocialConfig,
 }
 
 /// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
@@ -49,6 +51,7 @@ impl Default for ServerConfig {
             motd: None,
             news: Vec::new(),
             terms: None,
+            social: crate::social::SocialConfig::default(),
         }
     }
 }
