@@ -703,7 +703,12 @@ mod imp {
         {
             {
                 let t = *at::<GeTransformation>(a[0]);
-                ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(p as u64, &t.m, b(a[1]));
+                ee_sim::units::u12a_small::game::set_transformation_of(
+                    crate::sim_world::cell(),
+                    p as u64,
+                    &t.m,
+                    b(a[1]),
+                );
                 0
             }
         }
@@ -1023,7 +1028,7 @@ mod imp {
     pub(crate) fn cx_set_location(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _) = pad(a, f);
         let at = *at::<Ge3DPoint>(a[0]);
-        ee_sim::units::u12a_small::game::cu_set_location(p as u64, at.x, at.y, at.z, b(a[1]));
+        ee_sim::units::u12a_small::game::cu_set_location(crate::sim_world::cell(), p as u64, at.x, at.y, at.z, b(a[1]));
         0
     }
 

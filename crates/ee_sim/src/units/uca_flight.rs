@@ -366,7 +366,8 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()
     }
     fn physics_model(&self, class: u64) -> Option<i32> {
-        let model = crate::units::uc_host_fwd::class_links(class)?.mPhysicsModel;
+        let model =
+            self.records.owner.inspect(|world| world.unit_classes().by_handle(class).map(|c| c.links.mPhysicsModel))?;
         crate::units::uc_view::physics_model_kind(model.raw())
     }
     fn angular_velocity(&self, unit: u64) -> GeOrientation {

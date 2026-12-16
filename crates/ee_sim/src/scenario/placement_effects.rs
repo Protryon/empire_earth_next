@@ -430,7 +430,7 @@ mod live {
             s.mCreateTransform = t;
         }
         s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
-        units::u12a_small::game::ee_units_cu_set_transformation(handle, &s.mCreateTransform.m, true);
+        units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
     }
 
     fn set_initial_power(scene: views::ScenarioContext<'_>, unit: u64) {

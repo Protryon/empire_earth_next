@@ -16,7 +16,7 @@ use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 fn carrier_location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, scaled: bool) -> GeTransformation {
     let mut m = crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.location).expect("a live unit");
     if scaled {
-        let s = crate::units::host_fwd::unit_stats_fields(unit).mScale;
+        let s = crate::units::host_fwd::unit_stats_fields(owner, unit).mScale;
         crate::geom::graphic::scale(&mut m, s);
     }
     m
@@ -24,7 +24,7 @@ fn carrier_location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, 
 
 impl CarrierHost for ClsGame<'_> {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(unit)
+        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
     }
     fn home_base(&mut self, unit: u64) -> u64 {
         crate::units::cls_air::FlightHost::home_base(self, unit)
@@ -38,7 +38,7 @@ impl CarrierHost for ClsGame<'_> {
         }
         let location = carrier_location(self.owner, carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
-        let frame = crate::units::host_fwd::unit_frame(plane);
+        let frame = crate::units::host_fwd::unit_frame(self.owner, plane);
         let offset = model.assets.models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }
@@ -57,11 +57,11 @@ impl CarrierHost for ClsGame<'_> {
         scratch.m[0][3] = p.x;
         scratch.m[1][3] = p.y;
         scratch.m[2][3] = p.z;
-        crate::units::u12a_small::game::set_transformation_of(unit, &scratch.m, true);
+        crate::units::u12a_small::game::set_transformation_of(self.owner, unit, &scratch.m, true);
     }
     fn set_scale(&mut self, unit: u64, s: f32) {
         use crate::units::uc_body::{UcHost, UnitEdit};
-        crate::units::uc_body::game::Game::default().edit_unit(unit, UnitEdit::ModelScale(s));
+        crate::units::uc_body::game::Game::for_owner(self.owner).edit_unit(unit, UnitEdit::ModelScale(s));
     }
     fn route_dock_waypoint(&mut self, class: u64, unit: u64) {
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, unit);

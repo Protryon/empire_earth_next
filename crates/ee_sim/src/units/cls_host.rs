@@ -201,7 +201,7 @@ impl TrHost for ClsGame<'_> {
         length
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
-        crate::units::u12a_small::game::cu_set_location(unit, point.x, point.y, point.z, false);
+        crate::units::u12a_small::game::cu_set_location(self.owner, unit, point.x, point.y, point.z, false);
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)

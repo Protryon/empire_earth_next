@@ -366,7 +366,12 @@ pub(crate) fn seax(
             {
                 let cx = rec::complex_of_in(cell, p as usize);
                 let tr = SEAX.with(|s| s.borrow().t);
-                ee_sim::units::u12a_small::game::ee_units_cu_set_transformation(cx as u64, &tr.m, true);
+                ee_sim::units::u12a_small::game::set_transformation_of(
+                    crate::sim_world::cell(),
+                    cx as u64,
+                    &tr.m,
+                    true,
+                );
             }
             0
         }

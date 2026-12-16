@@ -455,7 +455,7 @@ pub mod game {
         }
         fn place_post(&mut self, piece: u64, point: [f32; 3]) {
             let complex = self.complex(piece);
-            u12a_small::game::cu_set_location(complex, point[0], point[1], point[2], true);
+            u12a_small::game::cu_set_location(self.0, complex, point[0], point[1], point[2], true);
         }
         fn set_health(&mut self, piece: u64, health: f32) {
             if let Some(max) = self.inspect_unit(piece, |_, u| u.stats().map(|s| s.max_hit_points())).flatten() {
@@ -497,7 +497,7 @@ pub mod game {
                 .inspect_world(|w| rec::unit_in(w, piece).map(|u| u.physical_model.location))
                 .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY);
             let action = ucn_noted::turn_gate_part(self.0, &mut t, direction, index);
-            u12a_small::game::set_transformation_of(piece, &t.m, true);
+            u12a_small::game::set_transformation_of(self.0, piece, &t.m, true);
             cu_body::set_animation(&mut Game::for_owner(self.0), piece, action.into(), -1, false);
             self.face(piece, WallFacing::Turned(direction as u32));
         }
