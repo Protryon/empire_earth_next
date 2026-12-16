@@ -461,9 +461,9 @@ impl Driver {
         let owner = scope.owner.expect("published world has an owner");
         let count = w.num_players() as usize;
         let current = w.current_player_index();
-        for i in 1..count {
+        for (i, epoch) in crate::game_log::player_epochs(owner, &w, count).into_iter().enumerate().skip(1) {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(owner, &*self.game, &player, i, current));
+            s.players.push(sample_player(owner, &*self.game, &player, i, current, epoch));
         }
         s
     }
@@ -625,6 +625,7 @@ impl Driver {
         let world = scope.view();
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
+        let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(owner, w, count)).unwrap_or_default();
         let player = |i: usize| world.as_ref().and_then(|w| w.player(i));
         {
             let mut notes = Vec::new();
@@ -632,10 +633,10 @@ impl Driver {
             if run.results.len() < count {
                 run.results.resize(count, 0);
             }
-            for i in 1..count {
+            for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
                 let p = player(i);
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
-                let epoch = i64::from(p.as_ref().and_then(|p| p.epoch_for(owner)).unwrap_or(-1));
+                let epoch = i64::from(epoch);
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
                         run.epoch_ms.resize(count, Vec::new());
@@ -1684,6 +1685,7 @@ fn sample_player(
     player: &ee_sim::world::PlayerView,
     i: usize,
     current: i64,
+    epoch: i32,
 ) -> PlayerSample {
     use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
     let saved = &player.player().saved;
@@ -1692,7 +1694,7 @@ fn sample_player(
     let mut p = PlayerSample {
         index: i as u32,
         human: i as i64 == current,
-        epoch: player.epoch_for(owner).unwrap_or(-1),
+        epoch,
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
         result: saved.mGameResult,

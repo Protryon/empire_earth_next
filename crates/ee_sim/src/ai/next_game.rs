@@ -1855,7 +1855,10 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
         let distance = g.town_distance(x, y);
-        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
+        let epoch = me
+            .read_for(owner, |world, (player, _)| PlayerView::from_player(player).epoch_in(world))
+            .flatten()
+            .unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
