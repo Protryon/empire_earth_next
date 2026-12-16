@@ -3,14 +3,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroU64;
-use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 
 use wgpu::*;
 
-use crate::gx::abi::*;
-use crate::gx::gx::{self, BlitDraw, BlitTarget, DrawCall, ReadBack, RingKind, SwapCaps};
+use crate::gx::gx::{self, BlitDraw, DrawCall, ReadBack, RingKind};
 use crate::gx::gx::{INDEX_RING_SIZE, UNIFORM_BINDING, UNIFORM_RING_SIZE, VERTEX_RING_SIZE};
 use crate::gx::keys::{self, BlitMode, SamplerDesc};
 use crate::gx::plat::gx_log;
@@ -23,8 +21,6 @@ use crate::renderer::gpu::{AdapterInfo, Gpu, GpuConfig, GpuError};
 /// has finished it, and nothing else bounds them: on WARP the CPU outran the GPU until DX12's shader-visible sampler
 /// heap (2048 descriptors, one per live bind group) was full.
 const MAX_SUBMISSIONS_IN_FLIGHT: usize = 8;
-/// Presented frames the GPU may be behind by before a present waits for the oldest one's work (DXGI's frame latency).
-const MAX_FRAMES_IN_FLIGHT: usize = 2;
 /// How long a wait for the GPU polls before it gives up (and says so).
 const GPU_WAIT_MS: u64 = 10_000;
 
@@ -72,9 +68,6 @@ struct GpuSurface {
     view: Option<TextureView>,
     target_view: Option<TextureView>,
     groups: HashMap<u32, BindGroup>,
-    swap: Option<wgpu::Surface<'static>>,
-    frame: Option<SurfaceTexture>,
-    frame_view: Option<TextureView>,
 }
 
 struct Core {
@@ -101,15 +94,27 @@ pub struct WgpuBackend {
     pass_pipeline: Option<PipelineId>,
     /// one flag per submission the GPU has not been seen to finish, oldest first
     in_flight: VecDeque<Arc<AtomicBool>>,
-    /// the flags of the presented frames' last submissions, oldest first
-    frames: VecDeque<Arc<AtomicBool>>,
     /// a wait for the GPU timed out (logged once)
     wait_timed_out: bool,
-    /// `get_current_texture` errors logged (the first 8)
-    acquire_errors_logged: u32,
 }
 
 impl WgpuBackend {
+    /// The GPU, once started (the presenter draws with it).
+    #[cfg(not(test))]
+    pub(crate) fn gpu(&self) -> Option<&Gpu> {
+        self.core.as_ref().map(|core| &core.gpu)
+    }
+
+    /// The view a draw samples for `id` (None: the white texture), and its texture's size.
+    #[cfg(not(test))]
+    pub(crate) fn sampled_view(&self, id: Option<SurfaceId>) -> Option<(&TextureView, (u32, u32))> {
+        let core = self.core.as_ref()?;
+        let Some(id) = id else { return Some((&core.white_view, (1, 1))) };
+        let slot = self.surfaces.get(id)?;
+        let (texture, view) = (slot.texture.as_ref()?, slot.view.as_ref()?);
+        Some((view, (texture.width(), texture.height())))
+    }
+
     fn core(&self) -> &Core {
         self.core.as_ref().expect("wgpu started")
     }
@@ -187,18 +192,6 @@ impl WgpuBackend {
             ));
         }
         self.retire();
-    }
-
-    /// After a present: at most `MAX_FRAMES_IN_FLIGHT` frames' work unfinished.
-    fn frame_presented(&mut self) {
-        // the frame's blit was the last submission (gone from `in_flight` when finished, with every earlier one)
-        if let Some(last) = self.in_flight.back() {
-            self.frames.push_back(last.clone());
-        }
-        while self.frames.len() > MAX_FRAMES_IN_FLIGHT {
-            let oldest = self.frames.pop_front().unwrap();
-            self.wait_for(&oldest);
-        }
     }
 
     fn sampler(&mut self, key: u32) -> Sampler {
@@ -607,10 +600,7 @@ impl crate::gx::gx::Backend for WgpuBackend {
     }
 
     fn draw_blit(&mut self, draw: &BlitDraw) {
-        let format = match draw.format {
-            BlitTarget::Surface => TextureFormat::Bgra8Unorm,
-            BlitTarget::Swap(format) => format,
-        };
+        let format = TextureFormat::Bgra8Unorm;
         let group = self.group(draw.source, draw.sampler_key);
         self.set_pipeline(PipelineId::Blit(draw.mode, format, draw.depth));
         let pass = self.pass.as_mut().expect("an open pass");
@@ -636,112 +626,6 @@ impl crate::gx::gx::Backend for WgpuBackend {
         } else {
             pass.draw(0..draw.vertex_count, 0..1);
         }
-    }
-
-    fn swap_create(&mut self, primary: SurfaceId, native: &NativeWindow) -> bool {
-        let instance = &self.core().gpu.instance;
-        let surface = if native.kind == PLAT_NATIVE_APPKIT {
-            // wgpu attaches a CAMetalLayer to the NSView. AppKit requires that work on
-            // the main thread even when the first present comes from the graphics thread.
-            // The synchronous call completes before the window can be released.
-            let instance = instance.clone();
-            let view = native.window.expose_provenance();
-            ee_base::plat_winit::dispatch_main(move || {
-                let native = NativeWindow {
-                    kind: PLAT_NATIVE_APPKIT,
-                    window: std::ptr::with_exposed_provenance_mut(view),
-                    ..Default::default()
-                };
-                create_swap_surface(&instance, &native)
-            })
-            .flatten()
-        } else {
-            create_swap_surface(instance, native)
-        };
-        let Some(surface) = surface else { return false };
-        self.slot(primary).swap = Some(surface);
-        true
-    }
-
-    fn swap_caps(&mut self, primary: SurfaceId) -> SwapCaps {
-        let adapter = self.core().gpu.adapter.clone();
-        let surface = self.slot(primary).swap.as_ref().expect("a swap chain");
-        let caps = surface.get_capabilities(&adapter);
-        SwapCaps { formats: caps.formats, present_modes: caps.present_modes }
-    }
-
-    fn swap_configure(
-        &mut self,
-        primary: SurfaceId,
-        format: TextureFormat,
-        width: u32,
-        height: u32,
-        mode: PresentMode,
-    ) {
-        let device = self.core().gpu.device.clone();
-        let surface = self.slot(primary).swap.as_ref().expect("a swap chain");
-        surface.configure(
-            &device,
-            &SurfaceConfiguration {
-                usage: TextureUsages::RENDER_ATTACHMENT,
-                format,
-                width,
-                height,
-                present_mode: mode,
-                desired_maximum_frame_latency: 2,
-                alpha_mode: CompositeAlphaMode::Auto,
-                view_formats: Vec::new(),
-            },
-        );
-    }
-
-    fn swap_acquire(&mut self, primary: SurfaceId) -> bool {
-        let slot = self.slot(primary);
-        let surface = slot.swap.as_ref().expect("a swap chain");
-        match surface.get_current_texture() {
-            Ok(frame) => {
-                slot.frame_view = Some(frame.texture.create_view(&TextureViewDescriptor::default()));
-                slot.frame = Some(frame);
-                true
-            }
-            Err(error) => {
-                if self.acquire_errors_logged < 8 {
-                    self.acquire_errors_logged += 1;
-                    gx_log(&format!("GX: no swap chain image: {error}"));
-                }
-                false
-            }
-        }
-    }
-
-    fn swap_begin_pass(&mut self, primary: SurfaceId) {
-        let view = self.slot(primary).frame_view.clone().expect("an acquired frame");
-        let encoder = self.encoder();
-        let pass = encoder
-            .begin_render_pass(&RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: Operations { load: LoadOp::Clear(Color::TRANSPARENT), store: StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            })
-            .forget_lifetime();
-        self.pass = Some(pass);
-        self.pass_pipeline = None;
-    }
-
-    fn swap_present(&mut self, primary: SurfaceId) {
-        let slot = self.slot(primary);
-        slot.frame_view = None;
-        if let Some(frame) = slot.frame.take() {
-            frame.present();
-        }
-        self.frame_presented();
     }
 
     fn overlay(&mut self, target: SurfaceId, logical: (u32, u32), draw: &mut dyn FnMut(&gx::OverlayTarget<'_>)) {
@@ -796,44 +680,6 @@ impl crate::gx::gx::Backend for WgpuBackend {
     }
 }
 
-fn create_swap_surface(instance: &Instance, native: &NativeWindow) -> Option<wgpu::Surface<'static>> {
-    let target = surface_target(native)?;
-    // SAFETY: The platform window owns these handles until the primary surface is dropped.
-    // AppKit callers run on the main thread, where wgpu may access the view.
-    unsafe { instance.create_surface_unsafe(target) }.ok()
-}
-
-/// Convert the platform window into a matching display and window pair.
-fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
-    use raw_window_handle::*;
-    let window = NonNull::new(native.window)?;
-    let handles = |display: RawDisplayHandle, window: RawWindowHandle| {
-        Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle: display, raw_window_handle: window })
-    };
-    match native.kind {
-        PLAT_NATIVE_WIN32 => {
-            let mut window = Win32WindowHandle::new(std::num::NonZeroIsize::new(native.window as isize)?);
-            window.hinstance = std::num::NonZeroIsize::new(native.display as isize);
-            handles(RawDisplayHandle::Windows(WindowsDisplayHandle::new()), RawWindowHandle::Win32(window))
-        }
-        PLAT_NATIVE_X11 => {
-            let window = XlibWindowHandle::new(window.as_ptr() as usize as std::ffi::c_ulong);
-            let display = XlibDisplayHandle::new(Some(NonNull::new(native.display)?), 0);
-            handles(RawDisplayHandle::Xlib(display), RawWindowHandle::Xlib(window))
-        }
-        PLAT_NATIVE_WAYLAND => {
-            let window = WaylandWindowHandle::new(window);
-            let display = WaylandDisplayHandle::new(NonNull::new(native.display)?);
-            handles(RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(window))
-        }
-        PLAT_NATIVE_APPKIT => handles(
-            RawDisplayHandle::AppKit(AppKitDisplayHandle::new()),
-            RawWindowHandle::AppKit(AppKitWindowHandle::new(window)),
-        ),
-        _ => None,
-    }
-}
-
 /// One device at a time, as in the game (one per process): WARP (d3d10warp.dll, DX12 without a GPU) faulted in
 /// its own worker thread (an access violation reading freed memory) when the device tests created, used and
 /// dropped devices in parallel; 3 of 45 runs of these tests under load, none of 45 one at a time. The guard is
@@ -847,6 +693,7 @@ pub(crate) fn device_lock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gx::abi::*;
     use crate::gx::device;
     use crate::gx::directdraw::{self, DirectDraw};
     use crate::gx::fake::{FakePlatform, PlatformBase};
@@ -863,50 +710,6 @@ mod tests {
             eprintln!("skipped: no GPU adapter reachable (no software adapter either)");
             None
         }
-    }
-
-    #[test]
-    fn native_kinds_without_a_surface_are_refused() {
-        assert!(surface_target(&NativeWindow::default()).is_none());
-        for kind in [PLAT_NATIVE_WIN32, PLAT_NATIVE_X11, PLAT_NATIVE_WAYLAND, PLAT_NATIVE_APPKIT] {
-            assert!(surface_target(&NativeWindow { kind, ..Default::default() }).is_none());
-        }
-        // No display for Xlib or Wayland, and the retired Metal layer tag must never be read as a view.
-        for kind in [PLAT_NATIVE_X11, PLAT_NATIVE_WAYLAND, 4] {
-            let n = NativeWindow { kind, window: std::ptr::dangling_mut(), ..Default::default() };
-            assert!(surface_target(&n).is_none());
-        }
-    }
-
-    #[test]
-    fn native_handles_keep_their_platform_and_identity() {
-        use raw_window_handle::{RawDisplayHandle as Display, RawWindowHandle as Window};
-        let mut tokens = [0u8; 2];
-        let [display, window] = tokens.each_mut().map(|v| std::ptr::from_mut(v).cast());
-        let pair = |kind| {
-            let native = NativeWindow { kind, display, window };
-            let Some(SurfaceTargetUnsafe::RawHandle { raw_display_handle, raw_window_handle }) =
-                surface_target(&native)
-            else {
-                panic!("missing raw handles for kind {kind}")
-            };
-            (raw_display_handle, raw_window_handle)
-        };
-
-        let (Display::Windows(_), Window::Win32(win)) = pair(1) else { panic!("expected Win32") };
-        assert_eq!(win.hwnd.get(), window as isize);
-        assert_eq!(win.hinstance.unwrap().get(), display as isize);
-
-        let (Display::Xlib(x), Window::Xlib(win)) = pair(2) else { panic!("expected Xlib") };
-        assert_eq!(x.display.unwrap().as_ptr(), display);
-        assert_eq!(win.window, window as usize as std::ffi::c_ulong);
-
-        let (Display::Wayland(wl), Window::Wayland(win)) = pair(3) else { panic!("expected Wayland") };
-        assert_eq!(wl.display.as_ptr(), display);
-        assert_eq!(win.surface.as_ptr(), window);
-
-        let (Display::AppKit(_), Window::AppKit(view)) = pair(5) else { panic!("expected AppKit") };
-        assert_eq!(view.ns_view.as_ptr(), window);
     }
 
     fn lock_read(gx: &mut Gx<WgpuBackend, PlatformBase>, id: SurfaceId) -> Vec<u32> {
@@ -1080,33 +883,6 @@ mod tests {
         assert!(status.is_queue_empty(), "GPU still busy after the last submission");
         assert_eq!(gx.backend.live().bind_groups, base.bind_groups);
         assert_eq!(gx.backend.live().textures, base.textures);
-    }
-
-    /// A present waits for the work of the frame before the previous one.
-    #[test]
-    fn presents_keep_at_most_two_frames_in_flight() {
-        let _device = device_lock();
-        let Some(mut gx) = try_start() else { return };
-        let dd = DirectDraw::new(&DisplayInfo::default());
-        let dst = target(&mut gx, &dd, 512, 512);
-        for _ in 0..20 {
-            gx.blit(
-                dst,
-                &Rect::new(0, 0, 512, 512),
-                None,
-                None,
-                BlitMode::Fill,
-                Some([1.0, 0.0, 0.0, 1.0]),
-                0.0,
-                false,
-            );
-            gx.submit();
-            // what swap_present does after the present (no window here)
-            gx.backend.frame_presented();
-            assert!(gx.backend.frames.len() <= MAX_FRAMES_IN_FLIGHT);
-            assert!(gx.backend.live().in_flight <= MAX_FRAMES_IN_FLIGHT);
-        }
-        assert!(!gx.backend.wait_timed_out);
     }
 
     fn near_rgb(a: u32, b: u32, tol: u8) -> bool {

@@ -207,12 +207,10 @@ impl Objects {
     }
 
     /// `TSThread::DispatchWindowEvents()`.
-    ///
-    /// # Safety
-    /// None in the game; under `cargo test` the host's fake must accept the call.
-    pub unsafe fn dispatch_events(self) {
+    pub fn dispatch_events(self) {
         if cfg!(test) {
-            self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0);
+            // SAFETY: `DispatchEvents` takes no object; the tests' and replays' hosts answer it without one
+            unsafe { self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0) };
         } else {
             ee_base::ts::dispatch_window_events();
         }
@@ -319,6 +317,11 @@ impl EeDx7Surface {
 }
 
 impl EeDx7Surface {
+    /// `mSurface`, typed (every surface the screen made has one).
+    pub fn surface(&self) -> GxSurface {
+        GxSurface::of(self.gx).expect("a DX7 surface over a GX surface")
+    }
+
     /// The objects around surface `p`.
     ///
     /// # Safety
@@ -372,7 +375,7 @@ impl EeDx7Surface {
             Self::objects(p).surface_dereference(surface);
         }
         if sf(p).desc.mType != 7 {
-            gx.surface_release(sf(p).gx);
+            gx.release_surface(sf(p).surface());
         }
         drop(Box::from_raw(p));
     }
@@ -382,8 +385,8 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live `DX7Surface`.
     pub unsafe fn attach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, surface: H) -> i32 {
-        let other = sf(Self::object_of(p, surface)).gx;
-        let result = surface::attach(gx, host, sf(p).gx, other);
+        let other = sf(Self::object_of(p, surface)).surface();
+        let result = surface::attach(gx, host, sf(p).surface(), other);
         if result == K_OK {
             Self::objects(p).surface_reference(surface);
             sf(p).attached.push(surface);
@@ -400,7 +403,7 @@ impl EeDx7Surface {
     /// Clearing the whole surface needs no logical rectangle or host metrics.
     pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
         let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
-        surface::clear(gx, host, self.gx, None, fill)
+        surface::clear(gx, host, self.surface(), None, fill)
     }
 
     /// Clear a logical rectangle or the entire surface when no bounds are supplied.
@@ -421,7 +424,7 @@ impl EeDx7Surface {
         let fill = pixel::pack_float(sf(p).desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
         let m = Self::metrics(p, sf(p).owner);
         let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&m))));
-        surface::clear(gx, host, sf(p).gx, pixels, fill)
+        surface::clear(gx, host, sf(p).surface(), pixels, fill)
     }
 
     /// `CopyTo`: blits a logical source rectangle onto `target`'s logical rectangle, optionally colour-keyed.
@@ -441,8 +444,8 @@ impl EeDx7Surface {
         let target_metrics = Self::metrics(p, target);
         let s = surface::to_irect(surface::pixel_rect(source.into(), Some(&source_metrics)));
         let d = surface::to_irect(surface::pixel_rect(destination.into(), Some(&target_metrics)));
-        let target_gx = sf(Self::object_of(p, target)).gx;
-        surface::copy_to(gx, host, sf(p).gx, target_gx, s, d, transparent)
+        let target_gx = sf(Self::object_of(p, target)).surface();
+        surface::copy_to(gx, host, sf(p).surface(), target_gx, s, d, transparent)
     }
 
     /// `CopyWithFilter`: the logical rectangles in each surface's pixels, then the 32-bit or 16-bit bilinear copy by this
@@ -524,8 +527,8 @@ impl EeDx7Surface {
     /// `p` is live; `index` is one of its attached surfaces.
     pub unsafe fn detach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: usize) -> i32 {
         let surface = sf(p).attached[index];
-        let other = sf(Self::object_of(p, surface)).gx;
-        let result = surface::detach(gx, host, sf(p).gx, other);
+        let other = sf(Self::object_of(p, surface)).surface();
+        let result = surface::detach(gx, host, sf(p).surface(), other);
         if result == K_OK {
             sf(p).attached.remove(index);
             Self::objects(p).surface_dereference(surface);
@@ -535,7 +538,7 @@ impl EeDx7Surface {
 
     /// `Flip`.
     pub fn flip<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, wait: bool) -> i32 {
-        surface::flip(gx, host, self.gx, wait)
+        surface::flip(gx, host, self.surface(), wait)
     }
 
     /// `GetAllocatedSize`: this surface's bytes plus every attached surface's.
@@ -556,25 +559,27 @@ impl EeDx7Surface {
 
     /// `Lock`: records the memory address and row pitch.
     pub fn lock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
-        let outcome = surface::lock(gx, host, self.gx);
-        if outcome.locked {
-            self.memory = outcome.memory;
-            self.locked = true;
-            self.bytes_per_row = outcome.pitch as u32;
+        match surface::lock(gx, host, self.surface()) {
+            Ok(locked) => {
+                self.memory = locked.memory;
+                self.locked = true;
+                self.bytes_per_row = locked.pitch as u32;
+                K_OK
+            }
+            Err(result) => result,
         }
-        outcome.result
     }
 
     /// `RestoreSurface`.
     pub fn restore<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O) -> i32 {
-        surface::restore(gx, host, self.gx)
+        surface::restore(gx, host, self.surface())
     }
 
     /// `SetTransparencyColor`: the source colour key of transparent blits.
     pub fn set_transparency_color<G: Gx>(&mut self, gx: &mut G, color: [f32; 3]) {
         self.transparency = color;
         let key = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], 1.0) as u32;
-        surface::set_transparency_color(gx, self.gx, key);
+        surface::set_transparency_color(gx, self.surface(), key);
     }
 
     /// `TextLock`.
@@ -593,7 +598,7 @@ impl EeDx7Surface {
 
     /// `Unlock` (an unlocked surface is not an error).
     pub fn unlock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
-        let (result, cleared) = surface::unlock(gx, host, self.gx);
+        let (result, cleared) = surface::unlock(gx, host, self.surface());
         if cleared {
             self.locked = false;
         }
