@@ -1,26 +1,25 @@
-//! The effects' plain state as Rust records (`EEEffect`, `EEEffect3D`, `EEEffect2D` and the smoke generators,
-//! `src/Empire Earth/Graphics Thread/EEEffect*.cpp`, `EEE3DSmokeGenerator.cpp`): one record per effect, made by its
-//! constructor and freed by its destructor; the C++ members are references into it, so every reader and writer
-//! keeps its spelling. The C++ keeps the effect object, its unit and graphic effect (referenced pointers), the map
-//! regions' lists and every call into the world.
-//!
-//! Here too: the base classes' Load and Save (the same typed reads and writes in the same order, the same first
-//! error, the same results ignored; the save format is unchanged), the region an effect is in, the session's effect
-//! random stream and the smoke generators' tick and set-up
-//! (`EEE3DSmokeGenerator`, whose kinds 0x2c and 0x1e were the classes `EEE3DDamageSmoke` and `EEE3DDestructionSmoke`).
-//!
-//! This is simulation state: the records are saved, and the tick steps them (RUST_PLAN 2.1: the C++'s f32
-//! operations in order, the draws in the original's order and count, `lrintf` for `UMFloatToLong`).
+//! Effect records and their save formats. The renderer retains queued
+//! appearance, host lookups and child delivery. Simulation transitions
+//! live in ee_sim::world::effect_store for smoke, particles, emitters,
+//! damage controllers, energy walls, tracers and timed effects.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::world::effect_store::damage::{Action as DamageAction, Child};
+pub use ee_sim::world::effect_store::damage::{Children as EeGfxEffectLists, DamageTick as EeGfxDamagedTick};
+pub use ee_sim::world::effect_store::emitter::{Emitter as EeGfxEffectEmitter, EmitterBurst as EeGfxEmitterBurst};
 pub use ee_sim::world::effect_store::lifetime::TimedTick as EeGfxTimedTick;
 use ee_sim::world::effect_store::lifetime::{self, AgeStep, Motion};
+pub use ee_sim::world::effect_store::particle::ParticleMotion as EeGfxEmitterMove;
 use ee_sim::world::effect_store::particle::{self, Surface, Update};
 pub use ee_sim::world::effect_store::particle::{
     Particle as EeGfxEffectParticle, ParticleSetUp as EeGfxParticleSetUp, ParticleTick as EeGfxParticleTick,
 };
 pub use ee_sim::world::effect_store::plume::{Plume as EeGfxEffectPlume, PlumeTick as EeGfxPlumeTick};
+use ee_sim::world::effect_store::smoke::{self, Emission};
+pub use ee_sim::world::effect_store::smoke::{
+    Smoke as EeGfxEffectSmoke, SmokeSetUp as EeGfxSmokeSetUp, SmokeTick as EeGfxSmokeTick,
+};
 pub use ee_sim::world::effects::EffectRandom;
 use ee_sim::world::graphic_effects::GraphicKind;
 
@@ -32,17 +31,6 @@ use crate::gfx::effect_wall::EeGfxEffectWall;
 
 /// `kErrorOK`.
 pub(crate) const OK: i32 = 0;
-
-/// `EEE3DSmokeGenerator`'s state (and the destruction smoke's radius, kind 0x1e).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectSmoke {
-    /// `mTime`: milliseconds alive (saved)
-    pub time: f32,
-    /// `mSinceEmit`: milliseconds since the last puff (saved)
-    pub since_emit: f32,
-    /// `mRadius` (kind 0x1e only): half the unit class's scale (saved)
-    pub radius: f32,
-}
 
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,21 +87,6 @@ impl Default for EeGfxEffectDamaged {
     fn default() -> EeGfxEffectDamaged {
         EeGfxEffectDamaged { lists: std::ptr::null_mut(), finished: false }
     }
-}
-
-/// `EEE3DParticleEmitter`'s state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectEmitter {
-    /// `mVelocity` (saved)
-    pub velocity: Ge3DPoint,
-    /// `mTagPoint`: the unit's tag point it follows (saved)
-    pub tag_point: u32,
-    /// `mTime`: ms running (saved)
-    pub time: f32,
-    /// `mEmitTime`: ms to the next burst (saved)
-    pub emit_time: f32,
-    /// not `mIsFirstStep`: the emitter has stepped (its first step starts its animation sound afresh)
-    pub stepped: bool,
 }
 
 /// The aged effects' state (water splash, shock wave, screen flash, water ripple, blast wave; the teleport's and the
@@ -656,49 +629,17 @@ pub fn save_plume<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
     res
 }
 
-/// `GetRandomSpread`: `(0.5 - r) * spread + center`.
-fn spread(rng: &EffectRandom, spread: f32, center: f32) -> f32 {
-    (0.5 - rng.random()) * spread + center
-}
-
 // ---- the smoke generators (EEE3DSmokeGenerator; kinds 0x2b, 0x2c damage smoke, 0x1e destruction smoke)
 
 /// The plain smoke generator (on a unit or at a point).
 pub const EE_GFX_EFFECT_KIND_SMOKE_GENERATOR: i32 = 0x2b;
 /// The damage smoke: puffs from a damaged unit's tag points, more often the lower its hit points.
-pub const EE_GFX_EFFECT_KIND_DAMAGE_SMOKE: i32 = 0x2c;
+pub const EE_GFX_EFFECT_KIND_DAMAGE_SMOKE: i32 = smoke::DAMAGE.0;
 /// The destruction smoke: lines thrown out around a destroyed unit at its set-up.
-pub const EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE: i32 = 0x1e;
+pub const EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE: i32 = smoke::DESTRUCTION.0;
 
 /// `kActionDead`.
-pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = 0x1773;
-
-/// What a smoke generator's tick reads (the C++ fills it from the world; the unit's fields only with a unit).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSmokeTick {
-    /// `gPhysics->GetTickSeconds()`
-    pub tick_seconds: f32,
-    /// `gPhysics->GetTickTime()`
-    pub tick_time: f32,
-    pub has_unit: bool,
-    /// the unit's position (its physical model's location)
-    pub unit_position: Ge3DPoint,
-    /// the unit's command type (`GetCommandType()`; the damage smoke's: its command's `mType`, 0 without one)
-    pub unit_command: i32,
-    /// the unit's hit points and its stats' maximum (the damage smoke)
-    pub hit_points: i32,
-    pub max_hit_points: i32,
-    /// the graphic effect's `mDuration`, `mTime1`, `mTime2`, `GetParam1()`, `GetParam2()`
-    pub duration: u32,
-    pub time1: u32,
-    pub time2: i32,
-    pub param1: f32,
-    pub param2: f32,
-    /// the damage smoke's tag points of kind 0 (in the unit's frame and scaled location): whether the list exists
-    /// and its size
-    pub has_tag_points: bool,
-    pub tag_point_count: u32,
-}
+pub const EE_GFX_EFFECT_ACTION_DEAD: i32 = smoke::DEAD;
 
 /// The world a smoke generator's tick and set-up call into (in order: each puff is created before the next one's
 /// draws, as the original).
@@ -718,114 +659,34 @@ pub fn smoke_step<H: SmokeHost>(
     t: &EeGfxSmokeTick,
     host: &mut H,
 ) -> i32 {
-    if r.kind == EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
-        return damage_smoke_step(rng, r, t, host);
-    }
-    let delta = t.tick_seconds * 1000.0;
-    let time = delta + r.smoke.time;
-    r.smoke.time = time;
-    r.smoke.since_emit += delta;
-    let mut result = 0;
-    let mut location;
-    if t.has_unit {
-        location = t.unit_position;
-        if t.unit_command == EE_GFX_EFFECT_ACTION_DEAD {
-            result = 7;
+    let transform = r.transformation;
+    let origin = Ge3DPoint { x: transform.x(), y: transform.y(), z: transform.z() };
+    let step = r.smoke.step(GraphicKind(r.kind), origin, t, rng);
+    let mut result = if step.expired { 7 } else { 0 };
+    match step.emission {
+        Emission::None => {}
+        Emission::Puff(point) => {
+            host.place(point);
         }
-    } else {
-        location = Ge3DPoint { x: r.transformation.m[0][3], y: r.transformation.m[1][3], z: r.transformation.m[2][3] };
-        if time > t.duration as f32 {
-            result = 7;
-        }
-    }
-    if !(r.smoke.since_emit >= t.time1 as f32) {
-        return result;
-    }
-    location.x = t.param1 * (0.5 - rng.random()) + location.x;
-    location.y = spread(rng, t.param1, location.y);
-    location.z = spread(rng, t.param1, location.z);
-    // the destruction smoke's puff is empty (its draws and the count down stay)
-    if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
-        host.place(location);
-    }
-    r.smoke.since_emit -= t.time1 as f32;
-    result
-}
-
-/// `EEE3DDamageSmoke::Step`: while the unit lives below the effect's health share (param 2), puffs at each tag point
-/// (else at the unit) every interval, which shortens with the health; 7 once it is dead or healed.
-fn damage_smoke_step<H: SmokeHost>(
-    rng: &EffectRandom,
-    r: &mut EeGfxEffectRecord,
-    t: &EeGfxSmokeTick,
-    host: &mut H,
-) -> i32 {
-    let mut result = 0;
-    let mut health = t.hit_points as f32;
-    health /= t.max_hit_points as f32;
-    r.smoke.since_emit += t.tick_time;
-    if t.unit_command != EE_GFX_EFFECT_ACTION_DEAD && health < t.param2 {
-        // `(mTime2 - mTime1)`: long minus unsigned long, an unsigned 32-bit difference
-        let span = (t.time2 as u32).wrapping_sub(t.time1) as f32;
-        let interval = um::lrintf(span * (health / t.param2) + t.time1 as f32) as u32;
-        if r.smoke.since_emit >= interval as f32 {
-            if t.has_tag_points {
-                for i in 0..t.tag_point_count {
-                    let mut p = host.tag_point(i);
-                    p.x = (0.5 - rng.random()) * t.param1 + p.x;
-                    p.y = (0.5 - rng.random()) * t.param1 + p.y;
-                    p.z = (0.5 - rng.random()) * t.param1 + p.z;
-                    result = host.place(p);
-                }
-            } else {
-                let mut p = t.unit_position;
-                p.x = (0.5 - rng.random()) * t.param1 + p.x;
-                p.y = (0.5 - rng.random()) * t.param1 + p.y;
-                p.z = (0.5 - rng.random()) * t.param1 + p.z;
-                result = host.place(p);
+        Emission::DamageAtUnit(center) => result = host.place(t.damage_puff(center, rng)),
+        Emission::DamageAtTags(count) => {
+            for i in 0..count {
+                let center = host.tag_point(i);
+                result = host.place(t.damage_puff(center, rng));
             }
-            r.smoke.since_emit -= interval as f32;
         }
-    } else {
-        result = 7;
     }
+    step.complete(&mut r.smoke);
     result
-}
-
-/// The destruction smoke's set-up reads: the graphic effect's `mParam2` (the speed), `GetParam1()` and
-/// `mIntParam1`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxSmokeSetUp {
-    pub param1: f32,
-    pub param2: f32,
-    pub int_param1: i32,
 }
 
 /// `EEE3DDestructionSmoke::SetUp`: lines from the centre out in random directions, more for a bigger radius; the
 /// other smoke generators set up nothing. 0.
 pub fn smoke_set_up<H: SmokeHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, s: &EeGfxSmokeSetUp, host: &mut H) -> i32 {
-    if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
-        return 0;
-    }
-    let radius = r.smoke.radius;
-    let speed = s.param2;
-    let mut count = um::lrintf(radius / s.param1 * s.int_param1 as f32) as u32;
-    let center = Ge3DPoint { x: r.transformation.m[0][3], y: r.transformation.m[1][3], z: r.transformation.m[2][3] };
-    // one transformation for every line: only its rotation is set, its position stays the identity's
-    let mut turn = identity();
-    let mut offset = Ge3DPoint::default();
-    while count != 0 {
-        let a = rng.random();
-        let b = rng.random();
-        let distance = (1.0 - a * b) * radius;
-        let yaw = rng.random() * 6.2831855;
-        turn.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-        offset.x = distance;
-        let rotated = turn.apply_point(offset);
-        let start = Ge3DPoint { x: rotated.x + center.x, y: rotated.y + center.y, z: center.z };
-        let direction = Ge3DPoint { x: rotated.x * speed, y: rotated.y * speed, z: 0.0 };
+    let t = r.transformation;
+    let center = Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
+    for (start, direction) in s.lines(GraphicKind(r.kind), r.smoke.radius, center, rng) {
         host.line(start, direction);
-        count -= 1;
     }
     0
 }
@@ -1254,31 +1115,6 @@ pub fn save_ambient<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 /// calls of `ee_gfx_effect_damaged_step`, `ee_gfx_effect_load_damaged` and `ee_gfx_effect_save_damaged`).
 pub const EE_GFX_EFFECT_KIND_DAMAGED: i32 = 0x3e;
 
-/// The damage controller's child effects: the handles of the graphic's linked effect 1 and 2 (`mPrimaryEffects`,
-/// `mSecondaryEffects`), owned by the record (`EeGfxEffectDamaged::lists`, made on first use, freed with it).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxEffectLists {
-    pub primary: Vec<u32>,
-    pub secondary: Vec<u32>,
-}
-
-/// What the damage controller's tick reads (the C++ fills it from the unit, the head part of a multi-part one).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxDamagedTick {
-    /// the effect has a unit
-    pub has_unit: bool,
-    /// the damage tag points of linked effect 1's kind (1 without a list)
-    pub tag_count: u32,
-    /// the unit's hit points and its stats' maximum
-    pub hit_points: i32,
-    pub max_hit_points: i32,
-    /// the graphic effect's `GetParam2()` (the health share below which the damage shows) and linked effect 2
-    pub param2: f32,
-    pub has_linked2: bool,
-    /// the unit is on the map, cloaked, and the current player is not its ally: no child effects
-    pub hidden: bool,
-}
-
 /// The world the damage controller's tick calls into, in the original's order.
 pub trait DamagedHost {
     /// `CreateUnitEffect(unit, linked effect 1 or 2, &handle, 0, index, 0)`: the handle
@@ -1295,59 +1131,21 @@ pub fn damaged_step<H: DamagedHost>(
     t: &EeGfxDamagedTick,
     host: &mut H,
 ) -> i32 {
-    if *finished {
-        for _ in 0..lists.primary.len() {
-            host.destroy(lists.primary.pop().unwrap_or(0));
-            if t.has_linked2 {
-                host.destroy(lists.secondary.pop().unwrap_or(0));
+    let mut changes = t.step(finished, lists);
+    while let Some(action) = changes.next_action(lists) {
+        match action {
+            DamageAction::Create(child, index) => {
+                let handle = host.create(child == Child::Secondary, index);
+                lists.created(child, handle);
             }
+            DamageAction::Destroy(handle) => host.destroy(handle),
         }
-        return 7;
     }
-    if !t.has_unit {
-        return 0;
-    }
-    let ratio = t.hit_points as f32 / t.max_hit_points as f32;
-    let wanted: u32 = if ratio <= t.param2 && t.hit_points > 0 {
-        let amount = (1.0 - ratio * (1.0 / t.param2)) * t.tag_count as f32;
-        let mut w = um::lrintf(amount) as u32;
-        if (w as f32) < amount {
-            w = w.wrapping_add(1);
-        }
-        w
+    if changes.expired {
+        7
     } else {
         0
-    };
-    if wanted == 0 && t.param2 < 1.0 {
-        *finished = true;
     }
-    let mut delta = (wanted as i32).wrapping_sub(lists.primary.len() as i32);
-    if t.hidden {
-        delta = -(lists.primary.len() as i32);
-    }
-    if delta == 0 {
-        return 0;
-    }
-    if delta > 0 {
-        while delta > 0 {
-            let h = host.create(false, lists.primary.len() as u32);
-            lists.primary.push(h);
-            if t.has_linked2 {
-                let h2 = host.create(true, lists.secondary.len() as u32);
-                lists.secondary.push(h2);
-            }
-            delta -= 1;
-        }
-    } else {
-        while delta < 0 {
-            host.destroy(lists.primary.pop().unwrap_or(0));
-            if t.has_linked2 {
-                host.destroy(lists.secondary.pop().unwrap_or(0));
-            }
-            delta += 1;
-        }
-    }
-    0
 }
 
 /// `EEEDamagedEffect::Load`'s own reads after the base's (ignored): whether secondaries were saved, the handles,
@@ -1424,25 +1222,10 @@ pub fn save_damaged<F: EffectFile>(finished: bool, lists: &EeGfxEffectLists, f: 
 
 // ---- the particle emitter (EEE3DParticleEmitter, kind 0x3a)
 
-/// What the emitter's move reads: the wind and the graphic effect's `GetParam4()`, `GetParam8()`, `GetParam9()`,
-/// `GetParam10()`, `mParam11`, `mFlag2`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEmitterMove {
-    pub wind: Ge3DPoint,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
-}
-
 /// `EEE3DParticleEmitter::Step`'s start: the tick in ms (`GetTickSeconds() * 1000`) added to the running time;
 /// returns it (the move takes it in seconds, `/ 1000`).
 pub fn emitter_begin(r: &mut EeGfxEffectRecord, tick_seconds: f32) -> f32 {
-    let delta = tick_seconds * 1000.0;
-    r.emitter.time += delta;
-    delta
+    r.emitter.begin(tick_seconds)
 }
 
 /// `EEE3DParticleEmitter::Move`: drag, gravity, wind and rise on the velocity, the next position from the
@@ -1455,57 +1238,20 @@ pub fn emitter_move<G: ParticleGround>(
     out: &mut Ge3DPoint,
 ) -> i32 {
     let t = r.transformation;
+    let origin = Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };
     let v = &mut r.emitter.velocity;
-    let mut gravity = -m.param8;
-    let drag = -m.param11;
-    let force = Ge3DPoint { x: v.x * drag, y: v.y * drag, z: v.z * drag };
-    gravity += force.z;
-    v.x = force.x * seconds + v.x;
-    v.y = force.y * seconds + v.y;
-    v.z = gravity * seconds + v.z;
-    out.x = m.param9 * m.wind.x * seconds + v.x * seconds + t.m[0][3];
-    out.y = m.param9 * m.wind.y * seconds + v.y * seconds + t.m[1][3];
-    out.z = m.param9 * m.wind.z * seconds + m.param4 * seconds + v.z * seconds + t.m[2][3];
-    let mut result = 0;
-    if m.flag2 {
-        let y = um::floor_unsigned(out.y);
-        let x = um::floor_unsigned(out.x);
-        if ground.is_valid_tile(x, y) {
-            let height = ground.mesh_z(out.x, out.y);
-            if out.z <= height {
-                let n = ground.mesh_normal(out.x, out.y);
-                if n.z * v.z + n.y * v.y + n.x * v.x < 0.0 {
-                    out.z = height;
-                    let bounce =
-                        (n.z * v.z + n.y * v.y + n.x * v.x) * (-1.0 - m.param10) / (n.z * n.z + n.y * n.y + n.x * n.x);
-                    v.x = n.x * bounce + v.x;
-                    v.y = n.y * bounce + v.y;
-                    v.z = n.z * bounce + v.z;
-                }
-            }
-        } else {
-            result = 7;
+    *out = m.advance(v, origin, seconds);
+    if let Some([x, y]) = m.terrain_tile(*out) {
+        if !ground.is_valid_tile(x, y) {
+            return 7;
+        }
+        let height = ground.mesh_z(out.x, out.y);
+        if out.z <= height {
+            let normal = ground.mesh_normal(out.x, out.y);
+            particle::bounce(out, v, height, normal, m.param10);
         }
     }
-    result
-}
-
-/// What the emitter's burst reads: the graphic effect's `mIntParam3` (particles a burst), `mEmitPositionSpread`,
-/// `mIsEmitFlat`, `GetParam1()`..`GetParam6()` (pitch, yaw and speed: centre and spread), `mIntParam1`/`mIntParam2`
-/// (the countdown's centre and spread).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEmitterBurst {
-    pub count: u32,
-    pub position_spread: f32,
-    pub flat: bool,
-    pub param1: f32,
-    pub param2: f32,
-    pub param3: f32,
-    pub param4: f32,
-    pub param5: f32,
-    pub param6: f32,
-    pub int_param1: i32,
-    pub int_param2: i32,
+    0
 }
 
 /// The emitter's line effects (`CreateLineEffect(line, mLinkedEffect1, NULL)`; its result).
@@ -1527,28 +1273,11 @@ pub fn emitter_burst<H: EmitterHost>(
     host: &mut H,
 ) -> i32 {
     let mut result = result;
-    r.emitter.emit_time -= delta;
-    if r.emitter.emit_time <= 0.0 {
-        let mut i = b.count;
-        while i > 0 {
-            let mut p = location;
-            p.x = (0.5 - rng.random()) * b.position_spread + p.x;
-            p.y = (0.5 - rng.random()) * b.position_spread + p.y;
-            if !b.flat {
-                p.z = (0.5 - rng.random()) * b.position_spread + p.z;
-            }
-            let pitch = spread(rng, b.param2, b.param1);
-            let yaw = spread(rng, b.param4, b.param3);
-            let speed = spread(rng, b.param6, b.param5);
-            let mut turn = *transformation;
-            turn.revolve(yaw, pitch, 0.0);
-            let d = turn.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 0.0, z: 1.0 });
-            let direction = Ge3DPoint { x: speed * d.x, y: speed * d.y, z: speed * d.z };
-            result = host.line(p, direction);
-            i -= 1;
+    if r.emitter.burst_due(delta) {
+        for (start, direction) in b.lines(rng, location, *transformation) {
+            result = host.line(start, direction);
         }
-        // `GetRandomSpread(long, long)`: the spread and centre as floats
-        r.emitter.emit_time = (0.5 - rng.random()) * b.int_param2 as f32 + b.int_param1 as f32;
+        r.emitter.reset_countdown(rng, b);
     }
     result
 }
