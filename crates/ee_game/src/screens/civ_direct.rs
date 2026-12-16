@@ -433,8 +433,10 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if let Some(editor) = owner {
         return f(&editor.lock().unwrap());
     }
-    ee_sim::units::player_objects::with_player_civ(crate::sim_world::cell(), c as u64, |_, civ| f(civ))
-        .unwrap_or_default()
+    ee_sim::tech::store::with_in(crate::sim_world::cell(), |_, world| {
+        world.player_by_handle(c as u64).map(|p| f(&p.civilization))
+    })
+    .unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.

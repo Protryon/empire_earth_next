@@ -4,46 +4,31 @@
 //! a player, whose records are Rust's (ee_sim world player_fields.rs): read and written here in place.
 
 use super::civ_file_calls::CivFileContext;
-use ee_sim::units::player_civ::EeGameCivFields;
-
-impl CivFileContext<'_> {
-    /// Each file operation resolves its player again. A context can outlive
-    /// a player removed by an earlier upgrade callback.
-    fn edit_civ<R: Default>(&self, edit: impl FnOnce(&mut EeGameCivFields) -> R) -> R {
-        ee_sim::units::player_objects::with_player_civ_mut(self.owner, self.player as u64, |_, civ| edit(civ))
-            .unwrap_or_default()
-    }
-}
+use crate::civilization::profile::Change;
 
 pub(crate) fn civf_civ_set_name(ctx: &mut CivFileContext) {
     let name = crate::gamecpp::wstr::bytes(ctx.name.0);
-    ctx.edit_civ(|civ| {
-        civ.mName.assign_bytes(&name);
-        civ.mUnchanged = false;
-    });
+    Change::Civilization(&name).apply(ctx.owner, ctx.player as u64);
 }
 
 pub(crate) fn civf_civ_clear(ctx: &mut CivFileContext) {
-    ctx.edit_civ(|civ| civ.mPurchasedUpgrades.clear());
+    Change::ClearPurchased.apply(ctx.owner, ctx.player as u64);
 }
 
 pub(crate) fn civf_civ_points_to_max(ctx: &mut CivFileContext) {
-    ctx.edit_civ(|civ| civ.mAvailablePoints = civ.mMaxPoints);
+    Change::Refund.apply(ctx.owner, ctx.player as u64);
 }
 
 pub(crate) fn civf_civ_set_points_and_max(ctx: &mut CivFileContext, points: u64) {
-    ctx.edit_civ(|civ| {
-        civ.mMaxPoints = points as u32;
-        civ.mAvailablePoints = points as u32;
-    });
+    Change::SetBudget(points as u32).apply(ctx.owner, ctx.player as u64);
 }
 
 pub(crate) fn civf_civ_set_points(ctx: &mut CivFileContext) {
-    ctx.edit_civ(|civ| civ.mAvailablePoints = 0);
+    Change::Exhaust.apply(ctx.owner, ctx.player as u64);
 }
 
 pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
-    ctx.edit_civ(|civ| u64::from(civ.mMaxPoints))
+    u64::from(crate::civilization::profile::points(ctx.owner, ctx.player as u64).1)
 }
 
 pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
