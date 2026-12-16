@@ -9,6 +9,48 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Activation replays placement in player order. A placement callback can
+/// replace a later unit, so retain the original keys and resolve only the
+/// next live complex handle. Publish mActive after the last callback.
+pub(super) struct Activation {
+    player: u64,
+    active: bool,
+    pending: Option<std::vec::IntoIter<crate::ids::UnitId>>,
+}
+
+impl Activation {
+    pub(super) fn new(player: u64, active: bool) -> Self {
+        Self { player, active, pending: None }
+    }
+}
+
+impl crate::units::player::PlayerMutation for &mut Activation {
+    type Output = Option<u64>;
+    fn apply_in(self, world: &mut crate::World) -> Option<u64> {
+        if self.active && self.pending.is_none() {
+            let owner = world.player_by_handle(self.player).expect("registered player");
+            if !owner.computer().expect("computer player").fields.mActive {
+                let ids: Vec<_> =
+                    crate::world::PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
+                self.pending = Some(ids.into_iter());
+            }
+        }
+        if let Some(ids) = &mut self.pending {
+            for id in ids {
+                if let Some(u) = crate::world::UnitView::from_world_id(world, id) {
+                    let handle = u.complex_unit_handle_in(world);
+                    if handle != 0 {
+                        return Some(handle);
+                    }
+                }
+            }
+        }
+        let player = world.player_by_handle_mut(self.player).expect("registered player");
+        player.computer_mut().expect("computer player").fields.mActive = self.active;
+        None
+    }
+}
+
 /// Keep the original epoch order across callbacks. A callback may edit
 /// the remaining node kinds, so cache only the next matching node.
 pub(super) struct EpochMedia(std::vec::IntoIter<crate::ids::TechNodeId>);
@@ -709,6 +751,34 @@ mod tests {
         assert_eq!(p.saved.mCombatState, 2);
         let f = &p.computer().unwrap().fields;
         assert!(!f.mRegroupPending && f.mCitizenDamaged);
+    }
+
+    #[test]
+    fn activation_commits_after_placement_and_skips_a_replaced_unit() {
+        use crate::units::player::PlayerMutation;
+        let mut world = crate::World::new();
+        let (first, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = world.units_mut().get_mut(first).unwrap();
+        u.unit.mComplexUnit = Some(first);
+        u.rts.mNext = Some(second);
+        world.units_mut().get_mut(second).unwrap().unit.mComplexUnit = Some(second);
+        let mut p = Box::new(crate::world::Player::new_computer());
+        p.computer_mut().unwrap().fields.mActive = false;
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+        let player = world.register_unplaced_player(p);
+        let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
+        let mut run = Activation::new(player, true);
+        assert_eq!(run.apply_in(&mut world), Some(handle));
+        assert!(!active(&world));
+        world.units_mut().remove(second);
+        let (new, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(new).unwrap().unit.mComplexUnit = Some(new);
+        assert_eq!(run.apply_in(&mut world), None);
+        assert!(active(&world));
+        assert_eq!(Activation::new(player, true).apply_in(&mut world), None);
+        assert_eq!(Activation::new(player, false).apply_in(&mut world), None);
+        assert!(!active(&world));
     }
 
     #[test]

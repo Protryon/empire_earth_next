@@ -1114,8 +1114,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     crate::ai::next_game::next_event_add_in(
-        g.world_owner(),
-        CpHandle(cp),
+        receiver.player(),
         crate::ai::next_value::ViewEvent {
             kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
             unit_type: sender,

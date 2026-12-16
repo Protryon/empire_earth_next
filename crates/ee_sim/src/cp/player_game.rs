@@ -92,12 +92,6 @@ impl<'a> Cp<'a> {
     fn experiment(&self, name: &str) -> bool {
         self.session().switches().experiment(self.id(), name)
     }
-    fn has_next_state(&self) -> bool {
-        self.select(super::Owner::Player(self.me()), |_, p| {
-            !p.computer().expect("computer player").objects.mNextState.is_null()
-        })
-        .unwrap_or(false)
-    }
     pub(crate) fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
         &self.ctx.session
     }
@@ -296,12 +290,11 @@ pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
 
-pub fn set_citizen_percentage_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, value: f32) {
-    let cp = Cp::in_world(owner, player);
-    cp.edit_fields(|f| {
-        f.mCitizenPercentage = value;
-        f.mIsCitizenPercentageSet = true;
-    });
+pub fn set_citizen_percentage_in(world: &mut crate::World, player: u64, value: f32) {
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    let f = &mut p.computer_mut().expect("computer player").fields;
+    f.mCitizenPercentage = value;
+    f.mIsCitizenPercentageSet = true;
 }
 
 fn clock(w: &crate::World) -> u32 {
@@ -363,18 +356,15 @@ fn update_groups(cp: &Cp<'_>) {
     s.close_in(cp.owner);
 }
 
-fn center_count(cp: &Cp<'_>) -> usize {
-    cp.read_fields(|f| f.lists().centers.len())
-}
-
 pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let cp = Cp::in_world(owner, player);
-    if center_count(&cp) == 0 {
+    let (cp, empty) =
+        Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.lists().centers.is_empty());
+    if empty {
         regroup(&cp);
     } else {
         update_groups(&cp);
     }
-    if center_count(&cp) == 0 {
+    if cp.read_fields(|f| f.lists().centers.is_empty()) {
         regroup(&cp);
     }
 }
@@ -671,22 +661,26 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
             line.write();
         }
     }
-    if trace && !swapped && cp.has_next_state() {
+    if trace && !swapped {
         crate::ai::next_game::trace_death_in(owner, cp.cp_handle(), unit);
     }
-    let Some((uid, ty)) =
-        cp.read_unit(unit, |w, u| (u.unit_id(), (!swapped).then(|| u.class_in(w).map(|c| c.unit_type())).flatten()))
-    else {
-        return;
-    };
-    if let Some(unit_type) = ty {
-        crate::ai::next_game::next_event_add_in(
-            owner,
-            cp.cp_handle(),
-            crate::ai::next_value::ViewEvent { kind: ops::NEXT_EVENT_UNIT_LOST, unit_type: unit_type as i32, count: 1 },
-        );
-    }
-    if uid.and_then(|id| cp.read_unit(id, |w, u| u.class_in(w).is_some_and(|c| c.land_building()))).unwrap_or(false) {
+    // Resolve the class once after the trace. Recording a loss only edits
+    // NextState's event list. Release the borrow before centre callbacks.
+    let building = cp.read_unit(unit, |world, u| {
+        let Some(class) = u.class_in(world) else { return false };
+        if !swapped {
+            crate::ai::next_game::next_event_add_in(
+                world.player_by_handle(player).expect("registered player"),
+                crate::ai::next_value::ViewEvent {
+                    kind: ops::NEXT_EVENT_UNIT_LOST,
+                    unit_type: class.unit_type() as i32,
+                    count: 1,
+                },
+            );
+        }
+        class.land_building()
+    });
+    if building == Some(true) {
         pg::centers_release_in(&cp, unit);
     }
 }
@@ -768,7 +762,7 @@ pub(crate) fn damage_taken_in(
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
         cp.edit_fields(|f| f.mCitizenDamaged = true);
-        if cp.trace_on() && cp.has_next_state() {
+        if cp.trace_on() {
             crate::ai::next_game::trace_hit_in(owner, cp.cp_handle(), attacker, unit);
         }
         if attacker > 0 && category == ops::CATEGORY_LAND_CITIZEN {
@@ -798,15 +792,10 @@ pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::SET_ACTIVE);
     s.i(active as i64);
-    if active && !cp.read_fields(|f| f.mActive) {
-        for unit in cp.own_units() {
-            let complex = cp.read_unit(unit, |w, u| u.complex_unit_handle_in(w)).unwrap_or(0);
-            if complex != 0 {
-                unit_added(&cp, complex);
-            }
-        }
+    let mut activation = ops::Activation::new(player, active);
+    while let Some(complex) = cp.notify(&mut activation) {
+        unit_added(&cp, complex);
     }
-    cp.edit_fields(|f| f.mActive = active);
 }
 
 /// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
@@ -871,12 +860,18 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// An idle transport not a script's (the resource manager's TransportIdle): the citizens it was loading stop, and it
 /// unloads at its rendezvous; an unloading one that was detached tries its destination again.
 fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let goal = uid
-        .and_then(|id| cp.read_unit(id, |w, u| (u.active_goal_handle(), u.active_goal_in(w).map(|g| g.0))))
-        .unwrap_or((0, None));
-    let cargo = || uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
-    match goal {
-        (g, Some(ops::GOAL_LOAD_TRANSPORT)) => {
+    let Some((g, kind, retry)) = uid.and_then(|id| {
+        cp.read_unit(id, |w, u| {
+            let kind = u.active_goal_in(w).map(|g| g.0);
+            let retry =
+                kind == Some(ops::GOAL_UNLOAD_TRANSPORT) && u.complex_fields().mIsDetachedFromAI && u.cargo_len() > 0;
+            (u.active_goal_handle(), kind, retry)
+        })
+    }) else {
+        return;
+    };
+    match kind {
+        Some(ops::GOAL_LOAD_TRANSPORT) => {
             if crate::units::goal_obj::invoke_in(
                 cp.owner,
                 g,
@@ -911,7 +906,8 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                 changed = true;
             }
             if changed {
-                if cargo() > 0
+                // Clearing passenger goals can change the transport's cargo.
+                if uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0) > 0
                     && crate::units::goal_obj::invoke_in(
                         cp.owner,
                         g,
@@ -939,33 +935,29 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                 pw::clear_goals(cp.owner, unit);
             }
         }
-        (g, Some(ops::GOAL_UNLOAD_TRANSPORT)) => {
-            let detached =
-                uid.and_then(|id| cp.read_unit(id, |_, u| u.complex_fields().mIsDetachedFromAI)).unwrap_or(false);
-            if cargo() > 0 && detached {
-                // GetUnloadTransport(&x, &y): the goal's own fields
-                let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
-                crate::units::goal_obj::invoke_io_in(
+        Some(ops::GOAL_UNLOAD_TRANSPORT) if retry => {
+            // GetUnloadTransport(&x, &y): the goal's own fields
+            let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
+            crate::units::goal_obj::invoke_io_in(
+                cp.owner,
+                g,
+                crate::units::rust_goal::GoalAction::UnloadFields,
+                (0, 0),
+                &mut gio,
+            );
+            let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+            if crate::units::goal_obj::invoke_in(
+                cp.owner,
+                new,
+                crate::units::rust_goal::GoalAction::UnloadCanUnload,
+                (0, 0),
+            ) != 0
+            {
+                crate::units::goals::unit_queue_goal_in(
                     cp.owner,
-                    g,
-                    crate::units::rust_goal::GoalAction::UnloadFields,
-                    (0, 0),
-                    &mut gio,
+                    unit,
+                    crate::units::goals::QueueEntry { index: 0, goal: new },
                 );
-                let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
-                if crate::units::goal_obj::invoke_in(
-                    cp.owner,
-                    new,
-                    crate::units::rust_goal::GoalAction::UnloadCanUnload,
-                    (0, 0),
-                ) != 0
-                {
-                    crate::units::goals::unit_queue_goal_in(
-                        cp.owner,
-                        unit,
-                        crate::units::goals::QueueEntry { index: 0, goal: new },
-                    );
-                }
             }
         }
         _ => {}
