@@ -4,6 +4,7 @@ use super::effect_types::AttributeChange;
 use super::unit_change::UnitMutation;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
+#[derive(Clone, Copy)]
 pub enum Stance {
     Lock(bool),
     Behavior(usize),
@@ -159,8 +160,14 @@ fn member_scan_resumes_with_the_live_ids_and_original_count() {
 }
 
 pub enum RenameTarget {
-    LivingUnit(u32),
+    Members(u32),
     Class { slot: i32, class: u32 },
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum RenameResult {
+    Complete,
+    EmptySelection,
 }
 
 pub trait UnitEffects {
@@ -174,10 +181,10 @@ pub trait UnitEffects {
     fn kill_members(&mut self, object: u32, kill: bool);
     fn convert_unit(&mut self, id: u32, player: i32);
     fn face_members(&mut self, object: u32, yaw: f32, immediate: bool);
-    fn rename(&mut self, target: RenameTarget);
+    fn rename(&mut self, target: RenameTarget) -> RenameResult;
     fn refresh_panel(&mut self);
     fn explore(&mut self, id: u32);
-    fn set_unit_stance(&mut self, id: u32, stance: Stance);
+    fn set_member_stance(&mut self, object: u32, stance: Stance);
     fn patrol_town(&mut self, id: u32);
     fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange);
 }
@@ -231,17 +238,25 @@ impl<T: super::host::Host> UnitEffects for T {
             }
         }
     }
-    fn rename(&mut self, target: RenameTarget) {
+    fn rename(&mut self, target: RenameTarget) -> RenameResult {
         match target {
-            RenameTarget::LivingUnit(id) => {
-                if self.effect_unit(id).is_some_and(|u| u.hit_points > 0) {
-                    self.record(Trace::RenameUnit, &[i64::from(id)]);
+            RenameTarget::Members(object) => {
+                let count = super::effect::count(self, object);
+                if count == 0 {
+                    return RenameResult::EmptySelection;
+                }
+                for i in 0..count {
+                    let id = super::effect::unit_at(self, object, i);
+                    if self.effect_unit(id as u32).is_some_and(|u| u.hit_points > 0) {
+                        self.record(Trace::RenameUnit, &[id]);
+                    }
                 }
             }
             RenameTarget::Class { slot, class } => {
                 self.record(Trace::RenameClass, &[i64::from(slot), i64::from(class)]);
             }
         }
+        RenameResult::Complete
     }
     fn refresh_panel(&mut self) {
         self.record(Trace::RefreshPanel, &[]);
@@ -249,14 +264,17 @@ impl<T: super::host::Host> UnitEffects for T {
     fn explore(&mut self, id: u32) {
         self.record(Trace::StanceExplore, &[i64::from(id)]);
     }
-    fn set_unit_stance(&mut self, id: u32, stance: Stance) {
-        if !self.effect_unit(id).is_some_and(|u| u.alive_complex()) {
-            return;
+    fn set_member_stance(&mut self, object: u32, stance: Stance) {
+        for i in 0..super::effect::count(self, object) {
+            let id = super::effect::unit_at(self, object, i);
+            if !self.effect_unit(id as u32).is_some_and(|u| u.alive_complex()) {
+                continue;
+            }
+            match stance {
+                Stance::Lock(locked) => self.record(Trace::Lock, &[id, i64::from(locked)]),
+                Stance::Behavior(index) => self.record(Trace::Behavior, &[id, index as i64]),
+            };
         }
-        match stance {
-            Stance::Lock(locked) => self.record(Trace::Lock, &[i64::from(id), i64::from(locked)]),
-            Stance::Behavior(index) => self.record(Trace::Behavior, &[i64::from(id), index as i64]),
-        };
     }
     fn patrol_town(&mut self, id: u32) {
         self.record(Trace::StanceTownPatrol, &[i64::from(id)]);
@@ -338,7 +356,7 @@ mod live {
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc};
 
-    use super::RenameTarget;
+    use super::{RenameResult, RenameTarget};
     use crate::scenario::group_orders::{assemble_group, GroupOrders, GroupTask, Members};
     use ee_base::math::types::Ge3DPoint;
 
@@ -476,12 +494,12 @@ mod live {
                 }
             }
         }
-        fn rename(&mut self, target: RenameTarget) {
-            let Some(run) = self.ctx.run_mut() else { return };
-            let Some(effect) = crate::scenario::entry::opt_elem_id(run.ctx.effect) else {
-                return;
+        fn rename(&mut self, target: RenameTarget) -> RenameResult {
+            let Some(effect) = self.ctx.run_mut().and_then(|run| crate::scenario::entry::opt_elem_id(run.ctx.effect))
+            else {
+                return RenameResult::Complete;
             };
-            self.scene.edit(|edit| edit.rename(effect, target));
+            self.scene.edit(|edit| edit.rename(effect, target))
         }
         fn refresh_panel(&mut self) {
             if G::has_main_form() {
@@ -492,11 +510,11 @@ mod live {
             stance_group(self, id);
             self.plan_group(GroupTask::Explore);
         }
-        fn set_unit_stance(&mut self, id: u32, stance: Stance) {
+        fn set_member_stance(&mut self, object: u32, stance: Stance) {
             if self.scene.view.is_none() || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none()) {
                 return;
             }
-            self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Stance(stance));
+            self.scene.edit(|edit| edit.set_member_stance(object, stance));
         }
         fn patrol_town(&mut self, id: u32) {
             let town = crate::units::cu_world::find_nearest_town(
@@ -651,10 +669,10 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
     let rename = |target| scene.edit(|edit| edit.rename(effect, target));
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
-    rename(RenameTarget::LivingUnit(saved));
+    assert_eq!(rename(RenameTarget::Members(0)), RenameResult::Complete);
     assert!(name().is_empty());
     owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 12);
-    rename(RenameTarget::LivingUnit(saved));
+    assert_eq!(rename(RenameTarget::Members(0)), RenameResult::Complete);
     assert_eq!(name(), b"Scout");
     use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
     let mut index = 0;
@@ -682,6 +700,13 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1)));
     assert_eq!(cast(), Some(false));
     assert_eq!(cast(), Some(false));
+    let root = owner.update(|world| {
+        let (root, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(root);
+        root
+    });
+    scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)));
+    assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
@@ -689,6 +714,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     });
     assert_eq!(cast(), None);
     assert!(next().is_none());
+    assert_eq!(rename(RenameTarget::Members(0)), RenameResult::EmptySelection);
     rename(RenameTarget::Class { slot: 1, class: 0 });
     assert_eq!(name(), b"Scout class");
 }

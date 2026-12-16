@@ -632,17 +632,12 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if selects(&f) {
         evaluate(h, e.mObject);
     }
-    let n = count(h, e.mObject);
-    if n > 0 {
-        for i in 0..n {
-            let id = unit_at(h, e.mObject, i);
-            h.rename(super::unit_effects::RenameTarget::LivingUnit(id as u32));
-        }
-    } else {
+    use super::unit_effects::{RenameResult, RenameTarget};
+    if h.rename(RenameTarget::Members(e.mObject)) == RenameResult::EmptySelection {
         let list = players(h, f.mOwner);
         for &p in &list {
             if let Some(class) = h.pick_object_class(e.mObject) {
-                h.rename(super::unit_effects::RenameTarget::Class { slot: p, class });
+                h.rename(RenameTarget::Class { slot: p, class });
             }
         }
     }
@@ -655,14 +650,18 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return;
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
+    use super::unit_effects::Stance;
+    match e.mStance {
+        2 | 3 => return h.set_member_stance(e.mObject, Stance::Lock(e.mStance == 2)),
+        5..=10 => return h.set_member_stance(e.mObject, Stance::Behavior((e.mStance - 5) as usize)),
+        _ => {}
+    }
+    for i in 0..count(h, e.mObject) {
         let id = unit_at(h, e.mObject, i);
-        use super::unit_effects::Stance;
+        if !alive_complex(h, id) {
+            continue;
+        }
         match e.mStance {
-            2 | 3 => h.set_unit_stance(id as u32, Stance::Lock(e.mStance == 2)),
-            5..=10 => h.set_unit_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
-            _ if !alive_complex(h, id) => continue,
             0 => {
                 h.explore(id as u32);
             }

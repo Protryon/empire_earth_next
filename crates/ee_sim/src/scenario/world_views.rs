@@ -720,41 +720,80 @@ impl ScenarioEdit<'_, '_> {
         phase.advance(self.world, player, manager, ty, change, record)
     }
 
-    /// A selected unit has its own upgrade. With an empty selection, rename
-    /// the class upgrade of the chosen player instead.
-    pub(super) fn rename(self, effect: crate::ids::ScenarioElementId, target: super::unit_effects::RenameTarget) {
-        use super::unit_effects::RenameTarget;
-        let stats = match target {
-            RenameTarget::LivingUnit(id) => {
-                crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world).and_then(|(_, unit)| {
-                    (unit.unit.mHitPoints > 0).then_some(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-                })
+    /// No callbacks can modify the selection during a stance or name edit.
+    /// Copy the ids once to free the arena for mutations of each target.
+    fn member_ids(&self, object: u32) -> Vec<u32> {
+        super::store::ScenarioLists::current(self.world)
+            .object(object as usize)
+            .expect("live object")
+            .mUnits
+            .items
+            .clone()
+    }
+
+    pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {
+        for id in self.member_ids(object) {
+            let handle = ScenarioUnit::PlayerBucket(id).handle(self.world);
+            super::unit_effects::ComplexEdit::Stance(stance).apply(self.world, handle);
+        }
+    }
+
+    /// Only an empty selection requests the class fallback. A selection
+    /// consisting entirely of dead or missing units still suppresses it.
+    pub(super) fn rename(
+        self,
+        effect: crate::ids::ScenarioElementId,
+        target: super::unit_effects::RenameTarget,
+    ) -> super::unit_effects::RenameResult {
+        use super::unit_effects::{
+            RenameResult::{Complete, EmptySelection},
+            RenameTarget,
+        };
+        let name = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone());
+        match target {
+            RenameTarget::Members(object) => {
+                let ids = self.member_ids(object);
+                if ids.is_empty() {
+                    return EmptySelection;
+                }
+                let Some(name) = name else {
+                    return Complete;
+                };
+                for id in ids {
+                    let Some((_, unit)) = crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world) else {
+                        continue;
+                    };
+                    if unit.unit.mHitPoints > 0 {
+                        let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                        if let Some(upgrade) = self.world.upgrade_mut(stats) {
+                            upgrade.name_mut().assign(&name);
+                        }
+                    }
+                }
             }
             RenameTarget::Class { slot, class } => {
+                let Some(name) = name else {
+                    return Complete;
+                };
                 let Some(player) = self.recipient(slot) else {
-                    return;
+                    return Complete;
                 };
                 let Ok(index) = u16::try_from(class) else {
-                    return;
+                    return Complete;
                 };
                 let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
-                    return;
+                    return Complete;
                 };
-                self.world
+                let stats = self
+                    .world
                     .player_by_handle(player.handle())
-                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied())
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied());
+                if let Some(upgrade) = stats.and_then(|stats| self.world.upgrade_mut(stats)) {
+                    upgrade.name_mut().assign(&name);
+                }
             }
-        };
-        let Some(stats) = stats else {
-            return;
-        };
-        let Some(name) = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
-        else {
-            return;
-        };
-        if let Some(upgrade) = self.world.upgrade_mut(stats) {
-            upgrade.name_mut().assign(&name);
         }
+        Complete
     }
 
     pub(super) fn cast(
