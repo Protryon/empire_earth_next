@@ -2164,6 +2164,14 @@ pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> Pat
     run_call(owner, |_| (c, ())).map_or(PathReply::Done, |completed| completed.reply)
 }
 
+/// Load a pending path by resolving the unit ID when taking its path queues.
+pub(crate) fn restore_pending(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, tile: (i32, i32)) {
+    drop(run_call(owner, |world| {
+        let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
+        (PathCall::AddPending { unit, tile }, ())
+    }));
+}
+
 /// Drop the capture's request references before returning the queues.
 struct Completed<'a, T> {
     scope: Option<super::pm_capture::Scope<'a>>,

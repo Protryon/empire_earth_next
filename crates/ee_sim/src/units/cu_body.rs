@@ -80,7 +80,9 @@ pub trait UnitProperties {
     fn held_dereference(&mut self, unit: u64, index: i64);
     #[cfg(test)]
     fn build_target_dereference(&mut self, unit: u64, index: i64);
+    #[cfg(test)]
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
+    #[cfg(test)]
     fn citizen_front_dereference(&mut self, unit: u64, target: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
     fn first_queue_len(&mut self, unit: u64) -> usize;
@@ -288,7 +290,9 @@ pub trait UnitServices {
 
 pub trait UnitActions {
     fn set_scaled_model(&mut self, unit: u64, model: u64);
+    #[cfg(test)]
     fn dereference_sound(&mut self, unit: u64);
+    #[cfg(test)]
     fn reference_sound(&mut self, unit: u64);
     fn stop_sound(&mut self, unit: u64, unless_looping: bool);
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]);
@@ -1164,10 +1168,15 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     h.drop_path(unit);
     h.stop_sound(unit, false);
-    if h.read_record(unit, Query::Sound) != 0 {
-        h.dereference_sound(unit);
+    #[cfg(not(test))]
+    h.release_sound(unit);
+    #[cfg(test)]
+    {
+        if h.read_record(unit, Query::Sound) != 0 {
+            h.dereference_sound(unit);
+        }
+        h.write_record(unit, Change::Field(Field::Sound(None)));
     }
-    h.write_record(unit, Change::Field(Field::Sound(None)));
     clear_goal_queues(h, unit);
     let initial = [LinkSlot::Owner, LinkSlot::LastAttacker];
     #[cfg(not(test))]
@@ -1646,6 +1655,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     let mut f = [0.0; 4];
     h.sound_parameters(unit, sound, &mut f);
     h.play_frame_sound(unit, sound, &mut f);
+    #[cfg(test)]
     if h.read_record(unit, Query::Sound) != 0 {
         h.dereference_sound(unit);
     }

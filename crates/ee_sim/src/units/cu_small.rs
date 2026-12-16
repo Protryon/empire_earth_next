@@ -203,6 +203,7 @@ fn detach(
 }
 
 /// `ReleaseSound()`: the playing sound released.
+#[cfg(test)]
 pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.read_record(unit, Query::HasSound) != 0 {
         h.dereference_sound(unit);
@@ -211,6 +212,7 @@ pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `SetSound(sound)`: the old sound released, the new one kept (referenced).
+#[cfg(test)]
 pub fn set_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sound: u64) {
     release_sound(h, unit);
     h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(sound))));

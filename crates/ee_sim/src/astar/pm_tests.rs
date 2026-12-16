@@ -535,7 +535,12 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     for session in [owner, other] {
         session.update(|w| install(w, unexpected_tile));
     }
-    call(other, PathCall::AddPending { unit: 42, tile: (8, 9) });
+    let handle = other.update(|w| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 42;
+        w.units_mut().insert(unit, false).1
+    });
+    restore_pending(other, handle, (8, 9));
     let fixups = owner.inspect(|world| world.shared.fixups.clone());
     let run_fixups = || {
         fixups.run_for(owner, |record| {
