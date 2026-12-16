@@ -5,6 +5,9 @@
 pub type Sock = isize;
 pub const SOCK_INVALID: Sock = -1;
 
+/// The event a socket signals (the engine's `TSEvent`, shared with the thread that waits on it).
+pub type Event = std::sync::Arc<ee_base::ts::Event>;
+
 /// `PLAT_SOCK_EWOULDBLOCK`.
 pub const E_WOULD_BLOCK: u32 = 10035;
 pub const AF_INET: u16 = 2;
@@ -65,7 +68,7 @@ pub trait Host: Send + Sync + 'static {
     fn peek(&self, socket: Sock, data: &mut [u8]) -> i32;
     fn send_to(&self, socket: Sock, data: &[u8], to: &SockAddr) -> i32;
     fn recv_from(&self, socket: Sock, data: &mut [u8], from: &mut SockAddr) -> i32;
-    fn select_event(&self, socket: Sock, event: usize, mask: u32) -> bool;
+    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool;
     fn get_host_name(&self, name: &mut [u8]) -> bool;
     fn resolve_ipv4(&self, name: &[u8], addresses: &mut [u32]) -> u32;
     fn reverse_lookup(&self, address: u32, name: &mut [u8]) -> bool;

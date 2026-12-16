@@ -173,7 +173,13 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
   are always the engine's own. Tests cover call order and error-code propagation. The message
   manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
-  op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
+  op-plus-`usize` convention for the game's callbacks (messages, files, the game's state), as do
+  [texture operations](../crates/ee_render/src/ge/texobj.rs).
+- Done: ee_net and ee_audio hold the engine's events, threads and sections as typed values
+  (`Arc<ts::Event>`, `Arc<MessageThread>`, `Arc<ReentrantMutex>`); `ts::HandleTable` is gone.
+  `QHost` names its `Event` and `Thread` types (the goldens' replays keep integer ids), waits
+  answer `Wait` / `WaitAny`, `thread_new` answers `Option`. The client's and server's engine
+  calls (waits, threads, sleeps, the protocol) no longer go through the op dispatch.
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,
   repeated teardown and independent instances. Keep thread-local state where thread affinity
   is an actual requirement.

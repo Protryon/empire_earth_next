@@ -2,7 +2,6 @@
 //! System before): a reentrant mutex, events, a read/write lock, message threads with their queues, and the
 //! scheduler's thread registry with the window-event pump of the UI thread.
 
-pub mod handles;
 pub mod held;
 mod sync;
 mod thread;
@@ -10,7 +9,6 @@ mod thread;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 
-pub use handles::HandleTable;
 pub use sync::{Event, ReadWriteLock, ReentrantArcGuard, ReentrantGuard, ReentrantMutex, INFINITE};
 pub use thread::{priority, MessageThread, Posted, MESSAGE_QUIT, MESSAGE_USER};
 

@@ -109,6 +109,8 @@ impl Replay {
 }
 
 impl QHost for Replay {
+    type Event = usize;
+    type Thread = usize;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -121,26 +123,25 @@ impl QHost for Replay {
     fn fpu_check(&self) {
         self.num("3".into());
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &usize) {
         self.num(format!("5 e{e}"));
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.num(format!("8 e{e} {timeout}")) as i32
+    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
+        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
-        *out = k;
         let host = self.clone();
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
@@ -161,12 +162,12 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        r.parse().unwrap()
+        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
         if let Some(h) = handle {
@@ -331,8 +332,9 @@ fn replay(lines: Vec<String>) {
             }
             ["rp", "play", f] => {
                 let r = rec.as_ref().unwrap();
-                let v = r.playback_mode_file(&**r as *const RecPlay<Replay> as usize, id(f));
-                expect_ret(&host, v as i64);
+                let started = r.playback_mode_file(&**r as *const RecPlay<Replay> as usize, id(f));
+                // the original's creation result: kErrorFailed when the thread did not start
+                expect_ret(&host, if started { 0 } else { 9 });
             }
             ["rp", "playnet"] => {
                 let r = rec.as_ref().unwrap().playback_mode_network();
@@ -410,6 +412,8 @@ impl Plain {
 }
 
 impl QHost for Plain {
+    type Event = usize;
+    type Thread = usize;
     fn time(&self) -> u32 {
         *self.0.clock.lock().unwrap()
     }
@@ -418,25 +422,24 @@ impl QHost for Plain {
     }
     fn fpu_start(&self) {}
     fn fpu_check(&self) {}
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         1
     }
-    fn event_free(&self, _e: Ev) {}
-    fn event_set(&self, e: Ev) {
+    fn event_free(&self, _e: &usize) {}
+    fn event_set(&self, e: &usize) {
         self.log(format!("set {e}"));
     }
-    fn event_clear(&self, _e: Ev) {}
-    fn event_wait(&self, _e: Ev, _timeout: u32) -> i32 {
-        ERROR_OK
+    fn event_clear(&self, _e: &usize) {}
+    fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
+        Wait::Set
     }
-    fn thread_new(&self, _kind: u32, _obj: usize, out: &mut Thr) -> i32 {
-        *out = 9;
-        0
+    fn thread_new(&self, _kind: u32, _obj: usize) -> Option<usize> {
+        Some(9)
     }
-    fn thread_name(&self, _t: Thr, name: &str) {
+    fn thread_name(&self, _t: &usize, name: &str) {
         self.log(format!("name {name}"));
     }
-    fn thread_free(&self, _t: Thr) {}
+    fn thread_free(&self, _t: usize) {}
     fn msg_reference(&self, m: Msg) {
         self.log(format!("ref {m}"));
     }

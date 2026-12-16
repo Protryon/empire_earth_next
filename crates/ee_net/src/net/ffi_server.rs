@@ -19,36 +19,11 @@ pub enum EeNetSvMsgFlag {
     IsAvailableToSend = 1,
 }
 
-/// The server's calls out; a, b, c, d as each op says, the answer as isize.
+/// The server's calls out to the game; a, b, c, d as each op says, the answer as isize. The engine's own calls
+/// (events, threads, sleeps, the protocol) never go through the game.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvOp {
-    /// events, their count, a timeout -> TSEvent::WaitAny (the index, kTSWaitTimeout, kTSWaitFailed)
-    WaitAny = 0,
-    /// a thread: SetPriority(PLAT_PRIORITY_TIME_CRITICAL)
-    ThreadPriority = 1,
-    /// ms: PlatSleep
-    Sleep = 2,
-    /// -> SIM_MODE
-    SimMode = 3,
-    /// -> NEProtocol::GetCount()
-    ProtocolCount = 6,
-    /// an NEProtocol** -> NEProtocol::GetProtocol(0, out)
-    ProtocolGet = 7,
-    /// protocol, the three events (input, xfer input, xfer accept), an NEServer**, allow -> Publish's result
-    Publish = 8,
-    /// protocol, server, allow: AllowNewConnections
-    AllowNewConnections = 9,
-    /// protocol, server: AcceptForXfer
-    AcceptForXfer = 10,
-    /// protocol, start -> SearchForGame
-    SearchForGame = 11,
-    /// server, slot, data, size -> SendTo
-    ServerSendTo = 12,
-    /// server, a 0x200-byte buffer, a uint32_t* size, a uint32_t* index -> ReceiveFrom
-    ServerReceiveFrom = 13,
-    /// server: Close()
-    ServerClose = 14,
     /// a message -> GetType()
     MsgType = 15,
     /// a message, a slot: SetOriginatingSlot
@@ -162,7 +137,6 @@ pub struct EeNetSvArgs {
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
     pub allow_new_connections: bool,
-    pub tcp: bool,
     pub name: Vec<u8>,
     pub announce: bool,
     pub network_adapter: u32,
@@ -173,8 +147,7 @@ const SERVICE: &[u8] = b"EEService";
 /// `kMessageXferMessage` (NEMessage.h)
 const MSG_XFER_MESSAGE: u8 = 0x10;
 
-/// The server's own protocol state (with `tcp`): the constructor's publish arguments, the protocol and published
-/// server it got.
+/// The server's own protocol state: the constructor's publish arguments, the protocol and published server it got.
 struct SvTcp {
     name: Vec<u8>,
     announce: bool,
@@ -194,7 +167,7 @@ pub struct SvFfiHost {
     callbacks: ServerCallbacks,
     mm: EeNetMmHostFn,
     q: QueueAdapter,
-    tcp: Option<SvTcp>,
+    tcp: SvTcp,
 }
 
 impl SvFfiHost {
@@ -220,6 +193,8 @@ impl SvFfiHost {
 }
 
 impl QHost for SvFfiHost {
+    type Event = native::Event;
+    type Thread = native::Thread;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -232,28 +207,28 @@ impl QHost for SvFfiHost {
     fn fpu_check(&self) {
         self.q.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &native::Event) {
         self.q.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.q.thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        self.q.thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -301,70 +276,44 @@ impl QHost for SvFfiHost {
 }
 
 impl ServerHost for SvFfiHost {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any(events, timeout);
-        }
-        self.call(EeNetSvOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
+    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
-        if self.tcp.is_some() {
-            return native::real_time();
-        }
-        self.time()
+        native::real_time()
     }
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any_real(events, timeout);
-        }
-        self.wait_any(events, timeout)
+    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: Thr) {
-        if self.tcp.is_some() {
-            return native::thread_priority(t);
-        }
-        self.call(EeNetSvOp::ThreadPriority, t, 0, 0, 0);
+    fn thread_priority(&self, t: &native::Thread) {
+        native::thread_priority(t)
     }
     fn sleep(&self, ms: u32) {
-        if self.tcp.is_some() {
-            return native::sleep(ms);
-        }
-        self.call(EeNetSvOp::Sleep, ms as usize, 0, 0, 0);
+        native::sleep(ms)
     }
     fn sleep_real(&self, ms: u32) {
-        if self.tcp.is_some() {
-            return native::sleep_real(ms);
-        }
-        self.sleep(ms);
+        native::sleep_real(ms)
     }
     fn sim_mode(&self) -> bool {
-        if self.tcp.is_some() {
-            return ee_base::plat_core::sim::SIM_MODE.get() != 0;
-        }
-        self.call(EeNetSvOp::SimMode, 0, 0, 0, 0) != 0
+        ee_base::plat_core::sim::SIM_MODE.get() != 0
     }
     fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        if let Some(t) = &self.tcp {
-            if let Some(r) = self.mm_tcp(t, op, a, b, c, d) {
-                return r;
-            }
+        if let Some(r) = self.mm_tcp(&self.tcp, op, a, b, c, d) {
+            return r;
         }
         (self.mm)(self.ctx, op, a, b, c, d)
     }
     fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        if let Some(t) = &self.tcp {
-            let server = t.server.load(SeqCst);
-            let x = self.msg_new(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
-            if !data.is_empty() {
-                (self.q.io.set_transfer_data)(x, data);
-            }
-            let mut exported = self.msg_export_bytes(x);
-            self.msg_dereference(x);
-            let r = pr_send_to(t.p(), server, true, slot as u32, &mut exported);
-            return r == 0;
+        let t = &self.tcp;
+        let server = t.server.load(SeqCst);
+        let x = self.msg_new(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
+        if !data.is_empty() {
+            (self.q.io.set_transfer_data)(x, data);
         }
-        (self.mm)(self.ctx, EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len())
-            != 0
+        let mut exported = self.msg_export_bytes(x);
+        self.msg_dereference(x);
+        let r = pr_send_to(t.p(), server, true, slot as u32, &mut exported);
+        r == 0
     }
     fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
         let (status, count) = (self.q.io.file_read)(f, buf);
@@ -376,69 +325,38 @@ impl ServerHost for SvFfiHost {
         name
     }
     fn protocol_count(&self) -> u32 {
-        if self.tcp.is_some() {
-            return pr_count();
-        }
-        self.call(EeNetSvOp::ProtocolCount, 0, 0, 0, 0) as u32
+        pr_count()
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
-        if let Some(t) = &self.tcp {
-            let r = pr_get(0, out);
-            t.protocol.store(*out, SeqCst);
-            return r;
-        }
-        self.call(EeNetSvOp::ProtocolGet, out as *mut usize as usize, 0, 0, 0) as i32
+        let r = pr_get(0, out);
+        self.tcp.protocol.store(*out, SeqCst);
+        r
     }
-    fn publish(&self, protocol: usize, events: &[Ev; 3], server: &mut usize, allow: bool) -> i32 {
-        if let Some(t) = &self.tcp {
-            let r = pr_publish(protocol, SERVICE, &t.name, 2, *events, server, allow, t.announce, t.adapter);
-            t.server.store(*server, SeqCst);
-            return r;
-        }
-        let e = events.as_ptr() as usize;
-        self.call(EeNetSvOp::Publish, protocol, e, server as *mut usize as usize, allow as usize) as i32
+    fn publish(&self, protocol: usize, events: [&native::Event; 3], server: &mut usize, allow: bool) -> i32 {
+        let t = &self.tcp;
+        let r = pr_publish(protocol, SERVICE, &t.name, 2, events, server, allow, t.announce, t.adapter);
+        t.server.store(*server, SeqCst);
+        r
     }
     fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool) {
-        if self.tcp.is_some() {
-            pr_allow_new_connections(protocol, server, allow);
-            return;
-        }
-        self.call(EeNetSvOp::AllowNewConnections, protocol, server, allow as usize, 0);
+        pr_allow_new_connections(protocol, server, allow);
     }
     fn accept_for_xfer(&self, protocol: usize, server: usize) {
-        if self.tcp.is_some() {
-            let mut connection = 0;
-            pr_accept(protocol, server, true, &mut connection);
-            return;
-        }
-        self.call(EeNetSvOp::AcceptForXfer, protocol, server, 0, 0);
+        let mut connection = 0;
+        pr_accept(protocol, server, true, &mut connection);
     }
     fn search_for_game(&self, protocol: usize, start: bool) -> i32 {
-        if self.tcp.is_some() {
-            return pr_search_for_game(protocol, SERVICE, start);
-        }
-        self.call(EeNetSvOp::SearchForGame, protocol, start as usize, 0, 0) as i32
+        pr_search_for_game(protocol, SERVICE, start)
     }
     fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
-        if let Some(t) = &self.tcp {
-            return pr_send_to(t.p(), server, false, slot as u32, data);
-        }
-        self.call(EeNetSvOp::ServerSendTo, server, slot as usize, data.as_mut_ptr() as usize, data.len()) as i32
+        pr_send_to(self.tcp.p(), server, false, slot as u32, data)
     }
     fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
-        if let Some(t) = &self.tcp {
-            let n = 0x200.min(buf.len());
-            return pr_receive_from(t.p(), server, &mut buf[..n], size, index);
-        }
-        let (b, s, i) = (buf.as_mut_ptr() as usize, size as *mut u32 as usize, index as *mut u32 as usize);
-        self.call(EeNetSvOp::ServerReceiveFrom, server, b, s, i) as i32
+        let n = 0x200.min(buf.len());
+        pr_receive_from(self.tcp.p(), server, &mut buf[..n], size, index)
     }
     fn server_close(&self, server: usize) {
-        if let Some(t) = &self.tcp {
-            pr_close(t.p(), server, true);
-            return;
-        }
-        self.call(EeNetSvOp::ServerClose, server, 0, 0, 0);
+        pr_close(self.tcp.p(), server, true);
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.call(EeNetSvOp::MsgType, m, 0, 0, 0) as u8
@@ -581,7 +499,6 @@ pub fn sv_new_game(
         current_communications_tick,
         current_physics_tick,
         allow_new_connections,
-        tcp: true,
         name: name.to_vec(),
         announce,
         network_adapter,
@@ -600,13 +517,13 @@ pub fn sv_new(
     a: &EeNetSvArgs,
     comms: EeNetComms,
 ) -> EeNetServer {
-    let tcp = a.tcp.then(|| SvTcp {
+    let tcp = SvTcp {
         name: a.name.clone(),
         announce: a.announce,
         adapter: a.network_adapter,
         protocol: AtomicUsize::new(0),
         server: AtomicUsize::new(0),
-    });
+    };
     let q = QueueAdapter { services: queue, io };
     let h = SvFfiHost { ctx, callbacks: host, mm: mmhost, q, tcp };
     let sa = ServerArgs {

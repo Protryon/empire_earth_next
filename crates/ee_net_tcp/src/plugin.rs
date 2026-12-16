@@ -286,7 +286,7 @@ impl<H: Host> Tcp<H> {
         host_name: &[u8],
         address: &[u8],
         kind: i32,
-        event: usize,
+        event: &Event,
         adapter: u32,
         out: &mut Option<Box<Connection>>,
     ) -> i32 {
@@ -323,7 +323,7 @@ impl<H: Host> Tcp<H> {
         &self,
         host: Option<&Connection>,
         mode: i32,
-        event: usize,
+        event: &Event,
         out: &mut Option<Box<Connection>>,
     ) -> i32 {
         let Some(host) = host.filter(|_| mode == 1) else {
@@ -510,9 +510,9 @@ impl<H: Host> Tcp<H> {
         address: &[u8],
         listening: bool,
         xfer: bool,
-        data_event: usize,
-        listen_event: usize,
-        accept_event: usize,
+        data_event: &Event,
+        listen_event: &Event,
+        accept_event: &Event,
         out: &mut Option<Box<Server>>,
         flag55: bool,
         announce: bool,
