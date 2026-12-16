@@ -91,7 +91,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
     dependencies(
         0x42,
         true,
-        |index| matches!(index, 0 | 4).then_some(0x99),
+        std::array::from_fn(|index| matches!(index, 0 | 4).then_some(crate::ids::ClassId::new(0x99))),
         (0..EE_UNIT_CLASS_EFFECTS).map(|index| {
             visited.push(index);
             if index == 1 {
@@ -114,7 +114,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
             Dependency::Graphic(0xd5),
             Dependency::Graphic(0xd6),
             Dependency::Graphic(0xf5),
-            Dependency::Unit(0x99),
+            Dependency::Related(crate::ids::ClassId::new(0x99)),
             Dependency::Effect(4)
         ]
     );
@@ -124,7 +124,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
 fn unloading_a_granary_unloads_its_farms() {
     for kind in [0x34, 0x2ba] {
         let mut log = vec![];
-        dependencies(kind, false, |_| None, [], |dep, load| log.push((dep, load)));
+        dependencies(kind, false, [None; 6], [], |dep, load| log.push((dep, load)));
         assert_eq!(log, [(Dependency::Unit(0x2a), false)]);
     }
 }

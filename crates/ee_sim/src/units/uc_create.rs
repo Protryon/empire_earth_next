@@ -45,14 +45,6 @@ impl ClassProfile {
         let record = class.into().resolve(world)?;
         Some(Self::from_class(record, world.unit_classes()))
     }
-    pub(crate) fn read_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: impl Into<super::rec::ClassRef>,
-    ) -> Option<Self> {
-        let key = class.into();
-        (super::unit_queries::UnitQueries { unit: 0, class: 0 })
-            .inspect_target_for(owner, |target| Self::in_world(target.world, key))
-    }
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
