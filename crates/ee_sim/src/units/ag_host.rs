@@ -598,18 +598,7 @@ pub(crate) fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool 
     can_attack_class_in(world, u, target)
 }
 
-/// Shared attack test for the simulation and the cursor, with the attack and
-/// target classes resolved under the caller's existing world borrow.
-pub fn can_attack_class_in(
-    world: &crate::World,
-    u: crate::world::UnitView<'_>,
-    target: &crate::world::UnitClass,
-) -> bool {
-    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
-    stats.upgrade().fields.mAttack > 0.0
-        && !target.fields.mIsFlare
-        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
-}
+pub use super::uh_body::can_attack_class_in;
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
 /// `RefreshGoals()` and `RefreshActiveGoal()` (units round 20: was C++, EEComputerPlayer.cpp, through EEGroup.cpp's
