@@ -26,9 +26,10 @@ const CIV_TIMER_LIMIT: u32 = 300_000;
 const CIV_TIMER_SECOND_WARNING: u32 = 270_000;
 const CIV_TIMER_FIRST_WARNING: u32 = 240_000;
 
+#[cfg(test)]
 use ee_base::math::transform::RotationOrder;
+#[cfg(test)]
 use ee_base::math::types::{GeTransformation, GeVector};
-use ee_base::math::um::lrintf;
 use ee_base::time::{ee_time_get, EeTimeOfDay};
 use ee_sim::units::group_host::GameGroups;
 use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
@@ -310,7 +311,7 @@ mod sys {
     }
 }
 
-/// `mRandom.Generate()`
+#[cfg(test)]
 fn random(p: P) -> f32 {
     // Generate in place so the trace sees the same physics stream as RTS draws.
     crate::rts::physics::random(p)
@@ -457,12 +458,6 @@ fn settings() -> crate::app::settings::EeAppSettingsFields {
     gc::global_objects::with_pref(|s| *s)
 }
 
-/// `gWorld.mWindYaw` (its address: the world's case).
-fn wind_yaw<'a>() -> &'a mut f32 {
-    // SAFETY: the world's float member, used before the next C++ call
-    &mut crate::gamecpp::records::world(world()).mWindYaw
-}
-
 /// `EEPlayer::SetGameResult` (player_rest.rs).
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
     // SAFETY: a live player of the world, on the physics thread
@@ -517,8 +512,6 @@ const SLOT_NONE: i64 = 0xff;
 const WORLD_JIT_DELAY: i64 = 94;
 /// the area effects' period (ms)
 const AREA_EFFECT_INTERVAL: f32 = 2000.0;
-/// the wind direction's random walk step
-const WIND_DRIFT: f32 = 0.005;
 
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
@@ -1115,17 +1108,9 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     {
         crate::gamecpp::camera_host::update(frame.owner, &session, crate::gamecpp::records::physics_rts(p).mSpeed);
     }
-    if !(get!(r, mTicksToProcess) > 0) {
-        return;
-    }
-    let clock = get!(r, mTickTime) + get!(r, mGameClock);
-    object(r).shared.clock.update(|s| set_clock(s, clock, &HUD_CLOCK));
-    set!(r, mGameTime, get!(r, mGameClock) as i32);
-    set!(r, mTickRandom, lrintf(random(p)) as i32);
-    set!(r, mPreviousTickStartTime, get!(r, mTickStartTime));
-    set!(r, mTickStartTime, time() as i32);
-    set!(r, mTicksToProcess, get!(r, mTicksToProcess).wrapping_sub(1));
-    if get!(r, mGameOver) {
+    let Some(start) = session.clock.begin_tick(&session.random, time()) else { return };
+    HUD_CLOCK.store(start.clock_ms);
+    if start.game_over {
         return;
     }
     advance_tick(p, frame);
@@ -1254,22 +1239,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
         end_game(p, new_result == 1, frame);
     }
     ee_sim::app::active::flush_world(frame.owner);
-    let start = get!(r, mTickStartTime) as u32;
-    set!(r, mTickWorkSum, get!(r, mTickWorkSum).wrapping_add((time() as u32).wrapping_sub(start)));
-    set!(r, mTickWorkCount, get!(r, mTickWorkCount).wrapping_add(1));
-    if get!(r, mTickWorkSum) >= 1000 {
-        set!(r, mAveragePhysicsUpdateTime, (get!(r, mTickWorkSum) / get!(r, mTickWorkCount)) as i32);
-        set!(r, mTickWorkSum, 0);
-        set!(r, mTickWorkCount, 0);
-    }
-    set!(r, mTickGapSum, get!(r, mTickGapSum).wrapping_add(start.wrapping_sub(get!(r, mPreviousTickStartTime) as u32)));
-    set!(r, mTickGapCount, get!(r, mTickGapCount).wrapping_add(1));
-    if get!(r, mTickGapSum) >= 1000 {
-        set!(r, mAverageTimeBetweenPhysicsTicks, (get!(r, mTickGapSum) / get!(r, mTickGapCount)) as i32);
-        set!(r, mTickGapSum, 0);
-        set!(r, mTickGapCount, 0);
-    }
-    set!(r, mNumTicksDone, get!(r, mNumTicksDone).wrapping_add(1));
+    object(p).shared.clock.finish_tick(time());
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
@@ -1510,16 +1480,9 @@ pub(crate) fn swap_effects(owner: &crate::sim_world::WorldCell, pair: ee_sim::wo
 
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
 fn update_timing(p: P) {
-    let r = p;
-    set!(
-        r,
-        mTicksPerGameSecond,
-        (crate::gamecpp::records::physics_rts(p).mTicksPerSecond as i64) as u32 as f32
-            / WorldScope::with_current(|scope| scope.view().expect("the world's layout").game_speed())
-    );
-    set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
-    set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
-    set!(r, mTickTimeMs, lrintf(get!(r, mTickTime)) as i32);
+    let rate = crate::gamecpp::records::physics_rts(p).mTicksPerSecond;
+    let speed = WorldScope::with_current(|scope| scope.view().expect("the world's layout").game_speed());
+    object(p).shared.clock.set_rate(rate, speed);
 }
 
 /// `UpdateAreaEffectsClock`: the area effects tick once per 2 s of game time.
@@ -1629,26 +1592,17 @@ fn check_shift_mode(p: P, view: WorldView<'_>) {
 /// `UpdateWeather`: the day/night clock (when it runs) and the wind direction's random walk, then the environment.
 fn update_weather(p: P) {
     let r = p;
-    if get!(r, mTimeOfDayRuns) {
-        let mut t = get!(r, mTickSeconds) * 0.0016666667 + get!(r, mTimeOfDayStep);
-        if t >= 0.0 {
-            let mut time_of_day = t + crate::gamecpp::records::g_fields().mTimeOfDay;
-            if time_of_day >= 1.0 {
-                time_of_day = 0.0;
-            }
-            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, time_of_day);
-            t = 0.0;
+    let shared = object(p).shared.clone();
+    let mut saved = shared.clock.saved();
+    if saved.mTimeOfDayRuns {
+        if let Some(next) = saved.advance_daylight(crate::gamecpp::records::g_fields().mTimeOfDay) {
+            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, next);
         }
-        set!(r, mTimeOfDayStep, t);
+        shared.clock.update(|s| s.mTimeOfDayStep = saved.mTimeOfDayStep);
     }
-    let angle = *wind_yaw();
-    let elapsed = get!(r, mTickTime);
-    let yaw = ((random(p) * 2.0 - 1.0) * elapsed) * WIND_DRIFT + angle;
-    *wind_yaw() = yaw;
-    let yaw = *wind_yaw();
-    let mut transformation = GeTransformation::IDENTITY;
-    transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
+    let previous = crate::gamecpp::records::world(world()).mWindYaw;
+    let (yaw, wind) = shared.clock.saved().advance_wind(previous, &shared.random);
+    crate::gamecpp::records::world(world()).mWindYaw = yaw;
     crate::gamecpp::records::g_fields().mWindDirection = wind;
     // the environment manager's Tick (game core 24: was its C++ forwarder): a step when one is due and it is enabled
     let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
