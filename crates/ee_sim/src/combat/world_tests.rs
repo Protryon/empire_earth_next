@@ -31,6 +31,7 @@ pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
     handles: HashMap<(Link, u64), u64>,
     shot: ShotClass,
+    finished: Vec<bool>,
     tag_during_trail: Option<u32>,
     ammunition: u32,
     turret: bool,
@@ -472,13 +473,6 @@ impl ShotHost for World {
         }
         Some(count)
     }
-    fn select_last_tag(&mut self, unit: u64) {
-        use crate::combat::query_views::QueryReads;
-        let last = self.weapon_tag_count(unit).wrapping_sub(1);
-        if self.weapon_tag(unit) != last {
-            self.set_weapon_tag(unit, last);
-        }
-    }
     fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
         self.log.push(Drop);
         (self.drop_target, [1., 2., 3.])
@@ -514,6 +508,12 @@ impl ShotHost for World {
             assert!(self.acts.is_empty(), "trail must precede weapon tag advance");
             self.set(Field::WeaponTag, unit, tag);
         }
+        if matches!(&effect, ShotVisual::Special { .. }) {
+            let last = self.weapon_tag_count(unit).wrapping_sub(1);
+            if self.weapon_tag(unit) != last {
+                self.set_weapon_tag(unit, last);
+            }
+        }
         self.log.push(match effect {
             ShotVisual::Impact(Obstruction::Unit(unit)) if self.sparks == Some(unit) => Sparks(unit),
             ShotVisual::Impact(Obstruction::Unit(_)) => return,
@@ -534,7 +534,9 @@ impl ShotHost for World {
         });
     }
 
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+        self.finished.push(end.is_some());
+        let Some(end) = end else { return };
         use crate::combat::query_views::QueryReads;
         let changes = end.changes(
             capital(self.unit_type(unit)),
@@ -598,6 +600,7 @@ fn a_missile_base_only_launches_its_missile() {
     w.set(Field::UnitType, UNIT, W_TYPE_CP_MISSILE_BASE);
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![StoredMissile]);
+    assert_eq!(w.finished, [false]);
     assert!(w.acts.is_empty());
 }
 
@@ -621,6 +624,7 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     let mut w = shot_world(ShotClass::default());
     fire_shot(&mut w, UNIT);
     assert_eq!(w.log, vec![Drop, Line, Hit(w.drop_target)]);
+    assert_eq!(w.finished, [true]);
     // the weapon tag point moves on (0 + 1) % 3
     assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 1)]);
 
