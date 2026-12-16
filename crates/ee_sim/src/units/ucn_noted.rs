@@ -168,11 +168,22 @@ pub fn ee_units_ucn_unload_tiles(
 
 /// `GetHeightAt` (note 11).
 pub fn ee_units_ucn_height_at_in(owner: &dyn GameWorld, class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
-    let mut n = begin(owner, CaptureTag::GetHeightAt, |n, w| {
-        n.c(w, class).u(w, unit);
-    });
-    n.p([x, y, z]);
-    let r = crate::units::cls_host::ee_units_cls_height_at(owner, class, unit, x, y, z);
+    owner.inspect(|world| height_at_in(world, class, unit, [x, y, z]))
+}
+
+pub(crate) fn height_at_in(world: &crate::World, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+    let mut n = note(world, CaptureTag::GetHeightAt);
+    if n.is_on() {
+        n.c(world, class).u(world, unit).p(point);
+    }
+    let fields = super::host_fwd::class_fields_in(world, class).unwrap_or_default();
+    let [x, y, z] = point;
+    let r = super::cls_air::height_at(
+        &mut super::uu_cases::View(world),
+        &fields,
+        unit,
+        ee_base::math::types::Ge3DPoint { x, y, z },
+    );
     n.f(r);
     n.commit();
     r

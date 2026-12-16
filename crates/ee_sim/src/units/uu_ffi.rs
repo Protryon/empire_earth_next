@@ -71,7 +71,11 @@ pub fn tiles_in_radius(
 
 /// `EEGetTilesNearPoint` (34): appended to `tiles`.
 pub fn tiles_near_point_in(owner: &dyn GameWorld, p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
-    let n = note_in(owner, 34);
+    super::uu_cases::read_records_in(owner, |reader| tiles_near_point_recorded(reader.0, p, distance, tiles));
+}
+
+pub(super) fn tiles_near_point_recorded(world: &crate::World, p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
+    let n = Note::for_session(34, Some(Session::from_world(world)));
     n.p(p).f(distance).t(tiles);
     uu_tiles::tiles_near_point(p[0], p[1], distance, tiles);
     n.t(tiles);
