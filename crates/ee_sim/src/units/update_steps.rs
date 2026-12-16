@@ -41,7 +41,6 @@ impl Sequence {
     pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, action: ClassAction) -> Option<Read> {
         let mut effects = LiveUpdate {
             owner,
-            id: self.target.id,
             queries: self.queries(),
             calamities: &self.calamities,
             capture: self.capture.as_deref(),
@@ -56,7 +55,6 @@ impl Sequence {
 }
 
 struct LiveUpdate<'a> {
-    id: u32,
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     calamities: &'a crate::tech::calamity_record::Calamities,
     queries: UnitQueries,
