@@ -158,3 +158,50 @@ fn cargo_adjustment_uses_current_fortress_owner_and_passenger_class() {
     assert_eq!(adjust_population(&mut world, carrier, cargo, true), None);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
 }
+
+#[test]
+fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
+    use crate::units::unit_queries::UnitQueries;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(4);
+    map.reset_grid(4);
+    for x in 0..2 {
+        for y in 0..2 {
+            let (slot, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+        }
+    }
+    world.install_map(map);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 0;
+    class.fields.mTileSize = 3;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 0;
+    u.rts.mTileY = 0;
+    let (id, unit) = world.units_mut().insert(u, true);
+    let actor = UnitQueries { unit, class };
+    assert!(matches!(begin_tiles(&mut world, actor, true), TileWork::Done));
+    assert_eq!(world.units().holders(id), Some(5));
+    assert_eq!(world.units_mut().release_holder(id), Some(4));
+    let TileWork::Release { unit: released, mut remaining } = begin_tiles(&mut world, actor, false) else {
+        panic!("expected teardown")
+    };
+    assert_eq!(released, unit);
+    assert_eq!(world.units().holders(id), Some(1));
+    assert_eq!(remaining.next(), Some([1, 2]));
+    for x in 0..2 {
+        for y in 0..2 {
+            assert!(world.map().unwrap().tile(x, y).unwrap().units().is_empty());
+        }
+    }
+    let mut resource = crate::world::UnitClass::new();
+    resource.fields.mCategory = 1;
+    resource.fields.mTileSize = 2;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
+    world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
+    assert!(matches!(begin_tiles(&mut world, UnitQueries { unit, class }, true), TileWork::Done));
+    assert_eq!(world.units().holders(id), Some(1));
+}

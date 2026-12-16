@@ -7,7 +7,8 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_body::*;
-use crate::units::ucg_ground::*;
+#[cfg(test)]
+use crate::units::ucg_ground::UcgRust;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
@@ -18,6 +19,7 @@ const UNIT_TYPE_DOCK: i64 = 0x24;
 const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
+#[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `kSeaAnimalBottomClearance`
 const SEA_ANIMAL_BOTTOM_CLEARANCE: f32 = 0.09;
@@ -214,6 +216,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
+#[cfg(test)]
 pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let complex = h.complex_handle(unit);
     let ([x, y], _) = h.tile_status(unit);
@@ -227,6 +230,7 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: 
 /// its speed reached, or slow enough).
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
+#[cfg(test)]
 pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
     let hull = h.hull(unit);
     if hull.sinking {

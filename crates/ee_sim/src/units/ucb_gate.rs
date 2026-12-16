@@ -4,11 +4,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(test)]
 use ee_base::math::um::floor;
 
 const ACTION_IDLE: u32 = 5000;
 const ACTION_CLOSED: u32 = 15001;
 /// a slow request's speed (`SpaceBuildingHasArrived`)
+#[cfg(test)]
 const ARRIVED_SPEED: f32 = 0.05;
 
 #[derive(Clone, Copy)]
@@ -81,7 +83,9 @@ pub trait GateHost {
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
     fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
+    #[cfg(test)]
     fn sinking(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn waypoint(&mut self, unit: u64) -> [f32; 3];
 
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
@@ -320,6 +324,7 @@ pub fn space_unit_created<H: GateConstruction + ?Sized>(h: &mut H, class: u64, u
 }
 
 /// `SpaceBuildingHasArrived(unit, value)`: already sinking, a slow request, or at the next waypoint's tile.
+#[cfg(test)]
 pub fn space_arrived<H: GateHost + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
     if h.sinking(unit) || value <= ARRIVED_SPEED {
         return true;
@@ -593,16 +598,6 @@ pub mod game {
                 uc_rest::game::collect_surrounding(self.0, (class, unit), corners.into(), true, out);
             }
         }
-        fn sinking(&mut self, unit: u64) -> bool {
-            self.inspect_unit(unit, |_, u| u.complex_fields().mCollisionState == 8).unwrap_or(false)
-        }
-        fn waypoint(&mut self, unit: u64) -> [f32; 3] {
-            self.inspect_world(|w| {
-                rec::unit_in(w, unit).and_then(|u| u.waypoints.as_deref()?.path_start()).map(|v| v.0)
-            })
-            .unwrap_or_default()
-        }
-
         fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut out = Vec::new();
             self.inspect_world(|world| crate::units::ucn_noted::wall_gate_tiles_into(world, x, y, direction, &mut out));

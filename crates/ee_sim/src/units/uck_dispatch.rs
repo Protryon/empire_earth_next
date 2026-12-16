@@ -251,6 +251,61 @@ fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool)
     Some(())
 }
 
+/// Building footprints have a separate recorded operation. Other classes
+/// can apply all tile links directly until a final holder needs teardown.
+enum TileWork<I> {
+    Building,
+    Done,
+    Release { unit: u64, remaining: I },
+}
+
+fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
+    world: &mut crate::World,
+    unit: u64,
+    mut tiles: I,
+    add: bool,
+    base: bool,
+) -> TileWork<I> {
+    // Base units use mTile on the active map. Coordinate queries first
+    // check the published map handle, which may change during teardown.
+    let map = if base { 0 } else { super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()) };
+    let step = super::step::UnitStep::for_tick(world, unit);
+    if super::uu_world::link_footprint(step, map, &mut tiles, add) {
+        TileWork::Release { unit, remaining: tiles }
+    } else {
+        TileWork::Done
+    }
+}
+
+fn begin_tiles(
+    world: &mut crate::World,
+    actor: super::unit_queries::UnitQueries,
+    add: bool,
+) -> TileWork<impl Iterator<Item = [i32; 2]>> {
+    let placement = tile_placement(class_kinds(world, actor.class), add);
+    let source = super::rec::unit_in(world, actor.unit);
+    let origin = source.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+    let (handle, at, size) = match placement {
+        TilePlacement::Footprint => return TileWork::Building,
+        TilePlacement::Base => {
+            let Some(tile) = source.and_then(|u| u.rts.mTile) else { return TileWork::Done };
+            (actor.unit, [i32::from(tile.x), i32::from(tile.y)], 1)
+        }
+        TilePlacement::Submerged | TilePlacement::OwnTile => {
+            (super::rec::complex_handle_in(world, actor.unit), origin, 1)
+        }
+        TilePlacement::Resource | TilePlacement::Ambient => {
+            if placement == TilePlacement::Resource && source.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                return TileWork::Done;
+            }
+            let size = world.unit_classes().by_handle(actor.class).map_or(0, |c| c.fields.mTileSize);
+            (actor.unit, origin, size)
+        }
+    };
+    let tiles = super::uu_world::footprint_order(at, size);
+    edit_tiles(world, handle, tiles, add, placement == TilePlacement::Base)
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -262,16 +317,22 @@ pub mod game {
     }
 
     pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
-        use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
-        let kinds = kinds_in(owner, class);
-        let h = &mut Game::for_owner(owner);
-        match tile_placement(kinds, add) {
-            TilePlacement::Footprint => uu_ffi::footprint_link_in(owner, unit, add),
-            TilePlacement::OwnTile => ucx_transports::space_tile(h, class, unit, add),
-            TilePlacement::Ambient => ucg_ground::ambient_tiles(h, class, unit, add),
-            TilePlacement::Resource => ucg_ground::resource_add(h, class, unit),
-            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(h, class, unit),
-            TilePlacement::Base => uc_rest::base_tile(h, unit, add),
+        let actor = crate::units::unit_queries::UnitQueries { unit, class };
+        let mut resume = None;
+        loop {
+            let work = owner.update(|world| match resume.take() {
+                None => begin_tiles(world, actor, add),
+                // Only an ambient footprint can have more than one tile.
+                Some((handle, tiles)) => edit_tiles(world, handle, tiles, false, false),
+            });
+            match work {
+                TileWork::Done => return,
+                TileWork::Building => return crate::units::uu_ffi::footprint_link_in(owner, unit, add),
+                TileWork::Release { unit, remaining } => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+                    resume = Some((unit, remaining));
+                }
+            }
         }
     }
     pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
@@ -347,15 +408,22 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
+        use crate::units::uc_body::{UcHost, UnitEdit};
         let (resource, maximum) = host.records.owner.inspect(|world| {
             let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
             let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
-            (resource, target.stats().map(|stats| stats.mMaxHitPoints))
+            let maximum = if resource {
+                target.view().and_then(|u| u.stats()).map(|stats| stats.max_hit_points())
+            } else {
+                target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
+            };
+            (resource, maximum)
         });
+        if let Some(max) = maximum {
+            crate::units::eu_body::game::set_hit_points_in(host.records.owner, unit, max);
+        }
         if resource {
-            crate::units::ucg_ground::resource_created(host, class, unit);
-        } else if let Some(max) = maximum {
-            crate::units::uc_body::UcHost::set_unit_hit_points(host, unit, max);
+            host.edit_unit(unit, UnitEdit::ResourceFrom(class));
         }
     }
     pub(in crate::units) fn unit_created(
