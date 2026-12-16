@@ -919,8 +919,10 @@ mod tests {
         site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
         w.unit_classes_mut().insert(class, site);
         let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
         let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
         let mut remaining = 0..pairs.len();
         assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(a));
