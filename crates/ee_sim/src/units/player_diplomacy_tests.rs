@@ -16,7 +16,7 @@ struct World {
     log: Vec<String>,
 }
 
-fn redraw(world: &mut World) {
+fn redraw(world: &mut World, _: Option<Arc<MiniMap>>) {
     world.log.push("redraw".into());
 }
 
@@ -53,11 +53,6 @@ impl Diplomacy for World {
     fn events(&mut self, _: &dyn GameWorld, p: u64, show: bool) {
         self.log.push(format!("events {p} {show}"));
     }
-    fn refresh_local(&mut self, other: u64) {
-        if other == self.current || self.current == 0 {
-            self.log.push("visibility".into());
-        }
-    }
     fn viewing(&self, _: u64) -> bool {
         self.viewed_other
     }
@@ -67,11 +62,19 @@ impl Diplomacy for World {
     fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
     }
-    fn store_stance(&mut self, target: usize, stance: u32) {
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>> {
+        if matches!(phase, StancePhase::Finish {other} if other == self.current || self.current == 0) {
+            self.log.push("visibility".into());
+        }
         if let Some(slot) = self.saved.borrow_mut().mEnemies.get_mut(target) {
             *slot = stance;
         }
         self.log.push("store".into());
+        if matches!(phase, StancePhase::Finish { .. }) {
+            self.share_bonus(true);
+            self.share_bonus(false);
+        }
+        None
     }
     fn set_sharer(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.log.push(format!("sharers {other} {add}"));
@@ -265,12 +268,14 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
     let mut w = world(1);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        let change = p.change_stance(owner, [1, 2], 7, 0, true, |w| {
+        let change = p.change_stance(owner, [1, 2], 7, 0, true, |w, _| {
             assert_eq!(w.log.last().unwrap(), "share false");
             w.other_stance = 0;
         });
         assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
-        assert!(p.change_stance(owner, [1, 2], 7, 0, true, |_| panic!("unchanged stance must not redraw")).is_none());
+        assert!(p
+            .change_stance(owner, [1, 2], 7, 0, true, |_, _| panic!("unchanged stance must not redraw"))
+            .is_none());
     });
 }
 
@@ -342,4 +347,15 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
     assert!(w.player_by_handle(b).unwrap().saved.mDisconnected);
     // Removing the final player keeps an empty team in the retail list.
     assert_eq!(all_in(&w), &[Vec::<u32>::new()]);
+}
+
+#[test]
+fn only_the_final_stance_supplies_its_sessions_redraw_target() {
+    let mut w = crate::World::new();
+    let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
+    assert!(publish_stance(&mut w, player, (2, 1), StancePhase::BeforeSight).is_none());
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 1);
+    let map = publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 }).unwrap();
+    assert!(Arc::ptr_eq(&map, &w.shared.minimap));
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 0);
 }

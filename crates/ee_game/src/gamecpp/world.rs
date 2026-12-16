@@ -442,10 +442,8 @@ pub fn ee_gamecpp_world_sight_all(owner: &crate::sim_world::WorldCell, w: *mut c
         ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on);
         u = tile_next(u);
     }
-    ee_sim::units::player_body::refresh_terrain_visibility(
-        &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        super::records::world_current_player(w) as u64,
-    );
+    let player = super::records::world_current_player(w) as u64;
+    owner.update(std::panic::Location::caller(), |world| pb::refresh_terrain_visibility(world, player));
 }
 
 /// The civilization's effects (including game-owned media) must run before
@@ -1367,11 +1365,8 @@ pub fn ee_gamecpp_world_move_to_slot(
         wf(world).mCurrentPlayer = index as i32;
         super::minimap::ee_gamecpp_minimap_redraw();
         super::minimap::ee_gamecpp_minimap_refresh();
-        ee_sim::units::player_body::refresh_terrain_visibility(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            pl as u64,
-        );
         owner.update(std::panic::Location::caller(), |world| {
+            pb::refresh_terrain_visibility(world, pl as u64);
             let tree = ee_sim::tech::nodes::active_tree(world, pl as u64).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });

@@ -1296,9 +1296,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
             }
         }
     }
-    fn refresh_visibility(&mut self, _player: u64) {
-        self.log.push("body map_size 0x0 0 0".to_owned());
-    }
     fn record_damage(&mut self, _player: u64, (attacker, amount): (usize, i32)) {
         self.log.push(format!("body damage_add 0x0 {} {}", attacker, amount));
         if attacker != 0 {

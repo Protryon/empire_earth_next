@@ -29,17 +29,9 @@ ee_base::seam! {
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PopulationRoster([u64; PLAYERS - 1]);
-
-#[cfg(test)]
-impl ee_base::seam::FakeArg for PopulationRoster {}
-
 ee_base::seam! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
-    fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
-    fn player_recount(roster: PopulationRoster) = rust::player_recount;
     fn player_unit(player: usize, id: u32) -> usize = rust::player_unit;
     fn map_delete(map: usize) = rust::map_delete;
     fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
@@ -74,15 +66,7 @@ mod rust {
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
-        super::update_population_limit(&mut ee_base::seam::Live, world, recount)
-    }
-    /// `EEPlayer::IsActive`: not an observer, or the game over for it
-    pub fn active_players(roster: super::PopulationRoster) -> u32 {
-        ee_sim::units::player_units::active_player_count(crate::sim_world::cell(), &roster.0)
-    }
-    /// `EEPlayer::RecountPopulation`
-    pub fn player_recount(roster: super::PopulationRoster) {
-        ee_sim::units::player_units::recount_roster(crate::sim_world::cell(), &roster.0);
+        super::update_population_limit(crate::sim_world::cell(), world, recount)
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(owner: &crate::sim_world::WorldCell, player: usize, checksum: usize) {
@@ -167,21 +151,33 @@ pub fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(
     }
 }
 
-/// `RTSWorld::UpdatePlayerPopulationLimit`: the limit split among the active players (player 0 excluded; 0 with
-/// none), then optionally every player's population recounted.
-pub fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, recount: bool) {
-    let n = count(c, world);
-    let mut roster = PopulationRoster([0; PLAYERS - 1]);
-    for i in 1..n as usize {
-        roster.0[i - 1] = player(c, world, i) as u64;
+/// Preserve slot order, including holes, and exclude player zero.
+fn population_roster(fields: &EeRtsWorldFields) -> [u64; PLAYERS - 1] {
+    let mut roster = [0; PLAYERS - 1];
+    for (slot, handle) in roster.iter_mut().zip(fields.mPlayers.iter().take(fields.mNumPlayers as usize).skip(1)) {
+        *slot = handle.addr() as u64;
     }
-    let populated = roster.0.iter().any(|&p| p != 0);
-    let active = if populated { c.active_players(roster) } else { 0 };
-    let r = f(c, world);
-    r.mPlayerPopulationLimit = (r.mPopulationLimit as u32).checked_div(active).map_or(0, |v| v as i32);
-    if recount && populated {
-        c.player_recount(roster);
+    roster
+}
+
+/// An empty roster can be published before a simulation is installed.
+#[cfg(not(test))]
+fn update_population_limit(owner: &crate::sim_world::WorldCell, world: usize, recount: bool) {
+    let fields = crate::gamecpp::records::world_rts(world);
+    let roster = population_roster(fields);
+    if roster.iter().all(|&p| p == 0) {
+        fields.mPlayerPopulationLimit = 0;
+        return;
     }
+    owner.update(std::panic::Location::caller(), |arena| {
+        ee_sim::units::player_units::update_population_limit(
+            arena,
+            &roster,
+            fields.mPopulationLimit,
+            &mut fields.mPlayerPopulationLimit,
+            recount,
+        );
+    });
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
@@ -333,13 +329,6 @@ pub(crate) mod ffi {
         fn fields(&mut self, world: usize) -> *mut EeRtsWorldFields {
             Ffi.fields(world)
         }
-        fn active_players(&mut self, roster: PopulationRoster) -> u32 {
-            ee_sim::units::player_units::active_player_count(self.0, &roster.0)
-        }
-        fn player_recount(&mut self, roster: PopulationRoster) {
-            ee_sim::units::player_units::recount_roster(self.0, &roster.0);
-        }
-
         fn player_unit(&mut self, player: usize, id: u32) -> usize {
             ee_sim::units::player_units::player_unit(self.0, player as u64, id) as usize
         }
@@ -352,7 +341,7 @@ pub(crate) mod ffi {
             Ffi.checksum_add_world(checksum, players);
         }
         fn update_population_limit(&mut self, world: usize, recount: bool) {
-            super::update_population_limit(self, world, recount);
+            super::update_population_limit(self.0, world, recount);
         }
     }
 
@@ -413,20 +402,13 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_is_split_among_the_active_players_but_player_0() {
+    fn population_uses_only_published_non_gaia_slots() {
         let mut w = world();
-        let mut c = fake(&mut w);
-        c.answer("active_players", &[2]);
-        update_population_limit(&mut c, 1, true);
-        assert_eq!(w.mPlayerPopulationLimit, 400);
-        let calls = c.calls();
-        assert!(calls.contains("active_players(PopulationRoster([11, 0, 13, 0,"));
-        assert!(calls.contains("player_recount(PopulationRoster([11, 0, 13, 0,"));
-        assert_eq!(c.count("player_recount"), 1);
-        let mut c = fake(&mut w);
-        update_population_limit(&mut c, 1, false);
-        assert_eq!(w.mPlayerPopulationLimit, 0, "no active player");
-        assert_eq!(c.count("player_recount"), 0);
+        assert_eq!(&population_roster(&w)[..4], &[11, 0, 13, 0]);
+        w.mNumPlayers = 2;
+        assert_eq!(&population_roster(&w)[..4], &[11, 0, 0, 0]);
+        w.mNumPlayers = 0;
+        assert_eq!(population_roster(&w), [0; PLAYERS - 1]);
     }
 
     #[test]

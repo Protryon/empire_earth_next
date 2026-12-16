@@ -12,9 +12,11 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::app::minimap_state::MiniMap;
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerHost};
 use crate::world::game_hooks::GameWorld;
+use std::sync::Arc;
 
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: u64 = 5;
@@ -149,6 +151,39 @@ impl Departure {
     }
 }
 
+/// The initial write precedes sight callbacks. The final one follows
+/// them and publishes the visibility and population changes together.
+#[derive(Clone, Copy)]
+pub enum StancePhase {
+    BeforeSight,
+    Finish { other: u64 },
+}
+
+fn publish_stance(
+    world: &mut crate::World,
+    player: u64,
+    (target, stance): (usize, u32),
+    phase: StancePhase,
+) -> Option<Arc<MiniMap>> {
+    if let StancePhase::Finish { other } = phase {
+        let records = crate::world::view::WorldPublication::for_player(
+            world.player_by_handle(player).map(crate::world::PlayerView::from_player),
+        )
+        .read();
+        let local = records.view().and_then(|view| view.current_player()).map(|pl| pl.handle());
+        if let Some(local) = local.filter(|&p| p == player || p == other) {
+            super::player_body::refresh_terrain_visibility(world, local);
+        }
+    }
+    super::players::set_stance(world, player, target, stance);
+    if matches!(phase, StancePhase::BeforeSight) {
+        return None;
+    }
+    super::player_units::share_bonus_in(world, true);
+    super::player_units::share_bonus_in(world, false);
+    Some(world.shared.minimap.clone())
+}
+
 /// Sight changes can issue unit actions, so each link is read only after the
 /// previous action finishes. Ally lists and the stance are updated separately.
 pub trait Diplomacy {
@@ -159,10 +194,9 @@ pub trait Diplomacy {
     fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, land_only: bool);
     fn set_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool);
     fn reset_wonders(&mut self, other: u64);
-    fn store_stance(&mut self, target: usize, stance: u32);
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>>;
     fn viewing(&self, other: u64) -> bool;
     fn clear_view(&mut self);
-    fn refresh_local(&mut self, other: u64);
 }
 
 #[cfg(not(test))]
@@ -270,10 +304,8 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs<'_> {
             self.resolve(other),
         );
     }
-    fn store_stance(&mut self, target: usize, stance: u32) {
-        self.owner.update(|w| {
-            super::player_native::PlayerEdit::Stance { player: self.resolve(0), target, stance }.apply_in(w)
-        });
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>> {
+        self.owner.update(|w| publish_stance(w, self.resolve(0), (target, stance), phase))
     }
     fn viewing(&self, other: u64) -> bool {
         self.read(ViewedOwner) == Some(self.resolve(other))
@@ -286,16 +318,6 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs<'_> {
             true,
         );
     }
-    fn refresh_local(&mut self, other: u64) {
-        if let Some(p) = super::player::local_player(self.owner, self.resolve(0)) {
-            if p == self.resolve(0) || p == self.resolve(other) {
-                super::player_body::refresh_terrain_visibility(
-                    &mut super::group_host::GameGroups::for_owner(self.owner),
-                    p,
-                );
-            }
-        }
-    }
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
@@ -303,7 +325,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.saved_ref(|s| s.mEnemies.get(id).copied().unwrap_or(0))
     }
     fn set_stance(&mut self, id: usize, stance: u32) {
-        self.h.diplomacy().store_stance(id, stance);
+        self.h.diplomacy().store_stance(id, stance, StancePhase::BeforeSight);
     }
     fn enemy_sight_powers(&mut self) -> u32 {
         self.wonders(|w| w.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT as _).count() as u32)
@@ -317,7 +339,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H),
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) -> Option<TeamChange> {
         let [a, b] = ids;
         let allied = self.stance(b as usize) == 0;
@@ -336,7 +358,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H),
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) {
         let me = self.h.diplomacy().view(0, 0);
         let o = self.h.diplomacy().view(other, me.id);
@@ -384,11 +406,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 }
             }
         }
-        self.h.diplomacy().refresh_local(other);
-        self.set_stance(o.id, stance);
-        self.h.share_bonus(true);
-        self.h.share_bonus(false);
-        redraw(self.h);
+        let minimap = self.h.diplomacy().store_stance(o.id, stance, StancePhase::Finish { other });
+        redraw(self.h, minimap);
     }
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
@@ -425,15 +444,19 @@ impl WorldStance {
     /// AI orders update simulation state immediately. The game redraws after the AI turn.
     #[cfg(not(test))]
     pub(crate) fn apply(self, owner: &dyn GameWorld) {
-        self.apply_with_redraw(owner, || owner.inspect(|world| world.shared.minimap.request_redraw()));
+        self.apply_order(owner, |map| map.expect("published stance").request_redraw());
     }
 
     /// Game and scenario orders still redraw synchronously before team reconciliation.
     pub fn apply_with_redraw(self, owner: &dyn GameWorld, redraw: impl FnOnce()) {
+        self.apply_order(owner, |_| redraw());
+    }
+
+    fn apply_order(self, owner: &dyn GameWorld, redraw: impl FnOnce(Option<Arc<MiniMap>>)) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
-            player.change_stance(owner, ids, players[1], stance, map, |_| redraw());
+            player.change_stance(owner, ids, players[1], stance, map, |_, minimap| redraw(minimap));
         });
     }
 }
@@ -446,7 +469,7 @@ pub fn set_stance(
     map: bool,
     redraw: impl FnOnce(),
 ) {
-    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_| redraw()))
+    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, _| redraw()))
 }
 
 pub fn set_shared_los(session: &dyn GameWorld, refs: &EeUnitsPlayerRefs<'_>, enabled: bool) {

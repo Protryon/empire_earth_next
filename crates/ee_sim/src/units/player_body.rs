@@ -68,7 +68,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn is_local(&mut self, player: u64) -> bool;
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool;
     fn apply_camouflage(&mut self, player: u64, on: bool);
-    fn refresh_visibility(&mut self, player: u64);
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
@@ -846,8 +845,15 @@ fn visibility_copies_the_selected_players_byte_and_skips_grid_holes() {
 }
 
 /// Copy visibility to the published terrain in column order under a single map borrow.
-pub fn refresh_terrain_visibility<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    h.refresh_visibility(p);
+pub fn refresh_terrain_visibility(world: &mut crate::World, player: u64) {
+    // Use the published RTS map, which can be behind an editor test map.
+    let Some(handle) = crate::world::WorldView::from_world(world).and_then(|v| v.map()).map(|m| m.handle()) else {
+        return;
+    };
+    let Some(index) = world.player_by_handle(player).map(|p| p.raw_id() as usize) else { return };
+    if let Some(map) = world.map_by_handle_mut(handle) {
+        copy_visibility(map, index);
+    }
 }
 
 /// GetPatrolGroup: the first list entry with the saved ID, including
@@ -1364,7 +1370,7 @@ pub mod game {
 
     /// The fast client path already has its network group active.
     pub fn mark_local_selection(owner: &dyn crate::world::game_hooks::GameWorld, local: bool) {
-        owner.update(|w| native::PlayerEdit::LocalSelection(local).apply_in(w));
+        owner.update(|world| world.executing_local_selection = local);
     }
 
     macro_rules! impl_player_body_host {
@@ -1565,11 +1571,6 @@ pub mod game {
                         if crate::units::player_civ::has_power_in(world,player,power) {
                             Camouflage {player,on}.apply_in(world);
                         }
-                    });
-                }
-                fn refresh_visibility(&mut self, player: u64) {
-                    self.world_owner().update(|w| {
-                        native::PlayerEdit::TerrainVisibility { player }.apply_in(w);
                     });
                 }
                 fn record_damage(&mut self, player: u64, (attacker, amount): (usize, i32)) {
