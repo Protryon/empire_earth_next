@@ -1,6 +1,6 @@
 //! The GX bridge for the DX7 display plug-in: calls `crate::gx::ffi` directly in safe Rust.
-//! Not compiled in `cargo test` (no wgpu in the test binary): the logic is tested through [`crate::dx7::state::Device`]
-//! and [`crate::dx7::api::Gx`] with a recorder.
+//! Not compiled in `cargo test` (no wgpu in the test binary): the logic is tested through [`crate::dx7::api::Gx`]
+//! with a recorder.
 #![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::ffi::{c_char, c_void};
