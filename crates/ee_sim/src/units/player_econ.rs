@@ -483,12 +483,6 @@ pub mod game {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-    use crate::cp::player_game::{population_limit_in, PopulationSeat};
-    population_limit_in(owner, PopulationSeat::Unit(unit))
-}
-
 #[cfg(test)]
 #[path = "player_econ_tests.rs"]
 mod tests;

@@ -321,16 +321,26 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 
 /// `HasRoom` (note 10).
 pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-    let (mut n, room) = prepare(owner, CaptureTag::HasRoom, |n, w| {
+    let (mut n, r) = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
+        let mut n = note(world, CaptureTag::HasRoom);
         if n.is_on() {
-            n.c(w, class).u(w, unit).u(w, cargo);
+            n.c(world, class).u(world, unit).u(world, cargo);
         }
-        k::Room::read(w, UnitQueries { class, unit }, cargo)
+        let room = k::Room::read(world, UnitQueries { class, unit }, cargo);
+        let fits = room.fits(
+            world,
+            |world, player| {
+                super::player_econ::game::population_in(
+                    world,
+                    player,
+                    super::player_views::TotalPopulation { pending: false, garrisoned: false },
+                )
+            },
+            crate::cp::player_game::production_limit,
+        );
+        (n, fits)
     });
-    let r = room.fits(
-        |player| crate::cp::player_world::total_population(owner, player, false, false) as i32,
-        || super::player_econ::unit_population_limit(owner, unit),
-    );
     n.i(i64::from(r));
     n.commit();
     r

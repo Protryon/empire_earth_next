@@ -72,9 +72,6 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
 }
 impl Production for Mock {
-    fn population_limit(&mut self, _: u64) -> i32 {
-        self.limit
-    }
     fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
         self.standable.contains(&(x, y))
     }
@@ -151,15 +148,8 @@ impl Production for Mock {
         assert_eq!(goal, 1);
         11
     }
-    fn production_population(&mut self, _: u64) -> i32 {
-        self.population
-    }
-    fn production_route(
-        &mut self,
-        producer: UnitQueries,
-        made: u64,
-        (population, limit): (i32, i32),
-    ) -> Option<ProductionRoute> {
+    fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
+        let (population, limit) = (self.population, self.limit.wrapping_add(1));
         let unit = producer.unit;
         let product = self.class_profile(made);
         if population.wrapping_add(product.weight) > limit {

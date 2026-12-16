@@ -382,7 +382,6 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 pub(crate) enum PopulationSeat {
     Slot(usize),
     Player(u64),
-    Unit(u64),
 }
 
 impl Selection for PopulationSeat {
@@ -394,15 +393,6 @@ impl Selection for PopulationSeat {
             Self::Slot(index) => {
                 let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
                 return world.player_by_handle(handle);
-            }
-            Self::Unit(unit) => {
-                let id = crate::units::rec::unit_in(world, unit)?.rts.mPlayer?;
-                // During load this may still be a staged player.
-                let handle = world.player_handle(id);
-                if handle == 0 {
-                    return None;
-                }
-                handle
             }
         };
         Some(world.player_by_handle(handle).expect("live player"))
