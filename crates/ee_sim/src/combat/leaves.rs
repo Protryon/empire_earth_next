@@ -296,12 +296,19 @@ pub(super) fn footprint_seen(
 /// Include the footprint capture in the same read as the single-tile test.
 #[cfg(not(test))]
 pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, explored: bool) -> bool {
-    match sight_in(world, unit, player, explored) {
-        Sight::Visible(seen) => seen,
-        Sight::Footprint(viewer) => {
-            let mut tiles = Vec::new();
-            drop(crate::units::uu_ffi::footprint_note(world, unit, &mut tiles));
-            footprint_seen(world, viewer, tiles, explored)
+    sight_in(world, unit, player, explored).resolve(world, unit, explored)
+}
+
+#[cfg(not(test))]
+impl Sight {
+    pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
+        match self {
+            Sight::Visible(seen) => seen,
+            Sight::Footprint(viewer) => {
+                let mut tiles = Vec::new();
+                drop(crate::units::uu_ffi::footprint_note(world, unit, &mut tiles));
+                footprint_seen(world, viewer, tiles, explored)
+            }
         }
     }
 }

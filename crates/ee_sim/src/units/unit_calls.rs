@@ -51,7 +51,7 @@ pub mod game {
     use crate::world::game_hooks::GameWorld;
 
     fn is_complex(owner: &dyn GameWorld, unit: u64) -> bool {
-        owner.inspect(|w| crate::units::cu_fwd_view::is_complex_in(w, unit))
+        rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
@@ -111,7 +111,7 @@ pub mod game {
         }
     }
     pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64) -> bool {
-        owner.inspect(|world| is_passable_by_in(world, unit, other))
+        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other)).unwrap_or(false)
     }
     pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
