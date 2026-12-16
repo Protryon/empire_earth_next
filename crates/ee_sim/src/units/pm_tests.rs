@@ -110,6 +110,17 @@ impl World {
         self.units.len() as u64
     }
 
+    fn tile_of(&self, obj: u64) -> u64 {
+        let u = &self.units[obj as usize - 1];
+        tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
+    }
+    fn tile(&self, x: i32, y: i32) -> u64 {
+        if self.tiles.contains_key(&(x, y)) {
+            tile_key(x, y)
+        } else {
+            0
+        }
+    }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
@@ -251,10 +262,7 @@ impl PmHost for World {
         finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
         on_ground.then(|| position(&self.u(obj).location))
     }
-    fn tile_of(&mut self, obj: u64) -> u64 {
-        let u = self.u(obj);
-        tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
-    }
+
     fn motion_goal(&mut self, obj: u64) -> MotionGoal {
         let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
@@ -377,13 +385,7 @@ impl PmHost for World {
         }
         0
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        if self.tiles.contains_key(&(x, y)) {
-            tile_key(x, y)
-        } else {
-            0
-        }
-    }
+
     fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
@@ -411,8 +413,11 @@ impl PmHost for World {
     fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
         (0.0, 0.0)
     }
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
-        [Ge3DPlane::default(); 4]
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64 {
+        fall.resolve(at, |x, y| self.tile(x, y), |obj| self.tile_of(obj))
+    }
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+        clip_to_map(mv, io, |x, y| self.tile(x, y) != 0, || [Ge3DPlane::default(); 4])
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
@@ -1289,4 +1294,15 @@ fn waypoint_leg_keeps_the_height_and_length_from_the_same_route() {
     unit.waypoints = None;
     assert_eq!((leg.count, leg.target.z, leg.remaining), (2, 0., 7.));
     assert!(RouteLeg::read(&unit).is_none());
+}
+
+#[test]
+fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
+    for (plane, expected) in [(Some(9), 9), (None, 7)] {
+        let mut at = Ge3DPoint::new(-0.5, 0.25, -0.2);
+        let fall = AircraftFall { plane, from: Ge3DPoint::new(0.25, 0.5, 0.1), moved: true };
+        let tile = fall.resolve(&mut at, |x, y| if (x, y) == (0, 0) { 7 } else { 0 }, |obj| obj);
+        assert_eq!(tile, expected);
+        assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
+    }
 }

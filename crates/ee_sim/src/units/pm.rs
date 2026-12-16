@@ -186,6 +186,36 @@ pub struct EeUnitsPmTile {
     pub height: f32,
 }
 
+/// Falling planes keep the unit's tile when sinking or moving off-map.
+/// Helicopters use the tile under their starting pose instead.
+pub struct AircraftFall {
+    pub plane: Option<u64>,
+    pub from: Ge3DPoint,
+    pub moved: bool,
+}
+
+impl AircraftFall {
+    pub(super) fn resolve(
+        &self,
+        at: &mut Ge3DPoint,
+        mut tile: impl FnMut(i32, i32) -> u64,
+        unit_tile: impl FnOnce(u64) -> u64,
+    ) -> u64 {
+        if self.moved {
+            let dest = tile(floor(at.x), floor(at.y));
+            if dest != 0 {
+                return dest;
+            }
+            at.x = self.from.x;
+            at.y = self.from.y;
+        }
+        match self.plane {
+            Some(obj) => unit_tile(obj),
+            None => tile(floor(self.from.x), floor(self.from.y)),
+        }
+    }
+}
+
 /// The landing model decides when the aircraft crosses sea level. The
 /// surface and velocity must then be resolved together on the live map.
 #[derive(Clone, Copy, Debug, Default)]
@@ -638,8 +668,7 @@ pub trait PmHost {
     fn command_type(&mut self, obj: u64) -> u32;
     /// Recheck the selected graphic after a shuffle callback before advancing collision time.
     fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
-    /// `mTile`
-    fn tile_of(&mut self, obj: u64) -> u64;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint) -> u64;
     fn motion_goal(&mut self, obj: u64) -> MotionGoal;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
@@ -697,8 +726,6 @@ pub trait PmHost {
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
     fn contact_gate(&mut self, obj: u64) -> i32;
-    /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
-    fn tile(&mut self, x: i32, y: i32) -> u64;
     fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
@@ -709,7 +736,7 @@ pub trait PmHost {
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
     fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface) -> Ge3DPoint;
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4];
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
@@ -2091,32 +2118,49 @@ fn clip_edge(plane: &Ge3DPlane, move_line: &mut Ge3DLine, io: &mut Ge3DPoint, sx
 /// `EEPhysicsModel::ClipStep`: the new location kept on the map (a move off the map undone; one through the
 /// terrain's edge planes cut back and slid inside); false when the move was changed.
 pub(crate) fn clip_step_base(c: &mut Ctx, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+    if mv.x == 0. && mv.y == 0. && mv.z == 0. {
+        return true;
+    }
+    c.h.clip_to_map(mv, io)
+}
+
+pub(super) fn undo_step(mv: GeVector, io: &mut Ge3DPoint) -> bool {
+    *io = Ge3DLine { start: *io, direction: mv }.point_at(-1.);
+    false
+}
+
+/// Grid membership comes from the active map. Only consult the published
+/// terrain for moves that end on the active grid.
+pub(super) fn clip_to_map(
+    mv: GeVector,
+    io: &mut Ge3DPoint,
+    valid: impl Fn(i32, i32) -> bool,
+    edges: impl FnOnce() -> [Ge3DPlane; 4],
+) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
     let mut result = true;
-    if mv.x != 0.0 || mv.y != 0.0 || mv.z != 0.0 {
-        let mut move_line = Ge3DLine { start: *io, direction: mv };
-        if c.h.tile(x, y) != 0 {
-            let planes = c.h.edge_planes();
-            if c.h.tile(x - 1, y - 1) == 0 {
-                if clip_edge(&planes[0], &mut move_line, io, 1.0, 1.0, true) {
-                    result = false;
-                }
-            } else if c.h.tile(x + 1, y + 1) == 0 && clip_edge(&planes[1], &mut move_line, io, -1.0, -1.0, true) {
+    let mut move_line = Ge3DLine { start: *io, direction: mv };
+    if valid(x, y) {
+        let planes = edges();
+        if !valid(x - 1, y - 1) {
+            if clip_edge(&planes[0], &mut move_line, io, 1.0, 1.0, true) {
                 result = false;
             }
-            if c.h.tile(x - 1, y + 1) == 0 {
-                if clip_edge(&planes[2], &mut move_line, io, 1.0, -1.0, false) {
-                    result = false;
-                }
-            } else if c.h.tile(x + 1, y - 1) == 0 && clip_edge(&planes[3], &mut move_line, io, -1.0, 1.0, false) {
-                result = false;
-            }
-        } else {
-            *io = move_line.point_at(-1.0);
+        } else if !valid(x + 1, y + 1) && clip_edge(&planes[1], &mut move_line, io, -1.0, -1.0, true) {
             result = false;
         }
+        if !valid(x - 1, y + 1) {
+            if clip_edge(&planes[2], &mut move_line, io, 1.0, -1.0, false) {
+                result = false;
+            }
+        } else if !valid(x + 1, y - 1) && clip_edge(&planes[3], &mut move_line, io, -1.0, 1.0, false) {
+            result = false;
+        }
+    } else {
+        return undo_step(mv, io);
     }
+
     result
 }
 
