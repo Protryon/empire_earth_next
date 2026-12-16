@@ -1477,7 +1477,7 @@ pub mod game {
                     self.inspect(|world, _| repatrol_unit(world, player, index))
                 }
                 fn nearest_town(&mut self, unit: u64) -> u64 {
-                    crate::units::cu_world::find_nearest_town(&mut crate::units::cu_body::game::Game::default(), unit)
+                    crate::units::cu_world::find_nearest_town(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), unit)
                 }
                 fn repatrol_point(&mut self, town: u64, unit: u64) -> Option<(u64, u64)> {
                     self.inspect(|world, _| repatrol_point(world, town, unit))

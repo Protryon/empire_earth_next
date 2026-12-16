@@ -98,7 +98,7 @@ impl CarrierHost for ClsGame<'_> {
             world.atcs().get(id).expect("live AtcId").slots.first().map(|slot| slot.airport_ptr())
         })
         .flatten();
-        let mut host = crate::units::cu_body::game::Game::default();
+        let mut host = crate::units::cu_body::game::Game::for_owner(self.owner);
         if let Some(airport) = airport {
             crate::units::cu_world::set_home_base(&mut host, unit, airport as usize as u64);
         } else {

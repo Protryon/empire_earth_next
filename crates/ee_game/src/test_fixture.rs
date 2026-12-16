@@ -111,7 +111,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), c.h))
+            i64::from(ee_sim::units::cu_world::can_delete(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
+                c.h,
+            ))
         }
         Op::Distance => {
             if c.h == 0 {
@@ -163,8 +166,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::cu_world::find_nearest_town(&mut ee_sim::units::cu_body::game::Game::default(), c.h)
-                    as i64
+                ee_sim::units::cu_world::find_nearest_town(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
+                    c.h,
+                ) as i64
             }
         }
         Op::FxGoalAttackTarget => {
