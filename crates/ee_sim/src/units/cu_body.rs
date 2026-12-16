@@ -272,7 +272,6 @@ pub trait UnitServices {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
-    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn record_death(&mut self, unit: u64, count: DeathCount);

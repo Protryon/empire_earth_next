@@ -359,20 +359,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
-    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
-        use super::cu_records::{ClassField, Query};
-        let arrival = super::player_units::UnitQuery::Unit(unit).read_for(self.world_owner(), |world, carrier| {
-            (Query::Class(ClassField::UnitType).get(world, carrier) == super::cu_cargo::UNIT_TYPE_TELEPORTER)
-                .then(|| super::uu_cases::Attachment::capture(world, cargo))
-        });
-        if let Some(Some(target)) = arrival {
-            target.emit(
-                self.world_owner(),
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
-                false,
-            );
-        }
-    }
     fn reference_unit(&mut self, unit: u64) {
         add_unit_ref_in(self.world_owner(), unit);
     }
