@@ -2495,82 +2495,6 @@ const _: () = assert!(core::mem::size_of::<DbUnitClass>() == EE_DATA_OBJECT_RECO
 /// The size of a dbobjects record (`EEDbObject::mRecord`: the unit class record, [`DbUnitClass`]).
 pub const EE_DATA_OBJECT_RECORD: usize = 0x7a8;
 
-/// `gDatabaseObjects`' records (boxed: a record's address is the C++'s `EEDbObject*` until the table is cleared).
-static OBJECTS: std::sync::RwLock<Vec<Option<Box<[u8; EE_DATA_OBJECT_RECORD]>>>> = std::sync::RwLock::new(Vec::new());
-
-/// The size of a dbobjects record.
-pub fn ee_data_object_record_size() -> usize {
-    EE_DATA_OBJECT_RECORD
-}
-
-/// `EEDatabase::Clear`: no records.
-pub fn ee_data_objects_clear() {
-    OBJECTS.write().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-/// A load's start: `count` empty slots.
-pub fn ee_data_objects_begin(count: usize) {
-    let mut o = OBJECTS.write().unwrap_or_else(|e| e.into_inner());
-    o.clear();
-    o.resize_with(count, || None);
-}
-
-/// Record `index` (past the slots it is dropped).
-pub fn ee_data_objects_load(index: usize, bytes: &[u8]) {
-    let mut r = [0u8; EE_DATA_OBJECT_RECORD];
-    let n = bytes.len().min(EE_DATA_OBJECT_RECORD);
-    r[..n].copy_from_slice(&bytes[..n]);
-    if let Some(slot) = OBJECTS.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
-        *slot = Some(Box::new(r));
-    }
-}
-
-/// The record count (`GetCount`).
-pub fn ee_data_objects_count() -> usize {
-    OBJECTS.read().unwrap_or_else(|e| e.into_inner()).len()
-}
-
-/// Record `index`'s bytes (`GetEntry`: NULL past the end or for a slot not loaded).
-pub fn ee_data_objects_get(index: usize) -> *mut u8 {
-    match OBJECTS.write().unwrap_or_else(|e| e.into_inner()).get_mut(index) {
-        Some(Some(r)) => r.as_mut_ptr(),
-        _ => std::ptr::null_mut(),
-    }
-}
-
-/// Copies the owned dbobjects record whose heap buffer is at `addr` (None if not found).
-pub fn object_bytes_by_addr(addr: usize) -> Option<[u8; EE_DATA_OBJECT_RECORD]> {
-    if addr == 0 {
-        return None;
-    }
-    let guard = OBJECTS.read().unwrap_or_else(|e| e.into_inner());
-    for slot in guard.iter().flatten() {
-        if slot.as_ptr() as usize == addr {
-            return Some(**slot);
-        }
-    }
-    None
-}
-
-#[cfg(test)]
-mod object_tests {
-    use super::*;
-
-    #[test]
-    fn records_load_into_their_slots() {
-        // (the only test of the objects)
-        ee_data_objects_begin(2);
-        let r = [7u8; EE_DATA_OBJECT_RECORD];
-        ee_data_objects_load(1, &r);
-        assert_eq!(ee_data_objects_count(), 2);
-        assert!(ee_data_objects_get(0).is_null() && ee_data_objects_get(2).is_null());
-        assert!(!ee_data_objects_get(1).is_null());
-        assert_eq!(OBJECTS.read().unwrap()[1].as_ref().unwrap()[0x7a7], 7);
-        ee_data_objects_clear();
-        assert_eq!(ee_data_objects_count(), 0);
-    }
-}
-
 // ---- EEWorldTable (db\dbworld): the world constants
 
 /// One row of dbworld (`EEWorldTableEntry`, 28 bytes): a world constant's four values (docs/DATA_FORMATS.md 8.3).
@@ -2981,22 +2905,6 @@ pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
         Entry::GameVariant(f) => Some(*f),
         _ => None,
     }
-}
-
-/// Safe typed read of an upgrade table entry by its table address (`EeDataList::Upgrades`).
-pub fn upgrade_by_addr(addr: usize) -> Option<EeDataUpgradeFields> {
-    if addr == 0 {
-        return None;
-    }
-    let t = tables();
-    for entry in t[EeDataList::Upgrades as usize].iter().flatten() {
-        if let Entry::Upgrade(f) = entry.as_ref() {
-            if std::ptr::from_ref(f) as usize == addr {
-                return Some(*f);
-            }
-        }
-    }
-    None
 }
 
 /// The list's length.
@@ -3545,3 +3453,7 @@ mod tests_round3 {
         }
     }
 }
+
+#[path = "simulation_data.rs"]
+mod simulation_data;
+pub use simulation_data::{ButtonRef, SimulationData};

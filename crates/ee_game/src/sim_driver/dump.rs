@@ -13,7 +13,7 @@ use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 /// Left out because reading them is not free of effects: 4, the map's window checksum, advances the map's checksum
 /// cursor (EEMap::ComputeChecksum); and 0x20, the goals, copies each goal queue and dereferences goal members the
 /// multiplayer game (flag 1 only) never reads. The game's own OOS check uses flag 1.
-const CHECKSUM_FLAGS: i64 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
+const CHECKSUM_FLAGS: u32 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
 
 /// `%lu` of a 32-bit `unsigned long`.
 fn lu(v: i64) -> u32 {
@@ -57,16 +57,31 @@ pub fn hexf(v: f64) -> String {
     format!("{sign}0x1.{man:013x}p{es}{}", e.abs())
 }
 
+pub(super) struct Checksum {
+    owner: &'static crate::sim_world::WorldCell,
+    pub text: String,
+    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+}
+
 /// --checksum-trace's fields (the driver writes "CT <n> " or "LOADED " before them; the physics thread, under the
 /// world's write lock, after the CT's last physics tick). Only reads: no random draws, no caches filled;
 /// EEPhysics::mLastOutOfSynchChecksum, the one member GetOutOfSynchChecksum writes (and nothing reads), is put back:
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
 ///   inputs=<user inputs executed>
-pub fn checksum_text() -> String {
-    let saved = h(O::DmPhysLastOos, 0, &[]);
-    let checksum = h(O::DmPhysOos, 0, &[CHECKSUM_FLAGS]);
-    h(O::DmPhysSetLastOos, 0, &[saved]);
+pub(super) fn checksum() -> Option<Checksum> {
+    let handle = gc::globals::get!(gPhysics);
+    if handle.is_null() {
+        return None;
+    }
+    // The driver holds the game lock. Retain the session, but never hold a
+    // physics object borrow across any of the engine checksum callbacks.
+    let (owner, session, saved) = {
+        let object = gc::records::physics_obj(handle as usize);
+        (object.owner, object.shared.clone(), object.members.mLastOutOfSynchChecksum)
+    };
+    let checksum = crate::physics::ee_physics_out_of_synch_checksum(handle, false, CHECKSUM_FLAGS);
+    gc::records::physics_obj(handle as usize).members.mLastOutOfSynchChecksum = saved;
     let mut units: u32 = 0;
     let mut count: u32 = 0;
     let mut u = h(O::DmWorldFirstUnit, 0, &[]);
@@ -75,20 +90,21 @@ pub fn checksum_text() -> String {
         count = count.wrapping_add(1);
         u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
     }
-    let physics = super::sim_host::physics_record();
-    format!(
+    let physics = session.clock.saved();
+    let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
-        ld(crate::gamecpp::records::g_physics_saved().mGameTime as i64),
-        x8(h(O::DmPhysSeed, 0, &[])),
-        x8(checksum),
+        ld(physics.mGameTime as i64),
+        x8(i64::from(session.random.seed())),
+        x8(i64::from(checksum)),
         count,
         x8(i64::from(units)),
         // SAFETY: the simulation thread's read (the CT's line)
-        x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
-        ld(h(O::DmPhysInputs, 0, &[])),
-    )
+        x8(i64::from(owner.inspect(std::panic::Location::caller(), ee_sim::ai::checksum))),
+        gc::records::physics_obj(handle as usize).members.mInputMessagesProcessed,
+    );
+    Some(Checksum { owner, text, session })
 }
 
 /// Preserve the C text stream's platform line endings while writing records in order.
@@ -334,9 +350,10 @@ fn f(op: O, p: usize, a: &[i64]) -> String {
 pub fn dump_state(path: &str) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
+    let Some(Checksum { owner, text, session }) = checksum() else { return };
     o.push("STATE ");
-    o.push(&checksum_text());
-    let physics = super::sim_host::physics_record();
+    o.push(&text);
+    let physics = session.clock.saved();
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
         hexf(f64::from(physics.mGameClock)),
@@ -345,29 +362,30 @@ pub fn dump_state(path: &str) {
     ));
     // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
     for (l, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"]) {
-        let ids = ee_sim::app::active_ffi::active_list(l);
+        let ids = owner
+            .inspect(std::panic::Location::caller(), |world| ee_sim::app::active_ffi::active_record_ids_in(world, l));
         let mut s = format!("{name} {}:", ids.len());
         for id in ids {
-            s.push_str(&format!(" {}", lu(h(O::DmActiveUnitId, 0, &[i64::from(id)]))));
+            s.push_str(&format!(" {id}"));
         }
         s.push('\n');
         o.push(&s);
     }
-    dump_players(&mut o);
+    dump_players(&mut o, owner);
     // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
     // SAFETY: the simulation thread's dump, the world live
-    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump()));
-    o.push(&ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
+    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(owner)));
+    o.push(&ee_sim::astar::pm::dump_text(owner, ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
-        dump_unit(&mut o, u);
+        dump_unit(&mut o, owner, u);
         u = crate::gamecpp::records::unit_tile_next(u);
     }
-    dump_calamities(&mut o);
-    dump_regions(&mut o);
+    dump_calamities(&mut o, &session.environment.calamities);
+    dump_regions(&mut o, owner);
 }
 
-fn dump_players(o: &mut Out) {
+fn dump_players(o: &mut Out, owner: &crate::sim_world::WorldCell) {
     let n = lu(h(O::NumPlayers, 0, &[]));
     for i in 0..n {
         let p = crate::tech_tree::objects::world_player(i64::from(i));
@@ -396,7 +414,7 @@ fn dump_players(o: &mut Out) {
         }
         s.push('\n');
         // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(p as u64);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(owner, p as u64);
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -454,8 +472,10 @@ pub(super) fn unit_type_raw(u: usize) -> i64 {
 }
 
 /// `(unsigned)goal->mKind`
-fn goal_kind(goal: usize) -> u32 {
-    u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
+fn goal_kind(owner: &crate::sim_world::WorldCell, goal: usize) -> u32 {
+    u32::from(
+        owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::goal_obj::goal_kind_at_in(world, goal)),
+    )
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -467,22 +487,22 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
     }
 }
 
-fn dump_unit(o: &mut Out, u: usize) {
+fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize) {
     let player = h(O::DmUnitPlayerId, u, &[]);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::unit_id(u)),
         ld(unit_type_raw(u)),
         ld(player),
-        hexf(gc::records::with_unit(u, |un| un.unit.mHitPoints) as f64),
+        hexf(gc::records::with_unit_in(owner, u, |un| un.unit.mHitPoints) as f64),
         ld(crate::gamecpp::records::rts(u).mTileX as i64),
         ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
     let c = gc::complex_cast(u);
-    let x = crate::gamecpp::records::complex_of(c);
+    let x = crate::gamecpp::records::complex_of_in(owner, c);
     if x == 0 {
         s.push_str("\n  rawu ");
-        s.push_str(&gc::records::with_unit(u, |unit| unit_hex(unit, false)));
+        s.push_str(&gc::records::with_unit_in(owner, u, |unit| unit_hex(unit, false)));
         s.push('\n');
         o.push(&s);
         return;
@@ -505,7 +525,9 @@ fn dump_unit(o: &mut Out, u: usize) {
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
         r.mBlockingUnit
-            .and_then(|id| gc::records::read_unit(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID)))
+            .and_then(|id| {
+                gc::records::read_unit_in(owner, gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID))
+            })
             .unwrap_or(0)
     ));
     s.push_str(&format!(
@@ -531,24 +553,28 @@ fn dump_unit(o: &mut Out, u: usize) {
     for q in 0..i64::from(queues) {
         for g in 0..h(O::DmCxQueueSize, x, &[q]) {
             let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(goal), x8(h(O::DmGoalOos, goal, &[]))));
+            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(owner, goal), x8(h(O::DmGoalOos, goal, &[]))));
         }
     }
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
-    let [attacker, owner, holder] = gc::records::read_unit(gc::records::UnitKey::Handle(x), |world, unit| {
-        let units = world.units();
-        append_contacts(&mut s, units, unit);
-        let cx = &unit.complex;
-        Some(
-            [cx.mLastAttacker, cx.mOwner, cx.mHolder]
-                .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
-        )
-    })
-    .unwrap_or_default();
-    s.push_str(&format!(" attacker={attacker} owner={owner} holder={holder} ae={}/{}", ae as u64, affecting as u64));
+    let [attacker, unit_owner, holder] =
+        gc::records::read_unit_in(owner, gc::records::UnitKey::Handle(x), |world, unit| {
+            let units = world.units();
+            append_contacts(&mut s, units, unit);
+            let cx = &unit.complex;
+            Some(
+                [cx.mLastAttacker, cx.mOwner, cx.mHolder]
+                    .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+            )
+        })
+        .unwrap_or_default();
+    s.push_str(&format!(
+        " attacker={attacker} owner={unit_owner} holder={holder} ae={}/{}",
+        ae as u64, affecting as u64
+    ));
     for a in 0..affecting {
         s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a]))));
     }
@@ -556,7 +582,7 @@ fn dump_unit(o: &mut Out, u: usize) {
         s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a]), f(O::DmCxAeY, x, &[a])));
     }
     s.push_str("\n  raw ");
-    s.push_str(&gc::records::with_unit(c, |unit| unit_hex(unit, true)));
+    s.push_str(&gc::records::with_unit_in(owner, c, |unit| unit_hex(unit, true)));
     s.push('\n');
     let id = lu(gc::unit_id(u));
     o.push(&s);
@@ -571,35 +597,37 @@ fn dump_unit(o: &mut Out, u: usize) {
 }
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
-fn dump_calamities(o: &mut Out) {
-    let manager = gc::calamity_objects::calamity_manager();
-    if manager == 0 {
+fn dump_calamities(o: &mut Out, db: &ee_sim::tech::calamity_record::Calamities) {
+    if !db.loaded() {
         return;
     }
-    let list = gc::calamity_objects::mgr(manager).active_handles();
+    let list = db.active_handles();
     for (i, k) in list.into_iter().enumerate() {
         if k == 0 {
             continue;
         }
-        let b = |op| h(op, k, &[]);
-        let c = *crate::gamecpp::records::cal_mut(k);
-        let target = crate::gamecpp::records::cal_links(k as crate::gamecpp::P).mTargetLocation;
+        let c = *gc::records::ref_of(gc::records::cal_fields(k));
+        let links = *gc::records::cal_links(k);
+        let target = links.mTargetLocation;
+        let tile = gc::records::cal_tile(k);
+        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));
+        let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
-            ld(b(O::DmCalClass)),
-            x8(b(O::DmCalOos)),
+            class.map_or(-1, |row| row.kind),
+            x8(i64::from(sum as u32)),
             hexf(target.x as f64),
             hexf(target.y as f64),
             hexf(target.z as f64),
-            lu(b(O::DmCalTileX)),
-            lu(b(O::DmCalTileY)),
+            tile[0],
+            tile[1],
             ld(c.mIntPlaceHolder1 as i64),
             ld(c.mIntPlaceHolder2 as i64),
             lu(c.mTargetUnitID as i64),
             lu(c.mOriginatingUnitID as i64),
-            lu(b(O::DmCalTargetUnitId)),
-            lu(b(O::DmCalCasterId)),
+            lu(super::sim_ops::unit_id(links.mTargetUnit as usize)),
+            lu(super::sim_ops::unit_id(links.mCasterUnit as usize)),
             lu(c.mPlayerNumber as i64),
             c.mBoolPlaceHolder1 as i32,
             c.mBoolPlaceHolder2 as i32,
@@ -620,12 +648,10 @@ fn dump_calamities(o: &mut Out) {
 
 /// the units of each map region in order (RTSRegionTable: FindImpactUnit and the target searches walk them)
 /// (ee_combat regions.rs's saved order: the count, then each region's index, size and ids, -1 for none)
-fn dump_regions(o: &mut Out) {
-    let map = gc::records::g_rts().mMap as usize;
-    if map == 0 {
-        return;
-    }
-    let order = ee_sim::combat::regions::regions_order(crate::rts::map::map(map).unit_regions_ref());
+fn dump_regions(o: &mut Out, owner: &crate::sim_world::WorldCell) {
+    let order = owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::combat::regions::regions_order_in(world, world.map().and_then(|map| map.unit_regions_ref()))
+    });
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;
@@ -642,6 +668,11 @@ fn dump_regions(o: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checksum_without_a_live_physics_worker_reads_nothing() {
+        assert!(checksum().is_none());
+    }
 
     #[test]
     fn contact_dump_keeps_order_unsigned_ids_and_missing_references() {

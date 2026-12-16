@@ -16,8 +16,8 @@ impl Class {
         }
     }
     #[cfg(not(test))]
-    fn resolve(handle: u64) -> Self {
-        super::host_fwd::class_fields_opt(handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
+    fn resolve(world: &crate::World, handle: u64) -> Self {
+        super::host_fwd::class_fields_in(world, handle).map_or_else(Self::default, |f| Self::from_fields(handle, &f))
     }
 }
 
@@ -47,8 +47,8 @@ impl Placement {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn get(g: u64) -> Option<Self> {
-        crate::app::ghosts::inspect(GhostKey::Handle(g), |list| list.placement())
+    pub(crate) fn get(owner: &dyn crate::world::game_hooks::GameWorld, g: u64) -> Option<Self> {
+        crate::app::ghosts::inspect(owner, GhostKey::Handle(g), |list| list.placement())
     }
 }
 
@@ -62,17 +62,20 @@ mod live {
         obj_fields::{self, ghost_id, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
-    impl<C: PlacementQueries> Preview<C> {
+    impl<C: PlacementQueries> Preview<'_, C> {
         // Gate turns emit a capture note. Keep the transform and model together
         // across that call, then publish the frame and orientation in one edit.
         fn pose(&mut self, g: u64, turn: impl FnOnce(&mut ee_base::math::types::GeTransformation) -> i32) {
-            let Some(mut placement) = Placement::get(g) else { return };
+            let Some((mut placement, graphics)) =
+                ghosts::inspect(self.owner, GhostKey::Handle(g), |list| list.pose_source())
+            else {
+                return;
+            };
             let index = turn(&mut placement.transformation);
             let frame = placement
                 .model
-                .and_then(|model| {
-                    rec::with_graphic_fields(model, |gfx| gfx.mStartFrames.get(index as usize).copied()).flatten()
-                })
+                .and_then(|model| graphics.fields(model))
+                .and_then(|gfx| gfx.mStartFrames.get(index as usize).copied())
                 .unwrap_or(0) as i32;
             self.edit(g, |o| {
                 o.transformation = placement.transformation;
@@ -81,40 +84,43 @@ mod live {
             });
         }
     }
-    impl<C: PlacementQueries> GhostHost for Preview<C> {
+    impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
         type Guard = ee_base::ts::safe::SectionGuard;
         fn lock(&self) -> Self::Guard {
-            crate::world::game_hooks::shared().ghost_units.lock()
+            self.preview.section.lock()
         }
         fn changed(&mut self, on: bool) {
-            ghosts::set_changed(on);
+            self.preview.set_visible(on);
         }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
-            let (count, parts) = ghosts::parts::<N>(i);
+            let (count, parts) = ghosts::parts::<N>(self.owner, i);
             (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))
         }
         fn clear(&mut self) {
-            ghosts::clear();
+            ghosts::clear(self.owner);
         }
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
-            crate::units::ghost_more::construct(class, player, no_media)
+            crate::units::ghost_more::construct(self.owner, class, player, no_media)
         }
         fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
             use crate::units::uu::PlacementRead;
-            crate::units::uu_host::Game.read_placement(|reader| {
+            crate::units::uu_host::Session(self.owner).read_placement(|reader| {
                 indices.map(|index| {
                     reader.class_at(index as usize).map(|c| Class::from_fields(c.obj, &c.fields)).unwrap_or_default()
                 })
             })
         }
         fn gate_class(&self, handle: u64) -> Class {
-            Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            self.owner.inspect(|w| {
+                Class::resolve(w, host_fwd::class_of_kind_in(w, handle, crate::units::kinds::EE_CLASS_KIND_GATE))
+            })
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
-            Class::resolve(crate::units::tech_cases::wall_class(player, tech))
+            let handle = crate::units::tech_cases::wall_class(self.owner, player, tech);
+            self.owner.inspect(|w| Class::resolve(w, handle))
         }
         fn farm_type(&self, player: u64) -> i64 {
-            i64::from(crate::units::uc_host_fwd::farm_type(player))
+            i64::from(crate::units::uc_host_fwd::farm_type(self.owner, player))
         }
         fn wall_piece(&mut self, index: i32) -> (usize, bool) {
             let mut flag = false;
@@ -128,32 +134,35 @@ mod live {
             self.pose(g, |_| index);
         }
         fn placeable_at(&self, index: usize) -> bool {
-            ghosts::inspect(GhostKey::Index(index), |list| list.placeable())
+            ghosts::inspect(self.owner, GhostKey::Index(index), |list| list.placeable())
         }
         fn placement(&self, g: u64) -> Placement {
-            Placement::get(g).unwrap_or_default()
+            Placement::get(self.owner, g).unwrap_or_default()
         }
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
-            obj_fields::with_ghost_mut(g, edit);
+            let target = g.into();
+            let mut action = Some(edit);
+            self.owner.update(|world| {
+                target.apply(world, action.take().expect("one placement edit"));
+            });
         }
         fn terrain(&self, x: i64, y: i64) -> Option<i32> {
-            rec::MapSource::Active(0).read(|_, m| m.tile(x, y).map(|t| t.terrain_type())).flatten()
+            self.owner.inspect(|w| rec::MapSource::Active(0).select(w)?.tile(x, y).map(|t| t.terrain_type()))
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {
-            crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)
+            crate::units::uu_host::ee_units_uu_host_mesh_z(self.owner, 0, x, y)
         }
         fn mesh_height(&self, x: f32, y: f32) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
+            crate::terrain::ground::mesh_z(self.owner, x, y)
         }
         fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool {
             let p = self.placement(g);
-            crate::units::uu_adapt::ee_units_uu_can_place_at(
+            crate::units::uu_adapt::can_place_at(
+                self.owner,
                 p.free_camera,
-                p.player,
-                p.class.kind as i32,
+                (p.player, p.class.kind as i32),
                 at,
-                x,
-                y,
+                [x, y],
                 false,
                 0,
             )
@@ -163,40 +172,48 @@ mod live {
             if p.class.handle == 0 {
                 return false;
             }
-            let tile = rec::MapSource::Active(0)
-                .read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
-                .unwrap_or(0);
-            crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
+            let tile = self.owner.inspect(|w| {
+                rec::MapSource::Active(0)
+                    .select(w)
+                    .and_then(|m| m.tile(x.into(), y.into()))
+                    .map_or(0, |t| t.as_handle())
+            });
+            crate::units::uu_ffi::is_tile_unblocked_in(self.owner, (p.player, tile), p.class.kind as i32)
         }
         fn edge(&self, x: i32, y: i32) -> bool {
-            host_fwd::is_edge_tile(x, y)
+            host_fwd::is_edge_tile(self.owner, x, y)
         }
         fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
-            self.placement(g).player_id.is_some_and(|id| self.queries.volcano_blocked(id, tile))
+            ghosts::inspect(self.owner, GhostKey::Handle(g), |list| list.volcano_blocked(tile))
         }
         fn space_site_open(&self, g: u64) -> bool {
             let p = self.placement(g);
             let [x, y] = p.tile;
-            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Game, x, y, p.player)
+            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(self.owner), x, y, p.player)
         }
         fn space_yaw(&self, g: u64) -> f32 {
             let [x, y] = self.placement(g).tile;
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x, y)
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(self.owner), x, y)
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
-            (if airport { ucn_noted::facing_quarter(x, y) } else { ucn_noted::dock_facing(x, y) }) as usize
+            (if airport {
+                ucn_noted::facing_quarter(self.owner, x, y)
+            } else {
+                ucn_noted::dock_facing(self.owner, x, y)
+            }) as usize
         }
         fn overlaps(&mut self, g: u64, unit: u64) -> bool {
-            rec::with_unit_and_class(unit, |w, _, cls| {
+            self.owner.inspect(|w| {
+                let cls = rec::unit_in(w, unit).and_then(|u| w.class(u.unit.mUnitClass?));
                 let set = ghost_id(g).and_then(|id| w.ghost(id)).map_or(0, |o| o.fields.mUnitSet);
                 cls.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
             })
-            .unwrap_or(false)
         }
         fn units(&self, x: i32, y: i32) -> Vec<u64> {
-            rec::MapSource::Active(0)
-                .read(|_, m| m.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
-                .flatten()
+            self.owner
+                .inspect(|w| {
+                    rec::MapSource::Active(0).select(w)?.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot)
+                })
                 .unwrap_or_default()
         }
         fn in_view(&self) -> bool {
@@ -209,20 +226,22 @@ mod live {
             crate::units::cls_dispatch::class_is_land_building(class.handle)
         }
         fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-            crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
+            crate::units::uu_ffi::slot_tile(self.owner, tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let p = self.placement(g);
-            let [mut x, mut y] = p.tile;
-            crate::units::uck_dispatch::game::location_to_tile(p.class.handle, position, &mut x, &mut y);
-            self.edit(g, |o| o.tile(x, y));
+            let Some(id) = ghost_id(g) else { return };
+            self.owner.update(|world| {
+                ghosts::locate(world, id, position);
+            });
         }
         fn pick(&self) -> u64 {
             self.queries.pick_unit()
         }
         fn wall(&self, unit: u64) -> Option<Wall> {
-            rec::with_unit_and_class(unit, |w, u, cls| {
-                if !cls?.fields.mIsWall {
+            self.owner.inspect(|w| {
+                let u = rec::unit_in(w, unit)?;
+                let cls = w.class(u.unit.mUnitClass?)?;
+                if !cls.fields.mIsWall {
                     return None;
                 }
                 Some(Wall {
@@ -235,10 +254,9 @@ mod live {
                         .map(|cx| cx.complex.mGateDirection as i64),
                 })
             })
-            .flatten()
         }
         fn release(&mut self, unit: u64) {
-            crate::units::cu_fwd_view::release_unit_ref(unit);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
         }
         fn cursor_tile(&self) -> [i32; 2] {
             let mut out = [0; 2];
@@ -247,11 +265,12 @@ mod live {
         }
         fn gate_tiles(&self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut points = Vec::new();
-            ucn_noted::wall_gate_tiles_into(x, y, direction, &mut points);
+            ucn_noted::wall_gate_tiles_into(self.owner, x, y, direction, &mut points);
             points
         }
         fn turn_gate(&mut self, g: u64, direction: i32, part: i32) {
-            self.pose(g, |t| ucn_noted::turn_gate_part(t, direction, part));
+            let owner = self.owner;
+            self.pose(g, |t| ucn_noted::turn_gate_part(owner, t, direction, part));
         }
     }
 }

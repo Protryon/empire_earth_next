@@ -74,8 +74,10 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
             let id = {
                 let scope = crate::sim_world::WorldScope::read();
                 scope.view().and_then(|world| {
-                    let tree = world.current_player()?.tech_tree()?;
-                    Some(tree.with_fields(|fields| fields.mEpochNameID) as i64)
+                    let tree = world.current_player()?.player().objects.mTechnologies?;
+                    Some(scope.owner?.inspect(std::panic::Location::caller(), |w| {
+                        i64::from(w.tech().tree_fields(tree).mEpochNameID)
+                    }))
                 })
             };
             if let Some(id) = id {

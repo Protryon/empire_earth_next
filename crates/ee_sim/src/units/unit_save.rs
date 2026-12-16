@@ -477,11 +477,19 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 
 /// Snapshot scalar records before the first write. Look up related records
 /// as they are reached in the stream.
-pub(super) fn save_unit(writer: &mut impl Writer, unit_handle: u64, depth: i32, inp: &EeUnitsUnitSaveIn) -> i32 {
-    let (rts_val, unit_val, complex_val) = crate::units::rec::with_unit(unit_handle, |u| {
-        (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then(|| u.complex.clone()))
-    })
-    .expect("live unit");
+pub(super) fn save_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    writer: &mut impl Writer,
+    unit_handle: u64,
+    depth: i32,
+    inp: &EeUnitsUnitSaveIn,
+) -> i32 {
+    let (rts_val, unit_val, complex_val) = owner
+        .inspect(|w| {
+            crate::units::rec::unit_in(w, unit_handle)
+                .map(|u| (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then(|| u.complex.clone())))
+        })
+        .expect("live unit");
     let host = writer;
     let rts_ref = &rts_val;
     let unit_ref = unit_val.as_ref();

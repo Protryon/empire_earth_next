@@ -34,34 +34,67 @@ impl crate::world::Map {
 }
 
 /// Resolve the slope first, then record it after releasing the map.
-pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = map.read(|_, m| slope(&m.terrain, transform, axis)).expect("terrain map");
-    capture_slope(axis, transform, result);
+pub(crate) fn terrain_tilt(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    map: crate::units::rec::MapSource,
+    transform: &GeTransformation,
+    axis: SlopeAxis,
+) -> f32 {
+    let (result, recording) = owner.inspect(|world| sample_tilt(world, map, transform, axis));
+    record_tilt(recording, result, transform, axis)
+}
+
+pub(crate) fn sample_tilt(
+    world: &crate::World,
+    map: crate::units::rec::MapSource,
+    transform: &GeTransformation,
+    axis: SlopeAxis,
+) -> (f32, std::sync::Arc<crate::app::capture::Recording>) {
+    let terrain = &map.select(world).expect("terrain map").terrain;
+    (slope(terrain, transform, axis), world.shared.recording.clone())
+}
+
+pub(crate) fn record_tilt(
+    owner: std::sync::Arc<crate::app::capture::Recording>,
+    result: f32,
+    transform: &GeTransformation,
+    axis: SlopeAxis,
+) -> f32 {
+    if owner.active() {
+        let mut record = Record::for_recording(u32::from_le_bytes(*b"MAPP"), owner);
+        write_slope(&mut record, axis, transform, result);
+        record.commit();
+    }
     result
 }
 
 #[cfg(not(test))]
-pub(crate) fn project(map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
-    let at = Ge3DPoint::new(x, y, z);
-    let point =
-        crate::units::rec::MapSource::terrain(map).read(|_, m| ground_point(&m.terrain, &at)).expect("terrain map");
+pub(crate) fn project(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, point: [f32; 3]) -> [f32; 3] {
+    owner.inspect(|world| project_in(world, map, point))
+}
+
+#[cfg(not(test))]
+pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    let map = crate::units::rec::MapSource::terrain(map).select(world).expect("terrain map");
+    let point = ground_point(&map.terrain, &Ge3DPoint::new(x, y, z));
     [point.x, point.y, point.z]
 }
 
 #[cfg(not(test))]
-pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
-    crate::units::rec::MapSource::terrain(0)
-        .read(|_, m| {
-            let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
-            let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
-            (handle, tx, ty)
-        })
-        .expect("terrain map")
+pub(crate) fn closest_tile(owner: &dyn crate::world::game_hooks::GameWorld, point: [f32; 3]) -> (u64, i32, i32) {
+    crate::units::rec::MapSource::terrain(0).read(owner, |_, m| closest_tile_in(m, point)).expect("terrain map")
 }
 
 #[cfg(not(test))]
-pub(crate) fn mesh_z(x: f32, y: f32) -> f32 {
-    crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
+pub(crate) fn closest_tile_in(m: &crate::world::Map, [x, y, z]: [f32; 3]) -> (u64, i32, i32) {
+    let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
+    let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
+    (handle, tx, ty)
+}
+
+#[cfg(not(test))]
+pub(crate) fn mesh_z(owner: &dyn crate::world::game_hooks::GameWorld, x: f32, y: f32) -> f32 {
+    crate::units::rec::MapSource::terrain(0).read(owner, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
 }
 
 /// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
@@ -127,12 +160,9 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
     r.f32(result);
 }
 
-/// MAPP: transformation in row order with the exact bits of all 16 floats.
-pub fn capture_slope(axis: SlopeAxis, location: &GeTransformation, result: f32) {
-    if let Some(mut r) = Record::begin(u32::from_le_bytes(*b"MAPP")) {
-        write_slope(&mut r, axis, location, result);
-        r.commit();
-    }
+/// Use the editor's published map, which can differ from the active simulation map.
+pub fn editor_pitch(owner: &dyn crate::world::game_hooks::GameWorld, location: &GeTransformation) -> f32 {
+    terrain_tilt(owner, crate::units::rec::MapSource::Published, location, SlopeAxis::Pitch)
 }
 
 #[cfg(test)]

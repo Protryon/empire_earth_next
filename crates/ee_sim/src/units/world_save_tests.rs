@@ -192,6 +192,7 @@ impl WorldHost for World {
             resource_amount: 125,
             placement: [[1.5; 4]; 4],
             is_complex: complex,
+            model_scale: complex.then_some(1.228_499_3),
         }
     }
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
@@ -316,12 +317,43 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
 }
 
 #[test]
+fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_records() {
+    for feature in [SaveFeature::TileTypes, SaveFeature::GhostScale] {
+        let mut saved = sample();
+        saved.has_upto = Some(feature);
+        save_live(&mut saved);
+        let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
+        load_live(&mut loaded);
+        assert!(loaded.file.is_empty());
+        let ghost = loaded.ghost_find(40).unwrap();
+        assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
+        let mut animal = Box::new(crate::world::Unit::new(true));
+        animal.physical_model.scale = 1.;
+        let (id, handle) = loaded.destination.units_mut().insert(animal, false);
+        ghost.apply(&mut loaded.destination, handle);
+        let scale = loaded.destination.units().get(id).unwrap().physical_model.scale;
+        assert_eq!(scale, if feature == SaveFeature::GhostScale { 1.228_499_3 } else { 1. });
+    }
+}
+
+#[test]
 fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
     let mut old = World::default();
     let mut other = World::default();
     let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
     install_ghost_records(&mut old.destination, vec![ghost]);
     old.file = VecDeque::from([1, 79]);
+    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(old.ghost_find(34), Some(ghost));
+    assert!(old.ghost_cleanup_at.is_none());
+    // The last field of the first complex ghost is its scale from 0.285.
+    let mut saved = sample();
+    saved.has_upto = Some(SaveFeature::GhostScale);
+    saved.ghosts.truncate(1);
+    save_ghosts(&mut saved);
+    saved.file.pop_back();
+    old.file = saved.file;
+    old.has_upto = saved.has_upto;
     assert_eq!(load_ghosts(&mut old, true, true), 2);
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
@@ -539,7 +571,11 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
 
 #[test]
 fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
-    use crate::world::{game_hooks::with_world_mut, Map};
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        Map,
+    };
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
     map.reserve_tiles(4);
@@ -551,19 +587,19 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let tile = map.tile_by_grid_index_mut(1).unwrap();
     tile.add_unit_raw(12);
     tile.add_unit_raw(11);
-    let (saved, other) = with_world_mut(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
-    restore_terrain(saved, &[3, 3, 7, 4]);
-    assert_eq!(terrain_runs(saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
-    restore_terrain(saved, &[-1, 9, 2, -1]);
-    restore_terrain(saved, &[1, 1]);
-    assert_eq!(terrain_runs(saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
-    assert_eq!(TileLists::capture(saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
-    TileLists::apply(saved, &[(1, vec![12, 11])]);
+    let (saved, other) = owner.update(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
+    restore_terrain(owner, saved, &[3, 3, 7, 4]);
+    assert_eq!(terrain_runs(owner, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
+    restore_terrain(owner, saved, &[-1, 9, 2, -1]);
+    restore_terrain(owner, saved, &[1, 1]);
+    assert_eq!(terrain_runs(owner, saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
+    assert_eq!(TileLists::capture(owner, saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
+    TileLists::apply(owner, saved, &[(1, vec![12, 11])]);
     let request = vec![(1, vec![]), (2, vec![]), (4, vec![]), (0, vec![])];
-    assert_eq!(TileLists::capture(saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
-    with_world_mut(|w| {
+    assert_eq!(TileLists::capture(owner, saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
+    owner.update(|w| {
         w.remove_map(other);
         w.remove_map(saved);
     });
-    assert_eq!(terrain_runs(saved), (0, Vec::new()));
+    assert_eq!(terrain_runs(owner, saved), (0, Vec::new()));
 }

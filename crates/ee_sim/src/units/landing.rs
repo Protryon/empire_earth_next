@@ -104,54 +104,68 @@ fn abs(v: f32) -> f32 {
     }
 }
 
-/// `EEFindLandingPoint(unit, ioTarget)` (EEWheel.cpp's forwarder).
+/// `EEFindLandingPoint(unit, ioTarget)` in `owner`.
 #[cfg(not(test))]
-pub fn ee_units_find_landing_point(unit: u64, target: &mut [f32; 3]) {
-    let l = crate::units::unit_geom::with_unit(unit, |u| u.location()).expect("a live unit");
-    find_landing_point(&mut |x, y| crate::units::uu_host::can_get_to(unit, x, y), [l[0], l[1]], target);
+pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
+    let l = crate::units::unit_geom::geometry_for(owner, unit, |_, u| Some(u.location())).expect("a live unit");
+    find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), [l[0], l[1]], target);
 }
 
 #[cfg(not(test))]
-struct Ahead;
+struct Ahead<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
 
 #[cfg(not(test))]
-impl AheadWorld for Ahead {
+impl AheadWorld for Ahead<'_> {
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
-        ee_units_uu_jitter_heading(heading_between(from, to), -20.0, 20.0)
+        ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
     }
     fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-        let r = crate::astar::world_view::cm().expect("the continent manager's record");
-        #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-        {
-            r.region_id(x as i32, y as i32, LAND_MASS as i32)
-        }
+        self.owner.inspect(|w| {
+            let r = crate::astar::world_view::RegisteredManager::in_world(w)
+                .record()
+                .expect("the continent manager's record");
+            r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, LAND_MASS)
+        })
     }
     fn radius(&mut self) -> f32 {
-        crate::units::uu_direct::with_game(|g| g.random_float(4.0, 12.0))
+        self.shared.random.generate() * 8.0 + 4.0
     }
     #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
     fn map_size(&mut self) -> (u32, u32) {
-        let r = crate::astar::world_view::cm().expect("the continent manager's record");
+        let r = self
+            .owner
+            .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
+            .expect("the continent manager's record");
         (r.width as u32, r.height as u32)
     }
 }
 
-/// `EEGetRandomPointAhead(unit, outPoint)` (EEWheel.cpp's forwarder) -> found.
+/// `EEGetRandomPointAhead(unit, outPoint)` in `owner` -> found.
 #[cfg(not(test))]
-pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
-    let (goal, position, tile) = crate::units::unit_geom::with_unit(unit, |u| {
+pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 2]) -> bool {
+    let (goal, position, tile, shared) = crate::units::unit_geom::geometry_for(owner, unit, |world, u| {
         let goal = u.goal_handle();
         let (x, y) = u.tile_xy();
-        (goal, crate::units::unit_geom::position(u), (x as i32, y as i32))
+        Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.shared.clone()))
     })
     .expect("a live unit");
     let location = (goal != 0).then(|| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
+        crate::units::goal_obj::invoke_io_in(
+            owner,
+            goal,
+            crate::units::rust_goal::GoalAction::Location,
+            (0, 0),
+            &mut io,
+        );
         [io.f[0], io.f[1], io.f[2]]
     });
-    let (found, p) = point_ahead(&mut Ahead, location, if goal != 0 { position } else { [0.0; 3] }, tile);
+    let (found, p) =
+        point_ahead(&mut Ahead { owner, shared }, location, if goal != 0 { position } else { [0.0; 3] }, tile);
     *out = p;
     found
 }

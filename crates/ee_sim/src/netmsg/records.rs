@@ -228,6 +228,48 @@ pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
 /// A member that is not on the wire, as bytes (the box selection's rectangle).
 pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;
 
+/// A fixed numeric argument supplied by the local AI or the network sender.
+/// The record layout determines the conversion and the number of low bytes.
+#[derive(Clone, Copy)]
+pub enum NumericValue {
+    Integer(i64),
+    Floats([f32; 3]),
+}
+
+impl NumericValue {
+    pub fn forms(self) -> (i64, f32, bool) {
+        match self {
+            Self::Integer(i) => (i, i as f32, i != 0),
+            Self::Floats([x, ..]) => (x as i64, x, x != 0.0),
+        }
+    }
+
+    pub fn write(self, field: EeNetMsgRecordField, record: &mut [u8]) -> bool {
+        let start = field.offset as usize;
+        let (integer, float, boolean) = self.forms();
+        match field.kind {
+            EE_NETMSG_RECORD_FIELD_INTEGER => {
+                let n = field.size as usize;
+                record[start..start + n].copy_from_slice(&integer.to_le_bytes()[..n]);
+            }
+            EE_NETMSG_RECORD_FIELD_BOOL => record[start] = u8::from(boolean),
+            EE_NETMSG_RECORD_FIELD_FLOAT => record[start..start + 4].copy_from_slice(&float.to_le_bytes()),
+            EE_NETMSG_RECORD_FIELD_POINT | EE_NETMSG_RECORD_FIELD_VECTOR => {
+                let xyz = match self {
+                    Self::Integer(_) => [0.; 3],
+                    Self::Floats(values) => values,
+                };
+                for (chunk, x) in record[start..start + field.size as usize].as_chunks_mut::<4>().0.iter_mut().zip(xyz)
+                {
+                    chunk.copy_from_slice(&x.to_le_bytes());
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 fn field_kind(kind: Kind) -> Option<u8> {
     Some(match kind {
         Kind::U8 | Kind::U16 | Kind::I32 | Kind::U32 => EE_NETMSG_RECORD_FIELD_INTEGER,

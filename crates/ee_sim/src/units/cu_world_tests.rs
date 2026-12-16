@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
+    world: Option<Box<crate::World>>,
     templates: Vec<usize>,
     contacts_taken: Vec<u64>,
     log: Vec<(Trace, u64, i64, i64, [f32; 4])>,
@@ -34,14 +35,25 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn read_record<Q: crate::units::cu_records::RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
+        if let Some(world) = &self.world {
+            return query.resolve(world, unit);
+        }
+        query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.; 4]))
+    }
+
     fn effect_origin(&mut self, _: u64) -> Option<[f32; 2]> {
         Some([2.0, -0.5])
     }
-    fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
-        (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
+    fn affecting_effects(&mut self, _: u64) -> Option<crate::tech::area_records::AreaLinks> {
+        Some(crate::tech::area_records::AreaLinks {
+            records: Default::default(),
+            items: (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw).collect(),
+        })
     }
     fn affecting_template(
         &mut self,
+        _records: &crate::tech::area_records::AreaRecords,
         effect: crate::ids::AreaEffectHandle,
     ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
         self.templates.push(effect.raw());
@@ -159,31 +171,52 @@ fn the_sight_moves_or_is_added_and_removed() {
 
 #[test]
 fn a_closed_gate_lets_only_friends_and_trojans_pass() {
-    let gate = || {
-        Mock::default()
-            .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0, CATEGORY_GATE)
-            .answer(Trace::Read(Query::HitPoints), 0, 0, 10)
-            .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
-            .answer(Trace::CommandType, 0, 0, ACTION_CLOSED)
+    use crate::ids::{ActionHandle, ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let command = Box::new(crate::units::script::Action::new(ACTION_CLOSED as u32));
+    let mut world = crate::World::new();
+    let mut add = |index: u8| {
+        let player = PlayerId::new(index).unwrap();
+        let mut owner = Box::new(Player::new());
+        owner.rts.mPlayerID = u32::from(index);
+        owner.saved.mEnemies[2] = 1;
+        world.set_player(player, owner);
+        let class = ClassId::new(u16::from(index));
+        world.unit_classes_mut().insert(class, UnitClass::new());
+        let mut record = Box::new(Unit::new(true));
+        record.rts.mPlayer = Some(player);
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        record.unit.mUnitClass = Some(class);
+        record.unit.mHitPoints = 10;
+        let (id, handle) = world.units_mut().insert(record, true);
+        (id, handle, class)
     };
-    assert!(is_passable_by(&mut gate(), U, 5));
-    assert!(!is_passable_by(&mut gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1), U, 5));
-    let mut h = gate().answer(Trace::Read(Query::Hostile(0)), 5, 0, 1).answer(
-        Trace::Peer(Query::Class(ClassField::UnitType)),
-        5,
-        0,
-        UNIT_TYPE_X04_TROJAN_HORSE,
-    );
-    assert!(is_passable_by(&mut h, U, 5));
-    assert!(!is_passable_by(&mut gate(), U, 0));
-    // a tile blocker that stands
-    let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::BlocksTile)), 0, 0, 1).answer(
-        Trace::Read(Query::HitPoints),
-        0,
-        0,
-        1,
-    );
-    assert!(!is_passable_by(&mut h, U, 5));
+    let (gate, friend, gate_class) = add(1);
+    let (_, enemy, other_class) = add(2);
+    world.class_mut(gate_class).unwrap().fields.mCategory = CATEGORY_GATE as u32;
+    let owner = world.units_mut().get_mut(gate).unwrap();
+    owner.complex.mCommand = ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+    let pass = |world: &crate::World, other| {
+        is_passable_by(world, world.units().get(gate).unwrap(), world.class(gate_class), other)
+    };
+    assert!(pass(&world, friend));
+    assert!(!pass(&world, enemy));
+    assert!(!pass(&world, 0));
+    world.class_mut(other_class).unwrap().fields.mUnitType = UNIT_TYPE_X04_TROJAN_HORSE as u32;
+    assert!(pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsLocked = true;
+    assert!(!pass(&world, friend));
+    assert!(pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsDisabled = true;
+    assert!(!pass(&world, enemy));
+    world.units_mut().get_mut(gate).unwrap().complex.mDisabledReason = 0x1a;
+    assert!(pass(&world, enemy));
+    let class = world.class_mut(gate_class).unwrap();
+    class.fields.mCategory = 0;
+    class.fields.mBlocksTile = true;
+    assert!(!pass(&world, friend));
+    world.units_mut().get_mut(gate).unwrap().complex.mIsFoundation = true;
+    assert!(pass(&world, friend));
 }
 
 #[test]
@@ -248,28 +281,34 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::hull::EeHullPoint;
-    use crate::astar::objects::{free_object, new_object, with_area};
     use crate::units::host::GameHost;
+    use crate::units::player_lists::PlayerList;
 
-    let town = |x| {
-        let t = new_object(EeAStarCmTable::RectangleAreas);
+    let mut world = Box::new(crate::World::new());
+    let towns = [1, 9, 15].map(|x| {
+        let (_, t) = world.areas_mut().alloc(EeAStarCmTable::RectangleAreas);
         let p = EeHullPoint::new;
-        with_area(t, |area, _| area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])).unwrap();
+        crate::astar::objects::with_area_in(&mut world, t, |area, _| {
+            area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])
+        })
+        .unwrap();
         t
-    };
-    let towns = [town(1), town(9), town(15)];
-    let mut h =
-        Mock::default().answer(Trace::Read(Query::TownCount), 0, 0, 3).answer(Trace::Read(Query::TileY), 0, 0, 2);
-    for (i, t) in towns.iter().enumerate() {
-        h = h.answer(Trace::Read(Query::TownAt(0)), 0, i as i64, *t as i64);
-    }
+    });
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+    world.set_player(id, player);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(id);
+    source.rts.mTileY = 2;
+    let (key, unit) = world.units_mut().insert(source, true);
+    let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
-        h = h.answer(Trace::Read(Query::TileX), 0, 0, x);
-        assert_eq!(find_nearest_town(&mut h, U), towns[expected]);
-        assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep().town_capture), towns[expected]);
-    }
-    for t in towns {
-        free_object(t);
+        h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.mTileX = x;
+        assert_eq!(find_nearest_town(&mut h, unit), towns[expected]);
+        assert_eq!(find_nearest_town_with_capture(&mut h, unit, GameHost::for_sweep(()).town_capture), towns[expected]);
     }
 }
 
@@ -380,19 +419,89 @@ fn links_move_their_references() {
 }
 
 #[test]
+fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
+    use crate::combat::world::ReloadSource;
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mReloadTime = 1250;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.complex.mReloadTimer = 1;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    assert!(Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| panic!(
+        "early table read"
+    ))
+    .is_none());
+    world.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
+    let first =
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| (0.5, 1.5)).unwrap();
+    assert_eq!(first.time, 1250);
+    Change::ReloadTimer { owner: first.owner, timer: 1001 }.apply(&mut world, handle);
+    let second =
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, |_| panic!("cached"))
+            .unwrap();
+    assert_eq!(second.time, 1502);
+    world.units_mut().remove(key);
+    let (replacement, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    Change::ReloadTimer { owner: second.owner, timer: 888 }.apply(&mut world, next);
+    assert_eq!(world.units().get(replacement).unwrap().complex.mReloadTimer, 0);
+}
+
+#[test]
+fn reload_limits_come_from_the_acting_world() {
+    use crate::combat::world::ReloadSource;
+    use crate::units::step::UnitStep;
+    use ee_data::{tables::SimulationData, world_constants::EEWorldConstant};
+
+    fn world_with_limits(min: f32, max: f32) -> crate::World {
+        let row = EEWorldConstant::kWorldReloadTimeRandomRange as usize;
+        let mut data = SimulationData::default();
+        data.world_entries.resize(row + 1, Default::default());
+        data.world_entries[row].mFloatValue = min;
+        data.world_entries[row].mFloatValue2 = max;
+        let mut world = crate::World::new();
+        world.install_data(std::sync::Arc::new(data));
+        world
+    }
+
+    let mut first = world_with_limits(0.5, 1.5);
+    let mut second = world_with_limits(0.75, 1.25);
+    let read = |world: &mut crate::World| {
+        Reload::prepare(UnitStep::new(world, U, false), ReloadSource::Goal(100), Reload::range).unwrap().limits
+    };
+    assert_eq!(read(&mut first), (0.5, 1.5));
+    assert_eq!(read(&mut second), (0.75, 1.25));
+    assert_eq!(read(&mut first), (0.5, 1.5));
+}
+
+#[test]
 fn the_reload_range_is_read_once() {
     let mut world = crate::World::new();
     assert_eq!(world.reload_range, None);
+    world.shared.random.set_seed(37);
+    let expected = ee_base::random::RandomStream::default();
+    expected.set_seed(37);
     let mut h = Mock::default()
         .answer(Trace::ReloadRange, 0, 0, bits(0.5))
         .answer(Trace::ReloadRange, 0, 1, bits(1.5))
-        .answer(Trace::RandomBetween, 0, bits(0.5), bits(2.0))
-        .answer(Trace::FloatToLong, 0, bits(2.0 * 100.0), 200);
-    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
-    set_random_reload_timer(&mut h, U, 100, &mut world.reload_range);
+        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 200)
+        .answer(Trace::FloatToLong, 0, bits((expected.generate() + 0.5) * 100.0), 201);
+    for _ in 0..2 {
+        Reload::prepare(
+            crate::units::step::UnitStep::new(&mut world, U, false),
+            crate::combat::world::ReloadSource::Goal(100),
+            |_| h.reload_range(U),
+        )
+        .unwrap()
+        .draw(&mut h, U);
+    }
     assert_eq!(h.count(Trace::ReloadRange), 2);
     assert_eq!(h.count(Trace::SetReloadTimer), 2);
     assert!(h.asked(Trace::SetReloadTimer, 0, 200));
+    assert!(h.asked(Trace::SetReloadTimer, 0, 201));
+    assert_eq!(world.shared.random.seed(), expected.seed());
 }
 
 #[test]
@@ -589,4 +698,116 @@ fn a_replacement_unit_in_the_same_slot_is_never_released() {
     let (id, _) = w.units_mut().insert(replacement, true);
     assert!(HeldRelease::next(&mut w, owner, 0, true).is_none());
     assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [Some(next)]);
+}
+
+#[test]
+fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
+    use super::super::{cu_records::RecordQuery, player_lists::PlayerList};
+    use crate::astar::{area_ops::GeometryCapture, hull::EeHullPoint};
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let mut town = |x| {
+        let handle = world.towns_mut().alloc_town(player.as_handle()).1;
+        let p = EeHullPoint::new;
+        world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
+        handle
+    };
+    let (first, second) = (town(1), town(9));
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend([first, second, 999]);
+    world.set_player(id, player);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(id);
+    let (key, handle) = world.units_mut().insert(source, true);
+    for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {
+        let unit = world.units_mut().get_mut(key).unwrap();
+        unit.rts.mTileX = x;
+        unit.rts.mTileY = y;
+        for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
+            assert_eq!(NearestTown(capture).resolve(&world, handle), expected);
+        }
+    }
+}
+
+#[test]
+fn popping_targets_observes_stale_links_and_does_not_clear_the_shift_flag() {
+    use super::super::step::UnitStep;
+    let mut world = crate::World::new();
+    let (dead, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (live, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(live).unwrap().rts.mIsValid = true;
+    let mut builder = Box::new(crate::world::Unit::new(true));
+    builder.complex.mCitizenBuildQueue.extend([Some(dead), Some(live)]);
+    builder.complex.mHasShiftQueuedBuild = true;
+    let (key, source) = world.units_mut().insert(builder, true);
+    world.units_mut().remove(dead);
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), Some((0, false)));
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), Some((target, true)));
+    assert_eq!(UnitStep::new(&mut world, source, false).pop_target(), None);
+    assert!(world.units().get(key).unwrap().complex.mHasShiftQueuedBuild);
+}
+
+#[test]
+fn effect_rebuild_uses_the_current_upgrade_after_each_installation() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [-1, 4, 1, 2];
+    let first = world.register_upgrade(stats);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.unit.mStats = crate::ids::StatsHandle::from_raw(first as usize);
+    source.complex.mNumAreaEffects = 99;
+    let (id, unit) = world.units_mut().insert(source, true);
+    let mut slots = 0..4;
+    assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 0);
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffectTemplates = [10, 11, 0, 9];
+    let replacement = world.register_upgrade(stats);
+    world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_raw(replacement as usize);
+    assert_eq!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 1);
+    assert!(next_effect(UnitStep::new(&mut world, unit, false), &mut slots).is_none());
+    assert_eq!(world.units().get(id).unwrap().complex.mNumAreaEffects, 2);
+}
+
+#[test]
+fn effect_count_updates_follow_each_install_before_resuming_the_scan() {
+    let mut host = Mock::default().answer(Trace::StatsAreaTemplate, 0, 2, 8);
+    make_area_effects(&mut host, U);
+    assert_eq!(
+        host.ops(),
+        [
+            Trace::ClearGenerated,
+            Trace::SetResetEffectCount,
+            Trace::StatsAreaTemplate,
+            Trace::StatsAreaTemplate,
+            Trace::StatsAreaTemplate,
+            Trace::CreateAreaEffect,
+            Trace::AddGeneratedEffect,
+            Trace::EffectDereference,
+            Trace::SetCountEffect,
+            Trace::StatsAreaTemplate,
+        ]
+    );
+}
+
+#[test]
+fn attached_graphics_use_distinct_empty_handles() {
+    use crate::world::effects::EffectHandle;
+    let mut unit = crate::world::Unit::new(true);
+    for (value, fire, other) in [
+        (0, None, Some(EffectHandle(0))),
+        (u32::MAX, Some(EffectHandle(u32::MAX)), None),
+        (17, Some(EffectHandle(17)), Some(EffectHandle(17))),
+    ] {
+        unit.complex.mHealEffect.mValue = value;
+        unit.complex.mConversionEffect.mValue = value;
+        unit.complex.mFireEffect.mValue = value;
+        assert_eq!(AttachedEffect::Heal.handle(&unit), other);
+        assert_eq!(AttachedEffect::Conversion.handle(&unit), other);
+        assert_eq!(AttachedEffect::Fire.handle(&unit), fire);
+    }
 }

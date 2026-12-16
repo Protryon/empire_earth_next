@@ -1,8 +1,8 @@
 //! The iced HUD borrows a unit for one portrait refresh or input event.
 use crate::screens::portrait::{self, PortraitHost};
 
-#[derive(Default)]
-struct HudPortrait {
+struct HudPortrait<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     unit: usize,
     state: i64,
     top: bool,
@@ -10,7 +10,13 @@ struct HudPortrait {
     help: String,
 }
 
-impl PortraitHost for HudPortrait {
+impl<'a> HudPortrait<'a> {
+    fn new(owner: &'a crate::sim_world::WorldCell, unit: usize, top: bool) -> Self {
+        Self { owner, unit, top, state: 0, widths: [0.; 2], help: String::new() }
+    }
+}
+
+impl PortraitHost for HudPortrait<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
         use crate::screens::{
             hud_sends, hud_views, portrait::*, str_direct, tech_direct, ui14a_direct, ui15a_direct, uit_direct,
@@ -46,7 +52,7 @@ impl PortraitHost for HudPortrait {
                 str_direct::pt_name_clear();
                 if op == EE_SCREENS_PT_OP_HELP_RESEARCH {
                     str_direct::pt_format_research();
-                    if uit_direct::pt_node_makes_unit(a as usize) {
+                    if uit_direct::pt_node_makes_unit(self.owner, a as usize) {
                         ui14a_direct::pt_name_unit_class(a as usize);
                     } else {
                         ui14a_direct::pt_name_node(a as usize);
@@ -59,7 +65,7 @@ impl PortraitHost for HudPortrait {
             }
             EE_SCREENS_PT_OP_NODE => return tech_direct::pt_node(a) as i64,
             EE_SCREENS_PT_OP_RESEARCHED => return ui14a_direct::pt_researched(a as usize),
-            EE_SCREENS_PT_OP_BUILD_TIME => return uit_globals::pt_node_build_time(a as usize),
+            EE_SCREENS_PT_OP_BUILD_TIME => return uit_globals::pt_node_build_time(self.owner, a as usize),
             EE_SCREENS_PT_OP_IMPROVEMENT_LEVEL => return ui15a_direct::pt_improvement_level(a as usize, b),
             EE_SCREENS_PT_OP_IMPROVEMENT_TIME => {
                 return if a == 1 {
@@ -78,7 +84,10 @@ impl PortraitHost for HudPortrait {
     }
 }
 
-pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPortrait {
+pub(crate) fn hud_portrait(
+    owner: Option<&crate::sim_world::WorldCell>,
+    unit: usize,
+) -> crate::iced_ui::hud_model::SelectedPortrait {
     use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
     use crate::screens::{hud_views, uit_direct};
     if unit == 0 {
@@ -86,7 +95,7 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
     }
     let button = uit_direct::unit_stats_button(unit);
     let icon_id = (button != 0).then(|| uit_direct::mg_object_id(button) as i32);
-    let mut host = HudPortrait { unit, ..Default::default() };
+    let mut host = HudPortrait::new(owner.expect("live unit portrait"), unit, false);
     portrait::update(&mut host);
     let progress = PortraitProgress {
         training: (host.state & (1 << 32) != 0).then_some(host.widths[0].clamp(0.0, 1.0)),
@@ -107,12 +116,13 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
     }
 }
 
-pub(crate) fn cancel_hud(id: u32, top: bool) {
-    let unit = ee_sim::units::ffi::UnitLookup::Live.resolve(id);
+pub(crate) fn cancel_hud(owner: &crate::sim_world::WorldCell, id: u32, top: bool) {
+    let unit =
+        owner.inspect(std::panic::Location::caller(), |w| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id));
     if unit == 0 {
         return;
     }
-    let mut host = HudPortrait { unit, top, ..Default::default() };
+    let mut host = HudPortrait::new(owner, unit, top);
     portrait::update(&mut host);
     portrait::mouse_down(&mut host);
 }

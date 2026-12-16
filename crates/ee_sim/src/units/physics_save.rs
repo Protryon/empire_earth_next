@@ -49,6 +49,59 @@ pub struct EeUnitsPhysicsSaved {
     pub mResourceTimerPending: bool,
 }
 
+/// The single saved record for a game, shared with its physics worker.
+/// Registration precedes worker construction. Publication lasts until the
+/// worker has drained its messages, including the final shutdown tick.
+#[derive(Debug, Default)]
+pub struct SessionClock {
+    // Milliseconds supplied by the game for UI sound throttling and media retirement.
+    // This is not physics time and does not enter the save record.
+    presentation_ms: std::sync::atomic::AtomicU32,
+    saved: std::sync::Mutex<EeUnitsPhysicsSaved>,
+    running: std::sync::atomic::AtomicBool,
+}
+
+impl SessionClock {
+    /// Publish the timestamp carried by a new host input or physics tick.
+    /// Replays can supply recorded timestamps or keep the offline default of zero.
+    pub fn set_presentation_ms(&self, now: u32) {
+        self.presentation_ms.store(now, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn presentation_ms(&self) -> u32 {
+        self.presentation_ms.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn publish(&self) {
+        self.running.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn retire(&self) {
+        self.running.store(false, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Initialization and save/load also access the record before publication.
+    pub fn saved(&self) -> EeUnitsPhysicsSaved {
+        *self.saved.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.running.load(std::sync::atomic::Ordering::Acquire).then(|| self.saved())
+    }
+
+    pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
+        if self.running.load(std::sync::atomic::Ordering::Acquire) {
+            self.update(|saved| saved.mTimeOfDayRuns = enabled);
+        }
+    }
+
+    /// Only modify fields here. Compute values and call into the engine
+    /// outside the critical section, since those calls can read this clock.
+    pub fn update(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
+        edit(&mut self.saved.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+}
+
 /// `RTSPhysics::Load` (the base's part, first) and `RTSPhysics::Save`.
 pub trait PhysicsSave: SaveIo {
     fn load_rts(&mut self) -> i32;

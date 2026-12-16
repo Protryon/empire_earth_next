@@ -242,21 +242,25 @@ mod game {
     /// Read the ordered list while the unit is live. Recounting can call
     /// back into the simulation, so return just the matching typed handle.
     pub(crate) fn morale_effect(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         records: &crate::tech::area_records::AreaRecords,
     ) -> Option<crate::ids::AreaEffectHandle> {
-        crate::cp::read_unit(unit, |_, u| {
-            if !u.is_complex() {
-                return None;
-            }
-            u.complex_fields()
-                .mAreaEffects
-                .items()
-                .iter()
-                .copied()
-                .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
-        })
-        .flatten()
+        owner
+            .inspect(|world| {
+                crate::cp::read_unit_in(world, unit, |_, u| {
+                    if !u.is_complex() {
+                        return None;
+                    }
+                    u.complex_fields()
+                        .mAreaEffects
+                        .items()
+                        .iter()
+                        .copied()
+                        .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+                })
+            })
+            .flatten()
     }
 }
 

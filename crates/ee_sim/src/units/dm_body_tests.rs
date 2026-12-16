@@ -17,6 +17,7 @@ struct World {
     units: BTreeMap<u64, Vec<u64>>,
     sources: BTreeMap<u64, Source>,
     reads: std::cell::Cell<usize>,
+    scopes: std::cell::Cell<usize>,
     log: Vec<Event>,
     added: Vec<(u64, u64, bool)>,
     removed: Vec<(u64, [i32; 2], bool)>,
@@ -35,12 +36,7 @@ fn tile(x: i64, y: i64) -> u64 {
 
 impl ImageManager for World {
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let handle = tile(i64::from(x), i64::from(y));
-        if self.tiles.contains_key(&handle) {
-            handle
-        } else {
-            0
-        }
+        self.tile_at(x, y)
     }
     fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
         let info = self.read(|v| v.source(unit));
@@ -87,11 +83,19 @@ impl ImageManager for World {
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool) {
         self.removed.push((image, at, wall));
     }
-    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-        self.units.get(&tile).cloned().unwrap_or_default()
-    }
 }
 impl Records for World {
+    fn tile_at(&self, x: i32, y: i32) -> u64 {
+        let handle = tile(i64::from(x), i64::from(y));
+        if self.tiles.contains_key(&handle) {
+            handle
+        } else {
+            0
+        }
+    }
+    fn snapshot_units(&self, tile: u64) -> Vec<u64> {
+        self.units.get(&tile).cloned().unwrap_or_default()
+    }
     fn image(&self, d: u64) -> Image {
         self.dops[&d]
     }
@@ -126,6 +130,7 @@ impl Records for World {
 impl DmHost for World {
     type View = Self;
     fn read<R>(&self, f: impl FnOnce(&Self) -> R) -> R {
+        self.scopes.set(self.scopes.get() + 1);
         f(self)
     }
     fn set_file(&mut self, file: u64) -> i64 {
@@ -192,7 +197,7 @@ fn the_finds_match_player_and_unit() {
     assert!(has_doppelganger_of(&mut w, tile(0, 0), 40, 3));
     assert!(!has_doppelganger_of(&mut w, tile(0, 0), 41, 3));
     assert!(!has_doppelganger_of(&mut w, 0, 40, 3));
-    assert!(has_doppelganger(&mut w, tile(0, 0), 40));
+    assert!(has_doppelganger(&w, tile(0, 0), 40));
     assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 3), Some(600));
     assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 4), None);
 }
@@ -235,6 +240,16 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
     w2.units.insert(t, vec![unit]);
     tile_hidden(&mut w2, t, PLAYER);
     assert_eq!(w2.reads.get(), 0);
+}
+
+#[test]
+fn visibility_on_the_last_tile_of_a_footprint_uses_the_same_read_scope() {
+    let mut w = World::with_tiles(4);
+    w.viewer.id = 2;
+    w.sources.insert(40, Source { size: 3, at: (1, 1), ..Default::default() });
+    w.visible = Some((tile(3, 3), 2));
+    assert!(!is_out_of_sight(&mut w, 40, PLAYER));
+    assert_eq!(w.scopes.get(), 2);
 }
 
 #[test]

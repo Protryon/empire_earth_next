@@ -14,7 +14,7 @@ use crate::astar::continent_grid::EePoint;
 use crate::astar::sparse::{PointList, SparseArray};
 use crate::units::rust_goal::{GoalAction, GoalUpdate};
 
-use crate::units::goal_obj::{detach, GoalOrder};
+use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
@@ -50,15 +50,25 @@ impl Explore {
     }
 }
 
-fn get(goal: u64) -> Explore {
-    match GoalOrder::read(goal).body {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Explore {
+    match GoalOrder::read_for(owner, goal).body {
         crate::units::rust_goal::BodySnapshot::Explore(search) => search,
         _ => Explore::default(),
     }
 }
 
+#[cfg(test)]
+fn get(goal: u64) -> Explore {
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
+}
+
+fn put_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, state: Explore) {
+    GoalUpdate::Explore { state, reset_attempts: false }.apply_for(owner, goal);
+}
+
+#[cfg(test)]
 fn put(goal: u64, state: Explore) {
-    GoalUpdate::Explore { state, reset_attempts: false }.apply(goal);
+    put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, state);
 }
 
 pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
@@ -71,9 +81,14 @@ pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePo
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    /// Read the current search state before probing rings or continents.
+    fn search_state(&mut self, goal: u64) -> Explore {
+        state_for(self.world_owner(), goal)
+    }
+
     /// Publish the new search state and reset path attempts before the next action.
     fn finish_search(&mut self, goal: u64, state: Explore) {
-        put(goal, state);
+        put_for(self.world_owner(), goal, state);
         self.reset_path_attempts(goal);
     }
 
@@ -87,28 +102,28 @@ pub trait ExploreHost: GoalHost {
     /// the unit's path area's hull bounds (top, bottom, left, right; none: no area)
     fn path_area_bounds(&mut self, unit: u64) -> Option<[i32; 4]>;
     /// the unit's `GetLineOfSight()`
-    fn line_of_sight(&mut self, unit: u64) -> f32;
+    fn line_of_sight(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>);
     /// `EEGetSquareRingTiles(x, y, ring)` shuffled by `EEAIRandomShuffle`
-    fn ring_tiles(&mut self, x: i32, y: i32, ring: i32) -> Vec<(i32, i32)>;
+    fn ring_tiles(&mut self, center: (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)>;
     /// whether the ring search passes the tile over: no tile or an edge tile, visible to the unit's player, or an
     /// air unit (that cannot move on space terrain 12 on a space map)
-    fn tile_screen(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn tile_screen(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// the unit's active group has taken the tile's centre (`IsCellTaken`; false without a group)
-    fn cell_taken(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn cell_taken(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// `EECanStandOn(tile, unit)`
-    fn can_stand(&mut self, unit: u64, x: i32, y: i32) -> bool;
+    fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
     /// the path request from `from` to `to` with the unit's terrain flags ends in the tile's path sub sector (or one
     /// whose links to it are blocked)
     fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
     /// the path area's id at a tile (0: none)
     fn path_area_id(&mut self, x: i32, y: i32) -> u16;
     /// `gMapWidth`, `gMapHeight` and the map's two diamond sizes (`mL195614`, `mL195610`)
-    fn map_dimensions(&mut self) -> [i32; 4];
+    fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>);
     /// a random point of the unit's continent (a random continent for an air unit or a space fighter); none
     /// without one
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)>;
     /// `gPhysics->GetRandom(low, high)`
-    fn random(&mut self, low: i32, high: i32) -> i32;
+    fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     /// a nearby target (`EEFindNearbyTarget`) noticed by the unit's player
     fn notice_foreign(&mut self, unit: u64);
     /// the unit's class's `mFamily`; whether its player owns the Lighthouse at Alexandria
@@ -117,17 +132,20 @@ pub trait ExploreHost: GoalHost {
 }
 
 /// `EEUGExplore(inArg)`: no tile searched yet.
+#[cfg(test)]
 pub fn create(goal: u64) {
-    put(goal, Explore::default());
+    put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, Explore::default());
 }
 
+#[cfg(test)]
 pub fn destroy(goal: u64) {
-    detach(goal);
+    detach_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// The tile being explored.
+#[cfg(test)]
 pub fn tile(goal: u64) -> (i32, i32) {
-    get(goal).tile()
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -171,23 +189,24 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             Arc::make_mut(&mut e.bad).insert(point(e.x, e.y));
         }
         let maximum = widest(unit, host);
-        let sight = lrintf(host.line_of_sight(unit)) as u32;
+        let (sight, random) = host.line_of_sight(unit);
+        let sight = lrintf(sight) as u32;
         e.radius = e.radius.wrapping_add(5);
         if e.radius.wrapping_add(sight) > maximum {
             e.radius = maximum.wrapping_sub(sight);
         }
         let mut ring = e.radius.wrapping_sub(5).wrapping_add(sight);
         while !found && ring < e.radius.wrapping_add(sight) {
-            let tiles = host.ring_tiles(cx, cy, ring as i32);
+            let tiles = host.ring_tiles((cx, cy), ring as i32, &random);
             for &(tx, ty) in tiles.iter().rev() {
                 (e.x, e.y) = (tx, ty);
-                if host.tile_screen(unit, tx, ty) {
+                if host.tile_screen(unit, (tx, ty)) {
                     continue;
                 }
-                if e.bad.contains(point(tx, ty)) || host.cell_taken(unit, tx, ty) {
+                if e.bad.contains(point(tx, ty)) || host.cell_taken(unit, (tx, ty)) {
                     continue;
                 }
-                if !host.can_stand(unit, tx, ty) {
+                if !host.can_stand(unit, (tx, ty)) {
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
@@ -211,14 +230,14 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
             e.no_unexplored = true;
         }
         let (ux, uy) = host.unit_tile(unit);
-        let [width, height, across, down] = host.map_dimensions();
+        let ([width, height, across, down], random) = host.map_dimensions();
         if (ux as u32) < width as u32 && (uy as u32) < height as u32 {
             if let Some((x, y)) = host.continent_point(unit) {
                 (e.x, e.y) = (x, y);
             }
         } else {
-            let rx = host.random(0, across.wrapping_sub(1));
-            let ry = host.random(0, down.wrapping_sub(1));
+            let rx = host.random(0, across.wrapping_sub(1), &random);
+            let ry = host.random(0, down.wrapping_sub(1), &random);
             e.x = ry.wrapping_add(rx);
             e.y = ry.wrapping_add(down.wrapping_sub(rx));
         }
@@ -235,7 +254,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
     if host.unit_command(unit) != ACTION_FIND_UNEXPLORED_AREA {
         return;
     }
-    let mut e = get(goal);
+    let mut e = host.search_state(goal);
     if !e.no_unexplored && host.unit_family(unit) == FAMILY_SHIP {
         let owns = host.owns_lighthouse(unit);
         e.no_unexplored = owns;
@@ -323,16 +342,22 @@ impl ExploreRead {
     }
 }
 
+#[cfg(test)]
 pub fn evaluate(goal: u64, event: i64) -> bool {
-    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && get(goal).radius != 0, event)
+    condition(
+        event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE
+            && state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).radius != 0,
+        event,
+    )
 }
 
+#[cfg(test)]
 pub fn checksum(goal: u64) -> i64 {
-    get(goal).checksum()
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).checksum()
 }
 
 pub fn dump(goal: u64, host: &mut dyn ExploreHost) {
-    get(goal).dump(host)
+    host.search_state(goal).dump(host)
 }
 
 /// `U2DPoint<long>::Save`
@@ -362,7 +387,7 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = get(goal);
+    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = host.search_state(goal);
     let mut points = Vec::new();
     bad.points(PointList::All(1), &mut points);
     drop(bad);
@@ -391,7 +416,8 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost) -> i32 {
 /// `Load`'s part after the base goal's: the bad tiles, the tile, the flags, the radius; the first failing status
 /// (a point is inserted even when its read failed, as the original did).
 pub fn load(goal: u64, host: &mut dyn ExploreHost) -> i32 {
-    load_state(get(goal), goal, host)
+    let initial = host.search_state(goal);
+    load_state(initial, goal, host)
 }
 
 pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) -> i32 {
@@ -401,7 +427,7 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
     let (mut px, mut py) = (0i32, 0i32);
     for _ in 0..count {
         if result != 0 {
-            put(goal, e);
+            put_for(host.world_owner(), goal, e);
             return result;
         }
         result = load_point(&mut px, &mut py, host);
@@ -419,7 +445,7 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
             }
         }
     }
-    put(goal, e);
+    put_for(host.world_owner(), goal, e);
     result
 }
 
@@ -427,35 +453,40 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost) 
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn ExploreHost) -> i64 {
     use crate::units::rust_goal::*;
     match op {
-        GoalAction::NewExplore => create(goal),
-        GoalAction::Destroy => destroy(goal),
+        GoalAction::NewExplore => put_for(host.world_owner(), goal, Explore::default()),
+        GoalAction::Destroy => {
+            detach_for(host.world_owner(), goal);
+        }
         GoalAction::Clone => {
             let copy = host.new_goal(GOAL_EXPLORE, b != 0);
-            create(copy);
+            put_for(host.world_owner(), copy, Explore::default());
             return copy as i64;
         }
-        GoalAction::Checksum => return checksum(goal),
+        GoalAction::Checksum => return host.search_state(goal).checksum(),
         GoalAction::Dump => dump(goal, host),
         GoalAction::DebugText => host.append("Exploring"),
         GoalAction::Location | GoalAction::Destination => {
-            return ExploreRead::Location { tile: tile(goal), tell_group: op == GoalAction::Destination }.run(
-                (a, b),
-                io,
-                host,
-            );
+            let tile = host.search_state(goal).tile();
+            return ExploreRead::Location { tile, tell_group: op == GoalAction::Destination }.run((a, b), io, host);
         }
         GoalAction::StartAction => return ACTION_FIND_UNEXPLORED_AREA,
         GoalAction::Start => host.start_action(a, ACTION_FIND_UNEXPLORED_AREA),
         GoalAction::Step => step(goal, a, host),
         GoalAction::Save => return i64::from(save(goal, host)),
         GoalAction::Load => return i64::from(load(goal, host)),
-        GoalAction::Evaluate => return i64::from(evaluate(goal, b as i64)),
+        GoalAction::Evaluate => {
+            let event = b as i64;
+            return i64::from(condition(
+                event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && host.search_state(goal).radius != 0,
+                event,
+            ));
+        }
         GoalAction::ExploreTile => {
-            let (x, y) = tile(goal);
+            let (x, y) = host.search_state(goal).tile();
             return ExploreRead::Tile(x, y).run((a, b), io, host);
         }
         GoalAction::ExploreSetTile => {
-            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply(goal);
+            GoalUpdate::ExploreTile(point(io.i[0] as i32, io.i[1] as i32)).apply_for(host.world_owner(), goal);
         }
         _ => {}
     }
@@ -494,6 +525,9 @@ mod tests {
     }
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, _o: u64, _g: bool) {}
         fn dereference(&mut self, _o: u64, _g: bool) {}
         fn unit_id(&mut self, u: u64) -> u32 {
@@ -594,22 +628,22 @@ mod tests {
         fn path_area_bounds(&mut self, _u: u64) -> Option<[i32; 4]> {
             self.bounds
         }
-        fn line_of_sight(&mut self, _u: u64) -> f32 {
-            self.sight
+        fn line_of_sight(&mut self, _u: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
+            (self.sight, Default::default())
         }
-        fn ring_tiles(&mut self, x: i32, y: i32, ring: i32) -> Vec<(i32, i32)> {
+        fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, _: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
             self.log.push(format!("ring {ring}"));
             // the ring's tiles (no shuffle): the top row, from the left
             (0..=2 * ring).map(|i| (x - ring + i, y + ring)).collect()
         }
-        fn tile_screen(&mut self, _u: u64, x: i32, y: i32) -> bool {
-            self.screened.contains(&(x, y))
+        fn tile_screen(&mut self, _u: u64, tile: (i32, i32)) -> bool {
+            self.screened.contains(&tile)
         }
-        fn cell_taken(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
+        fn cell_taken(&mut self, _u: u64, _tile: (i32, i32)) -> bool {
             false
         }
-        fn can_stand(&mut self, _u: u64, x: i32, y: i32) -> bool {
-            !self.no_stand.contains(&(x, y))
+        fn can_stand(&mut self, _u: u64, tile: (i32, i32)) -> bool {
+            !self.no_stand.contains(&tile)
         }
         fn path_reachable(&mut self, _u: u64, _f: (i32, i32), t: (i32, i32)) -> bool {
             !self.unreachable.contains(&t)
@@ -617,14 +651,14 @@ mod tests {
         fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
             u16::from(self.other_area.contains(&(x, y)))
         }
-        fn map_dimensions(&mut self) -> [i32; 4] {
-            [100, 100, 140, 140]
+        fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
+            ([100, 100, 140, 140], Default::default())
         }
         fn continent_point(&mut self, _u: u64) -> Option<(i32, i32)> {
             self.log.push("continent".into());
             self.continent
         }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
+        fn random(&mut self, low: i32, high: i32, _: &ee_base::random::RandomStream) -> i32 {
             self.log.push(format!("random {low} {high}"));
             self.draws.remove(0)
         }

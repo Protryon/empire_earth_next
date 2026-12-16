@@ -66,7 +66,31 @@ impl Mock {
     }
 }
 
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        self.targets.get(&goal).copied().unwrap_or_default()
+    }
+}
 impl Production for Mock {
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
+        self.standable.contains(&(x, y))
+    }
+    fn dock_ship_placement(
+        &mut self,
+        _point: [f32; 3],
+        _class: u64,
+        _unit: u64,
+        _face: bool,
+        facing_only: bool,
+        _m: &mut [[f32; 4]; 4],
+    ) -> bool {
+        self.docks.push(facing_only);
+        self.placed
+    }
+
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
         if self.aircraft {
             assert_eq!([m[0][3], m[1][3]], [-10000., -10000.])
@@ -155,7 +179,7 @@ impl Production for Mock {
     }
 }
 impl UcHost for Mock {
-    fn queued_goal_at(&mut self, unit: u64, queue: usize, i: usize) -> Option<u64> {
+    fn queued_goal_at(&mut self, unit: u64, (queue, i): (usize, usize)) -> Option<u64> {
         assert_eq!((unit, queue), (1, 1));
         self.reads += 1;
         self.orders.get(i).copied()
@@ -199,9 +223,7 @@ impl UcHost for Mock {
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed.push(unit)
     }
-    fn population_limit(&mut self, _: u64) -> i32 {
-        self.limit
-    }
+
     fn cargo_room(&mut self, _: u64) -> i32 {
         3
     }
@@ -219,9 +241,7 @@ impl UcHost for Mock {
     fn first_queued_goal(&mut self, _: u64, _: usize) -> u64 {
         self.queued
     }
-    fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        self.targets.get(&goal).copied().unwrap_or_default()
-    }
+
     fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
         *point = [5.5, 6.5, 0.0];
     }
@@ -238,21 +258,6 @@ impl UcRust for Mock {
         self.finds.push(*p);
         m[0][3] = 7.0;
         self.placed
-    }
-    fn dock_ship_placement(
-        &mut self,
-        _point: [f32; 3],
-        _class: u64,
-        _unit: u64,
-        _face: bool,
-        facing_only: bool,
-        _m: &mut [[f32; 4]; 4],
-    ) -> bool {
-        self.docks.push(facing_only);
-        self.placed
-    }
-    fn can_stand_on(&mut self, x: i32, y: i32, _unit: u64) -> bool {
-        self.standable.contains(&(x, y))
     }
 }
 

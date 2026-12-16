@@ -14,16 +14,7 @@ pub(crate) struct Ground {
     pub path: Option<(u64, bool)>,
 }
 
-impl UcgRust for Mock {
-    fn tile_status(&self, _: u64) -> ([i32; 2], bool) {
-        (self.ground.at, self.ground.queued)
-    }
-    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
-        self.ground.tiles.push((tile, unit, add))
-    }
-    fn initialize_health(&mut self, unit: u64) {
-        self.ground.health = Some(unit)
-    }
+impl ParatroopHost for Mock {
     fn create_plane(&mut self, _: u64, _: u64, t: &GeTransformation) -> u64 {
         self.ground.plane = Some([t.m[0][3], t.m[1][3], t.m[2][3]]);
         40
@@ -34,6 +25,19 @@ impl UcgRust for Mock {
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
         self.ground.unload = Some((plane, tile));
         41
+    }
+}
+impl TileHost for Mock {
+    fn tile_status(&self, _: u64) -> ([i32; 2], bool) {
+        (self.ground.at, self.ground.queued)
+    }
+    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
+        self.ground.tiles.push((tile, unit, add))
+    }
+}
+impl UcgRust for Mock {
+    fn initialize_health(&mut self, unit: u64) {
+        self.ground.health = Some(unit)
     }
     fn hull(&self, _: u64) -> Hull {
         self.ground.hull
