@@ -139,7 +139,6 @@ impl DefeatGuard {
 pub trait RestHost {
     fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass>;
     fn load_media(&mut self, media: LoadedClass);
-    fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
 }
 
@@ -400,11 +399,6 @@ impl WonderChange {
             }
         }
     }
-}
-
-/// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
-pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.change_wonders(p, WonderChange::Restart { other });
 }
 
 /// `SetAllResources(value)`: resources 2..6.
@@ -1263,9 +1257,6 @@ pub mod game {
         }
         fn load_media(&mut self, media: LoadedClass) {
             crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Handle(media.class), true);
-        }
-        fn change_wonders(&mut self, player: u64, change: WonderChange) {
-            self.0.update(|w| change.update(w, player));
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;

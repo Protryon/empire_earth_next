@@ -283,9 +283,6 @@ impl RestHost for World {
     fn load_media(&mut self, media: LoadedClass) {
         self.observe(StatsLoadMedia, media.class, 0, 0);
     }
-    fn change_wonders(&mut self, _: u64, _: WonderChange) {
-        unreachable!()
-    }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }

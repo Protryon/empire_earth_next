@@ -8,6 +8,8 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
+    powers: usize,
+    stance_after_sharing: Option<u32>,
     saved: std::rc::Rc<std::cell::RefCell<EeUnitsPlayerSaved>>,
     other_stance: u32,
     save_vis: bool,
@@ -24,40 +26,55 @@ impl PlayerHost for World {
     fn share_bonus(&mut self, remove: bool) {
         self.log.push(format!("share {remove}"));
     }
-    fn diplomacy(&mut self) -> &mut dyn Diplomacy {
-        self
-    }
     fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+        if let Some(stance) = self.stance_after_sharing.take() {
+            self.other_stance = stance;
+        }
         self.log.push(format!("request {other} {add}"));
     }
 }
 
 impl Diplomacy for World {
-    fn reconcile(&self, other: u64, change: TeamChange) -> bool {
-        self.view(other, change.toward()).stance == 0
-    }
-    fn view(&self, p: u64, _: usize) -> View {
-        let other = p == 7;
-        View {
-            id: if other { 2 } else { 1 },
-            save_vis: self.save_vis,
-            stance: if other { self.other_stance } else { 0 },
-        }
+    type Records<'w> = World;
+    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        body(self)
     }
     fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, land: bool) {
         self.log.push(format!("sight {p} {on} {land}"));
     }
-    fn ally(&mut self, _: &dyn crate::world::game_hooks::GameWorld, p: u64, other: u64, add: bool) {
-        self.log.push(format!("ally {p} {other} {add}"));
-    }
     fn events(&mut self, _: &dyn GameWorld, p: u64, show: bool) {
         self.log.push(format!("events {p} {show}"));
     }
-    fn viewing(&self, _: u64) -> bool {
-        self.viewed_other
-    }
     fn clear_view(&mut self) {
         self.log.push("clear selection".into());
+    }
+}
+
+impl Relations for World {
+    fn enemy_sight_powers(&self) -> usize {
+        self.powers
+    }
+
+    fn reconcile(&mut self, other: u64, change: TeamChange) -> bool {
+        self.view(other, change.toward()).stance == 0
+    }
+    fn view(&self, p: u64, toward: usize) -> View {
+        let other = p == 7;
+        View {
+            id: if other { 2 } else { 1 },
+            save_vis: self.save_vis,
+            stance: if other {
+                self.other_stance
+            } else {
+                self.saved.borrow().mEnemies.get(toward).copied().unwrap_or(0)
+            },
+        }
+    }
+    fn ally(&mut self, p: u64, other: u64, add: bool) {
+        self.log.push(format!("ally {p} {other} {add}"));
+    }
+    fn viewing(&self, _: u64) -> bool {
+        self.viewed_other
     }
     fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
@@ -76,7 +93,7 @@ impl Diplomacy for World {
         }
         None
     }
-    fn set_sharer(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+    fn set_sharer(&mut self, other: u64, add: bool) {
         self.log.push(format!("sharers {other} {add}"));
     }
 }
@@ -84,20 +101,42 @@ impl Diplomacy for World {
 #[test]
 fn sight_links_are_rechecked_after_each_callback() {
     let flipped = std::cell::Cell::new(false);
-    let mut applied = Vec::new();
-    walk_sight(
-        |previous| match previous {
-            0 => Some((10, false)),
-            10 => Some((20, true)),
-            20 if !flipped.get() => Some((30, true)),
-            _ => None,
-        },
-        |u| {
-            applied.push(u);
-            flipped.set(true);
-        },
-    );
-    assert_eq!(applied, [20]);
+    let step = |previous| match previous {
+        0 => Some((10, false)),
+        10 => Some((20, true)),
+        20 if !flipped.get() => Some((30, true)),
+        _ => None,
+    };
+    assert_eq!(next_affected(0, step), Some(20));
+    flipped.set(true);
+    assert_eq!(next_affected(20, step), None);
+}
+
+#[test]
+fn reciprocal_stance_is_rechecked_after_sharing() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut w = world(0);
+    w.stance_after_sharing = Some(1);
+    let mut r = Records::new();
+    r.fields.mWonderState.powers = vec![5];
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw));
+    assert_eq!(w.log, ["request 7 false", "visibility", "store", "share true", "share false", "redraw"]);
+}
+
+#[test]
+fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
+    use crate::units::player_lists::PlayerList;
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.lists = Some(Box::default());
+    let me = w.register_unplaced_player(p);
+    let mut r = PlayerRelations { world: &mut w, me };
+    r.set_sharer(7, true);
+    r.set_sharer(8, true);
+    r.set_sharer(7, true);
+    r.set_sharer(7, false);
+    let lists = w.player_by_handle(me).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::SightSharers], [8, 7]);
 }
 
 struct Records {
@@ -116,6 +155,7 @@ impl Records {
         let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.saved)));
         let fields = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.fields)));
         w.saved = saved.clone();
+        w.powers = fields.borrow().mWonderState.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count();
         let mut p = Player {
             h: w,
             backing: crate::units::player::PlayerBacking::Test {
@@ -131,7 +171,16 @@ impl Records {
 }
 
 fn world(other_stance: u32) -> World {
-    World { saved: Default::default(), other_stance, save_vis: true, viewed_other: false, current: 0, log: Vec::new() }
+    World {
+        powers: 0,
+        stance_after_sharing: None,
+        saved: Default::default(),
+        other_stance,
+        save_vis: true,
+        viewed_other: false,
+        current: 0,
+        log: Vec::new(),
+    }
 }
 
 #[test]
