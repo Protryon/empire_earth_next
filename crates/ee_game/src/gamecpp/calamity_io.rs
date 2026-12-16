@@ -255,9 +255,9 @@ impl ContagionWorld for GameContagion<'_> {
 
     fn reference(&mut self, unit: u64, on: bool) {
         if on {
-            super::unit_reference(unit as P)
+            super::unit_reference(self.0, unit as P)
         } else {
-            super::unit_dereference(unit as P)
+            super::unit_dereference(self.0, unit as P)
         }
     }
 

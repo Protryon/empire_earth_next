@@ -1186,7 +1186,7 @@ pub(crate) fn cancel_selection() {
 
 /// Advance the captured map gesture before routing any input to the HUD panels.
 /// Run the simulation actions only after releasing the HUD lock.
-pub(crate) fn update_selection(form: *mut c_void, begin: bool) {
+pub(crate) fn update_selection(owner: &crate::sim_world::WorldCell, form: *mut c_void, begin: bool) {
     use crate::screens::{
         editor_object::selection::{Button, Gesture, Pointer},
         input_direct, obj_direct, tk_direct,
@@ -1210,7 +1210,7 @@ pub(crate) fn update_selection(form: *mut c_void, begin: bool) {
             return;
         }
         Gesture::SameType => {
-            let unit = tk_direct::su_pick();
+            let unit = tk_direct::su_pick(owner);
             if unit != 0 {
                 if crate::screens::hud_views::own_live(unit) {
                     dispatch_action(

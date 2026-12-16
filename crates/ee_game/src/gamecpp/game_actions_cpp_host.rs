@@ -287,8 +287,9 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_PICK => {
             #[cfg(not(test))]
             {
+                let Some(owner) = owner else { return 0 };
                 let pt = [f[0], f[1]];
-                crate::gamecpp::picker::pick_default_at(pt, 0, i[0] != 0) as usize as i64
+                crate::gamecpp::picker::pick_default_at(owner, pt, 0, i[0] != 0) as usize as i64
             }
             #[cfg(test)]
             0

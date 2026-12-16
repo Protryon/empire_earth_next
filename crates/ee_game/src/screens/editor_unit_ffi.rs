@@ -285,7 +285,7 @@ impl SeplHost for Host<'_> {
         }
     }
     fn delete_at_mouse(&mut self) {
-        let unit = crate::screens::tk_direct::pick_at_mouse(0);
+        let unit = crate::screens::tk_direct::pick_at_mouse(self.1, 0);
         if unit != 0 {
             crate::screens::ui15a_direct::delete_unit(unit);
             crate::gamecpp::unit_dereference(self.1, unit);

@@ -1095,7 +1095,11 @@ pub(crate) fn cinematic_ending() -> bool {
 }
 
 pub(crate) fn mf_start_selection(call: &FormCallHead) {
-    crate::screens::ui14a_direct::update_selection(call.o.mForm, true);
+    crate::screens::ui14a_direct::update_selection(
+        call.owner.or(call.scope.owner).expect("selection world"),
+        call.o.mForm,
+        true,
+    );
 }
 
 pub(crate) fn mf_start_command(call: &FormCallHead) {

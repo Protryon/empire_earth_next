@@ -23,8 +23,8 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
-fn pick_unit(x: f32, y: f32) -> usize {
-    crate::gamecpp::picker::pick_default_at([x, y], 0, true)
+fn pick_unit(owner: &crate::sim_world::WorldCell, x: f32, y: f32) -> usize {
+    crate::gamecpp::picker::pick_default_at(owner, [x, y], 0, true)
 }
 
 /// Copy the cargo's identity and display name while the host holds the world.
@@ -157,7 +157,7 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_CARGO_UNITS => {
             return Some(try_with_unit_in(owner, p[1], |u| u.complex.mCargo.len() as i32).unwrap_or(0))
         }
-        EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
+        EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(owner,f[0], f[1])),
         EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(owner, p[1]),
         EE_SCREENS_SEUNX_UNIT_KILL => {
             ee_sim::units::unit_calls::game::kill_for(owner, p[1] as u64, false, false, false);

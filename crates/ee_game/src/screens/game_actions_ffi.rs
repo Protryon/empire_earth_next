@@ -749,7 +749,7 @@ fn direct_case(
                 None,
             ) as i64,
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_DEFAULT_TARGET) => {
-                cal::ee_gamecpp_calamity_class_default_target(p as *mut c_void) as i64
+                cal::ee_gamecpp_calamity_class_default_target(screen.action_owner(), p as *mut c_void) as i64
             }
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_ORDER_AT_CURSOR) => {
                 let pt = [f[0], f[1]];

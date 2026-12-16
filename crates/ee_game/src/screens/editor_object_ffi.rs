@@ -73,7 +73,7 @@ impl ObjectHost for Host {
                 ui14a_direct::trigger_remove(Ffi.uh_point_x(), Ffi.uh_point_y());
             }
             Gesture::SameType => {
-                let unit = crate::screens::tk_direct::su_pick();
+                let unit = crate::screens::tk_direct::su_pick(self.0);
                 if unit != 0 {
                     if Ffi.unit_has_complex(unit) {
                         ui14a_direct::trigger_add_visible_type(unit);

@@ -855,7 +855,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         let mut error = 0;
         let caster_id = cal(calamity).mOriginatingUnitID;
         let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
-        super::calamity_objects::calamity_set_unit(calamity, caster, false);
+        super::calamity_objects::calamity_set_unit(owner, calamity, caster, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
                 crate::gamecpp::calamity_objects::load_class_media(
@@ -878,7 +878,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         if cal(calamity).mHasTargetUnit {
             let target =
                 crate::gamecpp::gameops_direct::world_unit(0, &[cal(calamity).mTargetUnitID as i64], &[]) as usize;
-            super::calamity_objects::calamity_set_unit(calamity, target, true);
+            super::calamity_objects::calamity_set_unit(owner, calamity, target, true);
             if target == 0 {
                 error = 3;
             }

@@ -474,7 +474,7 @@ impl CameraHost for CameraIoHost<'_> {
             refs(true, id, unit);
             return;
         }
-        crate::gamecpp::unit_reference(unit);
+        crate::gamecpp::unit_reference(self.owner, unit);
     }
     fn dereference(&mut self, id: u32) {
         let unit = self.resolve_live(id);
@@ -483,7 +483,7 @@ impl CameraHost for CameraIoHost<'_> {
             refs(false, id, unit);
             return;
         }
-        crate::gamecpp::unit_dereference(unit);
+        crate::gamecpp::unit_dereference(self.owner, unit);
     }
     fn unit_state(&mut self, id: u32) -> u32 {
         self.read_active(id, |_, u| Some(unit_state(true, u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY))).unwrap_or(0)

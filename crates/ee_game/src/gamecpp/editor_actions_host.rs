@@ -212,7 +212,7 @@ pub(crate) fn seax(
             {
                 let mouse = crate::gamecpp::msg_direct::mouse_position();
                 let pt = [mouse.x, mouse.y];
-                crate::gamecpp::picker::pick_default_at(pt, 0, false) as usize as isize
+                crate::gamecpp::picker::pick_default_at(cell, pt, 0, false) as usize as isize
             }
             #[cfg(test)]
             0

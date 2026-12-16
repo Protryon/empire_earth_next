@@ -1530,7 +1530,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
         let at = pointer_position();
-        super::picker::pick_default_at([at.x, at.y], 1, false)
+        super::picker::pick_default_at(owner, [at.x, at.y], 1, false)
     } else {
         0
     };

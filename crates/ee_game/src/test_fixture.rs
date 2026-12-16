@@ -242,7 +242,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         #[cfg(test)]
         Op::FxCenterCameraAt => 0,
-        Op::FxPickUnit => gc::picker::pick_default_at([c.f[0], c.f[1]], i[0] as i32, false) as i64,
+        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false) as i64,
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let mut tile: *mut c_void = null_mut();

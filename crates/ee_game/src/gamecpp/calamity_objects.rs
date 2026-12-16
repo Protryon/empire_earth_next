@@ -158,13 +158,15 @@ fn effects(kl: P) -> [P; 4] {
 }
 
 /// The calamity's player: its caster's, nature's without one.
-fn owner(c: P) -> P {
-    let cs = caster(c);
-    if cs != 0 {
-        unit_player(cs)
-    } else {
-        crate::gamecpp::records::g_player(0)
-    }
+fn caster_player(session: &dyn ee_sim::world::game_hooks::GameWorld, caster: P) -> P {
+    session.inspect(|world| {
+        let player = if caster == 0 {
+            ee_sim::ids::PlayerId::new(0)
+        } else {
+            world.units().get_by_handle(caster as u64).and_then(|u| u.rts.mPlayer)
+        };
+        player.map_or(0, |id| world.player_handle(id) as P)
+    })
 }
 
 fn is_none32(id: u32) -> bool {
@@ -212,20 +214,20 @@ pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P)
     if c == 0 {
         return;
     }
-    calamity_destruct(c);
+    calamity_destruct(session, c);
     // SAFETY: made by `blank_calamity` (the head is the whole object), deleted once
     drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
 }
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
 /// units released.
-fn calamity_destruct(c: P) {
+fn calamity_destruct(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
     calamity_stop_sound(c, false);
     calamity_stop_sound(c, true);
     if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        unload_class_media(session, class_of(c), owner(c));
+        unload_class_media(session, class_of(c), caster_player(session, caster(c)));
     }
-    calamity_reset(c);
+    calamity_reset(session, c);
 }
 
 /// `StopSound` (`secondary` false) and `StopSecondarySound`: the sound stopped and released.
@@ -248,14 +250,14 @@ fn calamity_release_sound(c: P, secondary: bool) {
 
 /// `Reset`: no class, target or caster (both released), the sounds released, the effect generations and handle
 /// zeroed, the numbers a new calamity's (ee_tech calamity_record.rs reset).
-fn calamity_reset(c: P) {
+fn calamity_reset(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
     super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
-        super::app_direct::unit_dereference(target(c));
+        super::unit_dereference(session, target(c));
         super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     }
     if caster(c) != 0 {
-        super::app_direct::unit_dereference(caster(c));
+        super::unit_dereference(session, caster(c));
         super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
     for g in super::records::cal_tail(c).mEffectGeneration.iter_mut().take(6) {
@@ -321,7 +323,7 @@ pub fn calamity_play_sound(c: P) {
 
 /// `SetCasterUnit` (`target` false) and `SetTargetUnit`: the reference and the unit's id moved to it (-1 when
 /// cleared); a target also sets whether the calamity has one.
-pub fn calamity_set_unit(c: P, u: P, is_target: bool) {
+pub fn calamity_set_unit(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P, is_target: bool) {
     let slot = |c: P| {
         let l = super::records::cal_links(c);
         if is_target {
@@ -332,7 +334,7 @@ pub fn calamity_set_unit(c: P, u: P, is_target: bool) {
     };
     let old = *slot(c) as P;
     if old != 0 {
-        super::app_direct::unit_dereference(old);
+        super::unit_dereference(session, old);
         if is_target {
             cal(c).mTargetUnitID = !0;
         } else {
@@ -341,8 +343,8 @@ pub fn calamity_set_unit(c: P, u: P, is_target: bool) {
     }
     *slot(c) = u as *mut _;
     if u != 0 {
-        crate::gamecpp::unit_reference(u);
-        let id = rts(u).mUnitID;
+        super::unit_reference(session, u);
+        let id = session.inspect(|w| w.units().get_by_handle(u as u64).expect("referenced calamity unit").rts.mUnitID);
         if is_target {
             cal(c).mTargetUnitID = id;
         } else {
@@ -446,12 +448,12 @@ fn new_calamity(
 ) -> P {
     let c = blank_calamity();
     super::records::cal_links(c).mClass = kl as *mut _;
-    calamity_set_unit(c, caster_unit, false);
-    let player = if caster_unit != 0 { unit_player(caster_unit) } else { crate::gamecpp::records::g_player(0) };
+    calamity_set_unit(owner, c, caster_unit, false);
+    let player = caster_player(owner, caster_unit);
     load_class_media(owner, class_of(c), player, true);
     if target_unit != 0 {
-        calamity_set_unit(c, target_unit, true);
-        let (x, y) = (rts(target_unit).mTileX, rts(target_unit).mTileY);
+        calamity_set_unit(owner, c, target_unit, true);
+        let (x, y) = super::records::with_unit_in(owner, target_unit, |unit| (unit.rts.mTileX, unit.rts.mTileY));
         super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(x as f32, y as f32, 0.0);
     } else if let Some(at) = at {
         super::records::cal_links(c).mTargetLocation = at;
@@ -654,51 +656,50 @@ pub fn calamity_update_all(
 /// `EECreateCalamityUnit`: a unit of the class at the transformation for the player (-1: the calamity's); NULL if
 /// the class does not exist.
 /// (was the C++ function's body, called back through EEGameOps.cpp's `CalCreateUnit`)
-pub(crate) fn create_unit(c: P, unit_class_index: i32, t: [[f32; 4]; 4], player: i32) -> P {
+pub(crate) fn create_unit(
+    owner: &crate::sim_world::WorldCell,
+    c: P,
+    unit_class_index: i32,
+    t: [[f32; 4]; 4],
+    player: i32,
+) -> P {
     let mut number = cal(c).mPlayerNumber as i32;
     if player != -1 {
         number = player;
     }
-    let class = crate::tech_tree::objects::class_at(unit_class_index as i64);
+    let class = super::records::uc_at_in(owner, unit_class_index as usize);
     if class == 0 {
         return 0;
     }
-    ee_sim::units::uck_dispatch::game::create_unit_at(
-        crate::sim_world::cell(),
-        class as u64,
-        0,
-        Some(t),
-        number as i64,
-        0,
-    ) as usize
+    ee_sim::units::uck_dispatch::game::create_unit_at(owner, class as u64, 0, Some(t), number as i64, 0) as usize
 }
 
 // ---- EECalamityClass
 
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
-fn pick_unit_at_mouse() -> P {
+fn pick_unit_at_mouse(owner: &crate::sim_world::WorldCell) -> P {
     let position = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
-    super::picker::pick_default_at([position.x, position.y], 0, true)
+    super::picker::pick_default_at(owner, [position.x, position.y], 0, true)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
 #[cfg(test)]
-fn pick_unit_at_mouse() -> P {
+fn pick_unit_at_mouse(_: &crate::sim_world::WorldCell) -> P {
     panic!("no C++ picker in the tests")
 }
 
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
-pub fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> i32 {
+pub fn ee_gamecpp_calamity_class_default_target(session: &crate::sim_world::WorldCell, kl: *mut c_void) -> i32 {
     let kl = kl as P;
     let mut id: i32 = -1;
     if cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) != cc::EE_CALAMITY_TARGET_UNIT {
         return id;
     }
-    let u = pick_unit_at_mouse();
+    let u = pick_unit_at_mouse(session);
     if u != 0 {
-        id = rts(u).mUnitID as i32;
-        super::app_direct::unit_dereference(u);
+        id = super::records::with_unit_in(session, u, |unit| unit.rts.mUnitID as i32);
+        super::unit_dereference(session, u);
     }
     id
 }

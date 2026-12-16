@@ -203,7 +203,11 @@ pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &m
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
             if crate::iced_ui::hud_model::world_selection().active() {
-                crate::screens::ui14a_direct::update_selection(form, false);
+                crate::screens::ui14a_direct::update_selection(
+                    call.owner.or(call.scope.owner).expect("captured selection world"),
+                    form,
+                    false,
+                );
             } else {
                 crate::screens::ui14a_direct::update_command(form, None);
             }

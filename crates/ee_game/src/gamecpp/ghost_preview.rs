@@ -25,9 +25,9 @@ impl PlacementOwner {
     }
 }
 
-struct Cursor(Ge2DPoint);
+struct Cursor<'a>(Ge2DPoint, &'a crate::sim_world::WorldCell);
 
-impl PlacementQueries for Cursor {
+impl PlacementQueries for Cursor<'_> {
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport_ref().view_rectangle;
         let pt = self.0;
@@ -47,7 +47,7 @@ impl PlacementQueries for Cursor {
     }
 
     fn pick_unit(&self) -> u64 {
-        super::picker::pick_default_at([self.0.x, self.0.y], 0, true) as u64
+        super::picker::pick_default_at(self.1, [self.0.x, self.0.y], 0, true) as u64
     }
 
     fn tile(&self, [x, y]: &mut [i32; 2]) {
@@ -62,7 +62,7 @@ pub(crate) fn preview_at(
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: Ge2DPoint,
 ) {
-    preview_placement(&mut Preview::new(Cursor(screen), owner, &session.ghost_units));
+    preview_placement(&mut Preview::new(Cursor(screen, owner), owner, &session.ghost_units));
 }
 
 #[cfg(not(test))]
@@ -73,7 +73,7 @@ pub(crate) fn preview_gate_at(
     direction: &mut i32,
 ) {
     let mut d = i64::from(*direction);
-    preview_gate(&mut Preview::new(Cursor(screen), owner, &session.ghost_units), &mut d);
+    preview_gate(&mut Preview::new(Cursor(screen, owner), owner, &session.ghost_units), &mut d);
     *direction = d as i32;
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn footprint<'a>(
     owner: &'a crate::sim_world::WorldCell,
     preview: &'a ee_sim::app::ghosts::GhostPreview,
 ) -> impl ee_sim::units::ghost_body::GhostHost + 'a {
-    Preview::new(Cursor(Ge2DPoint::default()), owner, preview)
+    Preview::new(Cursor(Ge2DPoint::default(), owner), owner, preview)
 }
 
 pub(crate) fn fill_ghost_square(

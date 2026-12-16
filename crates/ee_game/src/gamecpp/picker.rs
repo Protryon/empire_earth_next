@@ -61,12 +61,17 @@ pub fn contains(id: u32) -> bool {
 }
 
 /// Picks a unit from `gUnitPicker` at screen point `at`.
-pub(crate) fn pick_default_at(at: [f32; 2], prefer_resources: i32, reference: bool) -> P {
+pub(crate) fn pick_default_at(
+    owner: &crate::sim_world::WorldCell,
+    at: [f32; 2],
+    prefer_resources: i32,
+    reference: bool,
+) -> P {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
-    let unit = find_unit(Ge2DPoint { x: at[0], y: at[1] }, prefer_resources);
+    let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources);
     if reference && unit != 0 {
-        super::unit_reference(unit);
+        super::unit_reference(owner, unit);
     }
     unit
 }
@@ -300,10 +305,9 @@ impl PickerFields {
 }
 
 /// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
-fn find_unit(point: Ge2DPoint, prefer_resources: i32) -> P {
+fn find_unit(owner: &crate::sim_world::WorldCell, point: Ge2DPoint, prefer_resources: i32) -> P {
     let mut k = unit_picker();
     let Some(models) = k.models.upgrade() else { return 0 };
-    let owner = crate::sim_world::cell();
     let view = EeGfxPickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
