@@ -21,6 +21,7 @@ struct Mock {
     candidate: Candidate,
     candidate_reads: usize,
     complex: HashMap<u64, u64>,
+    attackable: bool,
     has_ignored: bool,
     gather: Option<(u64, u64)>,
     kind_six: Option<(u64, u64)>,
@@ -30,6 +31,21 @@ struct Mock {
 }
 
 impl SearchData for Mock {
+    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
+        self.candidate_reads += 1;
+        let kind_six = match technology {
+            TechnologyOwner::Skip => false,
+            TechnologyOwner::Target => self.kind_six == Some((t, t)),
+            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
+        };
+        Candidate { kind_six, ..self.candidate }
+    }
+    fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
+        false
+    }
+    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
+        (mode != TargetMode::List || self.complex(t) != 0).then_some(1)
+    }
     fn stats(&self, _: u64) -> EeCombatSearchIn {
         self.stats
     }
@@ -66,7 +82,7 @@ impl SearchData for Mock {
         false
     }
     fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
-        false
+        self.attackable
     }
     fn has_ignored(&mut self, _unit: u64) -> bool {
         self.log.push(Event::CheckIgnored);
@@ -84,20 +100,8 @@ impl SrHost for Mock {
     fn list_stats(&mut self, _unit: u64) -> EeCombatSearchIn {
         self.stats
     }
-    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
-        self.candidate_reads += 1;
-        let kind_six = match technology {
-            TechnologyOwner::Skip => false,
-            TechnologyOwner::Target => self.kind_six == Some((t, t)),
-            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
-        };
-        Candidate { kind_six, ..self.candidate }
-    }
-    fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
-        false
-    }
-    fn visible_target(&mut self, _unit: u64, t: u64, mode: TargetMode) -> bool {
-        mode != TargetMode::List || self.complex(t) != 0
+    fn region_part_allowed(&mut self, _: u64, _: (u64, u64)) -> bool {
+        true
     }
     fn can_convert(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
@@ -241,10 +245,12 @@ fn list_tech_kind_and_pursues() {
     m.complex.insert(7, 55);
     assert_eq!(pursuer_of(&mut m, UNIT), 55);
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-    assert!(!t.check_target(5, false).kind_six);
+    t.h.candidate.enemy = true;
+    t.h.attackable = true;
+    assert!(t.eligible(5, false));
     t.h.kind_six = Some((UNIT, 5));
-    assert!(t.check_target(5, false).kind_six);
-    assert!(!t.check_target(5, true).kind_six);
+    assert!(!t.eligible(5, false));
+    assert!(t.eligible(5, true));
 }
 
 #[test]
@@ -334,12 +340,12 @@ fn find_new_target_retargets_the_choice() {
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(!calls.check_target(2, false).enemy);
+        assert!(!calls.eligible(2, false));
         assert!(!calls.screen(5, 1));
         (vec![1, 2], Some(1))
     });
     assert!(found);
-    assert_eq!(m.reads, 1); // all CBFT IDs after retargeting
+    assert_eq!(m.reads, 2); // eligibility, then all CBFT IDs after retargeting
     assert!(m.log.contains(&Event::Screen(UNIT, 40, 5)));
     assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
     let w = words(&m.records[0]);
@@ -362,7 +368,9 @@ fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
         let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
         let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-        assert_eq!(t.check_target(5, false).enemy, expected);
+        t.h.attackable = true;
+        assert_eq!(t.eligible(5, false), expected);
+        assert_eq!(m.reads, 1);
         assert_eq!(m.candidate_reads, 1);
     }
 }
