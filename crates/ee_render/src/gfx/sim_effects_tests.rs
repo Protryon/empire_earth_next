@@ -91,3 +91,19 @@ fn decals_use_the_ambient_placement_path_and_specific_animal_offsets() {
     assert_eq!(track_kind(0x175), EE_GFX_TRACK_HORSE);
     assert_eq!(track_kind(0x23), 0);
 }
+
+#[test]
+fn decal_hosts_draw_from_their_own_effect_session() {
+    use super::effect_obj::decal_host;
+    use super::effect_placement::DecalHost;
+    use super::effect_reads::EffectScope;
+    let token = ee_sim::world::WorldRead::unpublished();
+    let first = ee_sim::World::new();
+    let second = ee_sim::World::new();
+    let host = &decal_host(EffectScope { world: &token, session: &first.shared });
+    first.shared.effect_random.set_random_seed(712);
+    let mut expected = ee_base::random::URandom::new(712);
+    assert_eq!(host.rng().random(), expected.generate());
+    assert_eq!(first.shared.effect_random.random_seed(), expected.seed);
+    assert_eq!(second.shared.effect_random.random_seed(), 1);
+}

@@ -12,7 +12,7 @@ use std::ffi::c_void;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arctan2, um_cos};
 
-use crate::gfx::effect_state::{self, EeGfxEffectRecord};
+use crate::gfx::effect_state::{EeGfxEffectRecord, EffectRandom};
 
 /// A graphic effect's numbers the placement reads (`EEGraphicEffect`: `GetParam2` .. `GetParam5`, `mIntParam2`, the
 /// linked effects 1-3).
@@ -40,6 +40,7 @@ pub struct EeGfxDecalHost<'a> {
 
 /// The placement's questions (the tests' log).
 pub trait DecalHost {
+    fn rng(&self) -> &EffectRandom;
     fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect;
     /// the manager's list (newest first): the effect after `effect` (null: the head)
     fn next(&mut self, effect: *mut c_void) -> *mut c_void;
@@ -49,6 +50,9 @@ pub trait DecalHost {
 }
 
 impl DecalHost for &EeGfxDecalHost<'_> {
+    fn rng(&self) -> &EffectRandom {
+        &self.token.session.effect_random
+    }
     fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
         let ge = self.token.graphic(effect as usize);
         let f = ge.fields();
@@ -88,7 +92,7 @@ fn pick_variant<H: DecalHost>(h: &mut H, effect: *mut c_void) -> *mut c_void {
     } else {
         return effect;
     };
-    match effect_state::random_long(1, count) {
+    match h.rng().random_long(1, count) {
         2 => e.linked[0],
         3 => e.linked[1],
         4 => e.linked[2],
@@ -97,21 +101,21 @@ fn pick_variant<H: DecalHost>(h: &mut H, effect: *mut c_void) -> *mut c_void {
 }
 
 /// `AmbientRollChance` (0xde66d): the effect's chance (parameter 2); always without a draw at 1 or more.
-fn roll_chance(e: &EeGfxDecalEffect) -> bool {
+fn roll_chance(rng: &EffectRandom, e: &EeGfxDecalEffect) -> bool {
     if e.param2 >= 1.0 {
         return true;
     }
-    effect_state::random() <= e.param2
+    rng.random() <= e.param2
 }
 
 /// `AmbientScatter` (0xde6e9): with the scatter chance (parameter 3) the point moved within parameter 4; whether it
 /// moved.
-fn scatter(e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool {
-    if effect_state::random() >= e.param3 {
+fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool {
+    if rng.random() >= e.param3 {
         return false;
     }
-    at.x += e.param4 * (0.5 - effect_state::random());
-    at.y += e.param4 * (0.5 - effect_state::random());
+    at.x += e.param4 * (0.5 - rng.random());
+    at.y += e.param4 * (0.5 - rng.random());
     true
 }
 
@@ -148,19 +152,19 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: *mut c_void, location: &Ge3DPoint
     for i in 0..e.int_param2 {
         let variant = pick_variant(h, effect);
         let v = h.effect(variant);
-        if !roll_chance(&v) {
+        if !roll_chance(h.rng(), &v) {
             return;
         }
         if i == 0 {
             let near = find_near(h, 0, &at);
-            if !near.is_null() && !scatter(&v, &mut at) {
+            if !near.is_null() && !scatter(h.rng(), &v, &mut at) {
                 // SAFETY: a live record the host handed
                 unsafe { (*near).ambient.age = 0.0 };
                 continue;
             }
         } else {
-            at.x = (0.5 - effect_state::random()) * e.param5 + location.x;
-            at.y = (0.5 - effect_state::random()) * e.param5 + location.y;
+            at.x = (0.5 - h.rng().random()) * e.param5 + location.x;
+            at.y = (0.5 - h.rng().random()) * e.param5 + location.y;
             at.z = h.height(&at) + 0.005;
         }
         h.place(variant, &at);
@@ -172,7 +176,8 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: *mut c_void, location: &Ge3DPoint
 /// unit's location's first column) for a giraffe (0.4) or a horse (0.3, turned back an eighth), raised 0.005.
 pub fn track<H: DecalHost>(h: &mut H, effect: *mut c_void, position: &Ge3DPoint, kind: u32, m00: f32, m10: f32) {
     let variant = pick_variant(h, effect);
-    if !roll_chance(&h.effect(variant)) {
+    let v = h.effect(variant);
+    if !roll_chance(h.rng(), &v) {
         return;
     }
     let mut at = *position;
@@ -218,6 +223,7 @@ mod tests {
     use super::*;
 
     struct Log {
+        rng: EffectRandom,
         effects: Vec<EeGfxDecalEffect>,
         decals: Vec<EeGfxEffectRecord>,
         placed: Vec<(usize, Ge3DPoint)>,
@@ -232,6 +238,9 @@ mod tests {
     }
 
     impl DecalHost for Log {
+        fn rng(&self) -> &EffectRandom {
+            &self.rng
+        }
         fn effect(&mut self, effect: *mut c_void) -> EeGfxDecalEffect {
             self.effects[effect as usize - 1]
         }
@@ -260,7 +269,7 @@ mod tests {
     }
 
     fn log(effects: Vec<EeGfxDecalEffect>) -> Log {
-        Log { effects, decals: Vec::new(), placed: Vec::new() }
+        Log { rng: EffectRandom::default(), effects, decals: Vec::new(), placed: Vec::new() }
     }
 
     #[test]
@@ -272,6 +281,33 @@ mod tests {
         assert!(h.placed[1..]
             .iter()
             .all(|(_, p)| (p.x - 10.0).abs() <= 1.0 && (p.y - 20.0).abs() <= 1.0 && p.z == 7.005));
+    }
+
+    #[test]
+    fn scatter_and_spread_consume_only_the_placing_sessions_stream() {
+        let mut effect = fx(1.0, 2, 0);
+        effect.param3 = 1.0;
+        let mut h = log(vec![effect]);
+        let other = log(vec![effect]);
+        let mut check = ee_base::random::URandom::new(1);
+        h.decals.push(EeGfxEffectRecord::new(BATTLEFIELD_DECAL));
+        impact(&mut h, id(1), &Ge3DPoint::default());
+        // The first placement skips both the variant and chance draws.
+        // Its nearby decal triggers one scatter roll and two offsets.
+        check.generate();
+        let scattered = Ge3DPoint {
+            x: effect.param4 * (0.5 - check.generate()),
+            y: effect.param4 * (0.5 - check.generate()),
+            z: 0.005,
+        };
+        let spread = Ge3DPoint {
+            x: (0.5 - check.generate()) * effect.param5,
+            y: (0.5 - check.generate()) * effect.param5,
+            z: 7.005,
+        };
+        assert_eq!(h.placed, [(1, scattered), (1, spread)]);
+        assert_eq!(h.rng.random_seed(), check.seed);
+        assert_eq!(other.rng.random_seed(), 1);
     }
 
     #[test]
