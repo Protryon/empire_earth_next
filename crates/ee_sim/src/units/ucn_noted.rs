@@ -344,7 +344,7 @@ pub fn ee_units_ucn_resource_of_kind(
     center: u64,
     wanted: u64,
     range: i32,
-    kind: CaptureTag,
+    kind: u32,
     units: &[u64],
     farms: bool,
 ) -> u64 {
