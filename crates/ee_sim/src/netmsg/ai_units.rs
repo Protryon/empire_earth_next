@@ -58,7 +58,7 @@ impl UnitOrders for Orders<'_, '_> {
         let Some((player, node, factor)) = self.owner.inspect(|world| {
             let player = View(world).owner(unit);
             let class = world.class(rec::unit_in(world, unit)?.unit.mUnitClass?)?;
-            let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32).read(world, player)?;
+            let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(world, player)?;
             Some((player, node, world.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue))
         }) else {
             return;
