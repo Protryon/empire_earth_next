@@ -454,19 +454,20 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
     fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
-        let cue = self
-            .0
-            .update(|w| {
-                if let crate::units::uh_body::Creation::Unit { handle, .. } = source {
-                    crate::units::uc_body::ready_placed_unit(w, handle);
-                }
-                placement_upgrade(w, player, Placement::Finish(source))
-            })
-            .creation_sound
-            .expect("live player");
-        if cue.handle != 0 {
-            cue.play(self.0, Playback::DefaultVolume);
-        }
+        use crate::units::uh_body::Creation;
+        let unit = match source {
+            Creation::Unit { handle, .. } | Creation::Building(handle) => handle,
+        };
+        UnitStep::for_owner(self.0, unit, |step| {
+            let world = step.world;
+            if matches!(source, Creation::Unit { .. }) {
+                crate::units::uc_body::ready_placed_unit(world, unit);
+            }
+            let cue = placement_upgrade(world, player, Placement::Finish(source)).creation_sound.expect("live player");
+            if cue.handle != 0 {
+                cue.queue(world, Playback::DefaultVolume);
+            }
+        });
     }
 }
 
@@ -546,21 +547,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
     fn dereference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        if let Some(id) = audio.current {
-            audio::release(self.world_owner(), id);
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.release_sound_ref());
     }
     fn reference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        if let Some(id) = audio.current {
-            audio::retain(self.world_owner(), id);
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.retain_sound());
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        if let Some(id) = audio::PlaybackSource.live_in(self.world_owner(), unit).current {
-            audio::voice(self.world_owner(), id, audio::VoiceAction::Stop { unless_looping });
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
