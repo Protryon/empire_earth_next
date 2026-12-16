@@ -83,17 +83,9 @@ impl EventEffects for Fake {
     fn current_player(&mut self) -> u64 {
         PLAYER
     }
-    fn button_class(&mut self, player: u64, _node: TechNodeId) -> Option<ClassMedia> {
-        assert_eq!(player, PLAYER);
-        Some(ClassMedia {
-            class: EventClass { handle: CLASS, unit_type: self.class.mUnitType },
-            active: self.upgrade_slot,
-        })
-    }
     fn research(&mut self, _target: TreeTarget<TechNodeId>) -> i32 {
         0
     }
-    fn tree_media(&mut self, _player: u64, _media: i32) {}
     fn make_area_effects(&mut self, _unit: u64) {}
     fn sight(&mut self, unit: u64, on: bool) {
         self.sight.push((unit, on))
@@ -101,12 +93,6 @@ impl EventEffects for Fake {
     fn set_flight(&mut self, _unit: u64, _value: i32) {}
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.hp.push((unit, value))
-    }
-    fn set_button(&mut self, node: TechNodeId, button: u32) {
-        self.buttons.push((node, button))
-    }
-    fn button(&mut self, _index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.button)
     }
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize) {
         self.media.push((upgrade, slot, value.get()))
@@ -176,6 +162,9 @@ impl Fake {
     }
 }
 impl EventRoster for Fake {
+    fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
+        NonZeroUsize::new(self.button)
+    }
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64> {
         if e.mUnitClass != -1 {
             vec![CLASS]
@@ -254,6 +243,15 @@ impl EventRoster for Fake {
     }
 }
 impl EventEdits for Fake {
+    fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
+        self.buttons.push((change.node, change.index));
+        assert_eq!(change.player, PLAYER);
+        ButtonStep::Complete(Some(ClassMedia {
+            class: EventClass { handle: CLASS, unit_type: self.class.mUnitType },
+            active: self.upgrade_slot,
+        }))
+    }
+    fn set_tree_media(&mut self, _player: u64, _media: i32) {}
     fn conversion_source(&self, _player: u64, _source: ConversionSource) -> Option<(u32, bool)> {
         None
     }
@@ -460,7 +458,7 @@ fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
     let key = EventKey { event: 0, id: 0 };
     let mut actor = EventActor { player, player_index: 1, unit: 0, unit_number: -1 };
     let mut read = |index| {
-        let (count, step) = owner.inspect(|world| actor.read_slot(world, key, index));
+        let (count, step) = owner.update(|world| actor.begin_slot(world, key, index));
         assert_eq!(count, 2);
         let EventAction::Research(target) = step.unwrap().action else { panic!("expected research") };
         let mut walk = target.tree.walk_in(&owner);
@@ -1020,4 +1018,107 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     assert_eq!(after.mAttack, 15.);
     assert_eq!(&record.data[12..12 + before.len()], before.as_slice());
     assert_eq!(&record.data[16 + before.len()..], upgrade_bytes(after).as_slice());
+}
+
+#[test]
+fn event_buttons_keep_the_class_list_but_refresh_the_owner_and_node_after_media_callbacks() {
+    use crate::units::player_objects::HumanPlayerHandle;
+    use crate::world::unit_class_fields::ButtonHandle;
+    use ee_data::db_tables::Button;
+    use std::sync::Mutex;
+
+    struct Asset(usize, Arc<Mutex<Vec<(usize, bool)>>>);
+    impl Button for Asset {
+        fn fields(&self) -> ee_data::tables::EeDataButtonFields {
+            Default::default()
+        }
+        fn name(&self) -> &std::ffi::CStr {
+            c"button"
+        }
+        fn count(&self) -> u32 {
+            0
+        }
+        fn load_media(&self, load: bool) -> i32 {
+            self.1.lock().unwrap().push((self.0, load));
+            0
+        }
+    }
+
+    let owner = crate::scenario::world_views::TestOwner::new();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let buttons: [Arc<dyn Button>; 3] = [10, 20, 30].map(|id| Arc::new(Asset(id, log.clone())) as Arc<dyn Button>);
+    let (node, player, second, second_upgrade) = owner.update(|world| {
+        world.install_data(Arc::new(ee_data::tables::SimulationData {
+            buttons: buttons.iter().zip([10, 20, 30]).map(|(b, id)| Some((id, Arc::downgrade(b)))).collect(),
+            ..Default::default()
+        }));
+        let mut install = |slot| {
+            let id = crate::ids::ClassId::new(slot);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mUnitType = u32::from(slot);
+            world.unit_classes_mut().insert(id, class);
+            let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
+            stats.fields.mButtonLoadCount = 1;
+            let stats = world.register_upgrade(stats);
+            let mut p = Box::new(crate::world::Player::new());
+            p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(p.as_handle() as usize);
+            p.objects.upgrades = vec![0, 0];
+            p.objects.upgrades[slot as usize] = stats;
+            (world.register_unplaced_player(p), stats)
+        };
+        let (player, _) = install(0);
+        let (second, second_upgrade) = install(1);
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(player as usize);
+        let node = store.new_node(false);
+        let data = store.new_data();
+        store.data_mut(data).unwrap().classes.classes = vec![u32::MAX, 0, 1];
+        store.data_mut(data).unwrap().fields.mUnitClass = 0;
+        let fields = store.fields_mut(node);
+        fields.mTree = Some(tree);
+        fields.mData = Some(data);
+        fields.mButton = ButtonHandle::from_raw(10);
+        (node, player, second, second_upgrade)
+    });
+
+    let mut event = EventButton { node, player, index: 1, classes: Default::default() };
+    let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("first class") };
+    swap.apply();
+    owner.update(|world| {
+        let store = world.tech_mut();
+        let tree = store.fields(node).mTree.unwrap();
+        assert_eq!(store.fields(node).mButton.raw(), 10);
+        store.tree_fields_mut(tree).mPlayer = HumanPlayerHandle::from_raw(second as usize);
+        store.fields_mut(node).mButton = ButtonHandle::from_raw(30);
+        store.node_data_mut(node).unwrap().classes.classes.clear();
+        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = second_upgrade;
+    });
+    let ButtonStep::Swap(swap) = owner.update(|world| world.advance_button(&mut event)) else { panic!("second class") };
+    swap.apply();
+    let ButtonStep::Complete(Some(media)) = owner.update(|world| world.advance_button(&mut event)) else {
+        panic!("finished button")
+    };
+    assert_eq!(media.active, StatsHandle::from_u64(second_upgrade));
+    assert_eq!(owner.inspect(|w| w.tech().fields(node).mButton.raw()), 20);
+    assert_eq!(*log.lock().unwrap(), [(10, false), (20, true), (30, false), (20, true)]);
+}
+
+#[test]
+fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
+    let mut world = crate::World::new();
+    let tree = world.tech_mut().new_tree();
+    world.tech_mut().tree_fields_mut(tree).mMediaID = 2;
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mTechnologies = Some(tree);
+    let handle = player.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let step =
+        EventStep { key: 0, enabled: true, effect: Some(EeScenarioEvEffect { mMediaIndex: 19, ..effect(12, 0) }) };
+    let run =
+        |world: &mut crate::World, loading| step.prepare(world, EventContext { player: handle, loading }, 0).action;
+    assert!(matches!(run(&mut world, true), EventAction::Return(9)));
+    assert_eq!(world.tech().tree_fields(tree).mMediaID, 2);
+    assert!(matches!(run(&mut world, false), EventAction::RefreshBackground));
+    assert_eq!(world.tech().tree_fields(tree).mMediaID, 19);
 }

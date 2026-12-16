@@ -11,6 +11,7 @@ use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::EeTechTreeFields;
 use crate::tech::store::{self, TechNodeData};
 use crate::units::{player::PlayerQuery, player_units::Roster};
+use crate::world::unit_class_fields::ButtonHandle;
 
 /// The handle of a node passed through an integer host argument ([`TechNodeId::to_raw`]; 0 for none).
 pub fn handle(n: Option<TechNodeId>) -> i64 {
@@ -154,30 +155,60 @@ pub fn needed_unit_media(world: &crate::World, node: TechNodeId) -> Option<i32> 
     needed.then_some(unit_class)
 }
 
-/// Swap each affected unit class before replacing the node's own button.
-/// A player operation may re-enter the store, so retain only the class list.
-#[cfg(not(test))]
-pub(crate) fn set_button(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, button: u32) {
-    let classes =
-        store::with_in(owner, |s, _| s.node_data(node).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
-    for class in classes {
-        let (player, old, new) = store::with_in(owner, |s, world| {
-            let f = s.fields(node);
-            let player = f.mTree.map_or(0, |t| tree_owner_in(world, t));
-            (player, f.mButton.raw(), world.data.button_handle(button as usize))
-        });
-        crate::units::player_body::swap_class_button_media(
-            &mut crate::units::group_host::GameGroups::for_owner(owner),
-            player,
-            i64::from(class),
-            old as u64,
-            new as u64,
-        );
+/// A technology's class list stays fixed for this change. Each media callback
+/// may replace the player, the button, or the loaded state of a later class.
+#[derive(Default)]
+pub(crate) struct ClassButtons {
+    remaining: Option<std::vec::IntoIter<u32>>,
+}
+
+pub struct ButtonSwap {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    old: ButtonHandle,
+    new: ButtonHandle,
+}
+
+impl ButtonSwap {
+    /// Loading may reenter the game. Never hold a world borrow or a data lock
+    /// across either call, and reacquire the data after the release.
+    pub(crate) fn apply(self) {
+        if !self.old.is_null() {
+            self.old.load_media(&self.assets.data(), false);
+        }
+        if !self.new.is_null() {
+            self.new.load_media(&self.assets.data(), true);
+        }
     }
-    owner.update(|world| {
-        let new = world.data.button_handle(button as usize);
-        world.tech_mut().fields_mut(node).mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(new);
-    });
+}
+
+impl ClassButtons {
+    pub(crate) fn next(
+        &mut self,
+        world: &crate::World,
+        id: TechNodeId,
+        replacement: Option<u32>,
+    ) -> Option<ButtonSwap> {
+        let store = world.tech();
+        let classes = self.remaining.get_or_insert_with(|| {
+            store.node_data(id).map(|d| d.unit_classes().to_vec()).unwrap_or_default().into_iter()
+        });
+        for class in classes {
+            let node = store.fields(id);
+            let player = match replacement {
+                Some(_) => node.mTree.map_or(0, |tree| tree_owner_in(world, tree)),
+                None => tree_owner_in(world, node.mTree.expect("player tree")),
+            };
+            if !crate::units::player_body::has_loaded_buttons(world, player, class) {
+                continue;
+            }
+            let new = replacement
+                .map_or(ButtonHandle::NONE, |index| ButtonHandle::from_raw(world.data.button_handle(index as usize)));
+            if !node.mButton.is_null() || !new.is_null() {
+                return Some(ButtonSwap { assets: world.shared.clone(), old: node.mButton, new });
+            }
+        }
+        None
+    }
 }
 
 /// Release the epoch's recorded classes before the node's own media. Keep the

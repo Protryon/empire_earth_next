@@ -1302,23 +1302,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
             }
         }
     }
-    fn loaded_button_media(&mut self, _player: u64, class: i64) -> Option<Self::MediaOwner> {
-        self.log.push(format!("body class_stats 0x0 {} 0", class));
-        let stats = self.answer("class_stats") as u64;
-        if stats == 0 {
-            return None;
-        }
-        self.log.push(format!("body button_loads {:#x} 0 0", stats));
-        if self.answer("button_loads") <= 0 {
-            return None;
-        }
-        self.log.push("body is_human 0x0 0 0".to_owned());
-        (self.answer("is_human") != 0).then_some(())
-    }
-    fn button_media(&mut self, _: &Self::MediaOwner, button: u64, load: bool) {
-        let action = if load { "acquire" } else { "release" };
-        self.log.push(format!("body button_{action} {button:#x} 0 0"));
-    }
     fn refresh_visibility(&mut self, _player: u64) {
         self.log.push("body map_size 0x0 0 0".to_owned());
     }

@@ -70,8 +70,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn is_local(&mut self, player: u64) -> bool;
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool;
     fn apply_camouflage(&mut self, player: u64, on: bool);
-    fn loaded_button_media(&mut self, player: u64, class: i64) -> Option<Self::MediaOwner>;
-    fn button_media(&mut self, assets: &Self::MediaOwner, button: u64, load: bool);
     fn refresh_visibility(&mut self, player: u64);
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
@@ -798,16 +796,13 @@ pub fn team_index<H: GroupHost>(h: &mut H, p: u64) -> usize {
     })
 }
 
-/// `SwapClassButtonMedia(class, first, second)`: a human player whose class's buttons are loaded releases the
-/// first button and acquires the second.
-pub fn swap_class_button_media<H: PlayerBodyHost>(h: &mut H, p: u64, class: i64, first: u64, second: u64) {
-    let Some(assets) = h.loaded_button_media(p, class) else { return };
-    if first != 0 {
-        h.button_media(&assets, first, false);
-    }
-    if second != 0 {
-        h.button_media(&assets, second, true);
-    }
+/// Only a human player with a loaded class button participates in a swap.
+/// The class table bounds apply even to staged players and missing classes.
+pub(crate) fn has_loaded_buttons(world: &crate::World, player: u64, class: u32) -> bool {
+    use super::player::PlayerQuery;
+    let stats = super::player_upgrades::SlotAt(class as usize).read(world, player).upgrade;
+    world.upgrade(stats).is_some_and(|u| u.fields.mButtonLoadCount > 0)
+        && world.player_by_handle(player).is_some_and(|p| !p.objects.mHumanPlayer.is_null())
 }
 
 pub(super) fn copy_visibility(map: &mut crate::world::Map, index: usize) {
@@ -1145,8 +1140,8 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, with_player_in, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, player_upgrades,
-        unit_calls as vc, upgrade_media,
+        player_events, player_lists, player_native as native, player_rest, player_units, unit_calls as vc,
+        upgrade_media,
     };
 
     pub fn stage_player(
@@ -1568,19 +1563,6 @@ pub mod game {
                             Camouflage {player,on}.apply_in(world);
                         }
                     });
-                }
-                fn loaded_button_media(&mut self, player: u64, class: i64) -> Option<Self::MediaOwner> {
-                    self.world_owner().inspect(|world| {
-                        let stats = player_upgrades::SlotAt(class as u32 as usize).query_in(world, player).upgrade;
-                        if world.upgrade(stats)?.fields.mButtonLoadCount <= 0 {
-                            return None;
-                        }
-                        let pl = world.player_by_handle(player)?;
-                        (!pl.objects.mHumanPlayer.is_null()).then(|| world.shared.clone())
-                    })
-                }
-                fn button_media(&mut self, assets: &Self::MediaOwner, button: u64, load: bool) {
-                    crate::world::unit_class_fields::ButtonHandle::from_raw(button as usize).load_media(&assets.data(), load);
                 }
                 fn refresh_visibility(&mut self, player: u64) {
                     self.world_owner().update(|w| {

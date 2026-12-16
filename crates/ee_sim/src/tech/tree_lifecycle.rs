@@ -198,22 +198,9 @@ fn delete_node(access: LifecycleAccess<'_>, id: TechNodeId) {
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
         );
     }
-    let classes = access.read(|s, _| s.node_data(id).map(|d| d.unit_classes().to_vec())).unwrap_or_default();
-    for class in classes {
-        let button_swap = access.read(|s, world| {
-            let node = s.fields(id);
-            let player = tree_owner_in(world, node.mTree.expect("player tree"));
-            (player != 0).then_some((player, node.mButton.raw()))
-        });
-        if let Some((player, button)) = button_swap {
-            crate::units::player_body::swap_class_button_media(
-                &mut crate::units::group_host::GameGroups::for_owner(access.0),
-                player,
-                i64::from(class),
-                button as u64,
-                0,
-            );
-        }
+    let mut buttons = ClassButtons::default();
+    while let Some(swap) = access.read(|_, world| buttons.next(world, id, None)) {
+        swap.apply();
     }
     access.write(|s| s.retire_node(id));
 }
