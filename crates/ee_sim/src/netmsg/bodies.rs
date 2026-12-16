@@ -766,10 +766,10 @@ fn selection<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> 
     true
 }
 
-/// The unit orders (ee_units' bodies).
-fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
-    let m = &b.m;
-    let order = match message_type {
+/// Decode only the command payload. The caller chooses the player and selection,
+/// and decides whether any execution results belong in the original record.
+pub(crate) fn decode_order(m: &Record<'_>, message_type: u8) -> Option<Order> {
+    Some(match message_type {
         t::ADD_PATROL_POINT => {
             let (x, y) = m.point(1);
             Order::AddPatrolPoint { x, y }
@@ -816,38 +816,45 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> boo
         t::SMART_FARMERS => Order::SmartFarmers { target: m.i32(1) as u32 },
         t::STOP_ACTIVE_GROUP => Order::StopActiveGroup,
         t::UNLOAD_TRANSPORT => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
-        // the wall: the message's player's selection
-        t::BUILD_WALL => {
-            let o = Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) };
-            let p = b.player(b.m.i32(4) as i64);
-            let g = b.group(p);
-            b.h.order(p, g, o);
-            return true;
-        }
-        // the rally goal and the cheat's unit: the sender alone
+        t::BUILD_WALL => Order::BuildWall { technology: m.i32(3), start: m.point(1), end: m.point(2) },
         t::SET_RALLY_GOAL => {
             let (x, y) = m.point(1);
-            let o = Order::SetRallyGoal { building: m.i32(3) as u32, x, y, target: m.i32(2), queued: m.u8(4) };
-            let p = b.sender();
-            b.h.order(p, 0, o);
-            return true;
+            Order::SetRallyGoal { building: m.i32(3) as u32, x, y, target: m.i32(2), queued: m.u8(4) }
         }
         t::HACK_A_NEW_UNIT => {
-            // the message keeps the class made
             let (x, y) = m.point(2);
-            let o = Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 };
-            let p = b.sender();
-            if let OrderResult::Created(class) = b.h.order(p, 0, o) {
+            Order::HackNewUnit { unit_type: m.i32(1), x, y, player_id: m.u8(3) as i64 }
+        }
+        _ => return None,
+    })
+}
+
+/// Dispatch a network order and write the resulting path or created class back to its record.
+fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> bool {
+    let Some(order) = decode_order(&b.m, message_type) else { return false };
+    match order {
+        Order::BuildWall { .. } => {
+            // A wall uses the selection of the player named in the message.
+            let player = b.player(b.m.i32(4) as i64);
+            let group = b.group(player);
+            b.h.order(player, group, order);
+        }
+        Order::SetRallyGoal { .. } => {
+            let sender = b.sender();
+            b.h.order(sender, 0, order);
+        }
+        Order::HackNewUnit { .. } => {
+            let sender = b.sender();
+            if let OrderResult::Created(class) = b.h.order(sender, 0, order) {
                 b.m.set_i32(1, class);
             }
-            return true;
         }
-        _ => return false,
-    };
-    if let OrderResult::Moved { x, y } = b.order(order) {
-        // the Rust may move the point: the record keeps it
-        b.m.set_f32(2, x);
-        b.m.set_f32(3, y);
+        _ => {
+            if let OrderResult::Moved { x, y } = b.order(order) {
+                b.m.set_f32(2, x);
+                b.m.set_f32(3, y);
+            }
+        }
     }
     true
 }
@@ -2330,6 +2337,50 @@ mod tests {
         let mut r = record(t::BUILD_UNIT, &[(1, &p), (2, &5i32.to_le_bytes()), (3, &[2])]);
         run(&mut h, t::BUILD_UNIT, &mut r, &[]);
         assert_eq!(h.orders[0].2, Order::BuildUnit { technology: 5, x: 7, y: 0, queued: true });
+    }
+
+    #[test]
+    fn decoding_preserves_the_record_and_network_routing_is_separate() {
+        let point = |x: f32, y: f32| {
+            let mut bytes = [0; 8];
+            bytes[..4].copy_from_slice(&x.to_le_bytes());
+            bytes[4..].copy_from_slice(&y.to_le_bytes());
+            bytes
+        };
+        let mut wall = record(
+            t::BUILD_WALL,
+            &[(1, &point(2.5, -3.0)), (2, &point(4.0, 9.25)), (3, &7i32.to_le_bytes()), (4, &2i32.to_le_bytes())],
+        );
+        let build = Order::BuildWall { technology: 7, start: (2.5, -3.0), end: (4.0, 9.25) };
+        assert_eq!(decode_order(&Record::new(t::BUILD_WALL, &mut wall), t::BUILD_WALL), Some(build));
+        let mut host = Script::default().on(Question::ByIndex, 0x40).on(Question::Group, 0x60);
+        run(&mut host, t::BUILD_WALL, &mut wall, &[]);
+        assert_eq!(host.reads, [Question::ByIndex, Question::Group]);
+        assert_eq!(host.orders, [(0x40, 0x60, build)]);
+
+        let mut rally = record(
+            t::SET_RALLY_GOAL,
+            &[(1, &point(5.0, 7.0)), (2, &(-1i32).to_le_bytes()), (3, &11i32.to_le_bytes()), (4, &[2])],
+        );
+        let mut host = Script::default().on(Question::Sender, 0x50);
+        run(&mut host, t::SET_RALLY_GOAL, &mut rally, &[]);
+        assert_eq!(host.reads, [Question::Sender]);
+        assert_eq!(
+            host.orders,
+            [(0x50, 0, Order::SetRallyGoal { building: 11, x: 5.0, y: 7.0, target: -1, queued: 2 })]
+        );
+
+        let mut hack = record(t::HACK_A_NEW_UNIT, &[(1, &9i32.to_le_bytes()), (2, &point(1.0, 2.5)), (3, &[5])]);
+        let original = hack;
+        let command = Order::HackNewUnit { unit_type: 9, x: 1.0, y: 2.5, player_id: 5 };
+        assert_eq!(decode_order(&Record::new(t::HACK_A_NEW_UNIT, &mut hack), t::HACK_A_NEW_UNIT), Some(command));
+        assert_eq!(hack, original);
+        let mut host = Script::default().on(Question::Sender, 0x70);
+        run(&mut host, t::HACK_A_NEW_UNIT, &mut hack, &[]);
+        assert_eq!(host.reads, [Question::Sender]);
+        assert_eq!(host.orders, [(0x70, 0, command)]);
+        assert_eq!(Record::new(t::HACK_A_NEW_UNIT, &mut hack).i32(1), 77);
+        assert_eq!(decode_order(&Record::new(t::DISBAND, &mut []), t::DISBAND), None);
     }
 
     #[test]
