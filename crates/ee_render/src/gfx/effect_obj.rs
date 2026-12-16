@@ -156,26 +156,7 @@ pub(crate) struct Effect {
 /// An `EEEffect*`.
 pub type EffectPtr = *mut EeGfxEffectHead;
 
-/// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectTick {
-    pub tick_seconds: f32,
-    pub tick_time: f32,
-    /// `(unsigned long)gPhysics->mGameTime`
-    pub game_time_bits: u32,
-    /// The local viewer at this phase of queue construction.
-    pub viewer: i32,
-    /// `gPhysics->mSpeed`
-    pub speed: f32,
-    /// `gWorld.GetGameSpeed()`
-    pub world_speed: f32,
-    /// `gPhysics->mGameTime`, `gPhysics->GetGameClock()`
-    pub game_time: i64,
-    pub game_clock: f32,
-    /// `gPhysics->mGameOver`, `gWorld.mWindDirection`
-    pub game_over: bool,
-    pub wind: Ge3DPoint,
-}
+pub use ee_sim::world::effect_store::EffectTick as EeGfxEffectTick;
 
 /// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
 /// constructor's argument: a unit, a point or a line).
@@ -184,6 +165,7 @@ pub struct EeGfxEffectAsk {
     pub effect: EffectPtr,
     pub op: EeGfxEffect3DOp,
     pub arg: *mut c_void,
+    pub(crate) tick: Option<EeGfxEffectTick>,
     pub(crate) pending_queues: Option<std::cell::RefCell<Vec<(u32, u64)>>>,
 }
 
@@ -1238,8 +1220,10 @@ fn e_of(context: *mut c_void) -> EffectPtr {
 
 /// The effects' facts: their graphic effect's (the record and its object), the unit's hit points, the tick's.
 fn facts(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp) -> EeGfxGraphicFacts {
-    let w = world();
-    let tick = (w.tick)();
+    facts_at(token, e, op, (world().tick)())
+}
+
+fn facts_at(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, tick: EeGfxEffectTick) -> EeGfxGraphicFacts {
     let g = head(e).graphic_effect;
     let unit = attached_unit(token, e);
     let mut f = EeGfxGraphicFacts {
@@ -1581,8 +1565,9 @@ pub(super) fn particle_tick(
     token: EffectScope<'_>,
     e: EffectPtr,
     position: Ge3DPoint,
+    tick: Option<EeGfxEffectTick>,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = (world().tick)();
+    let tick = tick.unwrap_or_else(world().tick);
     let f = token.graphic(head(e).graphic_effect as usize).fields();
     effect_state::EeGfxParticleTick {
         now: tick.game_clock,
@@ -1598,8 +1583,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-fn a_wind(_: *mut c_void) -> Ge3DPoint {
-    (world().tick)().wind
+fn a_wind(context: *mut c_void) -> Ge3DPoint {
+    ask_of(context).tick.unwrap_or_else(world().tick).wind
 }
 
 // the terrain the particles bounce off (the map's mesh)
@@ -1754,8 +1739,17 @@ fn attached_unit(token: EffectScope<'_>, e: EffectPtr) -> EffectUnit<'_> {
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
 pub fn ee_gfx_effect_call_arg(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
+    call_at(token, e, op, arg, (world().tick)())
+}
+
+pub(super) fn step_at(token: EffectScope<'_>, e: EffectPtr, tick: EeGfxEffectTick) -> i32 {
+    call_at(token, e, EeGfxEffect3DOp::Step, std::ptr::null_mut(), tick)
+}
+
+fn call_at(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void, tick: EeGfxEffectTick) -> i32 {
     let w = world();
     let ask = EeGfxEffectAsk {
+        tick: Some(tick),
         owner: effect_units(e),
         effect: e,
         op,
@@ -1763,7 +1757,7 @@ pub fn ee_gfx_effect_call_arg(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEff
         pending_queues: (op == EeGfxEffect3DOp::Queue).then(|| std::cell::RefCell::new(Vec::new())),
     };
     let unit = attached_unit(token, e);
-    let g = facts(token, e, op);
+    let g = facts_at(token, e, op, tick);
     let res = if head(e).is_2d {
         // SAFETY: the registered raster table
         let raster = unsafe { &*w.raster };
@@ -1801,7 +1795,14 @@ fn file_op(
     major: u32,
     minor: u32,
 ) -> i32 {
-    let ask = EeGfxEffectAsk { owner: effect_units(e), effect: e, op, arg: std::ptr::null_mut(), pending_queues: None };
+    let ask = EeGfxEffectAsk {
+        owner: effect_units(e),
+        effect: e,
+        op,
+        arg: std::ptr::null_mut(),
+        tick: None,
+        pending_queues: None,
+    };
     let unit = attached_unit(token, e);
     if head(e).is_2d {
         let is_confirm = rec(e).kind == kind::CONFIRMATION;
