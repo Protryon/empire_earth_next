@@ -428,7 +428,7 @@ pub(crate) fn seob(
     i: &mut [i32; 4],
     f: &mut [f32; 4],
 ) -> Option<i32> {
-    trgx::seob(&mut live(owner), op, p, i, f)
+    trgx::seob(owner, &mut live(owner), op, p, i, f)
 }
 
 /// The trigger screen's host.
@@ -478,24 +478,20 @@ mod record_tests {
 
     #[test]
     fn record_statements_read_the_trigger_entries() {
-        let trigger = store::new_element(crate::sim_world::cell(), ScenarioElementKind::Triggers);
-        store::edit_trigger(crate::sim_world::cell(), trigger, |mut entries| {
+        let owner = crate::sim_world::cell();
+        let trigger = store::new_element(owner, ScenarioElementKind::Triggers);
+        store::edit_trigger(owner, trigger, |mut entries| {
             entries.set_condition(0, true, 0);
             entries.set_effect(0, 0xffff_fffe, 0);
         });
-        let (w, e) =
-            store::with_trigger(crate::sim_world::cell(), trigger, |t| (t.mConditions.items[0], t.mEffects.items[0]))
-                .unwrap();
+        let (w, e) = store::with_trigger(owner, trigger, |t| (t.mConditions.items[0], t.mEffects.items[0])).unwrap();
+        assert_eq!(record(owner, EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]), Some(1));
         assert_eq!(
-            record(crate::sim_world::cell(), EE_SCREENS_SETRX_CONDITION_NOT, [w.to_raw() as usize, 0, 0]),
-            Some(1)
-        );
-        assert_eq!(
-            record(crate::sim_world::cell(), EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
+            record(owner, EE_SCREENS_SETRX_EFFECT_DELAY, [e.to_raw() as usize, 0, 0]),
             Some(-2),
             "(int32_t) of the delay"
         );
-        store::remove_element(crate::sim_world::cell(), trigger);
-        assert_eq!(record(crate::sim_world::cell(), u32::MAX, [0; 3]), None);
+        store::remove_element(owner, trigger);
+        assert_eq!(record(owner, u32::MAX, [0; 3]), None);
     }
 }

@@ -628,7 +628,7 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 /// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
 /// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
-fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_world::current_manager;
     match op {
         EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
@@ -641,9 +641,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
             if let Some(mid) = current_manager() {
-                ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                    mgr.fields.mIsMovingCamera = false
-                });
+                ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| mgr.fields.mIsMovingCamera = false);
             }
         }
         EE_SCREENS_SEFMX_CLEAR_RENDER => crate::rts::render_objects::post_clear(),
@@ -660,9 +658,9 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             let m = current_manager()
                 .map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize));
             if op == EE_SCREENS_SEFMX_SM_SAVE {
-                ee_scenario_en_manager_save(crate::sim_world::cell(), m, p[0] as *mut c_void, major, minor);
+                ee_scenario_en_manager_save(owner, m, p[0] as *mut c_void, major, minor);
             } else {
-                ee_scenario_en_manager_load(crate::sim_world::cell(), m, p[0] as *mut c_void, major, minor);
+                ee_scenario_en_manager_load(owner, m, p[0] as *mut c_void, major, minor);
             }
         }
         EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),
@@ -676,7 +674,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
 /// names and texts (handles into i0, i1, as `EESEOut`), an effect's objects and a trigger's entries, read on the
 /// records; None for the C++'s.
 #[cfg(not(test))]
-fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
+fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use ee_sim::scenario::lists::ScenarioElementKind;
     use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
@@ -704,7 +702,7 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     ) {
         return None;
     }
-    store::current_lists(crate::sim_world::cell(), |lists| {
+    store::current_lists(owner, |lists| {
         let index = i[1] as u32 as usize;
         let at = |l: u32| lists.list(ScenarioElementKind::from_slot(l)).get(index).copied();
         let k = i[2] as u32 as usize;
@@ -763,11 +761,13 @@ fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
 /// The C++ statement host (`ee_screenscpp_sefmx`).
 pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     #[cfg(not(test))]
-    if let Some(r) = record(op, p, i) {
+    let owner = crate::sim_world::cell();
+    #[cfg(not(test))]
+    if let Some(r) = record(owner, op, p, i) {
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = scenario(op, i) {
+    if let Some(r) = scenario(owner, op, i) {
         return r;
     }
     #[cfg(not(test))]

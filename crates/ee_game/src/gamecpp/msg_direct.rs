@@ -200,19 +200,19 @@ pub(crate) fn voting_propose(edict: u16) {
 }
 
 /// Update the scenario with the received chat text.
-pub(crate) fn scenario_set_last_chat(text: &[u8]) {
+pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
     #[cfg(not(test))]
     {
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
+            ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| {
                 mgr.data.mLastChatText.assign_bytes(text);
             });
         }
     }
     #[cfg(test)]
-    let _ = text;
+    let _ = (owner, text);
 }
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
