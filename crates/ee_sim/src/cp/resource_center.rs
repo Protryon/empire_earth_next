@@ -223,7 +223,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
                 continue;
             }
             let mut ring = 2;
-            while ring < float_to_long(factor) && !found {
+            while ring < float_to_long(building.range) && !found {
                 let mut tiles = h.square_ring_tiles(u.tile, ring);
                 center = [main_info.tile[0] + main_info.tile_size / 2, main_info.tile[1] + main_info.tile_size / 2];
                 let at = center;
