@@ -282,30 +282,10 @@ pub(crate) fn aem_update_area_effects(owner: Option<&WorldCell>, records: &AreaR
     );
 }
 
-// ---- the continent query tile
-
-struct Scratch {
-    tile: [i32; 2],
-}
-
-static SCRATCH: Mutex<Scratch> = Mutex::new(Scratch { tile: [0; 2] });
-
-fn scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
-    f(&mut SCRATCH.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-pub(crate) fn aeh_tile_x(v: i32) {
-    scratch(|s| s.tile[0] = v);
-}
-
-pub(crate) fn aeh_tile_y(v: i32) {
-    scratch(|s| s.tile[1] = v);
-}
-
-/// `gContinentManager.GetContinent(tile, kAIPathNonSpace)` of the host's tile.
-pub(crate) fn aeh_continent() -> i32 {
-    let tile = scratch(|s| s.tile);
-    crate::gamecpp::gameops_direct::continent_of_tile(0, &[tile[0] as i64, tile[1] as i64], &[]) as i32
+pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
+    owner.map_or(0, |session| {
+        session.inspect(std::panic::Location::caller(), |w| ee_sim::astar::cm_inline::non_space_region(w, x, y))
+    })
 }
 
 // ---- the graphic effects and media

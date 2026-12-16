@@ -300,10 +300,6 @@ mod stubs {
         unreachable!("MeshIsSpaceMap: no C++ in the tests")
     }
 
-    pub(crate) fn continent_of_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("ContinentOfUnit: no C++ in the tests")
-    }
-
     pub(crate) fn viewport_inverse_apply(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("ViewportInverseApply: no C++ in the tests")
     }
@@ -491,7 +487,7 @@ mod imp {
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
     /// `kAIPathNonSpace` (rust/sim/game_ids.h)
-    const AI_PATH_NON_SPACE: i32 = 4;
+
     /// `kFileAccessRead` (rust/base/lle_enums.h)
     const FILE_ACCESS_READ: u32 = 1;
 
@@ -563,11 +559,6 @@ mod imp {
 
     fn sound_manager() -> usize {
         super::super::globals::get!(gSoundManager) as usize
-    }
-
-    /// `gContinentManager.mRecord` (its only member).
-    fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
-        rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
     }
 
     fn effect_record<'a>(e: P) -> &'a mut EeGfxEffectRecord {
@@ -1355,26 +1346,6 @@ mod imp {
     pub(crate) fn mesh_is_space_map(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         rast::world_terrain().is_space_map() as i64
-    }
-
-    /// `ContinentOfUnit`.
-    #[allow(unused_variables)]
-    pub(crate) fn continent_of_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(crate::sim_world::with_world(|w| continents().unit_region_id_in(w, p as u64, AI_PATH_NON_SPACE)))
-    }
-
-    /// `ContinentOfTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn continent_of_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        i64::from(crate::sim_world::with_world(|w| {
-            continents().region_id_in(
-                w,
-                ee_sim::astar::continent_grid::EePoint { x: l(a[0]), y: l(a[1]) },
-                AI_PATH_NON_SPACE,
-            )
-        }))
     }
 
     /// `ViewportInverseApply`.

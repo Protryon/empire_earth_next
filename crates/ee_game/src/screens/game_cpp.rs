@@ -2056,9 +2056,7 @@ shims! {
     fn aeh_built(t: usize) -> bool = civ_direct::aeh_built;
     fn aeh_repairable(t: usize) -> bool = [owner] ae_direct::aeh_repairable;
     fn aeh_position(t: usize, out: &mut [f32; 3]) = civ_direct::aeh_position;
-    fn aeh_tile_x(v: i32) = ae_direct::aeh_tile_x;
-    fn aeh_tile_y(v: i32) = ae_direct::aeh_tile_y;
-    fn aeh_continent() -> i32 = ae_direct::aeh_continent;
+    fn aeh_continent(x:i32,y:i32) -> i32 = [owner] ae_direct::aeh_continent;
     fn aeh_carrier(t: usize) -> usize = civ_direct::aeh_carrier;
     fn aeh_unit_type(t: usize) -> u64 = civ_direct::aeh_unit_type;
     fn aeh_planet(carrier: usize) -> i32 = civ_direct::aeh_planet;

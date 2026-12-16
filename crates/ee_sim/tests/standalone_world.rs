@@ -299,7 +299,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(
         first.inspect(|w| {
             ee_sim::world::PlayerView::from_world_handle(w, player_a)
-                .and_then(|p| p.tech_tree())
+                .and_then(|p| p.tech_tree_in(w))
                 .map_or(0, |t| t.current_epoch())
         }),
         111
@@ -307,7 +307,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(
         second.inspect(|w| {
             ee_sim::world::PlayerView::from_world_handle(w, player_b)
-                .and_then(|p| p.tech_tree())
+                .and_then(|p| p.tech_tree_in(w))
                 .map_or(0, |t| t.current_epoch())
         }),
         222

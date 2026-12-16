@@ -11,6 +11,18 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::continent_grid::EePoint;
 
+/// Area effects and calamities use the non-space path region.
+pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
+    const AI_PATH_NON_SPACE: i32 = 4;
+    let manager = super::world_view::RegisteredManager::in_world(world);
+    manager.record().map_or(0, |cm| i32::from(cm.region_id_in(world, EePoint { x, y }, AI_PATH_NON_SPACE)))
+}
+
+pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
+    let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+    non_space_region(world, x, y)
+}
+
 impl EeAStarCmRecord {
     /// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
     pub fn continent_of_id(&self, id: u16) -> u64 {

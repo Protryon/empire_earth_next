@@ -44,9 +44,7 @@ pub(crate) fn host<C: AreaCpp + ?Sized>(
             r.y = pos[1];
         }
         EeAreaEffectOp::Continent => {
-            c.aeh_tile_x(call.a);
-            c.aeh_tile_y(call.b);
-            r.value = c.aeh_continent();
+            r.value = c.aeh_continent(call.a, call.b);
         }
         EeAreaEffectOp::TargetCarrierPlanet => {
             let carrier = c.aeh_carrier(t);

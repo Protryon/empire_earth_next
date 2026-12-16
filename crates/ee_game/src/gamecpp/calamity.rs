@@ -1238,7 +1238,11 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             out.value = near;
             out.id = near as u32;
         }
-        C::CasterContinent => out.value = crate::gamecpp::gameops_direct::continent_of_unit(caster(c), &[], &[]) as i32,
+        C::CasterContinent => {
+            out.value = r.owner.inspect(std::panic::Location::caller(), |w| {
+                ee_sim::astar::cm_inline::unit_non_space_region(w, caster(c) as u64)
+            })
+        }
         C::QuakeUnit => {
             // the earthquake's tests in its order: a land building, alive, then the continent
             let u = host_unit(host, call.index);
@@ -1247,7 +1251,9 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 1;
                 if uf(u).mHitPoints > 0 {
                     out.flags |= 2;
-                    out.value = crate::gamecpp::gameops_direct::continent_of_unit(u, &[], &[]) as i32;
+                    out.value = r.owner.inspect(std::panic::Location::caller(), |w| {
+                        ee_sim::astar::cm_inline::unit_non_space_region(w, u as u64)
+                    });
                 }
             }
         }
