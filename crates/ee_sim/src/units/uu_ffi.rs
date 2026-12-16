@@ -1083,9 +1083,12 @@ pub fn plan_wall_in(
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
-pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corners): (i32, i32)) {
-    super::uu_cases::read_records_in(owner, |reader| WallShape::read(reader.0, complex, raised_corners))
-        .apply(owner, corner);
+pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, map: u64, ([x, y], corner): (Tile, i32)) {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let raised = reader.0.map_by_handle(map).map_or(0, |m| m.raised_corners(x as u32, y as u32));
+        WallShape::read(reader.0, complex, raised)
+    })
+    .apply(owner, corner);
 }
 
 /// The wall and its geometry are selected after creation, before animation
