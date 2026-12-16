@@ -1,6 +1,7 @@
 //! Reachability, retaliation and shot timing over typed combat queries and actions.
 //! World borrows finish before callbacks that may change the current target or class.
 
+use super::damage::{HitKind, HitResult};
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::ceil;
 
@@ -747,9 +748,7 @@ pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
 pub(crate) trait ShotHost: WorldHost {
     fn begin_shot(&mut self, unit: u64) -> Option<u32>;
     fn select_last_tag(&mut self, unit: u64);
-    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool;
-    fn apply_hit(&mut self, unit: u64, target: u64);
-    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
     fn launch_stored(&mut self, unit: u64);
 
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
@@ -792,14 +791,8 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         });
     }
 
-    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
-        self.read_records(|world| super::reads::friendly_blocker(world, unit, blocker))
-    }
-    fn apply_hit(&mut self, unit: u64, target: u64) {
-        super::damage::apply_hit(self, unit, target);
-    }
-    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
-        self.read_records(|w| super::retaliation::can_attack_in(w, unit, target))
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
+        super::damage::apply_hit(self, unit, target, kind)
     }
     fn launch_stored(&mut self, unit: u64) {
         crate::units::ucs_shots::launch_stored(
@@ -896,14 +889,14 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
-                if h.friendly_blocker(unit, blocker) {
+                if h.apply_hit(unit, blocker, HitKind::Obstacle) == HitResult::Friendly {
                     h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
-                } else {
-                    h.apply_hit(unit, target);
                 }
             }
             Some(terrain @ Obstruction::Terrain(_)) => h.show(unit, ShotVisual::Impact(terrain)),
-            None => h.apply_hit(unit, target),
+            None => {
+                h.apply_hit(unit, target, HitKind::Direct);
+            }
         }
     } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret);
@@ -912,8 +905,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
             // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
             h.select_last_tag(unit);
             h.show(unit, ShotVisual::Special { target });
-            h.apply_hit(unit, target);
-            if !h.can_attack_class(unit, target) {
+            if h.apply_hit(unit, target, HitKind::CapitalSpecial) == HitResult::Idle {
                 h.idle(unit);
             }
         } else {
@@ -921,7 +913,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         }
         done = true;
     } else {
-        h.apply_hit(unit, target);
+        h.apply_hit(unit, target, HitKind::Direct);
     }
     if count != 0 {
         if class.muzzle_flash {

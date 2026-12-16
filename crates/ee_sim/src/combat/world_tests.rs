@@ -434,23 +434,25 @@ const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
-    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
         use crate::combat::query_views::QueryReads;
-        let other = self.unit_player(blocker);
-        let player = self.unit_player(unit);
-        other == player || {
+        if kind == HitKind::Obstacle {
+            let other = self.unit_player(target);
+            let player = self.unit_player(unit);
             let id = self.player_id(other);
-            !self.is_enemy(player, id)
+            if other == player || !self.is_enemy(player, id) {
+                return HitResult::Friendly;
+            }
         }
-    }
-    fn apply_hit(&mut self, _: u64, target: u64) {
         self.log.push(Hit(target));
+        if kind == HitKind::CapitalSpecial {
+            self.log.push(CanAttack);
+            if !self.can_attack.contains(&unit) {
+                return HitResult::Idle;
+            }
+        }
+        HitResult::Complete
     }
-    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
-        self.log.push(CanAttack);
-        self.can_attack.contains(&unit)
-    }
-
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }
