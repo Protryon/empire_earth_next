@@ -25,7 +25,6 @@ use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
-use ee_sim::app::active::Lists;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::EeAppOptionsFields;
@@ -234,7 +233,7 @@ fn unload_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
 
 /// The queued placements' units dereferenced and the queue emptied.
 fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
-    for (u, _) in Lists::Session(owner).take_placements() {
+    for (u, _) in owner.update(ee_sim::units::placement::take_queued) {
         super::unit_dereference(owner, u as P);
     }
 }

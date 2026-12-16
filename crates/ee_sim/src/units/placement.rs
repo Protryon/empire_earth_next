@@ -449,17 +449,31 @@ pub(crate) fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) -> 
 
 #[cfg(not(test))]
 fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, physics: bool) -> usize {
+    use std::ops::ControlFlow::{Break, Continue};
     let mut batch = None;
-    while let Some(entry) =
-        owner.update(|world| batch.get_or_insert_with(|| PlacementBatch::start(world, physics)).place_next(world))
-    {
-        place_entry(owner, entry);
+    loop {
+        match owner.update(|world| {
+            let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, physics));
+            match batch.place_next(world) {
+                Some(entry) => Continue(entry),
+                None => Break((batch.players, take_queued(world))),
+            }
+        }) {
+            Continue(entry) => place_entry(owner, entry),
+            Break((players, queued)) => {
+                for (unit, _) in queued {
+                    super::cu_fwd_view::release_unit_ref_in(owner, unit);
+                }
+                return players;
+            }
+        }
     }
-    // Release the actual queue, including placements appended by callbacks.
-    for (unit, _) in crate::app::active::Lists::Session(owner).take_placements() {
-        super::cu_fwd_view::release_unit_ref_in(owner, unit);
-    }
-    batch.expect("the first read starts the placement batch").players
+}
+
+/// Detach all held references, including placements queued during callbacks.
+/// Dereferencing a unit can itself queue a placement for the next flush.
+pub fn take_queued(world: &mut crate::World) -> Vec<(u64, u64)> {
+    std::mem::take(&mut world.active_lists.placements)
 }
 
 pub fn reset_in(world: &mut crate::World) {
@@ -539,10 +553,8 @@ mod tests {
         assert_eq!(first_in(w.units()), a as usize);
         assert_eq!(link_pair(w.units(), b as usize), Some((0, a as usize)));
         Change::Queue(a).apply_in(&mut w, b);
-        let release = {
-            let cell = std::cell::RefCell::new(&mut w);
-            crate::app::active::Lists::InWorld(&cell).take_placements()
-        };
+        let release = take_queued(&mut w);
+        assert!(take_queued(&mut w).is_empty());
         assert_eq!(release, [(a, 0), (b, a), (b, a)]);
         for (unit, _) in release {
             let id = w.units().id_of_handle(unit).unwrap();

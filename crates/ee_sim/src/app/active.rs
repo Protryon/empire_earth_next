@@ -159,10 +159,8 @@ pub fn start_placed(world: &mut crate::World) {
     }
 }
 
-/// Active lists use the caller's session or an already borrowed World.
+/// Active lists borrow a World or an isolated pair of lists for tests.
 pub enum Lists<'a> {
-    /// A sequence of short borrows from the game session, separated by callbacks.
-    Session(&'a dyn crate::world::game_hooks::GameWorld),
     /// Borrowed directly from an already-locked [`crate::World`].
     InWorld(&'a RefCell<&'a mut crate::World>),
     /// A test's own lists (no global `World` touched).
@@ -470,7 +468,6 @@ impl<'a> Lists<'a> {
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::Session(owner) => owner.update(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }
@@ -506,10 +503,6 @@ impl<'a> Lists<'a> {
                 roster.units.add_holder(key);
             }
         });
-    }
-
-    pub fn take_placements(&self) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, _| std::mem::take(&mut l.placements))
     }
 
     /// Drain in insertion order, releasing the list borrow before any final dereference.
