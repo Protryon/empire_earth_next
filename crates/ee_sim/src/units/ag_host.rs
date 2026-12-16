@@ -320,10 +320,6 @@ impl AgHost for AgGame<'_> {
             flag,
         )
     }
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
-        crate::units::uu_ffi::angle_from_north(self.owner, from, to)
-    }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
         // SAFETY: a live unit and player

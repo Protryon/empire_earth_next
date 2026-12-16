@@ -913,12 +913,19 @@ pub(crate) fn unit_tiles_matching(owner: &dyn GameWorld, unit: u64, margin: f32,
     tiles
 }
 
-pub fn unit_radius_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
-    let (actor, origin, other_id, transform, session) = super::uu_cases::read_records_in(owner, |reader| {
+pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
+    let (actor, origin, other_id, transform, session) = {
+        let reader = &mut super::uu_cases::View(world);
         let from = reader.record(other);
         let actor = reader.record(unit);
-        (actor, from.0.location, recorded_id(&from), reader.transform(actor.0.complex), Session::from_world(reader.0))
-    });
+        (
+            actor,
+            from.0.location,
+            recorded_id(&from),
+            reader.transform(actor.0.complex),
+            Session::borrowed(&world.shared.recording),
+        )
+    };
     let n = Note::for_session(55, Some(session));
     n.i(recorded_id(&actor)).i(other_id);
     let r = uu_world::unit_radius(&actor, origin, transform);
@@ -926,8 +933,8 @@ pub fn unit_radius_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
     r
 }
 
-pub fn angle_from_north(owner: &dyn GameWorld, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = note_in(owner, 56);
+pub(super) fn angle_from_north(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::for_session(56, Some(Session::borrowed(recording)));
     n.p(from).p(to);
     let r = uu_world::angle_from_north(from, to);
     n.f(r);
@@ -964,14 +971,15 @@ pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f
 }
 
 /// `EEIsFootprintVisibleTo` (62).
-pub fn footprint_visible_in(owner: &dyn GameWorld, unit: u64, player: u64) -> bool {
-    let (id, player_id, visible, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let session = Session::from_world(reader.0);
+pub fn footprint_visible_in(world: &crate::World, unit: u64, player: u64) -> bool {
+    let (id, player_id, visible, session) = {
+        let reader = &mut super::uu_cases::View(world);
+        let session = Session::borrowed(&world.shared.recording);
         let map = reader.map_handle();
         let record = reader.record(unit);
         let player_id = session.player_id(reader.0, player);
         (recorded_id(&record), player_id, uu_world::footprint_visible(reader, record, map, player), session)
-    });
+    };
     let n = Note::for_session(62, Some(session));
     n.i(id).i(player_id).b(visible);
     visible
@@ -1287,11 +1295,12 @@ impl uu_reads::VolcanoSite {
 }
 
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
-pub fn distance_squared_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
-    let [a, b] = super::uu_cases::read_records_in(owner, |reader| {
+pub fn distance_squared_in(world: &crate::World, unit: u64, other: u64) -> f32 {
+    let [a, b] = {
+        let reader = &mut super::uu_cases::View(world);
         [unit, other]
             .map(|handle| UnitView::from_world_handle(reader.0, handle).map_or([0.0; 3], |u| u.location_in(reader.0)))
-    });
+    };
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
 }
 

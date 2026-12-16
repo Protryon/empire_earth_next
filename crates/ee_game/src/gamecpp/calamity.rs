@@ -1266,16 +1266,19 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 4;
                 let member =
                     ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-                if member.read_for(r.owner) {
-                    out.flags |= 8;
-                    if uf(u).mHitPoints > 0 {
-                        out.flags |= 16;
-                        out.x = ee_sim::units::uu_ffi::distance_squared_in(r.owner, u as u64, storm_unit as u64);
-                        out.y = ee_sim::units::uu_ffi::unit_radius_in(r.owner, u as u64, storm_unit as u64);
-                        if player == crate::gamecpp::records::g_player(0) {
-                            out.flags |= 32;
-                        }
+                r.owner.inspect(std::panic::Location::caller(), |world| {
+                    if !member.resolve(world) {
+                        return;
                     }
+                    out.flags |= 8;
+                    if ee_sim::world::UnitView::from_world_handle(world, u as u64).is_some_and(|v| v.hit_points() > 0) {
+                        out.flags |= 16;
+                        out.x = ee_sim::units::uu_ffi::distance_squared_in(world, u as u64, storm_unit as u64);
+                        out.y = ee_sim::units::uu_ffi::unit_radius_in(world, u as u64, storm_unit as u64);
+                    }
+                });
+                if out.flags & 16 != 0 && player == crate::gamecpp::records::g_player(0) {
+                    out.flags |= 32;
                 }
             }
         }

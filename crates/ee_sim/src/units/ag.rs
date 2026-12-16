@@ -233,6 +233,7 @@ impl FormationScan {
 /// The formation and its source geometry after contained aircraft have left.
 /// Assignment and angle captures use these values without borrowing the group.
 pub struct Arrangement {
+    pub recording: std::sync::Arc<crate::app::capture::Recording>,
     pub slots: Vec<Slot>,
     pub members: Vec<FormationMember>,
     pub speed: f32,
@@ -387,8 +388,6 @@ pub trait AgHost {
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool;
     /// `EECanConvert(u, target, flag)`
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool;
-    /// `EEGetAngleFromNorth(&from, &to)`
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// `EEIsSeenBy(target, player, true)`
     fn seen_by(&mut self, target: u64, player: u64) -> bool;
     /// `EECanPriestConvert(u, target)`
@@ -1312,7 +1311,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
         _ => FormationFacing::Current,
     };
     let mut scan = FormationScan::default();
-    let Arrangement { mut slots, members, speed, moves_together } = loop {
+    let Arrangement { recording, mut slots, members, speed, moves_together } = loop {
         let Some(step) = h.arrange(g, location, facing, &mut scan) else { return };
         let (u, has_goal) = match step {
             FormationStep::Ready(formation) => break formation,
@@ -1373,7 +1372,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
         if !bounds.contains(target[0], target[1]) && distance > size * size {
             assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
         } else {
-            assign_nearest(h, &members, &mut slots, location);
+            assign_nearest(&recording, &members, &mut slots, location);
         }
     }
     give_slot_goals(h, g, &gs, &slots, scan.tile);
@@ -1411,7 +1410,12 @@ fn assign_across(members: &[FormationMember], slots: &mut [Slot], slot_mean: [f3
 
 /// Near the units: each unit (slower first, then larger, then by index, ascending when most units are ahead)
 /// takes the nearest free slot.
-fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, members: &[FormationMember], slots: &mut [Slot], location: [f32; 3]) {
+fn assign_nearest(
+    recording: &crate::app::capture::Recording,
+    members: &[FormationMember],
+    slots: &mut [Slot],
+    location: [f32; 3],
+) {
     let n = members.len();
     // (index, unit, class max velocity, inner sphere)
     let mut order: Vec<(u32, u64, f32, f32)> = vec![(0, 0, 0.0, 0.0); n];
@@ -1420,7 +1424,7 @@ fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, members: &[FormationMember], sl
         let s = &members[k];
         order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
         let p = s.position;
-        if h.angle_from_north(p, location) <= QUARTER_TURN {
+        if super::uu_ffi::angle_from_north(recording, p, location) <= QUARTER_TURN {
             near += 1;
         }
     }

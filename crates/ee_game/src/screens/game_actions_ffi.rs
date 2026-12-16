@@ -715,9 +715,12 @@ fn direct_case(
                     .owner
                     .map_or(0, |owner| i64::from(ee_sim::cp::herd_world::game::is_animal_on_map_in(owner, cx as u64)))
             }
-            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => screen
-                .owner
-                .map_or(0, |owner| i64::from(ee_sim::units::uu_ffi::footprint_visible_in(owner, p as u64, cur_pl()))),
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => screen.owner.map_or(0, |owner| {
+                let player = cur_pl();
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    i64::from(ee_sim::units::uu_ffi::footprint_visible_in(world, p as u64, player))
+                })
+            }),
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
             (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => screen.owner.map_or(0, |owner| {
                 owner.inspect(std::panic::Location::caller(), |w| {

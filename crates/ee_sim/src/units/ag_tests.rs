@@ -250,6 +250,7 @@ impl AgHost for Mock {
             })
             .collect();
         Some(FormationStep::Ready(Arrangement {
+            recording: Default::default(),
             slots: self.slots.clone(),
             members,
             speed: group.values[0],
@@ -325,13 +326,6 @@ impl AgHost for Mock {
             self.goals.get_mut(&goal).unwrap().convert = true;
         }
         true
-    }
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        if from[1] < to[1] {
-            0.0
-        } else {
-            3.0
-        }
     }
     fn seen_by(&mut self, _t: u64, _p: u64) -> bool {
         self.seen
