@@ -1144,7 +1144,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
 
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(Vec<crate::ids::TechNodeId>, usize)>;
+    type Output = Option<(ops::EpochMedia, crate::tech::node_media::NodeMedia, usize)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if !(0..world.tech().epoch_count()).contains(&self.0) {
             return None;
@@ -1153,21 +1153,20 @@ impl crate::units::player::PlayerQuery for MediaEpoch {
         let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
         let owner = crate::tech::tree_objects::tree_owner_in(world, id);
         world.tech().tree(world.tech().fields(node).mTree?)?;
-        Some((world.tech().epoch_nodes(node), owner as usize))
+        let mut nodes = ops::EpochMedia::new(world.tech().epoch_nodes(node));
+        let first = nodes.next_in(world.tech())?;
+        Some((nodes, first, owner as usize))
     }
 }
 
 pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
     use crate::units::player::PlayerQuery;
     let (_cp, resolved) = Cp::with_inputs(owner, player, |world, _| MediaEpoch(epoch).read(world, player));
-    if let Some((nodes, tree_owner)) = resolved {
-        // The epoch keeps its original order. Check each node's kind after
-        // processing the previous node's media and player callbacks.
-        for node in nodes {
-            let media = owner.inspect(|world| crate::tech::node_media::NodeMedia::for_kind(world.tech(), node, 7));
-            if let Some(media) = media {
-                media.apply(owner, tree_owner, loaded);
-            }
+    if let Some((mut nodes, first, tree_owner)) = resolved {
+        first.apply(owner, tree_owner, loaded);
+        while nodes.has_remaining() {
+            let Some(media) = crate::tech::store::with_in(owner, |store, _| nodes.next_in(store)) else { break };
+            media.apply(owner, tree_owner, loaded);
         }
     }
 }
