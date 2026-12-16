@@ -3,7 +3,7 @@
 use super::*;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
-use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec};
+use crate::units::{cu_body, goal_calls, goals, host_fwd, player_lists, rec};
 use crate::world::unit_fields::behavior_id_from_index;
 
 struct Repair<'a> {
@@ -12,75 +12,29 @@ struct Repair<'a> {
     version: Version,
 }
 
-impl GoalRepair for Repair<'_> {
-    fn queues(&self) -> usize {
-        goals::queue_count(self.owner, self.unit)
-    }
-    fn repair(&mut self, queue: usize, index: usize) -> Option<(u64, i32)> {
-        let (goal, call) = rec::with_world_unit_in(self.owner, self.unit, |world, _, u| {
-            let goal = u.owned_goal_queue(queue)?.goal(index)?;
-            let call = goal_obj::GoalCall::from_record(
-                goal,
-                crate::units::rust_goal::GoalAction::Repair,
-                world.goals().get_raw(goal),
-            );
-            Some((goal, call))
-        })??;
-        let status = call.invoke_in(self.owner, (self.version.major.into(), self.version.minor.into()));
-        Some((goal, status as i32))
-    }
-    fn finish(&mut self, repaired: Repaired) -> bool {
-        repaired.commit_in(self.owner, self.unit)
-    }
-    fn clear(&mut self, queue: usize) {
-        goals::clear_queue_in(self.owner, self.unit, queue);
-    }
-    fn idle_after_failure(&mut self) {
-        let idle = rec::with_world_unit_in(self.owner, self.unit, |w, _, u| {
-            u.unit.mUnitClass.is_some()
-                && crate::world::UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.command_type()) != 6000
-        })
-        .unwrap_or(false);
-        if idle {
-            cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, ACTION_IDLE);
-            crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
-                if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                    if u.complex.mCurrentPhysicsAction != PHYSICS_ACTION_REPAIRED {
-                        UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED).apply(u);
-                    }
-                }
-            });
-        }
-    }
-}
-
 impl Repair<'_> {
-    fn restore_after_goals(&self, status: i32) -> bool {
-        let allow_ghosts = crate::save_versions::EESaveHasGhosts(self.version.major, self.version.minor);
-        let (missing_transport, references) = AfterGoals { status, allow_ghosts }.commit_in(self.owner, self.unit);
-        let missing_owner = match references {
-            std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
-            std::ops::ControlFlow::Break(init) => {
-                let unit = crate::units::u12a_small::game::create_unit(self.owner);
-                links::CreatedAttacker { unit, init }.commit_in(self.owner, self.unit)
-            }
-        };
-        missing_transport || missing_owner
-    }
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
         let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
         host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
-    fn model_and_wonder(&self) {
-        let model = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+    fn model_and_wonder(&self, references: std::ops::ControlFlow<crate::units::world_save::GhostInit, bool>) -> bool {
+        let references = references.map_break(|init| links::CreatedAttacker {
+            unit: crate::units::u12a_small::game::create_unit(self.owner),
+            init,
+        });
+        let (missing_owner, model) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            let missing_owner = match references {
+                std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
+                std::ops::ControlFlow::Break(ghost) => ghost.apply(step.world, step.handle),
+            };
             let model = host_fwd::UnitModel::linked(step.world, rec::unit_in(step.world, step.handle));
             let parts = model.assets.graphics.turret_count(model.handle);
             if let Some(u) = rec::unit_mut_in(step.world, step.handle) {
                 UnitEdit::ResizeTurrets(parts).apply(u);
             }
-            Self::stats_model(step.world, step.handle)
+            (missing_owner, Self::stats_model(step.world, step.handle))
         });
         let (start, last) = model
             .assets
@@ -142,7 +96,9 @@ impl Repair<'_> {
                 None => break,
             }
         }
+        missing_owner
     }
+
     fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;
@@ -244,19 +200,34 @@ impl Repair<'_> {
 
 impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        let Self { unit, version, mut phase } = self;
-        let mut repair = Repair { owner, unit, version };
+        let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
             cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
-            phase = RestoreLinks.commit_in(owner, unit);
         }
-        if matches!(phase, RepairPhase::Classless) {
-            repair_goals(&mut repair, version, false);
-            return;
+        let mut walk = GoalRepairs::new(version, phase);
+        let mut returned = Returned::Start;
+        loop {
+            returned = match (&mut walk, returned).commit_in(owner, unit) {
+                GoalWork::Repair(goal, call) => {
+                    let status = call.invoke_in(owner, (version.major.into(), version.minor.into())) as i32;
+                    Returned::Goal { goal, status }
+                }
+                GoalWork::Clear(queue) => {
+                    goals::clear_queue_in(owner, unit, queue);
+                    Returned::Cleared(queue)
+                }
+                GoalWork::Idle => {
+                    cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+                    Returned::Idled
+                }
+                GoalWork::Classless => return,
+                GoalWork::Ready { missing_transport, references } => {
+                    let repair = Repair { owner, unit, version };
+                    let missing_owner = repair.model_and_wonder(references);
+                    repair.restore_links_and_effects(missing_transport || missing_owner, walk.auto);
+                    return;
+                }
+            };
         }
-        let (result, auto) = repair_goals(&mut repair, version, true);
-        let stranded = repair.restore_after_goals(result);
-        repair.model_and_wonder();
-        repair.restore_links_and_effects(stranded, auto);
     }
 }
