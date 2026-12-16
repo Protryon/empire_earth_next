@@ -131,7 +131,14 @@ pub trait PriestPath: UcHost {
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
 }
 
-/// The Rust these bodies call (as the C++ called it).
+/// Resolve container approach tiles and their continents in the same session.
+pub trait ContainerHost: UcHost {
+    fn target_continent(&mut self, target: u64) -> u64;
+    fn tile_continent(&mut self, xy: [i32; 2]) -> u64;
+    fn land_continent(&mut self, continent: u64) -> bool;
+    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
+}
+
 pub trait UcRestRust {
     fn elevation_site(
         &mut self,
@@ -156,9 +163,6 @@ pub trait UcRestRust {
     fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
-    fn target_continent(&mut self, target: u64) -> u64;
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64;
-    fn land_continent(&mut self, continent: u64) -> bool;
     fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
 
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
@@ -181,9 +185,6 @@ pub trait UcRestRust {
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
-    /// `class->GetSurroundingTiles(unit, tiles, 1, false)` into a fresh list: the tiles (units round 21: was three
-    /// statements on the C++'s `sUcTiles9`)
-    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
 fn location<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, unit: u64) -> GeTransformation {
@@ -470,7 +471,7 @@ pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(h: &mut H, unit: u64, r
 
 /// `GetContainerContinent(unit, target)`: the continent of the last surrounding tile (asked from the end) that is
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
-pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
+pub fn container_continent<H: ContainerHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
     let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
     let mut continent = 0;
     for xy in h.surrounding_tiles(class, unit).into_iter().rev() {
@@ -671,8 +672,14 @@ pub mod game {
     use crate::units::uc_body::game::Game;
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let mut host = Game::default();
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        let mut host = Game::for_owner(owner);
         base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
     }
 
@@ -727,6 +734,35 @@ pub mod game {
         }
         fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
+        }
+    }
+
+    impl ContainerHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn target_continent(&mut self, target: u64) -> u64 {
+            self.records.owner.inspect(|world| {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("registered continent manager")
+                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
+            })
+        }
+        fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
+            self.records.owner.inspect(|world| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+            })
+        }
+        fn land_continent(&mut self, continent: u64) -> bool {
+            self.records
+                .owner
+                .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
+                .unwrap_or(0)
+                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+        }
+        fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+            crate::units::uu_host::surrounding_tiles_of(self.records.owner, class, unit, 1)
         }
     }
 
@@ -796,28 +832,6 @@ pub mod game {
                 false,
             )
         }
-        fn target_continent(&mut self, target: u64) -> u64 {
-            self.records.records(|world| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
-            })
-        }
-        fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
-            self.records.records(|world| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
-            })
-        }
-        fn land_continent(&mut self, continent: u64) -> bool {
-            self.records
-                .records(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
-                .unwrap_or(0)
-                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
-        }
         fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
             crate::units::ucn_noted::faces_point(self.capture, class, unit, x, y, tolerance)
         }
@@ -869,9 +883,6 @@ pub mod game {
                 Some(owner) => crate::units::uu_ffi::units_near_in(owner, center, radius),
                 None => crate::units::uu_ffi::units_near(center, radius),
             }
-        }
-        fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-            crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
             crate::units::uu_ffi::block_ring(None, corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);

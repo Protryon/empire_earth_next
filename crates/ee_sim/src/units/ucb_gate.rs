@@ -335,50 +335,33 @@ pub fn space_arrived<H: GateHost + ?Sized>(h: &mut H, _class: u64, unit: u64, va
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use crate::units::uu::UuHost;
     use crate::units::{
-        cu_body, cu_misc, eu_body, host_fwd, rec, tech_cases, u12a_small, uc_rest, ucb_release, uck_dispatch,
-        uck_kinds, ucn_noted, unit_geom, uu_ffi,
+        cu_body, cu_misc, eu_body, rec, tech_cases, u12a_small, uc_rest, ucb_release, uck_dispatch, uck_kinds,
+        ucn_noted, unit_geom, uu_ffi,
     };
-    pub struct GameG;
-
-    trait GateOwner {
-        fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-            None
-        }
+    pub struct OwnedGate<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    impl OwnedGate<'_> {
         fn inspect_unit<R>(
             &self,
             unit: u64,
             f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R,
         ) -> Option<R> {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for_owner(self.world_owner(), |t| t.view().map(|u| f(t.world, &u)))
+                .inspect_target_for(self.0, |t| t.view().map(|u| f(t.world, &u)))
         }
         fn inspect_world<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-            match self.world_owner() {
-                Some(owner) => owner.inspect(f),
-                None => crate::units::uu_cases::read_records(|v| f(v.0)),
-            }
-        }
-        fn step_unit<R>(&self, unit: u64, apply: impl FnOnce(crate::units::step::UnitStep<'_>) -> R) -> R {
-            match self.world_owner() {
-                Some(owner) => owner.update(|w| apply(crate::units::step::UnitStep::for_tick(w, unit))),
-                None => crate::units::step::UnitStep::live(unit, apply),
-            }
+            self.0.inspect(f)
         }
     }
 
-    impl GateOwner for GameG {}
-
-    pub struct OwnedGate<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-    impl GateOwner for OwnedGate<'_> {
-        fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-            Some(self.0)
-        }
-    }
-
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        gate_surrounding(&mut GameG, objects.0, objects.1, tiles, corners, append);
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        gate_surrounding(&mut OwnedGate(owner), objects.0, objects.1, tiles, corners, append);
     }
 
     /// Replace the five wall pieces in order, synchronously issuing any inputs
@@ -421,15 +404,12 @@ pub mod game {
     /// Child replacements share the parent conversion's command sink. Resolve
     /// the class before replacing any parts, outside the world borrow.
     pub(crate) fn on_replaced(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         crate::units::unit_queries::UnitQueries { class, unit: gate }: crate::units::unit_queries::UnitQueries,
         unit: u64,
         mut replace_child: impl FnMut(crate::units::uu_body::Replacement) -> u64,
     ) {
-        match owner {
-            Some(owner) => gate_replaced(&mut OwnedGate(owner), class, gate, unit, |_, request| replace_child(request)),
-            None => gate_replaced(&mut GameG, class, gate, unit, |_, request| replace_child(request)),
-        }
+        gate_replaced(&mut OwnedGate(owner), class, gate, unit, |_, request| replace_child(request));
     }
 
     /// The nested fit body has its own tile lists. Only the selected walls
@@ -491,7 +471,7 @@ pub mod game {
         }
     }
 
-    impl<T: GateOwner> GateHost for T {
+    impl GateHost for OwnedGate<'_> {
         fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan {
             tech_cases::gate_plan(index, technology)
         }
@@ -510,10 +490,7 @@ pub mod game {
             .unwrap_or(0.)
         }
         fn player_id(&mut self, player: u64) -> u32 {
-            match self.world_owner() {
-                Some(owner) => owner.inspect(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id)),
-                None => host_fwd::player_id_of(player),
-            }
+            self.0.inspect(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
         fn rotate(&mut self, piece: u64, direction: i32, index: i32) {
             let mut t = self
@@ -521,7 +498,7 @@ pub mod game {
                 .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY);
             let action = ucn_noted::turn_gate_part(&mut t, direction, index);
             u12a_small::game::set_transformation_of(piece, &t.m, true);
-            cu_body::set_animation(&mut Game::default(), piece, action.into(), -1, false);
+            cu_body::set_animation(&mut Game::for_owner(self.0), piece, action.into(), -1, false);
             self.face(piece, WallFacing::Turned(direction as u32));
         }
         fn link_parts(&mut self, a: u64, b: u64) {
@@ -532,11 +509,11 @@ pub mod game {
                 let previous = rec::UnitKey::ComplexOf(b).resolve(world).map_or(0, |(_, u)| u.as_handle());
                 (piece, previous)
             });
-            cu_misc::link_part(&mut Game::default(), piece, previous);
+            cu_misc::link_part(&mut Game::for_owner(self.0), piece, previous);
         }
         fn start(&mut self, piece: u64, action: u32) {
             let complex = self.complex(piece);
-            cu_body::start_action(&mut Game::default(), complex, i64::from(action as i32));
+            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32));
         }
         fn replacement(&mut self, unit: u64) -> (u64, i32) {
             self.inspect_unit(unit, |w, u| {
@@ -548,8 +525,7 @@ pub mod game {
             .unwrap_or_default()
         }
         fn complex(&mut self, unit: u64) -> u64 {
-            let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
-            owner.inspect(|w| rec::complex_handle_in(w, unit))
+            self.0.inspect(|w| rec::complex_handle_in(w, unit))
         }
         fn part(&mut self, class: u64, gate: u64, index: i32) -> u64 {
             ucn_noted::ee_units_ucn_gate_part(class, gate, index)
@@ -583,28 +559,17 @@ pub mod game {
             .unwrap_or_default()
         }
         fn face(&mut self, unit: u64, facing: WallFacing) {
-            self.step_unit(unit, |step| facing.apply(step));
+            crate::units::step::UnitStep::for_owner(self.0, unit, |step| facing.apply(step));
         }
         fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64> {
-            match self.world_owner() {
-                Some(owner) => owner
-                    .inspect(|w| {
-                        rec::MapSource::Active(0)
-                            .select(w)?
-                            .tile(tile[0].into(), tile[1].into())
-                            .map(crate::world::Tile::unit_snapshot)
-                    })
-                    .unwrap_or_default(),
-                None => {
-                    let mut game = crate::units::uu_host::Game;
-                    let map = game.map();
-                    let handle = game.map_tile(map, tile[0], tile[1]);
-                    if handle == 0 {
-                        return Vec::new();
-                    }
-                    host_fwd::with_tile(handle, crate::world::Tile::unit_snapshot).unwrap_or_default()
-                }
-            }
+            self.0
+                .inspect(|w| {
+                    rec::MapSource::Active(0)
+                        .select(w)?
+                        .tile(tile[0].into(), tile[1].into())
+                        .map(crate::world::Tile::unit_snapshot)
+                })
+                .unwrap_or_default()
         }
         fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
             use crate::units::uu::PlacementReader;
@@ -637,8 +602,8 @@ pub mod game {
             self.inspect_unit(unit, |_, u| u.next_part_handle()).unwrap_or_default()
         }
         fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>) {
-            if !uck_dispatch::game::part_left_out(class, unit) {
-                uc_rest::game::collect_surrounding((class, unit), corners.into(), true, out);
+            if !uck_dispatch::game::part_left_out(self.0, class, unit) {
+                uc_rest::game::collect_surrounding(self.0, (class, unit), corners.into(), true, out);
             }
         }
         fn sinking(&mut self, unit: u64) -> bool {

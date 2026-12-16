@@ -827,7 +827,7 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
-            uc_rest::game::collect_surrounding(objects, corners, append, tiles);
+            uc_rest::base_surrounding(self, objects.0, objects.1, tiles, corners as i32, append);
         }
         fn try_mine(&mut self, mine: u64, other: u64) -> bool {
             let (gather, complex) = match self.records.session_owner() {
@@ -900,8 +900,14 @@ pub(crate) mod game {
     }
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        surrounding_tiles(&mut Game::default(), objects.0, objects.1, tiles, corners, append);
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        surrounding_tiles(&mut Game::for_owner(owner), objects.0, objects.1, tiles, corners, append);
     }
 
     /// `EEGetWallPiecePart(index, flag)`.

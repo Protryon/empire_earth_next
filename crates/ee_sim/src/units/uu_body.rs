@@ -228,6 +228,7 @@ impl AdaptationGrant {
 /// Construction and ownership changes may submit local input or grant an
 /// upgrade. Hosts for queries and same-player transfers lack that capability.
 pub trait ConstructionHost: UbHost {
+    fn create(&mut self, request: Creation) -> u64;
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary);
     fn purchases(&self, player: u64) -> Purchases;
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
@@ -492,7 +493,6 @@ pub trait UbHost {
     fn deselect(&mut self, unit: u64);
     fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest);
-    fn create(&mut self, request: Creation) -> u64;
     /// Resolve the source generation and previous part in the same edit that retains the swap.
     fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool);
     fn reset_production(&mut self, unit: u64);
@@ -1162,23 +1162,49 @@ pub mod game {
 
     use crate::units::eu_more::UnitRecords;
 
-    pub(crate) struct Game<'a, C> {
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    use crate::world::game_hooks::GameWorld;
+    /// Construction requires an owner. Queries and passenger transfers can also use the legacy host.
+    pub(crate) trait UtilityOwner {
+        fn session(&self) -> Option<&dyn GameWorld>;
+    }
+
+    impl UtilityOwner for &dyn GameWorld {
+        fn session(&self) -> Option<&dyn GameWorld> {
+            Some(*self)
+        }
+    }
+
+    impl UtilityOwner for Option<&dyn GameWorld> {
+        fn session(&self) -> Option<&dyn GameWorld> {
+            *self
+        }
+    }
+
+    pub(crate) struct Game<O, C> {
+        owner: O,
         lifecycle: crate::units::eu_more::Game,
         commands: C,
     }
 
-    impl<'a, C> Game<'a, C> {
-        pub(in crate::units) fn new(commands: C) -> Self {
+    impl<'a> Game<Option<&'a dyn GameWorld>, ()> {
+        pub(in crate::units) fn new(commands: ()) -> Self {
             Self { owner: None, commands, lifecycle: crate::units::eu_more::Game }
         }
-
-        pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, commands: C) -> Self {
-            Self { owner: Some(owner), commands, lifecycle: crate::units::eu_more::Game }
+        fn for_optional_owner(owner: Option<&'a dyn GameWorld>) -> Self {
+            Self { owner, commands: (), lifecycle: crate::units::eu_more::Game }
         }
-
+    }
+    impl<'a, C> Game<&'a dyn GameWorld, C> {
+        pub(crate) fn for_owner(owner: &'a dyn GameWorld, commands: C) -> Self {
+            Self { owner, commands, lifecycle: crate::units::eu_more::Game }
+        }
+    }
+    impl<O: UtilityOwner, C> Game<O, C> {
+        fn world_owner(&self) -> Option<&dyn GameWorld> {
+            self.owner.session()
+        }
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => owner.inspect(read),
                 None => crate::units::uu_cases::read_records(|v| read(v.0)),
             }
@@ -1189,25 +1215,28 @@ pub mod game {
             query: crate::units::player_units::UnitQuery,
             read: impl FnOnce(&crate::World, u64) -> R,
         ) -> Option<R> {
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => owner.inspect(|w| query.read_in(w, read)),
                 None => query.read(read),
             }
         }
 
         fn edit_world<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => owner.update(change),
                 None => self.lifecycle.records(change),
             }
         }
 
         fn step_unit<R>(&mut self, unit: u64, apply: impl FnOnce(crate::units::step::UnitStep<'_>) -> R) -> R {
-            crate::units::step::UnitStep::for_optional_owner(self.owner, unit, apply)
+            crate::units::step::UnitStep::for_optional_owner(self.world_owner(), unit, apply)
         }
     }
 
-    impl<C> UnitRecords for Game<'_, C> {
+    impl<O: UtilityOwner, C> UnitRecords for Game<O, C> {
+        fn session_owner(&self) -> Option<&dyn GameWorld> {
+            self.world_owner()
+        }
         fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
             self.edit_world(change)
         }
@@ -1265,10 +1294,7 @@ pub mod game {
         unit: u64,
         matrix: &[[f32; 4]; 4],
     ) -> [i32; 2] {
-        let mut game = match owner {
-            Some(owner) => Game::for_owner(owner, ()),
-            None => Game::new(()),
-        };
+        let mut game = Game::for_optional_owner(owner);
         update_unit_tile(&mut game, matrix, unit)
     }
 
@@ -1282,7 +1308,18 @@ pub mod game {
         }
     }
 
-    impl<C: FnMut(UnitAction)> ConstructionHost for Game<'_, &mut C> {
+    impl<C: FnMut(UnitAction)> ConstructionHost for Game<&dyn GameWorld, &mut C> {
+        fn create(&mut self, request: Creation) -> u64 {
+            crate::units::uck_dispatch::game::create_unit(
+                self.owner,
+                request.class,
+                0,
+                request.tile,
+                request.player,
+                request.foundation,
+            ) as u64
+        }
+
         fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
             use crate::units::player::PlayerQuery;
             let (player, purchases, class) =
@@ -1356,7 +1393,7 @@ pub mod game {
 
         fn copy_from(&mut self, unit: u64, source: u64) {
             let owner = self.owner;
-            crate::units::unit_calls::game::copy_from(owner, unit, source, |other, owners| {
+            crate::units::unit_calls::game::copy_from(Some(owner), unit, source, |other, owners| {
                 let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
                 let mut child = Game { owner, commands: &mut *self.commands, lifecycle: crate::units::eu_more::Game };
@@ -1365,15 +1402,15 @@ pub mod game {
                         let id = i64::from(h.player_id(player));
                         cargo = convert_unit(h, cargo, id, true);
                     }
-                    board(owner, unit, cargo, conversion);
+                    board(Some(owner), unit, cargo, conversion);
                 });
             });
         }
 
         fn rebuild(&mut self, complex: u64) {
             use crate::units::cu_body::game::{clear_built, set_built_with_input};
-            clear_built(self.owner, complex);
-            set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
+            clear_built(Some(self.owner), complex);
+            set_built_with_input(Some(self.owner), complex, true, false, true, |unit_id| {
                 (self.commands)(UnitAction::Replant { unit_id });
             });
         }
@@ -1381,7 +1418,7 @@ pub mod game {
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
             use crate::units::cu_body;
             let state = self.step_unit(new, |step| step.conversion_state(unit, class));
-            let mut host = cu_body::game::Game { owner: self.owner };
+            let mut host = cu_body::game::Game::for_owner(self.owner);
             match state {
                 Some(WallState::Animation(index)) => {
                     cu_body::set_animation(&mut host, new, i64::from(index), -1, false)
@@ -1438,13 +1475,13 @@ pub mod game {
         );
     }
 
-    impl<C> UbHost for Game<'_, C> {
+    impl<O: UtilityOwner, C> UbHost for Game<O, C> {
         fn health(&self, unit: u64) -> Health {
             self.inspect_world(|w| Health::read(w, unit))
         }
 
         fn set_hit_points(&mut self, unit: u64, value: i32) {
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => crate::units::eu_body::game::set_hit_points_in(owner, unit, value.into()),
                 None => crate::units::eu_body::game::set_hit_points(unit, value.into()),
             }
@@ -1477,17 +1514,6 @@ pub mod game {
             crate::units::host_fwd::player_class_media(player, unit_type, request);
         }
 
-        fn create(&mut self, request: Creation) -> u64 {
-            crate::units::uck_dispatch::game::create_unit(
-                self.owner,
-                request.class,
-                0,
-                request.tile,
-                request.player,
-                request.foundation,
-            ) as u64
-        }
-
         fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {
             self.edit_world(|world| {
                 let old = Placement::read(world, unit).complex;
@@ -1504,7 +1530,7 @@ pub mod game {
                 cu_records::{Change, Field},
                 cu_small, cu_world,
             };
-            let mut host = cu_body::game::Game { owner: self.owner };
+            let mut host = cu_body::game::Game { owner: self.world_owner() };
             cu_small::clear_all_goal_queues(&mut host, unit);
             cu_world::clear_production(&mut host, unit);
             cu_misc::play_effect(&mut host, unit, TECH_NONE);
@@ -1516,7 +1542,7 @@ pub mod game {
         }
         fn remove(&mut self, unit: u64, reason: Removal) {
             crate::units::unit_calls::game::kill_for(
-                self.owner,
+                self.world_owner(),
                 unit,
                 false,
                 reason == Removal::Replaced,
@@ -1554,7 +1580,7 @@ pub mod game {
 
         fn add_unseen(&mut self, unit: u64) {
             use crate::units::dm_body;
-            dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_optional_owner(self.owner), unit);
+            dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_optional_owner(self.world_owner()), unit);
         }
 
         fn pay_placed_site(&mut self, unit: u64) {
@@ -1565,7 +1591,7 @@ pub mod game {
             crate::units::uai_fwd_view::start_action(unit, action);
         }
         fn action_changed(&mut self, class: u64, unit: u64) {
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => crate::units::uck_kinds::game::action_for_owner(owner, class, unit),
                 None => crate::units::uai_fwd_view::action_changed(class, unit),
             }
@@ -1596,13 +1622,13 @@ pub mod game {
         fn reset_path(&mut self, unit: u64) {
             use crate::units::{cu_body, cu_world, eu_more::record::UnitEdit, waypoints};
             self.edit_world(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
-            cu_world::set_blocking_unit(&mut cu_body::game::Game { owner: self.owner }, unit, 0);
+            cu_world::set_blocking_unit(&mut cu_body::game::Game { owner: self.world_owner() }, unit, 0);
             self.edit_world(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
             waypoints::ee_units_waypoints_drop(unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
             crate::units::cu_small::ignore_target(
-                &mut crate::units::cu_body::game::Game { owner: self.owner },
+                &mut crate::units::cu_body::game::Game { owner: self.world_owner() },
                 unit,
                 target,
             );
@@ -1615,7 +1641,7 @@ pub mod game {
                 })
                 .unwrap_or_default();
             uu_search::game::find_new_target_screened(
-                self.owner,
+                self.world_owner(),
                 publication,
                 &uu_search::TargetScreen::NearOld { target, range: 25.0 },
                 goal,
@@ -1634,7 +1660,12 @@ pub mod game {
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
             !uck_dispatch::game::part_left_out(self.unit_class(part).handle, part)
-                && !cu_small::is_target_ignored(&mut cu_body::game::Game { owner: self.owner }, unit, part, false)
+                && !cu_small::is_target_ignored(
+                    &mut cu_body::game::Game { owner: self.world_owner() },
+                    unit,
+                    part,
+                    false,
+                )
         }
         fn attack_goal(&self, unit: u64) -> u64 {
             use crate::units::{goal_obj, player_units::UnitQuery};
@@ -1659,7 +1690,7 @@ pub mod game {
         }
         fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
             let tile = (x.into(), y.into());
-            match self.owner {
+            match self.world_owner() {
                 Some(owner) => crate::units::eu_body::game::move_to_in(owner, unit, tile, true),
                 None => crate::units::eu_body::game::move_to(unit, tile, true),
             }
@@ -1686,7 +1717,7 @@ pub mod game {
 
         fn calamity_cast(&self, unit: u64) -> Option<Cast> {
             use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
-            let owner = self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+            let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
             let goal = super::super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
                 let goal = target.current_goal();
                 if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) {
@@ -1734,7 +1765,7 @@ pub mod game {
                 units.clear();
                 return false;
             };
-            let count = match self.owner {
+            let count = match self.world_owner() {
                 Some(owner) => crate::units::uu_ffi::player_units_of_type_in(owner, unit_type as i32, pid, units),
                 None => crate::units::uu_ffi::player_units_of_type(unit_type as i32, pid, units),
             };
@@ -1747,7 +1778,7 @@ pub mod game {
                 UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
             }) {
                 crate::units::cu_cargo::replace_research(
-                    &mut crate::units::cu_body::game::Game { owner: self.owner },
+                    &mut crate::units::cu_body::game::Game { owner: self.world_owner() },
                     complex,
                     i64::from(old),
                     i64::from(new),
@@ -1765,7 +1796,12 @@ pub mod game {
             let count = self
                 .inspect_world(|w| crate::units::rec::unit_in(w, container).map(|u| u.complex.mCargo.len() as u32))?;
             let index = count.checked_sub(1)?;
-            Some(crate::units::cu_body::game::unload_cargo_at_matrix(self.owner, container, i64::from(index), &OFF_MAP))
+            Some(crate::units::cu_body::game::unload_cargo_at_matrix(
+                self.world_owner(),
+                container,
+                i64::from(index),
+                &OFF_MAP,
+            ))
         }
 
         fn clear_garrison(&mut self, unit: u64) {
@@ -1848,7 +1884,7 @@ pub mod game {
         fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
             if update_tiles {
                 crate::units::u12a_small::set_transformation(
-                    &mut crate::units::cu_body::game::Game { owner: self.owner },
+                    &mut crate::units::cu_body::game::Game { owner: self.world_owner() },
                     unit,
                     matrix,
                     true,
@@ -1931,11 +1967,7 @@ pub mod game {
 
     /// Pack or unpack a building. Its child replacements must use the same
     /// command stream as the parent.
-    pub fn replace_for_player(request: Replacement, mut commands: impl FnMut(UnitAction)) -> u64 {
-        replace(&mut Game::new(&mut commands), request, true)
-    }
-
-    pub(crate) fn replace_for_owner(
+    pub fn replace_for_owner(
         owner: &dyn crate::world::game_hooks::GameWorld,
         request: Replacement,
         mut commands: impl FnMut(UnitAction),
@@ -1948,10 +1980,7 @@ pub mod game {
         unit: u64,
         container: u64,
     ) {
-        let mut game = match owner {
-            Some(owner) => Game::for_owner(owner, ()),
-            None => Game::new(()),
-        };
+        let mut game = Game::for_optional_owner(owner);
         move_passengers(&mut game, 0, container, |_, cargo, _| {
             board(owner, unit, cargo, false);
         });

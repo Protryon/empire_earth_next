@@ -98,7 +98,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
             0
         }
         GoalService::ReplaceUnit { unit: a, class: b } => {
-            use ee_sim::units::uu_body::{game::replace_for_player, Replacement};
+            use ee_sim::units::uu_body::{game::replace_for_owner, Replacement};
             // Staged players may have no world slot yet. Resolve the same
             // player handle as the old unit before replacement mutates it.
             let player = rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(a as P), |world, unit| {
@@ -106,7 +106,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
                 Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
             })
             .unwrap_or(0);
-            replace_for_player(Replacement { unit: a, player, class: b }, apply_unit_action);
+            replace_for_owner(crate::sim_world::cell(), Replacement { unit: a, player, class: b }, apply_unit_action);
             0
         }
         // The worker's FinishBuilding transaction may submit a local replant

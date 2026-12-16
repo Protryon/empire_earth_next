@@ -193,6 +193,11 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl SearchHost for Mock {
+    fn surrounding_tiles(&mut self, target: u64, _virtual_call: bool) -> Vec<Tile> {
+        let u = self.u(target);
+        square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
+    }
+
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).position
     }
@@ -293,10 +298,6 @@ impl UuHost for Mock {
     }
     fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
         1
-    }
-    fn surrounding_tiles(&mut self, target: u64, _virtual_call: bool) -> Vec<Tile> {
-        let u = self.u(target);
-        square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
     }
     fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
         1

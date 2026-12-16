@@ -52,6 +52,18 @@ pub struct Game;
 pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 impl super::uu::SearchHost for Session<'_> {
+    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
+        // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
+        // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
+        let class = self.0.inspect(|w| rec::unit_class_handle_in(w, target));
+        if virtual_call {
+            return surrounding_tiles_of(self.0, class, target, 1);
+        }
+        let mut tiles = Vec::new();
+        crate::units::uc_rest::game::collect_surrounding(self.0, (class, target), 1, false, &mut tiles);
+        tiles
+    }
+
     fn position(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_for(self.0, obj)
     }
@@ -171,17 +183,6 @@ impl<T: PlacementSource> UuHost for T {
                 )
             })
         })
-    }
-    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
-        // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
-        // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
-        let class = RecordRead::scope(|t| unit_view(t, target).and_then(|u| u.class()).map_or(0, |c| c.handle()));
-        if virtual_call {
-            return surrounding_tiles_of(class, target, 1);
-        }
-        let mut tiles = Vec::new();
-        crate::units::uc_rest::game::collect_surrounding((class, target), 1, false, &mut tiles);
-        tiles
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
@@ -548,9 +549,14 @@ impl UuWorld for Session<'_> {
 }
 
 /// Returns a fresh surrounding-tile list, including for recursive searches.
-pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
+pub(crate) fn surrounding_tiles_of(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    corners: i32,
+) -> Vec<Tile> {
     let mut tiles = Vec::new();
-    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, &mut tiles, corners, false);
+    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(owner, class, unit, &mut tiles, corners, false);
     tiles
 }
 

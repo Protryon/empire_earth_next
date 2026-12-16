@@ -112,6 +112,12 @@ impl Mock {
 }
 
 impl ConstructionHost for Mock {
+    fn create(&mut self, request: Creation) -> u64 {
+        self.log.push(Event::Create);
+        self.created.push(request);
+        self.spawned.get(&request.class).copied().unwrap_or_default()
+    }
+
     fn finish_conversion(&mut self, _unit: u64, _new: u64, _class: u64) {
         panic!("unexpected wall restore")
     }
@@ -360,11 +366,6 @@ impl UbHost for Mock {
     }
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest) {
         self.log.push(Event::Media(player, unit_type, request))
-    }
-    fn create(&mut self, request: Creation) -> u64 {
-        self.log.push(Event::Create);
-        self.created.push(request);
-        self.spawned.get(&request.class).copied().unwrap_or_default()
     }
     fn swap_queues(&mut self, unit: u64, _new: u64) -> (u64, bool) {
         let old = self.placement(unit).complex;

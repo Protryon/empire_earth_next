@@ -193,7 +193,7 @@ impl TrHost for ClsGame<'_> {
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
         // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
         let class = self.owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-        crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
+        crate::units::uu_host::surrounding_tiles_of(self.owner, class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
