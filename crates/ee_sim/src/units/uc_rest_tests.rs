@@ -223,8 +223,10 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let id = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(id, class);
     let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     actor.unit.mUnitClass = Some(id);
-    let (_, unit) = world.units_mut().insert(actor, true);
+    let (key, unit) = world.units_mut().insert(actor, true);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
