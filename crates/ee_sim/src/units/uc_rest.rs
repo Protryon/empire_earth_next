@@ -682,6 +682,7 @@ pub(crate) fn refresh_upgrade<H: UcHost + UcRestRust + ?Sized>(
 #[cfg(not(test))]
 pub mod game {
     use super::*;
+    use crate::units::eu_more::UnitRecords;
 
     use crate::units::uc_body::game::Game;
 
@@ -795,7 +796,7 @@ pub mod game {
         }
     }
 
-    impl<R: crate::units::eu_more::UnitRecords> UcRestRust for crate::units::uc_body::game::ClassGame<R> {
+    impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
         fn elevation_site(
             &mut self,
             class: crate::units::rec::ClassRef,
@@ -830,10 +831,10 @@ pub mod game {
             self.records.records(|world| SoundSource.resolve(world, unit))
         }
         fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::compute_sound(volume, point)
+            crate::units::uu_ffi::compute_sound_in(self.records.owner, volume, point)
         }
         fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
-            crate::units::uu_ffi::doppler_pitch(unit, volume, pitch, true);
+            crate::units::uu_ffi::doppler_pitch_in(self.records.owner, unit, volume, pitch, true);
         }
 
         fn sight_range(&mut self, unit: u64) -> f32 {
@@ -849,7 +850,7 @@ pub mod game {
         }
         fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
             crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 unit,
                 other,
                 false,
@@ -898,13 +899,20 @@ pub mod game {
         }
 
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-            match self.session_owner() {
-                Some(owner) => crate::units::uu_ffi::units_near_in(owner, center, radius),
-                None => crate::units::uu_ffi::units_near(center, radius),
-            }
+            crate::units::uu_ffi::units_near_in(self.records.owner, center, radius)
         }
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(None, corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);
+            crate::units::uu_ffi::block_ring(
+                self.records.owner,
+                corners,
+                ring[0],
+                ring[1],
+                ring[2],
+                ring[3],
+                tiles,
+                append,
+                true,
+            );
         }
     }
 

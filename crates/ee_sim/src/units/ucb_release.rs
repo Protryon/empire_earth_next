@@ -833,7 +833,7 @@ pub(crate) mod game {
             uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(Some(self.records.owner), at[0], at[1])
+            ucn_noted::facing_quarter(self.records.owner, at[0], at[1])
         }
         fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
             self.records.owner.inspect(|world| {
@@ -897,9 +897,8 @@ pub(crate) mod game {
         }
 
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            let recording = self.records.owner.inspect(|world| world.shared.recording.clone());
             crate::units::uu_ffi::block_ring(
-                Some(&recording),
+                self.records.owner,
                 corners,
                 ring[0],
                 ring[1],

@@ -454,7 +454,7 @@ pub(crate) fn native(
         }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::facing_quarter(Some(cell), r.mTileX as i32, r.mTileY as i32) as isize
+            sys::facing_quarter(cell, r.mTileX as i32, r.mTileY as i32) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);

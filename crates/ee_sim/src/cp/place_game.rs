@@ -506,7 +506,7 @@ impl PlaceHost for Game<'_> {
         crate::units::uu_ffi::block_takes_in(self.owner, self.ctx().player, unit_type, [x, y], [w, h])
     }
     fn facing_quarter(&mut self, t: Tile) -> i32 {
-        crate::units::ucn_noted::facing_quarter(Some(self.owner), t[0], t[1]) as i32
+        crate::units::ucn_noted::facing_quarter(self.owner, t[0], t[1]) as i32
     }
     fn site_threat(&mut self, t: Tile) -> bool {
         crate::ai::next_game::next_site_threat(
