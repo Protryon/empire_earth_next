@@ -87,10 +87,6 @@ pub trait CaptureWorld {
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
 
-    /// The capture counters are borrowed only while adjusting them. The
-    /// actual reads and saves can call back into the simulation.
-    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R;
-
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player(&mut self, index: usize) -> u64;
@@ -116,36 +112,13 @@ pub struct EeScenarioCapTriggerBefore {
     pub mStart: u32,
 }
 
-/// Capture cadence belongs to the world. A nested object evaluation
-/// suppresses player and area records only on the evaluating thread.
-#[derive(Debug, Default)]
-pub struct CaptureSession {
-    rounds: u32,
-    object_depth: std::collections::HashMap<std::thread::ThreadId, usize>,
-}
-
-impl CaptureSession {
-    fn begin_object(&mut self) {
-        *self.object_depth.entry(std::thread::current().id()).or_default() += 1;
-    }
-
-    fn end_object(&mut self) {
-        let id = std::thread::current().id();
-        let depth = self.object_depth.get_mut(&id).expect("paired scenario object capture");
-        *depth -= 1;
-        if *depth == 0 {
-            self.object_depth.remove(&id);
-        }
-    }
-
-    fn in_object(&self) -> bool {
-        self.object_depth.contains_key(&std::thread::current().id())
-    }
-
-    fn next_round(&mut self) -> u32 {
-        self.rounds = self.rounds.wrapping_add(1);
-        self.rounds
-    }
+/// Choices and area queries inside an object evaluation are covered by
+/// SMOB. Nested evaluations inherit this scope from the scenario call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum CaptureScope {
+    #[default]
+    Scenario,
+    Object,
 }
 
 const fn tag(name: &[u8; 4]) -> u32 {
@@ -362,13 +335,12 @@ fn object_units(ids: &[u32]) -> (u32, u64) {
     (ids.len() as u32, ids.iter().fold(FNV_BASIS, |hash, id| fnv(hash, &id.to_le_bytes())))
 }
 
-/// SMOB's state before an object's Evaluate (and the depth that keeps SMCP and SMAR out).
+/// SMOB's state before an object's Evaluate.
 pub fn object_begin<W: CaptureWorld>(w: &mut W, object: u64) -> EeScenarioCapObjectBefore {
     let (count, hash) = ScenarioElementId::from_raw(object)
         .and_then(|id| store::with_object(w.owner(), id, |o| object_units(&o.mUnits.items)))
         .unwrap_or((0, FNV_BASIS));
     let seed = w.seed();
-    w.session(CaptureSession::begin_object);
     EeScenarioCapObjectBefore { mCount: count, mHash: hash, mSeed: seed }
 }
 
@@ -380,7 +352,6 @@ pub fn object_end<W: CaptureWorld>(
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    w.session(CaptureSession::end_object);
     let manager = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMOB", manager, |r, lists| {
@@ -427,8 +398,16 @@ pub fn object_end<W: CaptureWorld>(
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
-pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    if w.session(|session| session.in_object()) {
+pub(super) fn players<W: CaptureWorld>(
+    w: &mut W,
+    scope: CaptureScope,
+    kind: i32,
+    single: bool,
+    result: i32,
+    players: Option<&[i32]>,
+    seed: u32,
+) {
+    if scope == CaptureScope::Object {
         return;
     }
     let mut r = R::new(w, b"SMCP");
@@ -461,12 +440,12 @@ pub(super) enum AreaResult {
 /// SMAR belongs to the same world generation as the query. Return its
 /// bytes to the caller for delivery after releasing the terrain and area.
 pub(super) fn area(
-    session: &CaptureSession,
+    scope: CaptureScope,
     lists: &ScenarioLists<'_>,
     id: ScenarioElementId,
     result: AreaResult,
 ) -> Option<Record> {
-    if session.in_object() {
+    if scope == CaptureScope::Object {
         return None;
     }
     let (kind, values, hash) = match result {
@@ -769,7 +748,7 @@ pub(super) fn round_in(
     random: Option<&ee_base::random::RandomStream>,
     version: EeScenarioCapVersion,
 ) -> RoundRecords {
-    let rounds = world.scenario_mut().capture_mut().next_round();
+    let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
     let cinematic = view.is_some_and(|view| view.in_cinematic());
     let now = random.map_or(0, ee_base::random::RandomStream::seed);

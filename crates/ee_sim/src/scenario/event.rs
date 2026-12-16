@@ -1752,6 +1752,7 @@ pub(crate) fn ee_scenario_ev_trigger(
             view: read.view(),
             random: Some(&owner.random),
             recording: Some(&owner.recording),
+            ..Default::default()
         },
         owner: owner.clone(),
         recording,
