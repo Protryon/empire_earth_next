@@ -287,8 +287,13 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        let (q, queued) = UnitStep::for_owner(owner, unit, |step| {
+        update_wall(owner, unit, crate::units::player_units::WallUpdate::Explicit(now));
+    }
+
+    pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
+        let Some((q, now, queued)) = UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
+            let now = request.timing(world, unit)?;
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let ready = world.map().is_some()
@@ -309,15 +314,17 @@ mod game {
                         q.state_in(world, r);
                     }
                 }
-                return (q, false);
+                return Some((q, now, false));
             }
             let mut tiles = Vec::new();
             let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
             drop(note);
             crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            (q, true)
-        });
+            Some((q, now, true))
+        }) else {
+            return;
+        };
         if !queued {
             return;
         }

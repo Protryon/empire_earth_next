@@ -925,7 +925,11 @@ impl PulseTargets {
         let mut units = Vec::new();
         let radius = match self {
             Self::Exploration { player, unit } => {
-                if !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION) {
+                use super::player_units::{TYPE_CAPITOL, TYPE_TOWN_CENTER};
+                let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.mUnitType);
+                if !matches!(kind, Some(TYPE_TOWN_CENTER | TYPE_CAPITOL))
+                    || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
+                {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
                 }
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
@@ -2647,6 +2651,12 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let targets = PulseTargets::Exploration { player: handle, unit: source };
     assert!(targets.collect(&world).advance(&mut world).is_none());
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
+    assert!(targets.collect(&world).advance(&mut world).is_none());
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = super::player_units::TYPE_TOWN_CENTER;
+    let class_id = crate::ids::ClassId::new(4);
+    world.unit_classes_mut().insert(class_id, class);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class_id);
     let mut pulse = targets.collect(&world);
     assert!(!pulse.advance(&mut world).unwrap().on);
     world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;
