@@ -179,11 +179,18 @@ releases have returned. Complete each record before processing the next.
 Restore groups before resolving graph searches. A callback registered
 during resolution must wait for the next pass.
 
-Game-only records still need the driver's handler. Graphics and
-destruction still require work between borrows. The queue conversion
-removes stored executable work from this production path. It does not
-prove a standalone driver can discard the external work and obtain the
-same simulation.
+Round 106 moves the loop to the driver. `LoadQueue::tasks()` detaches
+the restore batch on its first iteration. It detaches the resolution
+batch only when the driver has finished the restore batch. A restore can
+therefore schedule a resolution in the same tick. Tasks added to a batch
+already being processed wait until the next tick.
+
+For each `RestoreTask::Edit`, the driver calls `apply` with a mutable
+World borrow, releases the borrow and runs any returned `RestoreAction`.
+If that action returns a follow-up edit, the driver finishes it before
+advancing the iterator. Only the receiving driver handles
+`RestoreTask::Record`. A standalone driver still needs to process any
+external work that affects gameplay.
 
 ## Who drives the unit exercise
 

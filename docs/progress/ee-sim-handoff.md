@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 104, 2026-12-16. Code checkpoint `360761b40e`. Fetch `origin/rust`
+Round 108, 2026-12-16. Code checkpoint `b7a08aa9d7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -106,6 +106,10 @@ removed from the count before measuring round 65.
 | 102 (`aebe6d8356`) | 0 | 0 | 0 | 0 | 0 |
 | 103 (`79bb09ae98`) | 0 | 0 | 0 | 0 | 0 |
 | 104 (`360761b40e`) | 0 | 0 | 0 | 0 | 0 |
+| 105 (`ee21562c31`) | 0 | 0 | 0 | 0 | 0 |
+| 106 (`6035de36c7`) | 0 | 0 | 0 | 0 | 0 |
+| 107 (`a63723814a`) | 0 | 0 | 0 | 0 | 0 |
+| 108 (`b7a08aa9d7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -512,6 +516,10 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 102 | 183 | 158 | 341 | 1,359 |
 | 103 | 164 | 130 | 294 | 1,349 |
 | 104 | 132 | 108 | 240 | 1,287 |
+| 105 | 107 | 92 | 199 | 1,257 |
+| 106 | 87 | 84 | 171 | 1,242 |
+| 107 | 67 | 68 | 135 | 1,209 |
+| 108 | 48 | 52 | 100 | 1,201 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -765,6 +773,24 @@ Removed the AI placement mutex and both atomic town coordinates. The game drives
 
 The editor owns cursor, screen picking and ghost media delivery. Simulation borrows placement state and checks generation before removal. Replaced scenario store callbacks across 120 game uses, adding 72 explicit game sites including fixtures before consolidation. Editor forms now receive their owner explicitly. Combat, routes, roster changes, player ticks, citizen work and economy phases borrow their state.
 
+## Round 105
+
+Scenario script and editor drivers consolidated 40 of the 72 extra sites from the preceding round. Retirement now keeps computer scripts and their final release in one lifecycle. Search pools, runway inputs, area searches, goal records and harvesting borrow their initiating phase. The game drives calamity work directly.
+
+The first units run diverged in CBEW, EFMU and EFST on seed 2. At byte 93,281,673 the effect used the next attachment point because delivery ran after the weapon tag advanced. Flush the trail before changing the tag or ammunition. This is a real reentry boundary even though the simulation only enqueues output there. A dedicated test now reads the live tag during delivery.
+
+## Round 106
+
+The driver consumes ordered first-tick restore tasks, including follow-up edits after release. See [the ownership decision](ee-sim-ownership-pivot.md) for the batch semantics. Game physics and town snapshots require two explicit accesses. AI timing, gathering, roster transfers and final holder release now use borrowed phases. Impact work carries the retained unit generation. Map edits recheck which surface is active after callbacks.
+
+## Round 107
+
+The medic prepares healing in the timer borrow, and citizen work checks production after firing. Queued media requests replace three GameWorld effect methods. The game handles profiles and initial chat in six explicit reads and edits. Player events, group archives, farm searches and path releases now share borrowed records.
+
+## Round 108
+
+Resolve each roster recipient when the slot walk starts, keep the selected handle through callbacks, then resolve the next slot anew. Swaps preserve the original ordered pairs. Player construction, retirement, contact transfer, sight, placement and utility queries combine work across callback-free intervals. Result announcements precede commitment. GameGroups still acquires the World on behalf of some group operations.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -825,6 +851,14 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 108 evidence.** The focused suite passed 4,215 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
+
+**Round 107 evidence.** The focused suite passed 4,201 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. The MSVC check used a separate target directory after a shared cache mixed two worktrees.
+
+**Round 106 evidence.** The focused suite passed 4,186 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release, editor, live tour, two AI, LAN, 28 scenarios, 16 save/load cases and the 686-tick long reload passed. Units and scenario seeds 2–7 plus oracle, effects and groups seed 2 matched 728 golden digests and 671 additional Round 80 records.
+
+**Round 105 evidence.** The focused suite passed 4,171 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. An extra units run on seeds 3 and 7 matched 151 golden digests.
 
 **Round 104 evidence.** The Linux workspace gate passed 9,017 tests with 7 ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
