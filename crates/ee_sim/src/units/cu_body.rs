@@ -314,6 +314,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn detach_affecting_effects(&mut self, unit: u64);
+    #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
@@ -720,9 +721,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 
     /// `unit->mPhysicalModel.SetLocation(*m)`.
     #[cfg(not(test))]
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]);
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool;
     #[cfg(test)]
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.record(
             crate::units::cu_records::Trace::TPmSetLocation,
             unit,
@@ -731,6 +732,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
             0,
             &mut [0.0; 4],
         );
+        true
     }
 
     /// `target->SetTransformation(*m, true)`.
@@ -2120,8 +2122,8 @@ pub mod game {
             self.owner
         }
 
-        fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::uc_body::EditTarget::Direct(unit).set_transform_in(self.world_owner(), *m);
+        fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform_in(self.world_owner(), *m).is_some()
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {

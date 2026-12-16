@@ -481,12 +481,21 @@ pub(super) struct PendingCursor {
     pass: PendingPass,
     index: usize,
     pub(super) keep_id: bool,
+    paid_site: Option<u64>,
 }
 impl PendingCursor {
     pub(super) fn new(pass: PendingPass, keep_id: bool) -> Self {
-        Self { pass, index: 0, keep_id }
+        Self { pass, index: 0, keep_id, paid_site: None }
+    }
+    pub(super) fn construction(paid_site: Option<u64>) -> Self {
+        Self { paid_site, ..Self::new(PendingPass::Add { release: true }, false) }
     }
     pub(super) fn next(&mut self, world: &mut crate::World, player: u64) -> Option<(PendingPass, u64)> {
+        // Payment may move or replace the complex unit. Resolve it after
+        // payment, once, before any registration or sight callback.
+        if let Some(unit) = self.paid_site.take() {
+            super::step::UnitStep::for_tick(world, unit).pay_placed_site();
+        }
         let pl = world.player_by_handle_mut(player)?;
         loop {
             if self.index == 0 {

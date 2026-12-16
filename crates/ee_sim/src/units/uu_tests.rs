@@ -451,7 +451,9 @@ impl UuHost for Mock {
         let i = (complex / 0x100 - 1) as usize;
         self.units[i].cx.mAnimation = animation as _;
     }
-    fn set_transformation(&mut self, _complex: u64, _m: &GeTransformation) {}
+    fn set_transformation(&mut self, _complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
+        m.m
+    }
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
     }

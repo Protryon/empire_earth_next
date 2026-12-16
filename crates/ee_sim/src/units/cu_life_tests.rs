@@ -44,9 +44,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.placement = Some(*m);
         self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
+        true
     }
     fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
         assert_eq!(source, 8);
@@ -813,6 +814,27 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     let u = world.units().get(other).unwrap();
     assert_eq!(u.physical_model.model, old);
     assert!(!u.rts.mIsNodeFreed);
+}
+
+#[test]
+fn garrison_transfer_runs_before_a_missing_first_queue() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 4;
+    world.unit_classes_mut().insert(class, fields);
+    let mut receiver = Box::new(crate::world::Unit::new(true));
+    receiver.unit.mUnitClass = Some(class);
+    let (id, handle) = world.units_mut().insert(receiver, true);
+    let mut donor = Box::new(crate::world::Unit::new(true));
+    donor.complex.mGarrisonCount = 2;
+    let (source, other) = world.units_mut().insert(donor, true);
+    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, handle), source: other };
+    pair.take_over_load();
+    assert!(!pair.shared_queue(0));
+    assert_eq!(world.units().get(id).unwrap().complex.mGarrisonCount, 2);
+    assert_eq!(world.units().get(source).unwrap().complex.mGarrisonCount, 0);
 }
 
 #[test]
