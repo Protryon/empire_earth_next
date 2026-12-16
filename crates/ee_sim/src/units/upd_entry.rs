@@ -17,22 +17,6 @@ impl UpdateTarget {
 
 #[cfg(not(test))]
 impl UpdateTarget {
-    /// Record reads validate the original unit identity after each callback.
-    pub(super) fn update(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        sequence: crate::units::update::UpdateSequence,
-        calamities: &crate::tech::calamity_record::Calamities,
-        capture: Option<&crate::app::capture::Recording>,
-    ) -> bool {
-        use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
-        let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { owner, id: self.id, queries, calamities, capture, conversion_due: false };
-        sequence.run(self.frame, &mut run);
-        run.conversion_due
-    }
-
     pub(crate) fn action_changed(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
