@@ -19,7 +19,22 @@ host. Rust paths below are relative to `crates/ee_sim/src/units`.
 | `OtherGoalQueued` in `build.rs`, `shift_queue_next` | `GoalAction::Step` reaches `build::step` for a human citizen in `ACTION_TASK_SMART_CITIZEN`. The query always returns false, so the shift-build flag and farm exception decide whether the citizen can take a smart task. | Lines 748–759 scan queue 0, skipping the current goal and automatic location waypoints. Any other goal makes the query true immediately. |
 | `QueuedGoalKind` in `load.rs`, `replace_unit` | Replacement from `host_fwd.rs` or `uu_body.rs` reaches `load::body`. When the old container matches a garrison and owner differs from replacement, kind zero never matches `GOAL_LOAD_GARRISON` (12). The early clear of queue 1 is skipped and ordinary replacement logic runs. | Lines 649–652 return the kind of the front goal in the requested queue, or −1 when absent. A queued garrison therefore clears queue 1 and returns before replacing the container. |
 
-## Validation for a separate behavior change
+## Origin and repair
+
+Commit `00ea20b6cb` removed all three C++ cases. Its new
+`rust/crates/ee_sim/src/units/goal_obj.rs` function `base_host_op` delegates
+unknown requests to the old table. The remaining default in
+`EEUGRust.cpp` at lines 895–896 delegates to `EECombatGoalHostOp` in
+`EEUGRustCombat.cpp`. Its combat cases begin at 1000 and the final return
+at line 123 is zero. The three request numbers were 121, 428 and 494.
+The next change to those request names in the goal sources was
+`52feecc003`, which gave them Rust enum variants without adding handlers.
+
+The separate queue correction removes those variants. The host reads the
+requested queue and resolves its goal records within the same world borrow.
+The caller still controls any subsequent clear, replacement or new order.
+
+## Validation for the behavior change
 
 1. Exercise the live host with records in the owning world. Check queue 0 at lengths zero, one and two. Cover the current goal alone, automatic and ordinary location waypoints, and another non-location goal. Check queue 1 absent, empty, garrison first and garrison behind another goal. Verify the queries leave both queues unchanged.
 2. Run the location, build and load tests and `cargo test -p ee_sim`. Tests with mocked goal hosts can exercise the decision branches even if production dispatch is missing. Use the real queue records to cover the wiring too.

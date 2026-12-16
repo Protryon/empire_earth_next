@@ -141,15 +141,6 @@ impl EeUnitsGoalHost {
     }
 }
 
-// The three queue requests still hit the unmatched fallback. Their behavior
-// is tracked separately in docs/progress/ee-sim-queue-parity.md.
-enum GoalOp {
-    QueuedGoalKind,
-    OtherGoalQueued,
-    GoalQueueLen,
-    ClearGoals,
-}
-
 /// The base goal's action, flags, ID, times and number of attempted paths.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
@@ -626,20 +617,6 @@ impl OpHost<'_> {
     fn edit_unit(&self, unit: u64, edit: UnitEdit) {
         self.owner.update(|world| edit.apply_in(world, unit));
     }
-    fn op(&mut self, op: GoalOp, unit: u64, value: u64) -> i64 {
-        #[cfg(not(test))]
-        if let GoalOp::ClearGoals = op {
-            super::cu_life::clear_goals(
-                &mut super::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                value as i32 as i64,
-            );
-        }
-        #[cfg(test)]
-        let _ = (op, unit, value);
-        0
-    }
-
     fn begin_action(&self, unit: u64, action: i64) {
         #[cfg(not(test))]
         super::cu_body::start_action(
@@ -1608,10 +1585,18 @@ impl LoadHost for OpHost<'_> {
         crate::units::load::apply_references(effect, self);
     }
     fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64 {
-        self.op(GoalOp::QueuedGoalKind, unit, index as u64)
+        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
+            let front = u.owned_goal_queue(usize::try_from(index).ok()?)?.goal(0)?;
+            Some(i64::from(world.goals().get_raw(front)?.kind))
+        })
+        .flatten()
+        .unwrap_or(-1)
     }
     fn clear_goals(&mut self, unit: u64, index: i64) {
-        self.op(GoalOp::ClearGoals, unit, index as u64);
+        #[cfg(not(test))]
+        super::cu_life::clear_goals(&mut super::cu_body::game::Game::for_owner(self.owner), unit, index as i32 as i64);
+        #[cfg(test)]
+        let _ = (unit, index);
     }
     fn holder(&mut self, unit: u64) -> u64 {
         read_unit_for(self.owner, unit, |world, u| world.units().handle_of_opt(u.container_id()))
@@ -1899,7 +1884,12 @@ impl BuildHost for OpHost<'_> {
         crate::units::world::site_free(self, target, player, target_type)
     }
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
-        self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
+        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
+            u.owned_goal_queue(0).is_some_and(|queue| {
+                queue.goals.iter().any(|&other| other != goal && !goals::auto_waypoint_in(world.goals(), other))
+            })
+        })
+        .unwrap_or(false)
     }
     fn resource_site(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
         use super::goal_obj::GoalMutation;
@@ -2046,7 +2036,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         self.edit_unit(unit, UnitEdit::SearchTimer(value as i32));
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
-        self.op(GoalOp::GoalQueueLen, unit, 0)
+        goals::queue_len(self.owner, unit, 0).unwrap_or_default() as i64
     }
     fn write_f32(&mut self, value: f32) -> i32 {
         self.file().write_f32(value)
@@ -2697,25 +2687,72 @@ mod work_site_tests {
     use super::*;
 
     #[test]
-    fn queue_queries_currently_fall_through_on_nonempty_queues() {
-        // See docs/progress/ee-sim-queue-parity.md for the historical behavior.
+    fn shift_queue_skips_current_and_automatic_waypoints_but_facing_counts_every_slot() {
+        use crate::units::location::{EeUnitsLocationGoal, LocationHost};
         let mut world = crate::World::new();
         let current = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
         let another = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
-        let garrison = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0).to_raw();
-        let mut unit = Box::new(crate::world::Unit::new(true));
-        goals::grow_unit_goal_queues(&mut unit, 2);
-        unit.owned_goal_queue_mut(0).unwrap().goals.extend([current, another]);
-        unit.owned_goal_queue_mut(1).unwrap().goals.push(garrison);
-        let (_, handle) = world.units_mut().insert(unit, true);
+        let auto = world.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+        let ordinary = world.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+        for (id, auto_waypoint) in [(auto, true), (ordinary, false)] {
+            world.goals_mut().set_kind_state(
+                id,
+                crate::world::GoalKind::Location(EeUnitsLocationGoal { auto_waypoint, ..Default::default() }),
+            );
+        }
+        let mut cases = Vec::new();
+        for (queue, other) in [
+            (vec![], false),
+            (vec![current], false),
+            (vec![auto, current], false),
+            (vec![current, ordinary], true),
+            (vec![current, auto, another], true),
+        ] {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            goals::grow_unit_goal_queues(&mut unit, 1);
+            unit.owned_goal_queue_mut(0).unwrap().goals.clone_from(&queue);
+            let (_, handle) = world.units_mut().insert(unit, true);
+            cases.push((handle, queue, other));
+        }
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert_eq!(goals::queue_len(&session, handle, 0), Some(2));
-        assert_eq!(goals::queued_goal_in(&session, handle, 1), garrison);
-        assert_eq!(crate::units::location::LocationHost::goal_queue_len(&mut host, handle), 0);
-        assert!(!host.other_goal_queued(handle, current));
-        assert_eq!(host.queued_goal_kind(handle, 1), 0);
+        for (handle, queue, expected) in cases {
+            assert_eq!(host.goal_queue_len(handle), queue.len() as i64);
+            assert_eq!(host.other_goal_queued(handle, current), expected);
+            assert_eq!(goals::with_queue(&session, handle, 0, |q| q.goals.clone()), Some(queue));
+        }
+    }
+
+    #[test]
+    fn replacement_reads_only_the_front_of_the_requested_queue() {
+        let mut world = crate::World::new();
+        let another = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+        let garrison = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0).to_raw();
+        let mut cases = Vec::new();
+        for (queue, kind) in [
+            (vec![], -1),
+            (vec![0, garrison], -1),
+            (vec![garrison, another], i64::from(GOAL_LOAD_GARRISON)),
+            (vec![another, garrison], i64::from(GOAL_BUILD_REPAIR)),
+        ] {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            goals::grow_unit_goal_queues(&mut unit, 2);
+            unit.owned_goal_queue_mut(0).unwrap().goals.push(another);
+            unit.owned_goal_queue_mut(1).unwrap().goals.clone_from(&queue);
+            let (_, handle) = world.units_mut().insert(unit, true);
+            cases.push((handle, queue, kind));
+        }
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        assert_eq!(host.queued_goal_kind(0, 1), -1);
+        for (handle, queue, kind) in cases {
+            assert_eq!(host.queued_goal_kind(handle, 0), i64::from(GOAL_BUILD_REPAIR));
+            assert_eq!(host.queued_goal_kind(handle, 1), kind);
+            assert_eq!(host.queued_goal_kind(handle, 2), -1);
+            assert_eq!(goals::with_queue(&session, handle, 1, |q| q.goals.clone()), Some(queue));
+        }
     }
 
     #[test]
