@@ -124,13 +124,11 @@ pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    check_surface(from);
-    check_surface(to);
-    let source_object = records::ref_of(from as *const CppSurface).counted.rust.cast();
-    // SAFETY: both surfaces remain live until the synchronous blit completes.
-    unsafe {
-        EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
-    }
+    read_surface(from, |_, source_object| {
+        read_surface(to, |_, target| {
+            source_object.blit_to(&mut RawGx, &mut RawHost, target, source, destination, false)
+        })
+    })
 }
 
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.

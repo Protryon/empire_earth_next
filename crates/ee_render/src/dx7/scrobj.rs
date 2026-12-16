@@ -440,7 +440,7 @@ mod ffi {
         error: EeDx7WindowErrorFn,
     ) -> i32 {
         let mut calls = PlatWindowCalls { title, new_window, error };
-        unsafe { create_window(&mut calls, sim, x, y, width, height, style, &mut *out_window) }
+        create_window(&mut calls, sim, x, y, width, height, style, &mut *out_window)
     }
 }
 

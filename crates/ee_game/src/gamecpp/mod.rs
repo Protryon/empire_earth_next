@@ -309,14 +309,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
                 use ee_render::dx7::surfobj::EeDx7Surface;
-                EeDx7Surface::clear(
-                    ee_render::ge::cppobj::counted::<EeDx7Surface>(surf),
-                    &mut RawGx,
-                    &mut RawHost,
-                    Some(rect),
-                    [0.0; 3],
-                    1.0,
-                );
+                let surface = &*ee_render::ge::cppobj::counted::<EeDx7Surface>(surf);
+                surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {

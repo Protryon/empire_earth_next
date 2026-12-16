@@ -246,7 +246,7 @@ mod game_host {
             surface(s).parent as usize
         }
         fn surface_allocated_size(&self, s: usize) -> u32 {
-            unsafe { EeDx7Surface::allocated_size(cppobj::counted(s)) }
+            surface(s).size_in_bytes()
         }
         fn surface_logical_shift(&self, s: usize) -> u32 {
             shell(s).logical_shift
@@ -274,29 +274,13 @@ mod game_host {
             unsafe { (cppobj::surface_logical_size(s, false), cppobj::surface_logical_size(s, true)) }
         }
         fn copy_with_filter(&self, from: usize, to: usize, copy: &EeGeTexCopy) {
-            unsafe {
-                EeDx7Surface::copy_with_filter(
-                    cppobj::counted(from),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                );
-            }
+            let target = (to != from).then(|| surface(to));
+            surface(from).filter_to(&mut RawGx, &mut RawHost, target, copy.source, copy.destination);
         }
         fn copy_to(&self, from: usize, to: usize, copy: &EeGeTexCopy) -> i32 {
-            unsafe {
-                EeDx7Surface::copy_to(
-                    cppobj::counted(from),
-                    &mut RawGx,
-                    &mut RawHost,
-                    to as *mut c_void,
-                    copy.source,
-                    copy.destination,
-                    false,
-                )
-            }
+            let source: &EeDx7Surface = surface(from);
+            let target: &EeDx7Surface = if to == from { source } else { surface(to) };
+            source.blit_to(&mut RawGx, &mut RawHost, target, copy.source, copy.destination, false)
         }
         fn create_surface(&self, screen: usize, description: &mut EeGeSurfaceDescription) -> Result<usize, i32> {
             let screen = unsafe { &*(screen as *const CppScreen) }.dx7.as_deref().expect("screen initialized");

@@ -349,15 +349,13 @@ pub(crate) unsafe fn direct_draw_enumerate(
     static PRIMARY_DISPLAY: u8 = 0;
     let mut description = *b"wgpu display\0";
     let mut name = *b"display\0";
-    // SAFETY: the caller's contract: `callback` takes these for the one display
-    unsafe {
-        callback(
-            NULL,
-            description.as_mut_ptr().cast(),
-            name.as_mut_ptr().cast(),
-            context,
-            (&raw const PRIMARY_DISPLAY).cast_mut().cast(),
-        );
-    }
+    // the caller's contract: `callback` takes these for the one display
+    callback(
+        NULL,
+        description.as_mut_ptr().cast(),
+        name.as_mut_ptr().cast(),
+        context,
+        (&raw const PRIMARY_DISPLAY).cast_mut().cast(),
+    );
     GX_OK
 }
