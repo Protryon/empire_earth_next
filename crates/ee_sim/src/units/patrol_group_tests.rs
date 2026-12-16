@@ -527,7 +527,6 @@ fn archive_transfers_one_reference_and_cleans_up_only_partial_points_on_error() 
 #[test]
 fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     use crate::units::player_lists::PlayerList;
-    use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -542,10 +541,31 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     let route = world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap();
     route.retain();
     route.points.push(unit);
-    assert!(UnitStep::for_tick(&mut world, unit).remove_patrol().is_none());
+    assert!(matches!(Release::Point(unit).advance(&mut world), std::ops::ControlFlow::Break(false)));
     assert_eq!(world.units().get(id).unwrap().complex.mPatrolGroup, None);
     assert!(world.player_by_handle(owner).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols].is_empty());
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 1);
     assert_eq!(take_last_or_retain(&mut world, group.to_raw()), None);
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
+}
+
+#[test]
+fn invalidation_keeps_other_points_visible_during_reentrant_release() {
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let (group, unit) = owner.update(|w| {
+        let group = new_group_in(w.patrol_groups_mut());
+        let mut point = Box::new(crate::world::Unit::new(true));
+        point.complex.mPatrolGroup = PatrolGroupId::from_raw(group);
+        let (_, unit) = w.units_mut().insert(point, false);
+        set_group_points(w, group, &[unit, 13]);
+        (group, unit)
+    });
+    let mut host = Mock::new(owner);
+    host.release_during_detach = Some(group);
+    assert!(Release::Point(unit).run(owner, &mut host));
+    assert_eq!(host.log, ["group d 0", "kill d false"]);
+    owner.inspect(|w| {
+        assert!(w.patrol_groups().get_raw(group).is_none());
+        assert!(w.units().get_by_handle(unit).unwrap().complex.mPatrolGroup.is_none());
+    });
 }

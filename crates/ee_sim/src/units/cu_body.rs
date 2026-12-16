@@ -1414,11 +1414,12 @@ fn set_built_with<H: CuHost + ?Sized>(
     unit: u64,
     update_sight: bool,
     load_buttons: bool,
+    mut first: Option<(u64, bool, bool)>,
     #[cfg(test)] mut replant: impl FnMut(&mut H, u32),
 ) {
     let mut part = unit;
     loop {
-        let (player, built, land) = h.read_peer(unit, part, BuildingPart);
+        let (player, built, land) = first.take().unwrap_or_else(|| h.read_peer(unit, part, BuildingPart));
         if !built {
             if land && update_sight {
                 h.part_sight_off(unit, part);
@@ -1994,7 +1995,22 @@ pub mod game {
         update_sight: bool,
         load_buttons: bool,
     ) {
-        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons);
+        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, None);
+    }
+
+    /// Research may change the unit. Check media and start the completed
+    /// parts walk against the live building after research has returned.
+    pub(in crate::units) fn complete_researched(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        site: (u64, u64),
+        target_type: i32,
+    ) {
+        let (player, building) = site;
+        let first = crate::units::step::UnitStep::for_owner(owner, building, |step| {
+            crate::units::player_rest::media_check(step.world, player, target_type, true);
+            BuildingPart.resolve(step.world, building)
+        });
+        set_built_with(&mut Game { owner }, building, true, true, Some(first));
     }
 
     pub fn set_built(
