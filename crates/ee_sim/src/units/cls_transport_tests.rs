@@ -612,3 +612,23 @@ fn a_reachable_destination_still_runs_the_second_cargo_trial() {
     assert_eq!(&m.log[..2], &trial);
     assert_eq!(&m.log[2..], &trial);
 }
+
+#[test]
+fn naval_rendezvous_resumes_at_the_shore_after_line_checks() {
+    let mut m = Mock::map(10, 10, 0, 1);
+    m.set(4, 4, TR_TERRAIN_DEEP_WATER, 3);
+    m.categories.insert(3, TR_CONTINENT_WATER);
+    m.links.push((3, 1));
+    m.shores.insert((3, 3), vec![[4, 4]]);
+    let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
+    let passenger = soldier(&mut m, 8, 4);
+    let cls = m.cls(ship);
+    let (mut berth, mut shore) = ([0, 0], [0, 0]);
+    let meeting = rendezvous_tiles(&mut m, cls, &[passenger], ship, &mut berth, &mut shore)
+        .expect("the ship needs a line check to land");
+    assert_eq!(berth, [4, 4]);
+    assert_eq!(shore, [0, 0]);
+    meeting.finish(&mut m, &mut berth, &mut shore);
+    assert!(m.checks.contains(&("line", [5, 4])));
+    assert_eq!(shore, [5, 4]);
+}
