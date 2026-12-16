@@ -509,7 +509,7 @@ pub mod game {
         fn wonder(&self, unit: u64) -> bool {
             self.read(|w| {
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
-                let technology = i64::from(u.class_in(w)?.technology());
+                let technology = u.class_in(w)?.technology();
                 let node = u.player_in(w)?.tech_tree_in(w)?.node(technology)?;
                 Some(node.data()?.mKind == 4)
             })

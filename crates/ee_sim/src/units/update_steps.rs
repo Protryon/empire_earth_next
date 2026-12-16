@@ -320,7 +320,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn effects(&mut self) {
         self.note(25, 0, 0);
-        update_effects(self.queries.class, self.queries.unit);
+        update_effects(self.owner, self.queries.class, self.queries.unit);
     }
     fn heal_search_timer(&mut self) {
         self.note(35, 0, 0);

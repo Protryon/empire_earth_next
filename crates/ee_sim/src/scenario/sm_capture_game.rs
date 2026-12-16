@@ -135,7 +135,9 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         self.scene.player(index).unwrap_or(0)
     }
     fn group_counts(&mut self, player: u64) -> [u32; 2] {
-        crate::units::group_host::with_lists(player, |gl| [gl.pending.len() as u32, gl.running.len() as u32])
+        crate::units::group_host::with_lists_in(self.owner(), player, |gl| {
+            [gl.pending.len() as u32, gl.running.len() as u32]
+        })
     }
     fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
         crate::ids::ScenarioManagerId::from_raw(m)

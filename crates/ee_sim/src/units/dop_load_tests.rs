@@ -172,7 +172,8 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         power: 11,
         turret_angles: vec![0.25, 0.75],
     };
-    let restore = |current, state, parts: Box<dyn FnOnce(&dyn GameWorld) -> usize + Send>| {
+    type Parts = Box<dyn FnOnce(&dyn GameWorld) -> usize + Send>;
+    let restore = |current, state, parts: Parts| {
         let step = crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
             live_apply(world, unit, current, state, parts)
         }));

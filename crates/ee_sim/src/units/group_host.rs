@@ -98,7 +98,7 @@ mod live {
     }
 
     /// Runs `f` on a live player's group lists in `owner`.
-    fn with_lists_in<R>(
+    pub(crate) fn with_lists_in<R>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: u64,
         f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R,

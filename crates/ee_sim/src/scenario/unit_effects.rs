@@ -150,10 +150,20 @@ mod live {
         let owner = || {
             host.scene.complex(PlayerBucket(id), |w, _, u| rec::player_handle_in(w, u.rts.mPlayer)).unwrap_or_default()
         };
-        let group = group_obj::new(&mut group_host::GameGroups, crate::world::group::GroupKind::Active, owner(), 0);
+        let group = group_obj::new(
+            &mut group_host::GameGroups::for_owner(host.scene.owner()),
+            crate::world::group::GroupKind::Active,
+            owner(),
+            0,
+        );
         host.ctx.run_state_mut().expect("effect run").mGroup = group;
-        group_obj::add_member(&mut group_host::GameGroups, group, host.scene.complex_unit(id), true);
-        group_host::with_lists(owner(), |lists| lists.pending.push(group as u64));
+        group_obj::add_member(
+            &mut group_host::GameGroups::for_owner(host.scene.owner()),
+            group,
+            host.scene.complex_unit(id),
+            true,
+        );
+        group_host::with_lists_in(host.scene.owner(), owner(), |lists| lists.pending.push(group as u64));
         host.group_keep_mobile();
     }
 

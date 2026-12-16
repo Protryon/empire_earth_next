@@ -585,6 +585,8 @@ impl GarrisonScan {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
+    #[cfg(not(test))]
+    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
     fn animation_input(
         &mut self,
         class: u64,
@@ -692,7 +694,11 @@ pub trait UcHost {
     fn step_physics(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::pm::step_of_class(class, unit)
+            crate::units::pm::step_of_class_in(
+                self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+                class,
+                unit,
+            )
         }
         #[cfg(test)]
         panic!("unexpected step_physics for {class}, {unit}")
@@ -716,7 +722,11 @@ pub trait UcHost {
     fn advance_effects(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uck_kinds::game::update_effects(class, unit)
+            crate::units::uck_kinds::game::update_effects(
+                self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+                class,
+                unit,
+            )
         }
         #[cfg(test)]
         panic!("unexpected advance_effects for {class}, {unit}")
@@ -824,7 +834,12 @@ pub trait UcHost {
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::launch_projectile(class, unit, location);
+        crate::units::uck_dispatch::game::launch_projectile(
+            self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+            class,
+            unit,
+            location,
+        );
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
@@ -1830,6 +1845,9 @@ pub(crate) mod game {
     }
 
     impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
+        fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+            self.records.session_owner()
+        }
         fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent) {
             event.apply(&mut self.records, class);
         }

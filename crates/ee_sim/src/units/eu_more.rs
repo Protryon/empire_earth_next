@@ -11,6 +11,10 @@ pub(super) mod record;
 use record::UnitEdit;
 
 pub(super) trait UnitRecords {
+    #[cfg(not(test))]
+    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
 }
 impl UnitRecords for crate::World {
@@ -403,6 +407,10 @@ pub(crate) struct OwnedGame<'a> {
 }
 
 impl UnitRecords for OwnedGame<'_> {
+    #[cfg(not(test))]
+    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        Some(self.owner)
+    }
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         self.owner.update(change)
     }

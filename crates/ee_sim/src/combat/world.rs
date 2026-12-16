@@ -111,7 +111,9 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::ucs_shots::launch_stored(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(
+                    self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
+                ),
                 self.combat_class(),
                 unit,
             );

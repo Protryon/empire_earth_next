@@ -217,6 +217,22 @@ mod tests {
     }
 
     #[test]
+    fn missing_placement_records_use_the_supplied_world() {
+        let world = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let recording = Arc::new(Recording::default());
+        recording.attach(std::io::sink(), &[]).unwrap();
+        let mut scope = scope_begin_in(&world, &recording, 0, 2, false).unwrap();
+        assert_eq!(scope.player_id, u32::MAX);
+        scope.record_unit_in(&world, 0);
+        scope.record_centers_in(&world, 0);
+        assert_eq!(scope.words, [0xffff_fffe]);
+        scope_end_in(&world, Some(scope), false);
+        let next = scope_begin_in(&world, &recording, 0, 2, false);
+        assert!(next.is_some());
+        scope_end_in(&world, next, false);
+    }
+
+    #[test]
     fn a_record_holds_method_player_and_words() {
         let s = EeCpPlaceScope {
             owner: Arc::default(),

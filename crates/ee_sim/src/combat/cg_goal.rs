@@ -205,10 +205,10 @@ pub(crate) mod game {
             ) != 0
         }
         fn ground_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.class, self.unit, false)
+            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, false)
         }
         fn water_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.class, self.unit, true)
+            crate::units::uck_dispatch::game::check_impact(self.owner, self.class, self.unit, true)
         }
     }
     impl Actions for Context<'_> {

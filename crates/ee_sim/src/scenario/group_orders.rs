@@ -130,8 +130,13 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn new_task_group(&mut self, player: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
         let owner = || self.scene.player(player as usize).unwrap_or(0);
-        state.mGroup = group_obj::new(&mut go::GameGroups, crate::world::group::GroupKind::Active, owner(), 0);
-        go::with_lists(owner(), |lists| lists.pending.push(state.mGroup as u64));
+        state.mGroup = group_obj::new(
+            &mut go::GameGroups::for_owner(self.scene.owner()),
+            crate::world::group::GroupKind::Active,
+            owner(),
+            0,
+        );
+        go::with_lists_in(self.scene.owner(), owner(), |lists| lists.pending.push(state.mGroup as u64));
     }
     fn group_add_tasked(&mut self, id: u32) {
         if let Some(unit) = self.scene.effect_unit(id) {
@@ -143,7 +148,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_add(&mut self, id: u32) {
         let state = self.ctx.run_state_mut().expect("effect run");
-        group_obj::add_member(&mut go::GameGroups, state.mGroup, self.scene.complex_unit(id), true);
+        group_obj::add_member(
+            &mut go::GameGroups::for_owner(self.scene.owner()),
+            state.mGroup,
+            self.scene.complex_unit(id),
+            true,
+        );
     }
     fn group_unit(&mut self, index: u32) -> Option<u32> {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
@@ -158,7 +168,9 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
         can_gather(
-            |kind| group_obj::find_unit_with_flags(&mut go::GameGroups, group, kind as u32),
+            |kind| {
+                group_obj::find_unit_with_flags(&mut go::GameGroups::for_owner(self.scene.owner()), group, kind as u32)
+            },
             |worker| {
                 let Some((unit, [x, y])) = target_tile(self.scene, target) else { return false };
                 crate::units::eu_body::game::run_can_gather((worker, unit), (i64::from(x), i64::from(y)), (true, false))

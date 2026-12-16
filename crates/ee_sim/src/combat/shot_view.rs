@@ -332,7 +332,7 @@ impl Shot<'_> {
         crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::default(), self.unit);
     }
     pub(super) fn effects(&self) {
-        crate::units::uck_kinds::game::update_effects(self.class, self.unit);
+        crate::units::uck_kinds::game::update_effects(self.world_owner(), self.class, self.unit);
     }
     pub(super) fn refresh_sound(&self) {
         uc_body::refresh_sound(&mut uc_body::game::Game::default(), self.class, self.unit);

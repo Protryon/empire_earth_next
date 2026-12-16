@@ -85,7 +85,7 @@ fn position(t: &GeTransformation) -> [f32; 3] {
 }
 
 /// The new shot's start: `BaseUnitCreated`, its contact location
-fn created<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
+fn created<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>) {
     let (class, unit) = (s.class, s.unit);
     base_unit_created(s.h, class, unit);
     let [x, y, z] = s.h.physical_position(unit);
@@ -93,14 +93,14 @@ fn created<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
 }
 
 /// The flight's start: the flight animation, advancing
-fn advance<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
+fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>) {
     s.h.play_animation(s.unit, ANIMATION_FLIGHT);
     s.h.start_unit_action(s.unit, ACTION_ADVANCE);
     s.h.class_action_changed(s.class, s.unit);
 }
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
-pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn projectile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = UnitContext { h, class, unit };
     created(&mut s);
     s.h.edit_unit(unit, UnitEdit::FullSpeed);
@@ -108,7 +108,7 @@ pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 }
 
 /// `MissileUnitCreated(unit)`: its start point recorded, stopped; all but the ICBM advancing.
-pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn missile_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = UnitContext { h, class, unit };
     created(&mut s);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
@@ -280,8 +280,8 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::units::{rec, uc_body::game::Game};
-    impl ShotHost for Game {
+    use crate::units::{rec, uc_body::game::SessionGame};
+    impl ShotHost for SessionGame<'_> {
         fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32) {
             let mut pitch = 0.;
             let ok = crate::units::uc_host_fwd::ballistic(unit, from, to, &mut pitch).unwrap_or(0) != 0;
@@ -291,9 +291,7 @@ mod game {
             self.launch_input(unit).1
         }
         fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-            let state = crate::units::player_units::UnitQuery::Unit(unit)
-                .read(LaunchSnapshot::read)
-                .expect("live launch world");
+            let state = self.records.owner.inspect(|world| LaunchSnapshot::read(world, unit));
             (state.transform, state.launcher)
         }
         fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
@@ -301,7 +299,7 @@ mod game {
             (launcher.pitch, transform)
         }
         fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-            crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+            crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| {
                 for edit in edits {
                     edit.apply_in(step.world, unit);
                 }
@@ -321,10 +319,8 @@ mod game {
             crate::world::RecordRead::scope(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
         }
         fn flight(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
-                (u.complex.mFlightTime, u.complex.mProjectileStart.z)
-            })
-            .unwrap_or_default()
+            rec::with_unit_in(self.records.owner, unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z))
+                .unwrap_or_default()
         }
         fn update(&mut self, class: u64, unit: u64) {
             crate::combat::shots::game::projectile_update(self.capture, class, unit);
@@ -338,17 +334,21 @@ mod game {
             crate::world::RecordRead::scope(|t| rec::unit_view(t, unit).map_or(0, |u| u.cargo_handle(0)))
         }
         fn unload(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::unload_cargo_now(&mut crate::units::cu_body::game::Game::default(), unit, cargo);
+            crate::units::cu_cargo::unload_cargo_now(
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                cargo,
+            );
         }
         fn launch_cargo(&mut self, launch: CargoLaunch) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;
-            launch_shot(&mut Game::default(), class, unit, target, at, cargo);
+            launch_shot(self, class, unit, target, at, cargo);
         }
         fn tile(&mut self, unit: u64) -> u64 {
             rec::TileSource::Unit(unit).handle()
         }
         fn footprint(&mut self, unit: u64) -> Footprint {
-            rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |world, u, c| {
+            rec::with_unit_and_class_in(self.records.owner, unit, |world, u, c| {
                 let size = c.map_or(0, |c| c.fields.mTileSize);
                 Footprint {
                     origin: [u.rts.mTileX, u.rts.mTileY],

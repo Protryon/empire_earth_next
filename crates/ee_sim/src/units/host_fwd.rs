@@ -209,15 +209,6 @@ pub(crate) fn unit_model_state(unit: u64) -> UnitModel {
         .expect("model query on a registered game")
 }
 
-/// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
-pub(crate) fn unit_location(unit: u64) -> [f32; 3] {
-    with_unit(unit, |u| {
-        let m = &u.physical_model.location.m;
-        [m[0][3], m[1][3], m[2][3]]
-    })
-    .unwrap_or([0.0; 3])
-}
-
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64

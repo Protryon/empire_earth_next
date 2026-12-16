@@ -235,9 +235,9 @@ mod game {
     use super::*;
     use crate::units::{
         goal_obj, rec, rust_goal,
-        uc_body::{game::Game, UcHost},
+        uc_body::{game::SessionGame, UcHost},
     };
-    impl ImpactReads for Game {
+    impl ImpactReads for SessionGame<'_> {
         fn ground_z(&mut self, p: [f32; 3]) -> f32 {
             crate::terrain::ground::project(0, p)[2]
         }
@@ -245,29 +245,27 @@ mod game {
             crate::world::RecordRead::scope(|t| Some(rec::unit_view(t, unit)?.tile()?.height())).unwrap_or_default()
         }
         fn attack_target(&mut self, unit: u64) -> u64 {
-            crate::combat::goal_attack::attack_of(self.current_goal(unit)).target
+            crate::combat::goal_attack::attack_of_for(Some(self.records.owner), self.current_goal(unit)).target
         }
         fn building(&mut self, unit: u64) -> bool {
-            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|target| {
-                target
-                    .unit()
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(target.world))
-                    .is_some_and(|c| {
-                        crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize) || c.fields.mIsWall
-                    })
-            })
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
+                self.records.owner,
+                |target| {
+                    target
+                        .unit()
+                        .and_then(|u| u.unit.mUnitClass)
+                        .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(target.world))
+                        .is_some_and(|c| {
+                            crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)
+                                || c.fields.mIsWall
+                        })
+                },
+            )
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
             let goal = self.current_goal(unit);
             let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io_in(
-                &crate::astar::world_view::RegisteredWorld,
-                goal,
-                rust_goal::GoalAction::Location,
-                (0, 0),
-                &mut io,
-            );
+            goal_obj::invoke_io_in(self.records.owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
             [io.f[0], io.f[1], io.f[2]]
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
@@ -296,18 +294,21 @@ mod game {
             rec::with_class(class, |c| c.category() == 11).unwrap_or(false)
         }
         fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace) {
-            crate::units::unit_geom::geometry_for(&crate::astar::world_view::RegisteredWorld, unit, |world, source| {
+            crate::units::unit_geom::geometry_for(self.records.owner, unit, |world, source| {
                 Some((crate::units::unit_geom::position(source), FormulaTrace::for_session(&world.shared)))
             })
             .expect("a live unit")
         }
         fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace) {
-            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target(|source| {
-                let trace = FormulaTrace::for_session(&source.world.shared);
-                let Some(u) = source.unit() else { return ([0.; 3], 0, trace) };
-                let m = &u.physical_model.location.m;
-                ([m[0][3], m[1][3], m[2][3]], u.complex.mFlightTime, trace)
-            })
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
+                self.records.owner,
+                |source| {
+                    let trace = FormulaTrace::for_session(&source.world.shared);
+                    let Some(u) = source.unit() else { return ([0.; 3], 0, trace) };
+                    let m = &u.physical_model.location.m;
+                    ([m[0][3], m[1][3], m[2][3]], u.complex.mFlightTime, trace)
+                },
+            )
         }
         fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
             crate::units::player_units::UnitQuery::Unit(unit)
@@ -324,10 +325,14 @@ mod game {
             crate::units::uc_host_fwd::erupt_at(unit, point);
         }
         fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-            crate::units::pm_host::impact_decal(unit, ee_base::math::types::Ge3DPoint { x, y, z });
+            crate::units::pm_host::impact_decal(self.records.owner, unit, ee_base::math::types::Ge3DPoint { x, y, z });
         }
         fn place(&mut self, unit: u64, point: [f32; 3]) {
-            crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), unit, point);
+            crate::units::cu_more::place_on_ground(
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                point,
+            );
         }
     }
 }

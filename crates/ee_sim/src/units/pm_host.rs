@@ -448,7 +448,7 @@ impl PmHost for Game<'_> {
         crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), obj, [p.x, p.y, p.z]);
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
-        crate::units::ucn_noted::ee_units_ucn_height_at(class_of(self.owner, obj), obj, p.x, p.y, p.z)
+        crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class_of(self.owner, obj), obj, p.x, p.y, p.z)
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
@@ -703,7 +703,7 @@ impl PmHost for Game<'_> {
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
-        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class, obj)
+        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(self.owner, class, obj)
     }
     fn home_base(&mut self, obj: u64) -> crate::units::pm::HomeBase {
         crate::units::player_units::UnitQuery::Unit(obj).read(crate::units::pm::HomeBase::read).unwrap_or_default()

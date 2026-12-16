@@ -314,7 +314,7 @@ pub mod game {
                 update.target.update(owner, class, kind, &update.calamities, update.capture.as_deref())
             }
             Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
-            Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
+            Update::Bomb => return ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
             Update::Torpedo => {
                 return shots::torpedo_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
             }
@@ -332,11 +332,11 @@ pub mod game {
         }
     }
 
-    pub(crate) fn update_effects(class: u64, unit: u64) {
+    pub(crate) fn update_effects(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::uc_view::ClassEffect;
         // Release the arena before consulting detail settings or emitting anything.
         let effect = (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target(|target| {
+            .inspect_target_for(owner, |target| {
                 let ctx = target.dispatch()?;
                 let cls = &ctx.class.fields;
                 let effect = effect_for(class_kinds_of(cls.mCategory));
@@ -371,7 +371,7 @@ pub mod game {
             })
             .and_then(|(kind, link)| link.is_none_or(|fx| fx.detailed()).then_some(kind));
         match effect {
-            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::default(), class, unit),
+            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::for_owner(owner), class, unit),
             Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),
             Some(_) => crate::units::uc_anim::update_ripples(&mut Game::default(), class, unit),
             None => {}

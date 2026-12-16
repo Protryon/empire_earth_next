@@ -298,7 +298,7 @@ pub(super) fn restore_state(unit: u64, saved_id: u32, state: EeUnitsLiveState) -
         let current = crate::units::uu_cases::world_unit_in(world, saved_id);
         live_apply(world, unit, current, state, move |owner| {
             let model = owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)));
-            model.assets.graphics.turret_count(model.handle) as usize
+            model.assets.graphics.turret_count(model.handle)
         })
     }))
 }

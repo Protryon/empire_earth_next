@@ -2032,8 +2032,3 @@ pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, 
         }
     }
 }
-
-#[cfg(not(test))]
-pub fn step_of_class(class: u64, unit: u64) {
-    step_of_class_in(&crate::astar::world_view::RegisteredWorld, class, unit);
-}
