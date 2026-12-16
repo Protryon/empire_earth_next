@@ -1,6 +1,6 @@
 //! The client against the real lobby service, in process on loopback with a fresh PostgreSQL database per test
 //! (`EE_LOBBY_TEST_DATABASE_URL`, see `tools/lobby_test_db.sh`): sign-up, sign-in, rooms, chat, a game hosted,
-//! joined, readied and launched. Ignored until the server's routes land (lobby lanes A-C).
+//! joined, readied and launched; account deletion and the refusals of a server without mail.
 
 use std::str::FromStr;
 use std::time::Duration;
@@ -8,6 +8,7 @@ use std::time::Duration;
 use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
     CreateAccount, CreateGame, CreateRoom, Event, GameChatText, GameSettings, Identity, JoinGame, LobbyConfig,
+    ProblemCode,
 };
 use ee_lobby_client::client::{EventItem, EventStream, LobbyClient};
 use ee_lobby_server::{app, ids, AppState, ServerConfig, MIGRATOR};
@@ -31,7 +32,9 @@ async fn start_server() -> Option<String> {
     let db = PgPoolOptions::new().max_connections(8).connect_with(admin.database(&name)).await.expect("connect");
     MIGRATOR.run(&db).await.expect("migrations");
 
-    let config = ServerConfig { database_url: name, ..ServerConfig::default() };
+    // Uploads go to a per-test folder, not the working directory.
+    let files_dir = std::env::temp_dir().join(&name);
+    let config = ServerConfig { database_url: name, files_dir, ..ServerConfig::default() };
     let state = AppState::new(config, db);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let base = format!("http://{}", listener.local_addr().expect("address"));
@@ -195,4 +198,22 @@ async fn a_file_goes_up_and_comes_down() {
     let sha = alice.upload_file(&game, data.clone()).await.unwrap();
     assert!(bob.has_file(&sha).await.unwrap());
     assert_eq!(bob.download_file(&sha).await.unwrap(), data);
+}
+
+#[tokio::test]
+async fn a_server_without_mail_refuses_resets_and_accounts_can_be_deleted() {
+    let Some(base) = start_server().await else { return };
+    let alice = client(&base);
+    sign_up(&alice, "Alice").await;
+    assert!(!alice.server_info().await.unwrap().password_reset_by_email);
+    let refused = alice.request_password_reset("Alice@example.org").await.unwrap_err();
+    assert_eq!(refused.code(), Some(ProblemCode::MailUnavailable));
+    assert_eq!(alice.send_verification_mail().await.unwrap_err().code(), Some(ProblemCode::MailUnavailable));
+
+    // a wrong password keeps the account; the right one deletes it and ends the session
+    assert_eq!(alice.delete_account("not-the-password").await.unwrap_err().code(), Some(ProblemCode::WrongPassword));
+    alice.delete_account("Alice-secret-pw").await.unwrap();
+    assert!(!alice.is_signed_in());
+    let again = client(&base);
+    assert_eq!(again.sign_in("Alice", "Alice-secret-pw").await.unwrap_err().code(), Some(ProblemCode::BadCredentials));
 }

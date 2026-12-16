@@ -23,9 +23,10 @@ use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::lobby::UserQuery;
 use ee_lobby_api::validate::{check_range, limits};
 use ee_lobby_api::{
-    Account, ChatText, CreateAccount, CreateGame, CreateRoom, GameChatText, GameSettings, GameSummary, Id, JoinGame,
-    JoinRoom, LobbySettings, PasswordGrant, Problem, ProblemCode, RefreshGrant, Report, Room, ServerInfo, Session,
-    SetReady, Sha256, SignIn, SlotPatch, Staging, UpdateAccount, UserSummary, Validate,
+    Account, ChatText, CreateAccount, CreateGame, CreateRoom, DeleteAccount, GameChatText, GameSettings, GameSummary,
+    Id, JoinGame, JoinRoom, LobbySettings, PasswordGrant, Problem, ProblemCode, RefreshGrant, Report,
+    RequestPasswordReset, ResetPassword, Room, ServerInfo, Session, SetReady, Sha256, SignIn, SlotPatch, Staging,
+    UpdateAccount, UserSummary, Validate, VerifyEmail,
 };
 use reqwest::header::{HeaderValue, ACCEPT, CONTENT_TYPE};
 use reqwest::{Method, Response, StatusCode};
@@ -275,6 +276,43 @@ impl LobbyClient {
     pub async fn update_me(&self, request: &UpdateAccount) -> Result<Account, ClientError> {
         request.validate()?;
         self.json(Call::new(Method::PATCH, self.url(&["accounts", "me"])).json(request)?).await
+    }
+
+    /// `DELETE /v1/accounts/me`: deletes the account (the current password is required). The client forgets the
+    /// session.
+    pub async fn delete_account(&self, password: &str) -> Result<(), ClientError> {
+        let request = DeleteAccount { password: password.to_owned() };
+        self.empty(Call::new(Method::DELETE, self.url(&["accounts", "me"])).json(&request)?).await?;
+        *self.tokens() = Tokens::default();
+        Ok(())
+    }
+
+    /// `POST /v1/accounts/me/verification-mail`: mails a new verification link (when the server has mail).
+    pub async fn send_verification_mail(&self) -> Result<(), ClientError> {
+        self.empty(Call::new(Method::POST, self.url(&["accounts", "me", "verification-mail"]))).await
+    }
+
+    /// `POST /v1/email-verifications`: confirms an address with the token from its mail.
+    pub async fn verify_email(&self, token: &str) -> Result<(), ClientError> {
+        let request = VerifyEmail { token: token.to_owned() };
+        self.empty(Call::new(Method::POST, self.url(&["email-verifications"])).anonymous().json(&request)?).await
+    }
+
+    /// `POST /v1/password-resets`: asks for a reset mail. The server answers the same whether or not the address
+    /// has an account.
+    pub async fn request_password_reset(&self, email: &str) -> Result<(), ClientError> {
+        let request = RequestPasswordReset { email: email.to_owned() };
+        request.validate()?;
+        self.empty(Call::new(Method::POST, self.url(&["password-resets"])).anonymous().json(&request)?).await
+    }
+
+    /// `POST /v1/password-resets/confirmations`: sets a new password with the token from the reset mail (every
+    /// session of the account ends; sign in again).
+    pub async fn reset_password(&self, token: &str, new_password: &str) -> Result<(), ClientError> {
+        let request = ResetPassword { token: token.to_owned(), new_password: new_password.to_owned() };
+        request.validate()?;
+        let path = self.url(&["password-resets", "confirmations"]);
+        self.empty(Call::new(Method::POST, path).anonymous().json(&request)?).await
     }
 
     // ---- rooms and chat ----
