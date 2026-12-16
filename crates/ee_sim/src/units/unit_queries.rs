@@ -5,7 +5,7 @@ use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
-pub struct UnitQueries<U = u64> {
+pub(crate) struct UnitQueries<U = u64> {
     pub unit: U,
     pub class: u64,
 }
