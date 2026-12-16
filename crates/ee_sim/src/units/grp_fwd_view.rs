@@ -155,14 +155,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
         })
     }
-    fn add_patrol_group(&mut self, player: u64, group: u64) {
-        crate::units::player_lists::player_op_in(
-            self.0,
-            player,
-            crate::units::player_lists::PlayerList::Patrols,
-            crate::units::player_lists::ListOp::Add(group),
-        );
-    }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal_in(self.0, goal);
     }
