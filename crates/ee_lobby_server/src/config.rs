@@ -20,6 +20,20 @@ pub struct ServerConfig {
     pub refresh_token_ttl: Duration,
     /// The largest JSON request body.
     pub max_body_bytes: usize,
+    /// `EE_LOBBY_MOTD`: `ServerInfo.motd`.
+    pub motd: Option<String>,
+    /// `ServerInfo.news`, newest first.
+    pub news: Vec<ee_lobby_api::NewsItem>,
+    /// `EE_LOBBY_TERMS_FILE` (its text) and `EE_LOBBY_TERMS_VERSION`: the terms of use a new account must accept.
+    /// Without them, no acceptance is checked.
+    pub terms: Option<Terms>,
+}
+
+/// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Terms {
+    pub text: String,
+    pub version: u32,
 }
 
 impl Default for ServerConfig {
@@ -32,6 +46,9 @@ impl Default for ServerConfig {
             access_token_ttl: Duration::from_secs(15 * 60),
             refresh_token_ttl: Duration::from_secs(30 * 24 * 60 * 60),
             max_body_bytes: 64 * 1024,
+            motd: None,
+            news: Vec::new(),
+            terms: None,
         }
     }
 }
@@ -63,6 +80,18 @@ impl ServerConfig {
         }
         if let Ok(version) = std::env::var("EE_LOBBY_MIN_CLIENT_VERSION") {
             config.min_client_version = version;
+        }
+        if let Ok(motd) = std::env::var("EE_LOBBY_MOTD") {
+            config.motd = Some(motd).filter(|motd| !motd.is_empty());
+        }
+        if let Ok(path) = std::env::var("EE_LOBBY_TERMS_FILE") {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|error| ConfigError(format!("EE_LOBBY_TERMS_FILE {path:?}: {error}")))?;
+            let version = std::env::var("EE_LOBBY_TERMS_VERSION")
+                .map_err(|_| ConfigError("EE_LOBBY_TERMS_FILE needs EE_LOBBY_TERMS_VERSION".to_owned()))?;
+            let version =
+                version.parse().map_err(|error| ConfigError(format!("EE_LOBBY_TERMS_VERSION {version:?}: {error}")))?;
+            config.terms = Some(Terms { text, version });
         }
         Ok(config)
     }
