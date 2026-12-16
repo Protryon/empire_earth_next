@@ -360,11 +360,6 @@ pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&cra
     world.units().get_by_handle(handle)
 }
 
-/// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
-pub fn player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, id: u32) -> u64 {
-    UnitQuery::ById { player, id }.read_for(owner, |_, h| h).unwrap_or(0)
-}
-
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
     player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
 }
