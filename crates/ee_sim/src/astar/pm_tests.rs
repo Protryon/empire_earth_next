@@ -469,7 +469,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
             call(owner, PathCall::AddPending { unit: 3, tile: (tile[0], tile[1]) });
         })
     };
-    request::queue_resolve(owner, None);
+    request::queue_resolve(owner, [], None);
     fixups.restore(RestoreRecord::Terrain(vec![1, 2]));
     crate::astar::request::await_request(
         owner,
@@ -591,6 +591,28 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
 
 fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
     PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()), closest_tile: unexpected_tile }
+}
+
+#[test]
+fn completion_returns_the_position_before_any_detour_or_snap() {
+    use crate::astar::pm_host::PathUnits;
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let (id, handle) = owner.update(|world| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mTileX = 17;
+        unit.rts.mTileY = 21;
+        unit.complex.mIsPathDone = false;
+        unit.complex.mBoundedPathTiles.push(Default::default());
+        world.units_mut().insert(unit, false)
+    });
+    let mut services = test_services(owner);
+    assert_eq!(services.path_done(handle).tile, (17, 21));
+    owner.update(|world| {
+        let unit = world.units_mut().remove(id).unwrap().unit;
+        assert!(unit.complex.mIsPathDone);
+        assert!(unit.complex.mBoundedPathTiles.is_empty());
+    });
+    assert_eq!(services.path_done(handle).tile, (0, 0));
 }
 
 #[test]
@@ -892,9 +914,9 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.pending.push(unit);
         ((0, 0), false)
     }
-    fn path_done(&mut self, _: u64) {
-        self.calls += 1;
+    fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
         self.unit_ops += 1;
+        self.path_position(unit, None)
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {

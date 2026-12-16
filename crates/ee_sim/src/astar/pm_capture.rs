@@ -70,11 +70,7 @@ pub(crate) struct Scope<'a> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        for e in &self.before {
-            if e.request != 0 {
-                request::dereference(self.owner, e.request);
-            }
-        }
+        request::release_many(self.owner, self.before.iter().map(|e| e.request));
     }
 }
 
