@@ -14,6 +14,7 @@
 
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
+use crate::units::goals::EeUnitsGoalQueue;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::unit_save::EeUnitsUnitSaveIn;
@@ -190,7 +191,7 @@ impl Link {
 /// Detach the owned queue before any goal destructor or file callback.
 /// An in-range borrowed slot uses an empty stand-in for this section. An
 /// out-of-range index uses the load's shared spare queue instead.
-pub(super) struct TakeSavedQueue(pub usize);
+struct TakeSavedQueue(usize);
 impl RecordUpdate for TakeSavedQueue {
     type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
@@ -975,16 +976,40 @@ pub(super) fn pending_path(file: &mut impl SaveIo, load: impl FnOnce() -> (i32, 
     let (r, tile) = if r == 0 { load() } else { (r, [0, 0]) };
     (r, (!closed).then_some(tile))
 }
-/// A queue may reconfigure the unit as it loads. Test the live queue count
-/// again before each read and discard overflow through the spare queue.
-pub(super) fn load_queues<H: SaveIo>(file: &mut H, mut next: impl FnMut(&mut H, u32) -> i32) -> i32 {
+/// Reinstall even a partially read queue before detaching its successor.
+/// Goal loading may change the slot count, so both use the live record.
+pub(super) struct QueueStep {
+    finished: Option<(usize, EeUnitsGoalQueue)>,
+    next: Option<usize>,
+}
+
+impl RecordUpdate for QueueStep {
+    type Output = Option<EeUnitsGoalQueue>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        if let Some((index, queue)) = self.finished {
+            crate::units::goals::QueueChange::Restore(index, queue).apply(world, unit);
+        }
+        TakeSavedQueue(self.next?).apply(world, unit)
+    }
+}
+
+pub(super) fn load_queues<H: SaveIo>(
+    file: &mut H,
+    mut step: impl FnMut(&mut H, QueueStep) -> Option<EeUnitsGoalQueue>,
+    mut read: impl FnMut(&mut H, Option<&mut EeUnitsGoalQueue>) -> i32,
+) -> i32 {
     let mut count = 0;
-    let mut r = file.read_ulong(&mut count);
-    for i in 0..count {
-        if r != 0 {
+    let mut status = file.read_ulong(&mut count);
+    let mut finished = None;
+    for index in 0..=count {
+        let next = (status == 0 && index < count).then_some(index as usize);
+        if finished.is_none() && next.is_none() {
             break;
         }
-        r = next(file, i);
+        let mut queue = step(file, QueueStep { finished: finished.take(), next });
+        let Some(slot) = next else { break };
+        status = read(file, queue.as_mut());
+        finished = queue.map(|q| (slot, q));
     }
-    r
+    status
 }
