@@ -164,3 +164,29 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let m = &view.mTransformation.m;
     assert_eq!([m[0][3], m[1][3], m[2][3]], [15.5, 16.5, 2.]);
 }
+
+#[test]
+fn simple_image_waits_for_media_before_reference_and_tile() {
+    use crate::units::dm_body::Records;
+    use crate::units::dop_records::NewImage;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (_, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let mut allocated = NewImage::Saved(false).apply(&mut world, 0);
+    allocated.tile = tile;
+    let target = allocated.id;
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.units().holders(id).unwrap();
+    let PreparedImage::Simple(media, place) = allocated.initialize(&mut world, unit, 0x300) else {
+        panic!("simple image")
+    };
+    assert_eq!(media.unit, unit);
+    let image = world.image(target);
+    assert_eq!((image.player, image.unit, image.tile), (0x300, unit, 0));
+    assert_eq!(world.units().holders(id), Some(before));
+    place.apply(&mut world, target);
+    assert_eq!(world.image(target).tile, tile);
+    assert_eq!(world.units().holders(id), Some(before + 1));
+}

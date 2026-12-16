@@ -1068,20 +1068,37 @@ impl Removal {
         Some(step.change(Change::UnloadCargo { cargo, index }))
     }
 
-    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) -> Option<bool> {
+    /// A passenger invalidation names only the passenger. Resolve its
+    /// current container in the edit that removes its last matching slot.
+    fn remove_from(self, step: &mut UnitStep<'_>, transport: Option<u64>, cargo: u64) -> Option<(u64, bool)> {
+        let unit = transport.unwrap_or_else(|| Query::Container.get(step.world, cargo) as u64);
+        if transport.is_none() && unit == 0 {
+            return None;
+        }
+        let retained = if transport.is_some() {
+            self.apply(step, cargo)?
+        } else {
+            self.apply(&mut UnitStep::for_tick(step.world, unit), cargo)?
+        };
+        Some((unit, retained))
+    }
+
+    fn finish(self, h: &mut (impl CuHost + ?Sized), transport: Option<u64>, cargo: u64) -> Option<(u64, bool)> {
         #[cfg(not(test))]
         {
-            let (retained, panel) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-                let retained = self.apply(&mut step, cargo)?;
-                Some((retained, super::player_units::selected_panel_in(step.world, unit, 0)))
-            })?;
+            let (unit, retained, panel) =
+                UnitStep::for_owner(h.world_owner(), transport.unwrap_or(cargo), |mut step| {
+                    let (unit, retained) = self.remove_from(&mut step, transport, cargo)?;
+                    Some((unit, retained, super::player_units::selected_panel_in(step.world, unit, 0)))
+                })?;
             if let Some(panel) = panel {
                 super::host_fwd::post_424(&panel);
             }
-            Some(retained)
+            Some((unit, retained))
         }
         #[cfg(test)]
         {
+            let unit = transport?;
             let index = match self {
                 Self::Release => {
                     let index = h.read_record(unit, CargoIndex::Last(cargo))?;
@@ -1092,7 +1109,7 @@ impl Removal {
             };
             let retained = h.write_record(unit, Change::UnloadCargo { cargo, index });
             h.notice_if_selected(unit, 0);
-            Some(retained)
+            Some((unit, retained))
         }
     }
 }
@@ -1243,9 +1260,13 @@ impl TransferStep {
 
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
 pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    if Removal::Release.finish(h, unit, cargo).is_none() {
+    release_passenger(h, Some(unit), cargo);
+}
+
+pub(super) fn release_passenger<H: CuHost + ?Sized>(h: &mut H, transport: Option<u64>, cargo: u64) {
+    let Some((unit, _)) = Removal::Release.finish(h, transport, cargo) else {
         return;
-    }
+    };
     #[cfg(not(test))]
     CargoTransfer::Release(cargo).run(h.world_owner(), unit);
     #[cfg(test)]
@@ -1342,7 +1363,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
         drop_container(h, unit, cargo);
     }
-    let retained = Removal::Unload(index as usize).finish(h, unit, cargo).unwrap_or(false);
+    let retained = Removal::Unload(index as usize).finish(h, Some(unit), cargo).is_some_and(|(_, retained)| retained);
     h.dereference(unit, cargo);
     if retained {
         cargo

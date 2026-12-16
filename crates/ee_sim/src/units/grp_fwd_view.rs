@@ -67,7 +67,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
 }
 impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'_> {
     fn start_unit_action(&mut self, id: u32, action: OrderAction) {
-        super::cu_body::start_order_action(self.0, id, action);
+        super::cu_body::CommandChange::Order { id, request: action }.run(self.0);
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
         let Ok(slot) = u16::try_from(kind) else { return 0 };
