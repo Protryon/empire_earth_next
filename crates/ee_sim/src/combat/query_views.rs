@@ -156,7 +156,7 @@ query_reads! {
         #[cfg(test)] CollisionRadius collision_radius(object:u64) -> f32;
         #[cfg(test)] HitDistanceSquared hit_distance_squared(object:u64) -> f32;
         #[cfg(test)] TagCount weapon_tag_count(object:u64) -> u32;
-        WeaponTag weapon_tag(object:u64) -> u32;
+        #[cfg(test)] WeaponTag weapon_tag(object:u64) -> u32;
         #[cfg(test)] InRangeToHit in_range_to_hit(object:u64) -> bool;
         BallisticHit ballistic_hit(object:u64) -> bool;
         #[cfg(test)] ContactRange in_contact_range(object:u64, distance_squared:f32) -> bool;
@@ -223,30 +223,11 @@ pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
 #[cfg(not(test))]
 mod live {
     use super::EeCombatQueryHost;
-    use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
-
-    use crate::units::unit_geom::geometry_for;
-
-    fn field<T: Default>(
-        h: &Host<'_>,
-        object: u64,
-        complex: bool,
-        select: impl FnOnce(&crate::World, &UnitView<'_>, crate::world::ClassView<'_>) -> T,
-    ) -> T {
-        geometry_for(h.owner, object, |world, unit| {
-            super::class_field(world, *unit, complex, |u, c| select(world, &u, c))
-        })
-        .unwrap_or_default()
-    }
 
     // Copy the context handles before calling any nested query.
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
-    }
-
-    pub(super) fn weapon_tag(h: &Host<'_>, object: u64) -> u32 {
-        field(h, object, true, |_, u, _| u.complex_fields().mWeaponTagPoint)
     }
 
     pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {

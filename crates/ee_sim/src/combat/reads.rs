@@ -100,6 +100,7 @@ pub trait QueryHost: QueryReads {
     fn unit_player(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn attack_target(&mut self) -> u64;
+    #[cfg(test)]
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     #[cfg(test)]
     fn ignore_target(&mut self, object: u64);
@@ -430,23 +431,68 @@ pub fn in_reach(
             }
         }
     }
-    #[cfg(not(test))]
-    let (count, first) = h.read_records(|world| super::world::weapon_tags(world, unit));
-    #[cfg(test)]
-    let (count, first) = (h.weapon_tag_count(unit), h.weapon_tag(unit));
-    let mut index = first;
+    let mut cycle: Option<WeaponCycle> = None;
     loop {
-        if h.weapon_tag(unit) != index {
-            h.set_weapon_tag(unit, index);
-        }
-        let result = h.ballistic_hit(target);
-        if count <= 1 {
+        #[cfg(not(test))]
+        let (mut attempt, result) = {
+            use crate::units::{uu_body, uu_fill::AttachPose, uu_line};
+            let owner = h.action_session();
+            let mut line = uu_line::game::Game::for_owner(owner);
+            let (attempt, pose) = UnitStep::for_owner(owner, unit, |mut step| {
+                let attempt = WeaponCycle::select_in(cycle, &mut step);
+                (attempt, AttachPose::read(&line, step.world, unit))
+            });
+            let (_, tag) = pose.resolve(&mut line);
+            (attempt, uu_body::game::ballistic_from(&mut line, unit, target, tag))
+        };
+        #[cfg(test)]
+        let (mut attempt, result) = {
+            let attempt = cycle.unwrap_or_else(|| WeaponCycle::new(h.weapon_tag_count(unit), h.weapon_tag(unit)));
+            if h.weapon_tag(unit) != attempt.index {
+                h.set_weapon_tag(unit, attempt.index);
+            }
+            (attempt, h.ballistic_hit(target))
+        };
+        if result || !attempt.advance() {
             return result;
         }
-        index = index.wrapping_add(1) % count;
-        if result || index == first {
-            return result;
+        cycle = Some(attempt);
+    }
+}
+
+/// Keep the initial count and starting point even if a callback changes
+/// the animation or the selected tag during an attempt.
+struct WeaponCycle {
+    count: u32,
+    first: u32,
+    index: u32,
+}
+impl WeaponCycle {
+    fn new(count: u32, first: u32) -> Self {
+        Self { count, first, index: first }
+    }
+    #[cfg(not(test))]
+    fn select_in(next: Option<Self>, step: &mut UnitStep<'_>) -> Self {
+        let Some(attempt) = next else {
+            let (count, first) = super::world::weapon_tags(step.world, step.handle);
+            return Self::new(count, first);
+        };
+        let current =
+            super::query_views::class_value(step.world, step.handle, true, |u, _| u.complex_fields().mWeaponTagPoint)
+                .unwrap_or_default();
+        if current != attempt.index {
+            if let Some(u) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+                u.complex.mWeaponTagPoint = attempt.index;
+            }
         }
+        attempt
+    }
+    fn advance(&mut self) -> bool {
+        if self.count <= 1 {
+            return false;
+        }
+        self.index = self.index.wrapping_add(1) % self.count;
+        self.index != self.first
     }
 }
 
@@ -838,6 +884,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
     }
+    #[cfg(test)]
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.host.set_weapon_tag(object, tag)
     }
@@ -911,14 +958,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().attack_target()
-    }
-    #[cfg(not(test))]
-    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
-        UnitStep::for_owner(self.owner, object, |step| {
-            if let Some(u) = step.combat_unit() {
-                u.complex.mWeaponTagPoint = tag;
-            }
-        });
     }
     #[cfg(test)]
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}

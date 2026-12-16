@@ -992,6 +992,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn attack_target(&mut self) -> u64 {
         self.query.attack_target()
     }
+    #[cfg(test)]
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
         self.query.set_weapon_tag(object, tag)
     }
