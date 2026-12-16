@@ -1022,54 +1022,149 @@ pub fn release_conversion_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `SetHolder(other)`: the unit that holds this one, the references swapped.
 pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    let s = &mut S { h, unit };
-    let holder = s.h.read_record(s.unit, Query::Holder) as u64;
-    if holder == other {
-        return;
-    }
-    if holder != 0 {
-        s.h.dereference(s.unit, holder);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::Holder, other));
-    s.h.reference_other(s.unit, other);
+    set_link(h, unit, other, Query::Holder, Link::Holder);
 }
 
 /// `SetMine(other)`: the unit's mine (reference counted).
 pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    let s = &mut S { h, unit };
-    let mine = s.h.read_record(s.unit, Query::Mine) as u64;
-    if mine != 0 {
-        s.h.dereference(s.unit, mine);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::Mine, other));
-    if other != 0 {
-        s.h.reference_other(s.unit, other);
+    set_link(h, unit, other, Query::Mine, Link::Mine);
+}
+
+pub(super) fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
+    #[cfg(not(test))]
+    replace_link(h.world_owner(), unit, |world| LinkChange {
+        previous: get.get(world, unit) as u64,
+        next: other,
+        link: set,
+    });
+    #[cfg(test)]
+    {
+        let previous = h.read_record(unit, get) as u64;
+        LinkChange { previous, next: other, link: set }.apply(h, unit);
     }
 }
 
-/// `SetBlockingUnit(other)` and `SetLastResource(other)`: a reference-counted link (`get`, `set`).
-fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
-    let old = h.read_record(unit, get) as u64;
-    LinkChange { previous: old, next: other, link: set }.apply(h, unit);
-}
-
+#[derive(Clone, Copy)]
 pub(super) struct LinkChange {
     pub previous: u64,
     pub next: u64,
     pub link: Link,
 }
 
-impl LinkChange {
-    /// Release may invoke arbitrary unit callbacks, so the link is still live
-    /// when the reference is released and each subsequent write resolves anew.
-    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
-        if self.previous != 0 {
-            h.dereference(unit, self.previous);
-            h.write_record(unit, Change::Link(self.link, 0));
+/// Only final releases yield to a destructor. A callback may retire either
+/// end of the pending link and replace it at the very same address.
+struct PendingLink {
+    change: LinkChange,
+    owner: crate::ids::UnitId,
+    target: Option<crate::ids::UnitId>,
+}
+
+impl PendingLink {
+    fn begin(step: super::step::UnitStep<'_>, change: LinkChange) -> Option<(Self, super::cu_records::FinalRelease)> {
+        if change.unchanged() {
+            return None;
         }
-        if self.next != 0 {
-            h.write_record(unit, Change::Link(self.link, self.next));
-            h.reference_other(unit, self.next);
+        let pending = Self { owner: step.key?, target: step.world.units().id_of_handle(change.next), change };
+        if change.previous != 0 {
+            if let Some(last) = super::cu_records::FinalRelease::take(step.world, change.previous) {
+                return Some((pending, last));
+            }
+        }
+        pending.finish(step);
+        None
+    }
+
+    fn finish(self, mut step: super::step::UnitStep<'_>) {
+        if step.key != Some(self.owner) {
+            return;
+        }
+        let next = self.target.and_then(|id| step.world.units().handle_of(id)).unwrap_or(0);
+        let change = LinkChange { next, ..self.change };
+        change.install(
+            &mut step,
+            |step, field, target| {
+                step.change(Change::Link(field, target));
+            },
+            |step, target| {
+                if let Some(id) = step.world.units().id_of_handle(target) {
+                    step.world.units_mut().add_holder(id);
+                }
+            },
+        );
+    }
+}
+
+#[cfg(not(test))]
+fn replace_link(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    read: impl FnOnce(&crate::World) -> LinkChange,
+) {
+    use super::step::UnitStep;
+    let pending = UnitStep::for_owner(owner, unit, |step| {
+        let change = read(step.world);
+        PendingLink::begin(step, change)
+    });
+    if let Some((link, last)) = pending {
+        last.finish(owner);
+        UnitStep::for_owner(owner, unit, |step| link.finish(step));
+    }
+}
+
+impl LinkChange {
+    fn unchanged(self) -> bool {
+        self.previous == self.next && matches!(self.link, Link::Owner | Link::Holder)
+    }
+
+    /// Home bases retain before publication. Blocking units and resources
+    /// explicitly clear the previous member before installing the next.
+    fn install<T: ?Sized>(
+        self,
+        context: &mut T,
+        mut write: impl FnMut(&mut T, Link, u64),
+        mut retain: impl FnMut(&mut T, u64),
+    ) {
+        match self.link {
+            Link::HomeBase => {
+                if self.next != 0 {
+                    retain(context, self.next);
+                }
+                write(context, self.link, self.next);
+            }
+            Link::BlockingUnit | Link::LastResource => {
+                if self.previous != 0 {
+                    write(context, self.link, 0);
+                }
+                if self.next != 0 {
+                    write(context, self.link, self.next);
+                    retain(context, self.next);
+                }
+            }
+            _ => {
+                write(context, self.link, self.next);
+                if self.next != 0 || self.link != Link::Mine {
+                    retain(context, self.next);
+                }
+            }
+        }
+    }
+
+    pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        #[cfg(not(test))]
+        replace_link(h.world_owner(), unit, |_| self);
+        #[cfg(test)]
+        {
+            if self.unchanged() {
+                return;
+            }
+            if self.previous != 0 {
+                h.dereference(unit, self.previous);
+            }
+            self.install(
+                h,
+                |h, field, target| h.write_record(unit, Change::Link(field, target)),
+                |h, target| h.reference_other(unit, target),
+            );
         }
     }
 }
@@ -1086,15 +1181,7 @@ pub fn set_last_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 
 /// `SetHomeBase(base)`: the unit's home base (reference counted).
 pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::HomeBase) as u64;
-    if old != 0 {
-        s.h.dereference(s.unit, old);
-    }
-    if base != 0 {
-        s.h.reference_other(s.unit, base);
-    }
-    s.h.write_record(s.unit, Change::Link(Link::HomeBase, base));
+    set_link(h, unit, base, Query::HomeBase, Link::HomeBase);
 }
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).

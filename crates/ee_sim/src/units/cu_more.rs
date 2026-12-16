@@ -235,8 +235,13 @@ pub mod game {
             }
         }
         fn project_target(&mut self, target: u64, point: [f32; 3]) -> [f32; 3] {
-            let complex = self.world_owner().inspect(|w| crate::units::rec::complex_handle_in(w, target));
-            let loc = self.location_transform(complex);
+            let loc = crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(
+                self.world_owner(),
+                |world, source| {
+                    let complex = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));
+                    GeTransformation { m: complex.map_or([[0.; 4]; 4], |u| u.physical_model.location.m) }
+                },
+            );
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(point[0], point[1], point[2]));
             [pt.x, pt.y, pt.z]
         }

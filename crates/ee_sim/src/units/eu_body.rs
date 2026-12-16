@@ -222,18 +222,71 @@ pub(super) fn set_points_in(
     selected_owner_in(world, unit, true)
 }
 
+pub(super) struct DeathStart {
+    pub tile: u64,
+    pub off_map_owner: Option<u64>,
+    pub sight: Option<(u32, u32)>,
+}
+
+fn sight_origin(u: &crate::world::Unit) -> Option<(u32, u32)> {
+    (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .then_some((u.rts.mTileX as u32, u.rts.mTileY as u32))
+}
+
+impl DeathStart {
+    pub(super) fn read(world: &crate::World, u: &crate::world::Unit) -> Option<Self> {
+        if u.unit.mHitPoints == 0 {
+            return None;
+        }
+        let off_map_owner =
+            (i64::from(u.rts.mTileX) == OFF_MAP).then(|| super::rec::player_handle_in(world, u.rts.mPlayer));
+        let tile = u.rts.mTile.and_then(|t| world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
+        Some(Self { tile, off_map_owner, sight: sight_origin(u) })
+    }
+}
+
+/// Effect and audio delivery can change the class or retire the unit.
+/// Without them the resource edit and sight origin belong to the health edit.
+pub(super) enum DeathPhase {
+    Play { effect: Option<u64> },
+    Ready { complex: bool, sight: Option<(u32, u32)> },
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn mark_dead(&mut self, killed: bool) -> DeathPhase {
+        super::eu_more::record::UnitEdit::HitPoints(0).apply_in(self.world, self.handle);
+        let complex = super::rec::complex_handle_in(self.world, self.handle) != 0;
+        if killed && !complex {
+            let effect = super::rec::unit_and_class_in(self.world, self.handle)
+                .and_then(|(_, c)| c)
+                .map(|c| c.links.mDeathEffect)
+                .filter(|e| !e.is_null())
+                .map(|e| e.raw() as u64);
+            DeathPhase::Play { effect }
+        } else {
+            DeathPhase::Ready { complex, sight: self.finish_death() }
+        }
+    }
+
+    pub(super) fn finish_death(&mut self) -> Option<(u32, u32)> {
+        let (u, class) = super::rec::unit_and_class_in(self.world, self.handle)?;
+        let sight = sight_origin(u);
+        if class.is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), c.fields.mUnitType)) {
+            super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(self.world, self.handle);
+        }
+        sight
+    }
+}
+
 pub(super) trait UnitLife {
     /// Refresh activation and selection even if the value did not change.
     fn set_points(&mut self, points: i64);
     /// Ignore repeat deaths before running any callbacks.
     fn begin_death(&mut self) -> bool;
-    /// Set health to zero, queue a simple kill effect and report whether the unit is complex.
+    /// Set health to zero, deliver death media and restore sight. Report whether the unit is complex.
     fn mark_dead(&mut self, killed: bool) -> bool;
-    fn death_sound(&mut self);
-    fn clear_death_resource(&mut self);
     /// Report whether the exhausted unit itself must be removed.
     fn take(&mut self, amount: i32) -> bool;
-    fn restore_sight(&mut self);
     fn leave_minimap(&mut self);
     fn release_camera(&mut self);
     fn taken(&mut self, keep: bool);
@@ -249,11 +302,6 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
         return;
     }
     let simple = !h.mark_dead(killed);
-    if simple && killed {
-        h.death_sound()
-    }
-    h.clear_death_resource();
-    h.restore_sight();
     h.leave_minimap();
     h.release_camera();
     if simple {
