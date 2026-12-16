@@ -490,7 +490,6 @@ fn direct(
     f: &[f32; 4],
     s: Option<&[u8]>,
 ) -> Option<i64> {
-    use ee_sim::scenario::entry as en;
     let _ = f;
     use ee_sim::scenario::lists;
     let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
@@ -507,14 +506,16 @@ fn direct(
         O::SmExportText | O::SmImportText => crate::sim_world::WorldScope::with_current(|scope| {
             let export = matches!(op, O::SmExportText);
             ee_base::fs::FileHandle::from_raw(a[0] as usize).with(|file| {
-                en::transfer_text::<gc::scenario_text::Language>(
+                gc::scenario_text::transfer_text(
                     owner,
                     scope.view(),
                     Some(ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live text manager")),
                     file.spec_mut(),
-                    export,
-                    if export { 0 } else { a[1] as u32 },
-                    !export && a[2] != 0,
+                    if export {
+                        ee_sim::scenario::text_file::Action::Export
+                    } else {
+                        ee_sim::scenario::text_file::Action::Import { kind: a[1] as u32, validate: a[2] != 0 }
+                    },
                 )
             }) as i64
         }),

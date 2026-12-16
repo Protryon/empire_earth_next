@@ -144,15 +144,6 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
 
-    pub(super) fn document<'d>(
-        &'d mut self,
-        manager: crate::ids::ScenarioManagerId,
-        file: &'d mut ee_base::fs::spec::EeFsSpec,
-        message: Option<Vec<u8>>,
-    ) -> super::text_file::Document<'d> {
-        super::text_file::Document::resume(self.world, self.view, manager, file, message)
-    }
-
     pub(super) fn object(
         self,
         id: crate::ids::ScenarioElementId,
