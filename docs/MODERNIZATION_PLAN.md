@@ -253,7 +253,7 @@ Win32 time shim) patches the Win32 imports. Once it is gone:
   Nothing should still cast to the platform objects. **Done (2026-12-16):** `ee_base::ts` is on std (`MessageThread`,
   `Event`, `ReentrantMutex`, `ReadWriteLock`, `Scheduler` with `Arc` handles and `ts::Error`); the platform thread
   code is gone, thread priority is a best-effort `MessageThread::set_priority`, and event timers hold an
-  `Arc<Event>`. ee_net and ee_audio still use integer handles through `ts::HandleTable`.
+  `Arc<Event>`. ee_net and ee_audio hold the typed values too (`ts::HandleTable` is gone).
 
 ### G. Cross-platform multiplayer determinism
 

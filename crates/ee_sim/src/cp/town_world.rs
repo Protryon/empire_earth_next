@@ -55,7 +55,7 @@ pub(crate) mod game {
 
     use super::super::town::{EeTownFields, EeTownUnit, Point};
     use super::*;
-    use crate::astar::continent_grid::EePoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::units::patrol_group::{game_dereference, game_set_points, reference_matching, TownPatrol};
     use crate::units::player_native::PlayerMutation;
     use crate::world::game_hooks::GameWorld;
@@ -143,7 +143,7 @@ pub(crate) mod game {
             if !((x as u32) < r.width && (y as u32) < r.height) {
                 return false;
             }
-            let id = r.continent_id_at_in(w, EePoint { x, y });
+            let id = r.continent_id_at_in(w, TilePoint { x, y });
             if id == 0 {
                 return false;
             }

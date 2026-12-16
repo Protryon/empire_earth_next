@@ -11,7 +11,7 @@
 
 use std::ffi::{CStr, CString};
 
-use ee_base::fs::spec::{EeFsSpec, FsFileMut, TempSpec};
+use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::fs::status;
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
@@ -359,16 +359,18 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
-    let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
-    let (opened, file_bytes) = {
+    let (opened, file_bytes, file) = {
         let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
-        let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
-            .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
-        let bytes = if r == ENTRY_OK { super::records::ref_of(file_ptr).file.bytes().to_vec() } else { Vec::new() };
-        (r, bytes)
+        match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
+            Some(Ok(mut found)) => {
+                let bytes = found.spec_mut().file.bytes().to_vec();
+                (ENTRY_OK, bytes, found.into_handle().raw())
+            }
+            Some(Err(status)) => (status as i64, Vec::new(), 0),
+            None => (ee_base::fs::status::NOT_FOUND as i64, Vec::new(), 0),
+        }
     };
-    let file = file_ptr as P;
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
         super::options::ee_gamecpp_options_set_defaults(
@@ -511,7 +513,7 @@ struct ResourceFileObj {
 
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
-    let lang = ee_base::util::strings::ee_util_resource_strings_language();
+    let lang = ee_base::util::strings::resource_strings_language();
     let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
@@ -576,7 +578,7 @@ pub fn run(command_line: &str) -> i32 {
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-            ee_base::util::fp::set_precision(ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32);
+            ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)

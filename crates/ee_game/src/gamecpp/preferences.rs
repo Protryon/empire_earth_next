@@ -210,7 +210,7 @@ fn write_settings(game_options: bool) -> i32 {
 pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
     let os = i64::from(ee_base::util::system::os_language());
-    let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
+    let strings = i64::from(ee_base::util::strings::resource_strings_language());
     let resources = if strings != 0 { strings } else { os & 0xffff };
     !(resources == KOREAN || os == KOREAN)
 }

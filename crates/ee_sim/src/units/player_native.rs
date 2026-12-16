@@ -275,7 +275,7 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn town_contains(&self, town: u64, (x, y): (i32, i32)) -> bool {
         self.owner
-            .inspect(|w| crate::astar::cm_host::contains_in(w, town, crate::astar::continent_grid::EePoint { x, y }))
+            .inspect(|w| crate::astar::cm_host::contains_in(w, town, crate::astar::continent_grid::TilePoint { x, y }))
     }
     fn area_tile(&mut self, unit: u64) -> (i32, i32) {
         let (x, y) = super::unit_calls::game::area_tile(self.owner, unit, true, 1);

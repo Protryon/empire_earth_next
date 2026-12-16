@@ -4,7 +4,6 @@
 //! the calls are methods on the handles, and a handle whose object is gone reads as `None` and changes nothing.
 //! Nodes held by game records as raw values are reached through [`node_reference`] and [`node_dereference`].
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use crate::sound::conductor::Score;
@@ -37,7 +36,7 @@ static NODES: Mutex<Vec<Option<NodeSlot>>> = Mutex::new(Vec::new());
 /// The free node handles (the pool's free slots, LIFO).
 static POOL: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sSoundNodePoolLock`.
-static POOL_LOCK: AtomicUsize = AtomicUsize::new(0);
+static POOL_LOCK: Mutex<Option<sys::Section>> = Mutex::new(None);
 
 fn nodes() -> std::sync::MutexGuard<'static, Vec<Option<NodeSlot>>> {
     NODES.lock().unwrap_or_else(|e| e.into_inner())
@@ -47,15 +46,27 @@ fn pool() -> std::sync::MutexGuard<'static, Vec<usize>> {
     POOL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `CreateSoundPoolLock`: a new section (a previous one is left as it was, as the original left it).
+fn pool_lock() -> Option<sys::Section> {
+    POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `f` under the pool's lock (when there is one).
+fn with_pool_lock<R>(f: impl FnOnce() -> R) -> R {
+    match pool_lock() {
+        Some(lock) => sys::locked(&lock, f),
+        None => f(),
+    }
+}
+
+/// `CreateSoundPoolLock`: a new section (a previous one is dropped without its `DestroyCriticalSection`, as the
+/// original left it).
 pub(crate) fn create_pool_lock() {
-    POOL_LOCK.store(sys::ts_section_new(), Ordering::SeqCst);
+    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sys::section_new());
 }
 
 /// `GetNewSoundInstance`: a cleared node with one reference, taken under the pool's lock.
 pub(crate) fn node_new() -> Node {
-    let lock = POOL_LOCK.load(Ordering::SeqCst);
-    Node(sys::locked(lock, || {
+    Node(with_pool_lock(|| {
         if let Some(h) = pool().pop() {
             let mut tbl = nodes();
             if let Some(Some(slot)) = tbl.get_mut(h - 1) {
@@ -113,7 +124,7 @@ impl Node {
             }
         };
         if returned {
-            sys::locked(POOL_LOCK.load(Ordering::SeqCst), || pool().push(self.0));
+            with_pool_lock(|| pool().push(self.0));
         }
     }
 }
@@ -134,11 +145,10 @@ pub fn node_dereference(raw: usize) {
 
 /// `SESoundManager::CleanupMemoryPoolAndDestroyCriticalSections`: once; frees the free nodes and the pool's lock.
 pub fn pool_cleanup() {
-    let lock = POOL_LOCK.load(Ordering::SeqCst);
-    if lock == 0 {
+    let Some(lock) = pool_lock() else {
         return;
-    }
-    sys::locked(lock, || {
+    };
+    sys::locked(&lock, || {
         let freed = std::mem::take(&mut *pool());
         let mut tbl = nodes();
         for h in freed {
@@ -147,8 +157,8 @@ pub fn pool_cleanup() {
             }
         }
     });
-    sys::ts_section_free(lock);
-    POOL_LOCK.store(0, Ordering::SeqCst);
+    sys::section_free(&lock);
+    *POOL_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// A sample: the mixer it was made for, its wave data (the mixer's) and its playing state.

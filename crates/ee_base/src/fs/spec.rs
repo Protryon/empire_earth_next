@@ -1,16 +1,18 @@
 //! `FSBasicFile` and `FSFileSpec` whole in Rust (LLE lane round 5): a file named by volume, directory and file name,
-//! opened through the platform layer's files (`include/platform/PlatFile.h`), searched with its directory search.
+//! opened and searched through the platform layer's files ([`game_file`]: std::fs, the Win32 behaviours kept).
 //!
 //! Each function follows the original member's steps: the same platform calls in the same order with the same
-//! arguments, and the same native errors recorded.
+//! arguments, and the same native errors recorded (their Win32 codes, [`game_file::error_code`]).
 
-use std::ffi::{c_int, c_void, CStr};
-use std::ptr;
+use std::ffi::CStr;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use crate::ustring::find_backwards;
 
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::status;
+use crate::plat_sys::game_file::{self, win32, FindEntry, MappedFile, Search, Stream};
 
 /// The engine's `kError*` codes used here past `crate::status`.
 /// cbindgen:ignore
@@ -30,33 +32,9 @@ pub(crate) const FS_ACCESS_WRITE: u32 = 2;
 const FS_ACCESS_APPEND: u32 = 4;
 
 /// `PLAT_MAX_PATH`
-const MAX_PATH: u32 = 260;
+const MAX_PATH: u32 = game_file::MAX_PATH as u32;
 
 // ------------------------------------------------------------------------------------------- the platform layer
-
-const PLAT_FILE_OK: PlatFileResult = PlatFileResult::Ok;
-const PLAT_FILE_EXISTS: PlatFileResult = PlatFileResult::Exists;
-const PLAT_FILE_BAD_PATH: PlatFileResult = PlatFileResult::BadPath;
-const PLAT_FILE_NO_MORE: PlatFileResult = PlatFileResult::NoMore;
-const PLAT_ATTR_READONLY: u32 = 0x01;
-const PLAT_ATTR_DIRECTORY: u32 = 0x10;
-const PLAT_ATTR_NORMAL: u32 = 0x80;
-const PLAT_ATTR_INVALID: u32 = 0xFFFF_FFFF;
-const PLAT_FILE_READ: u32 = 1;
-const PLAT_FILE_WRITE: u32 = 2;
-const PLAT_SEEK_BEGIN: c_int = 0;
-const PLAT_SEEK_CURRENT: c_int = 1;
-const PLAT_SEEK_END: c_int = 2;
-
-use crate::plat_sys::constants::{PlatFileResult, PlatFindData};
-use crate::plat_sys::file::imp::{
-    file_close, file_get_size, file_read, file_seek, file_truncate, file_write, find_close, find_next,
-};
-use crate::plat_sys::file::safe as plat_file;
-
-fn zeroed_find_data() -> PlatFindData {
-    PlatFindData { mName: [0; 260], mAttributes: 0 }
-}
 
 #[cfg(test)]
 thread_local! {
@@ -64,14 +42,93 @@ thread_local! {
     pub(crate) static LAST_NATIVE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// `ESRecordNativeError(PlatGetLastError())`
-pub(crate) fn record_native() {
-    let error = crate::plat_sys::thread::last_error();
-    crate::error::record_native_error(error);
+/// `ESRecordNativeError(code)`.
+fn record_code(code: u32) {
+    crate::error::record_native_error(code);
     #[cfg(test)]
-    if error != 0 {
-        LAST_NATIVE.with(|l| l.set(error));
+    if code != 0 {
+        LAST_NATIVE.with(|l| l.set(code));
     }
+}
+
+/// `ESRecordNativeError(PlatGetLastError())` after a platform call failed with `error`.
+pub(crate) fn record_native(error: &io::Error) {
+    record_code(game_file::error_code(error));
+}
+
+/// A platform call given the wrong kind of handle (a file call on a search, a search call on a file) fails with
+/// `ERROR_INVALID_HANDLE`, recorded: kErrorNativeError.
+fn invalid_handle() -> i32 {
+    record_code(win32::INVALID_HANDLE);
+    code::NATIVE_ERROR
+}
+
+/// A handle or stream the original dropped without closing it (`mHandle = NULL` over a live handle): it stays open
+/// until the process ends, so that later calls meet its sharing as they met the original's.
+fn abandon<T>(value: T) {
+    std::mem::forget(value);
+}
+
+/// `mHandle`: an open file or a directory search.
+#[derive(Debug, Default)]
+enum Handle {
+    #[default]
+    None,
+    File(File),
+    Search(Search),
+}
+
+/// `SetFilePointer`'s origins.
+#[derive(Clone, Copy)]
+enum Origin {
+    Begin,
+    Current,
+    End,
+}
+
+/// `SetFilePointer(file, offset, NULL, origin)` -> the new position (its low 32 bits); a position before the start
+/// is `ERROR_NEGATIVE_SEEK`.
+fn seek(mut file: &File, offset: i32, origin: Origin) -> io::Result<u32> {
+    let negative = || game_file::coded_error(io::ErrorKind::InvalidInput, win32::NEGATIVE_SEEK);
+    let position = match origin {
+        Origin::Begin if offset < 0 => return Err(negative()),
+        Origin::Begin => SeekFrom::Start(offset as u64),
+        Origin::Current => SeekFrom::Current(i64::from(offset)),
+        Origin::End => SeekFrom::End(i64::from(offset)),
+    };
+    match file.seek(position) {
+        Ok(position) => Ok(position as u32),
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput && cfg!(unix) => Err(negative()),
+        Err(e) => Err(e),
+    }
+}
+
+/// `ReadFile`: up to `out.len()` bytes -> how many, and the error that stopped it early.
+fn read_into(mut file: &File, out: &mut [u8]) -> (usize, Option<io::Error>) {
+    let mut done = 0;
+    while done < out.len() {
+        match file.read(&mut out[done..]) {
+            Ok(0) => break,
+            Ok(n) => done += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return (done, Some(e)),
+        }
+    }
+    (done, None)
+}
+
+/// `WriteFile`: all of `data` -> how many bytes went, and the error that stopped it early.
+fn write_from(mut file: &File, data: &[u8]) -> (usize, Option<io::Error>) {
+    let mut done = 0;
+    while done < data.len() {
+        match file.write(&data[done..]) {
+            Ok(0) => return (done, Some(io::Error::from(io::ErrorKind::WriteZero))),
+            Ok(n) => done += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return (done, Some(e)),
+        }
+    }
+    (done, None)
 }
 
 /// Process-lifetime startup volume string (`gStartupVolume`).
@@ -183,10 +240,10 @@ pub struct EeFsSpec {
     pub file_access: u32,
     pub version: u32,
     pub is_open: bool,
-    /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
-    pub handle: *mut c_void,
+    /// `mHandle`: the open file, or a search
+    handle: Handle,
     /// `mStream`: FOpen's stream
-    pub stream: *mut c_void,
+    stream: Option<Stream>,
     /// An `FSMemoryFile`'s state; None for a file on disk.
     memory: Option<Box<MemoryState>>,
 }
@@ -232,9 +289,14 @@ impl FsFileMut<'_> {
     }
 }
 
-enum StreamBuffer<'a> {
-    Read(&'a mut [u8]),
-    Write(&'a [u8]),
+impl<'a> FsFileMut<'a> {
+    /// The underlying `EeFsSpec` record, for as long as the file was borrowed.
+    pub fn into_spec(self) -> &'a mut EeFsSpec {
+        match self {
+            FsFileMut::Spec(s) => s,
+            FsFileMut::Mem(m) => &mut m.0 .0,
+        }
+    }
 }
 
 impl EeFsSpec {
@@ -259,6 +321,29 @@ impl EeFsSpec {
     /// Whether this is a memory file.
     pub fn is_memory(&self) -> bool {
         self.memory.is_some()
+    }
+
+    /// Whether a file is open or a search is in progress (`mHandle != NULL`).
+    pub fn has_handle(&self) -> bool {
+        !matches!(self.handle, Handle::None)
+    }
+
+    /// Whether an `FOpen` stream is open (`mStream != NULL`).
+    pub fn has_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    /// The `FOpen` stream (`GetStream()`), if any: read, written and sought as the C runtime's stream was.
+    pub fn stream_mut(&mut self) -> Option<&mut Stream> {
+        self.stream.as_mut()
+    }
+
+    /// The open file (`Open`), if any.
+    pub fn file(&self) -> Option<&File> {
+        match &self.handle {
+            Handle::File(file) => Some(file),
+            _ => None,
+        }
     }
 
     /// The file name bytes (`GetFile()`).
@@ -302,8 +387,8 @@ impl EeFsSpec {
             return code::BAD_PATH;
         }
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        if !plat_file::delete_file(cstr(&p)) {
-            record_native();
+        if let Err(e) = game_file::delete_file(&p) {
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
         status::OK
@@ -319,8 +404,8 @@ impl EeFsSpec {
     /// `FSFileSpec(const FSFileSpec&)`: the base's copy, then no handle or stream.
     pub fn init_copy(&mut self, from: &EeFsSpec) {
         self.basic_init_copy(from);
-        self.handle = ptr::null_mut();
-        self.stream = ptr::null_mut();
+        abandon(std::mem::take(&mut self.handle));
+        abandon(self.stream.take());
     }
 
     /// `FSFileSpec(const UString&)`'s body: a full path split into volume (2 bytes), directory (through the last
@@ -362,7 +447,7 @@ impl EeFsSpec {
         }
         if self.is_open {
             self.close();
-        } else if !self.handle.is_null() {
+        } else if self.has_handle() {
             self.close_search();
         }
     }
@@ -375,10 +460,13 @@ impl EeFsSpec {
         reset(self);
     }
 
-    /// `CloseSearchHandle`.
+    /// `CloseSearchHandle` (`PlatFindClose` of the handle: an open file is left open, its handle dropped).
     pub fn close_search(&mut self) {
-        find_close(self.handle.cast());
-        self.handle = ptr::null_mut();
+        match std::mem::take(&mut self.handle) {
+            Handle::File(file) => abandon(file),
+            Handle::Search(search) => drop(search),
+            Handle::None => {}
+        }
     }
 
     /// `Create`: an empty new file; kErrorFailed for a name with `:*?"<>|` or only spaces, kErrorAlreadyExists when it
@@ -394,15 +482,17 @@ impl EeFsSpec {
             return code::BAD_PATH;
         }
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        self.handle = ptr::null_mut();
-        match plat_file::file_create_new(cstr(&p)) {
-            PLAT_FILE_OK => status::OK,
-            PLAT_FILE_BAD_PATH => status::FAILED,
-            PLAT_FILE_EXISTS => code::ALREADY_EXISTS,
-            _ => {
-                record_native();
-                code::NATIVE_ERROR
-            }
+        abandon(std::mem::take(&mut self.handle));
+        match game_file::create_new(&p) {
+            Ok(()) => status::OK,
+            Err(e) => match game_file::error_code(&e) {
+                win32::PATH_NOT_FOUND | win32::INVALID_NAME => status::FAILED,
+                win32::FILE_EXISTS => code::ALREADY_EXISTS,
+                _ => {
+                    record_native(&e);
+                    code::NATIVE_ERROR
+                }
+            },
         }
     }
 
@@ -412,56 +502,62 @@ impl EeFsSpec {
             return code::BAD_PATH;
         }
         let p = path(&[&self.volume, &self.directory]);
-        match plat_file::create_directory(cstr(&p)) {
-            PLAT_FILE_OK => status::OK,
-            PLAT_FILE_EXISTS => code::ALREADY_EXISTS,
-            _ => {
-                record_native();
+        match game_file::create_directory(&p) {
+            Ok(()) => status::OK,
+            Err(e) if game_file::error_code(&e) == win32::ALREADY_EXISTS => code::ALREADY_EXISTS,
+            Err(e) => {
+                record_native(&e);
                 code::NATIVE_ERROR
             }
         }
     }
 
-    /// `Close`: close the file handle or stdio stream and report native errors.
+    /// `Close`: the open file or the `FOpen` stream closed.
     pub fn close(&mut self) -> i32 {
         if !self.is_open {
             return status::OK;
         }
-        if !self.handle.is_null() {
-            if file_close(self.handle.cast()) {
-                self.handle = ptr::null_mut();
+        match &self.handle {
+            Handle::File(_) => {
+                self.handle = Handle::None;
                 self.is_open = false;
-                return status::OK;
+                status::OK
             }
-        } else {
-            // fclose consumes the stream even on error. Clear it before
-            // reporting the error so Drop cannot attempt a second close.
-            let stream = std::mem::replace(&mut self.stream, ptr::null_mut());
-            self.is_open = false;
-            // SAFETY: when open without a handle, the spec owns this FILE.
-            if !stream.is_null() && unsafe { libc::fclose(stream.cast()) } == 0 {
-                return status::OK;
+            // `PlatFileClose` of a search handle
+            Handle::Search(_) => invalid_handle(),
+            Handle::None => {
+                // fclose consumes the stream even on error
+                let stream = self.stream.take();
+                self.is_open = false;
+                match stream.map(|mut s| s.flush()) {
+                    Some(Ok(())) => status::OK,
+                    Some(Err(e)) => {
+                        record_native(&e);
+                        code::NATIVE_ERROR
+                    }
+                    None => invalid_handle(),
+                }
             }
         }
-        record_native();
-        code::NATIVE_ERROR
     }
 
     /// `Copy`: the file copied to `destination`; unless `keep_attributes`, the copy gets the source's attributes less
     /// read-only.
     pub fn copy_to(&self, destination: &CStr, fail_if_exists: bool, keep_attributes: bool) -> i32 {
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        if plat_file::copy_file(cstr(&p), destination, fail_if_exists) {
-            if !keep_attributes {
-                let attributes = plat_file::path_get_attributes(cstr(&p));
-                if attributes != PLAT_ATTR_INVALID {
-                    plat_file::path_set_attributes(destination, attributes & !PLAT_ATTR_READONLY);
+        let destination = destination.to_bytes();
+        match game_file::copy(&p, destination, fail_if_exists) {
+            Ok(()) => {
+                if !keep_attributes && game_file::attributes(&p).is_ok() {
+                    let _ = game_file::set_read_only(destination, false);
                 }
+                status::OK
             }
-            return status::OK;
+            Err(e) => {
+                record_native(&e);
+                code::NATIVE_ERROR
+            }
         }
-        record_native();
-        code::NATIVE_ERROR
     }
 
     /// `DeleteDirectory`: the (empty) directory removed; kErrorFailed for the root `\`.
@@ -473,8 +569,8 @@ impl EeFsSpec {
             return status::FAILED;
         }
         let p = path(&[&self.volume, &self.directory]);
-        if !plat_file::remove_directory(cstr(&p)) {
-            record_native();
+        if let Err(e) = game_file::remove_directory(&p) {
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
         status::OK
@@ -488,49 +584,69 @@ impl EeFsSpec {
             return code::BAD_PATH;
         }
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        if !self.open_stream(cstr(&p), mode) {
-            record_native();
+        if let Err(e) = self.open_stream(&p, mode.to_bytes()) {
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
         status::OK
     }
 
-    /// Open a resolved path. The caller decides whether to report native
-    /// errors (a probe for an existing file must stay silent).
-    pub(super) fn open_stream(&mut self, path: &CStr, mode: &CStr) -> bool {
-        self.stream = plat_file::fopen(path, mode);
-        self.is_open = !self.stream.is_null();
-        self.is_open
+    /// Opens a resolved path as the spec's stream (a stream it had is dropped unclosed, as the original's). The
+    /// caller decides whether to record the error (a probe for an existing file stays silent).
+    pub(super) fn open_stream(&mut self, path: &[u8], mode: &[u8]) -> io::Result<()> {
+        let opened = Stream::open(path, mode);
+        self.is_open = opened.is_ok();
+        let (stream, result) = match opened {
+            Ok(stream) => (Some(stream), Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        abandon(std::mem::replace(&mut self.stream, stream));
+        result
     }
 
-    /// The CRT stream is owned by this spec until close. Limit reads and
-    /// writes to the borrowed buffer even when a stream is already closed.
-    fn transfer_stream(&mut self, buffer: StreamBuffer<'_>) -> usize {
-        if !self.is_open || self.stream.is_null() || !self.handle.is_null() {
-            return 0;
+    /// The `FOpen` stream, while it is the spec's open file (no handle).
+    fn open_stream_mut(&mut self) -> Option<&mut Stream> {
+        if !self.is_open || self.has_handle() {
+            return None;
         }
-        let stream = self.stream.cast();
-        // SAFETY: the spec owns the open FILE, and each arm passes exactly
-        // the length of its live slice, exclusively borrowed for reads.
-        unsafe {
-            match buffer {
-                StreamBuffer::Read(buf) if !buf.is_empty() => {
-                    libc::fread(buf.as_mut_ptr().cast(), 1, buf.len(), stream)
-                }
-                StreamBuffer::Write(buf) if !buf.is_empty() => libc::fwrite(buf.as_ptr().cast(), 1, buf.len(), stream),
-                _ => 0,
+        self.stream.as_mut()
+    }
+
+    /// Read at most one buffer from an open text or binary stream (`fread`: until the buffer is full or the end).
+    pub fn read_stream_chunk(&mut self, buffer: &mut [u8]) -> usize {
+        let Some(stream) = self.open_stream_mut() else { return 0 };
+        let mut done = 0;
+        while done < buffer.len() {
+            match stream.read(&mut buffer[done..]) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
             }
         }
+        done
     }
 
-    /// Read at most one buffer from an open text or binary stream.
-    pub fn read_stream_chunk(&mut self, buffer: &mut [u8]) -> usize {
-        self.transfer_stream(StreamBuffer::Read(buffer))
-    }
-
-    /// Write through the stream opened with fopen, preserving its text mode.
+    /// Write through the stream opened with fopen, preserving its text mode (`fwrite`: how many bytes went).
     pub fn write_stream(&mut self, bytes: &[u8]) -> usize {
-        self.transfer_stream(StreamBuffer::Write(bytes))
+        let Some(stream) = self.open_stream_mut() else { return 0 };
+        let mut done = 0;
+        while done < bytes.len() {
+            match stream.write(&bytes[done..]) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        done
+    }
+
+    /// `fflush` of the stream opened with fopen.
+    pub fn flush_stream(&mut self) {
+        if let Some(stream) = self.open_stream_mut() {
+            let _ = stream.flush();
+        }
     }
 
     /// Read one NUL-terminated line, including the newline when it fits.
@@ -577,23 +693,23 @@ impl EeFsSpec {
             return status::FAILED;
         }
         let mut p = path(&[&self.volume, &self.directory]);
-        p.pop();
         p.extend_from_slice(pattern.to_bytes());
-        p.push(0);
         // FSFileSpec theSpec(thePath): only its volume and directory are read
-        let whole = crate::ustring::UString::from_bytes(&p[..p.len() - 1]);
+        let whole = crate::ustring::UString::from_bytes(&p);
         let mut spec = TempSpec::new();
         spec.0.init_path(&whole, startup_volume, startup_directory);
         drop(whole);
-        let mut data = zeroed_find_data();
-        self.handle = plat_file::find_first(cstr(&p), &mut data).cast();
-        if self.handle.is_null() {
-            return status::NOT_FOUND;
-        }
-        if dots(&data) {
+        let started = Search::first(&p);
+        let (search, entry) = match started {
+            Ok((search, entry)) => (Handle::Search(search), Some(entry)),
+            Err(_) => (Handle::None, None),
+        };
+        abandon(std::mem::replace(&mut self.handle, search));
+        let Some(entry) = entry else { return status::NOT_FOUND };
+        if entry.is_dots() {
             return self.next_file(out);
         }
-        found(out, &spec.0.volume, &spec.0.directory, &data);
+        found(out, &spec.0.volume, &spec.0.directory, &entry);
         reset(out);
         status::OK
     }
@@ -601,27 +717,34 @@ impl EeFsSpec {
     /// `GetNextFile`: the search's next entry that is not `.` or `..` into `out`; at the end the search is closed and
     /// kErrorNoMoreFiles returned. kErrorFailed without a search or when the spec is not a directory.
     pub fn next_file(&mut self, out: &mut EeFsSpec) -> i32 {
-        if !(self.is_directory() && !self.handle.is_null()) {
+        if !(self.is_directory() && self.has_handle()) {
             return status::FAILED;
         }
         loop {
-            let mut data = zeroed_find_data();
-            let next = find_next(self.handle.cast(), &mut data);
-            if next != PLAT_FILE_OK {
-                self.close_search();
-                if next == PLAT_FILE_NO_MORE {
+            let next = match &mut self.handle {
+                Handle::Search(search) => search.next_entry(),
+                // `PlatFindNext` of a file handle
+                _ => Err(game_file::coded_error(io::ErrorKind::InvalidInput, win32::INVALID_HANDLE)),
+            };
+            let entry = match next {
+                Ok(Some(entry)) => entry,
+                Ok(None) => {
+                    self.close_search();
                     return code::NO_MORE_FILES;
                 }
-                record_native();
-                return code::NATIVE_ERROR;
-            }
-            if dots(&data) {
-                if !(self.is_directory() && !self.handle.is_null()) {
+                Err(e) => {
+                    self.close_search();
+                    record_native(&e);
+                    return code::NATIVE_ERROR;
+                }
+            };
+            if entry.is_dots() {
+                if !(self.is_directory() && self.has_handle()) {
                     return status::FAILED;
                 }
                 continue;
             }
-            found(out, &self.volume, &self.directory, &data);
+            found(out, &self.volume, &self.directory, &entry);
             reset(out);
             return status::OK;
         }
@@ -632,16 +755,21 @@ impl EeFsSpec {
         if !self.is_open {
             return status::NOT_OPEN;
         }
-        if self.handle.is_null() {
-            return status::FAILED;
+        let file = match &self.handle {
+            Handle::None => return status::FAILED,
+            Handle::Search(_) => return invalid_handle(),
+            Handle::File(file) => file,
+        };
+        match file.metadata() {
+            Ok(meta) => {
+                *out = meta.len() as u32;
+                status::OK
+            }
+            Err(e) => {
+                record_native(&e);
+                code::NATIVE_ERROR
+            }
         }
-        let length = file_get_size(self.handle.cast());
-        if length == 0xFFFF_FFFF {
-            record_native();
-            return code::NATIVE_ERROR;
-        }
-        *out = length;
-        status::OK
     }
 
     /// `GetParentDirectory`: the directory above the spec's (the root stays the root), no file name, closed.
@@ -663,16 +791,21 @@ impl EeFsSpec {
         if !self.is_open {
             return status::NOT_OPEN;
         }
-        if self.handle.is_null() {
-            return status::FAILED;
+        let file = match &self.handle {
+            Handle::None => return status::FAILED,
+            Handle::Search(_) => return invalid_handle(),
+            Handle::File(file) => file,
+        };
+        match seek(file, 0, Origin::Current) {
+            Ok(position) => {
+                *out = position as i32;
+                status::OK
+            }
+            Err(e) => {
+                record_native(&e);
+                code::NATIVE_ERROR
+            }
         }
-        let position = file_seek(self.handle.cast(), 0, PLAT_SEEK_CURRENT);
-        if position == 0xFFFF_FFFF {
-            record_native();
-            return code::NATIVE_ERROR;
-        }
-        *out = position as i32;
-        status::OK
     }
 
     /// `IsDirectory`: the spec names an existing directory and no file.
@@ -681,8 +814,7 @@ impl EeFsSpec {
             return false;
         }
         let p = path(&[&self.volume, &self.directory]);
-        let attributes = plat_file::path_get_attributes(cstr(&p));
-        attributes != PLAT_ATTR_INVALID && attributes & PLAT_ATTR_DIRECTORY != 0
+        game_file::attributes(&p).is_ok_and(|attributes| attributes & game_file::ATTR_DIRECTORY != 0)
     }
 
     /// `Lock` (read-only on; kErrorAlreadyExists when it was).
@@ -690,7 +822,7 @@ impl EeFsSpec {
         lock_file(self, true)
     }
 
-    /// `Unlock` (`PLAT_ATTR_NORMAL`; kErrorAlreadyExists when it was not read-only).
+    /// `Unlock` (read-only off; kErrorAlreadyExists when it was not read-only).
     pub fn unlock(&self) -> i32 {
         lock_file(self, false)
     }
@@ -703,27 +835,32 @@ impl EeFsSpec {
             self.is_open = false;
             return code::BAD_PATH;
         }
-        let platform = if access == FS_ACCESS_READ {
-            PLAT_FILE_READ
+        let (read, write) = if access == FS_ACCESS_READ {
+            (true, false)
         } else if access == FS_ACCESS_WRITE || access == FS_ACCESS_APPEND {
-            PLAT_FILE_WRITE
+            (false, true)
         } else {
-            PLAT_FILE_READ | PLAT_FILE_WRITE
+            (true, true)
         };
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        let file = plat_file::file_open(cstr(&p), platform);
-        self.handle = file.cast();
-        if file.is_null() {
+        let opened = game_file::open_with(&p, read, write);
+        let (handle, result) = match opened {
+            Ok(file) => (Handle::File(file), Ok(())),
+            Err(e) => (Handle::None, Err(e)),
+        };
+        abandon(std::mem::replace(&mut self.handle, handle));
+        if let Err(e) = result {
             self.is_open = false;
-            record_native();
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
-        if access & FS_ACCESS_APPEND != 0 && file_seek(file, 0, PLAT_SEEK_END) == 0xFFFF_FFFF {
-            file_close(file);
-            self.handle = ptr::null_mut();
-            self.is_open = false;
-            record_native();
-            return code::NATIVE_ERROR;
+        if access & FS_ACCESS_APPEND != 0 {
+            if let Err(e) = self.file().map_or(Ok(0), |file| seek(file, 0, Origin::End)) {
+                self.handle = Handle::None;
+                self.is_open = false;
+                record_native(&e);
+                return code::NATIVE_ERROR;
+            }
         }
         status::OK
     }
@@ -733,7 +870,7 @@ impl EeFsSpec {
         if !self.is_open {
             return (status::NOT_OPEN, 0);
         }
-        if self.handle.is_null() {
+        if !self.has_handle() {
             return (status::FAILED, 0);
         }
         if self.file_access & FS_ACCESS_READ == 0 {
@@ -742,15 +879,15 @@ impl EeFsSpec {
         if u32::try_from(out.len()).is_err() {
             return (status::FAILED, 0);
         }
-        let (ok, count) = file_read(self.handle.cast(), out);
-        if count == 0 {
-            if ok {
-                return (status::END_OF_FILE, 0);
+        let Some(file) = self.file() else { return (invalid_handle(), 0) };
+        match read_into(file, out) {
+            (0, None) => (status::END_OF_FILE, 0),
+            (0, Some(e)) => {
+                record_native(&e);
+                (code::NATIVE_ERROR, 0)
             }
-            record_native();
-            return (code::NATIVE_ERROR, 0);
+            (count, _) => (status::OK, count as u32),
         }
-        (status::OK, count)
     }
 
     /// The scalar `Read`s: `out.len()` bytes into `out`; kErrorFailed on a short read that reported OK.
@@ -767,16 +904,17 @@ impl EeFsSpec {
         if !self.is_open {
             return status::NOT_OPEN;
         }
-        if self.handle.is_null() {
+        if !self.has_handle() {
             return status::FAILED;
         }
         if self.file_access & 6 == 0 {
             return code::NOT_WRITABLE;
         }
-        if file_seek(self.handle.cast(), length as i32, PLAT_SEEK_BEGIN) == 0xFFFF_FFFF
-            || !file_truncate(self.handle.cast())
+        let Some(file) = self.file() else { return invalid_handle() };
+        // SetFilePointer(length), then SetEndOfFile at the position
+        if let Err(e) = seek(file, length as i32, Origin::Begin).and_then(|position| file.set_len(u64::from(position)))
         {
-            record_native();
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
         status::OK
@@ -788,31 +926,37 @@ impl EeFsSpec {
         if !self.is_open {
             return status::NOT_OPEN;
         }
-        if self.handle.is_null() {
-            return status::FAILED;
-        }
-        let length = file_get_size(self.handle.cast());
-        if length == 0xFFFF_FFFF {
-            record_native();
-            return code::NATIVE_ERROR;
-        }
-        let method = match origin {
-            0 => PLAT_SEEK_BEGIN,
-            2 => PLAT_SEEK_CURRENT,
-            _ => PLAT_SEEK_END,
+        let file = match &self.handle {
+            Handle::None => return status::FAILED,
+            Handle::Search(_) => return invalid_handle(),
+            Handle::File(file) => file,
         };
-        let position = file_seek(self.handle.cast(), 0, method);
-        if position == 0xFFFF_FFFF {
-            record_native();
-            return code::NATIVE_ERROR;
-        }
+        let length = match file.metadata() {
+            Ok(meta) => meta.len() as u32,
+            Err(e) => {
+                record_native(&e);
+                return code::NATIVE_ERROR;
+            }
+        };
+        let method = match origin {
+            0 => Origin::Begin,
+            2 => Origin::Current,
+            _ => Origin::End,
+        };
+        let position = match seek(file, 0, method) {
+            Ok(position) => position,
+            Err(e) => {
+                record_native(&e);
+                return code::NATIVE_ERROR;
+            }
+        };
         if position.wrapping_add(offset as u32) > length
             && !(extend && self.file_access & (FS_ACCESS_WRITE | FS_ACCESS_APPEND) != 0)
         {
             return status::BEYOND_END;
         }
-        if file_seek(self.handle.cast(), offset, method) == 0xFFFF_FFFF {
-            record_native();
+        if let Err(e) = seek(file, offset, method) {
+            record_native(&e);
             return code::NATIVE_ERROR;
         }
         status::OK
@@ -823,24 +967,35 @@ impl EeFsSpec {
         if !self.is_open {
             return (status::NOT_OPEN, 0);
         }
-        if self.handle.is_null() {
+        if !self.has_handle() {
             return (status::FAILED, 0);
         }
         if self.file_access & 6 == 0 {
             return (code::NOT_WRITABLE, 0);
         }
-        let Ok(expected) = u32::try_from(data.len()) else { return (status::FAILED, 0) };
-        let (ok, count) = file_write(self.handle.cast(), data);
-        if !ok || count != expected {
-            record_native();
-            return (code::NATIVE_ERROR, count);
+        if u32::try_from(data.len()).is_err() {
+            return (status::FAILED, 0);
         }
-        (status::OK, count)
+        let Some(file) = self.file() else { return (invalid_handle(), 0) };
+        match write_from(file, data) {
+            (count, None) => (status::OK, count as u32),
+            (count, Some(e)) => {
+                record_native(&e);
+                (code::NATIVE_ERROR, count as u32)
+            }
+        }
     }
 
     /// The scalar `Write`s: `data.len()` bytes of `data`.
     pub fn write_value_bytes(&self, data: &[u8]) -> i32 {
         self.write_bytes(data).0
+    }
+
+    /// The open file mapped whole (`PlatFileMap`); `ERROR_INVALID_HANDLE` when no file is open.
+    pub fn map(&self) -> io::Result<MappedFile> {
+        let file =
+            self.file().ok_or_else(|| game_file::coded_error(io::ErrorKind::InvalidInput, win32::INVALID_HANDLE))?;
+        MappedFile::map(file)
     }
 }
 
@@ -854,29 +1009,14 @@ pub fn read_spec_bytes(spec: &EeFsSpec) -> Option<(Vec<u8>, Vec<u8>)> {
     }
 }
 
-/// Safe helper: reads a file at `path` through `PlatFile` (preserving platform path forms).
+/// A file at a game path read whole as the game's files open (`PlatFileOpen`); None when it does not open, cannot
+/// be read or is empty.
 pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
-    let mut z = path.to_vec();
-    if z.last() != Some(&0) {
-        z.push(0);
-    }
-    let handle = plat_file::file_open(cstr(&z), PLAT_FILE_READ);
-    if handle.is_null() {
-        return None;
-    }
-    let length = file_get_size(handle);
-    let mut file = Vec::new();
-    let mut size = 0usize;
-    if length != 0xFFFF_FFFF && length > 0 {
-        file.resize(length as usize, 0);
-        let (ok, read) = file_read(handle, &mut file);
-        if ok {
-            size = read as usize;
-        }
-    }
-    file_close(handle);
-    file.truncate(size);
-    (size != 0).then_some(file)
+    let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    let mut file = game_file::open_with(&path[..end], true, false).ok()?;
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents).ok()?;
+    (!contents.is_empty()).then_some(contents)
 }
 
 /// A temporary `FSFileSpec`. Drop closes an open file or search before freeing the names.
@@ -892,16 +1032,17 @@ impl TempSpec {
             file_access: FS_ACCESS_READ,
             version: 0,
             is_open: false,
-            handle: ptr::null_mut(),
-            stream: ptr::null_mut(),
+            handle: Handle::None,
+            stream: None,
             memory: None,
         }
     }
 
     /// A scoped stream for an already-resolved path, with no name allocations.
-    pub(super) fn stream(path: &CStr, mode: &CStr) -> Option<Self> {
+    pub(super) fn stream(path: &[u8], mode: &[u8]) -> io::Result<Self> {
         let mut spec = Self(Self::closed(EeFsString::unallocated));
-        spec.0.open_stream(path, mode).then_some(spec)
+        spec.0.open_stream(path, mode)?;
+        Ok(spec)
     }
 
     /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed.
@@ -946,18 +1087,17 @@ impl Drop for TempSpec {
     }
 }
 
-/// A path built as the original's local `thePath = a + b (+ c)`: only its text is used (a platform call's argument).
+/// A path built as the original's local `thePath = a + b (+ c)`: only its text is used (a platform call's argument,
+/// which ends at a NUL).
 fn path(parts: &[&EeFsString]) -> Vec<u8> {
     let mut p = Vec::with_capacity(MAX_PATH as usize + 1);
     for s in parts {
         p.extend_from_slice(s.bytes());
     }
-    p.push(0);
+    if let Some(nul) = p.iter().position(|&c| c == 0) {
+        p.truncate(nul);
+    }
     p
-}
-
-fn cstr(p: &[u8]) -> &CStr {
-    CStr::from_bytes_until_nul(p).unwrap_or(c"")
 }
 
 /// `a.GetLength() + b.GetLength() (+ c.GetLength()) <= PLAT_MAX_PATH`, in `unsigned long`.
@@ -979,54 +1119,49 @@ fn equals(a: &EeFsString, text: &[u8]) -> bool {
     a.bytes() == text
 }
 
-/// The fields every output spec of the original reset: closed, no handle or stream, read access.
+/// The fields every output spec of the original reset: closed, no handle or stream (dropped unclosed), read access.
 fn reset(s: &mut EeFsSpec) {
-    s.handle = ptr::null_mut();
-    s.stream = ptr::null_mut();
+    abandon(std::mem::take(&mut s.handle));
+    abandon(s.stream.take());
     s.is_open = false;
     s.file_access = FS_ACCESS_READ;
 }
 
 /// The search's entry into `out` (the original's two branches: a directory gets the name and a backslash on its
-/// directory, a file its name), then closed, no handle or stream, read access.
-fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, data: &PlatFindData) {
+/// directory, a file its name).
+fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, entry: &FindEntry) {
     out.volume.assign_bytes(volume.bytes());
-    let end = data.mName.iter().position(|&b| b == 0).unwrap_or(data.mName.len());
-    let name_bytes = &data.mName[..end];
-    if data.mAttributes & PLAT_ATTR_DIRECTORY > 0 {
+    if entry.attributes & game_file::ATTR_DIRECTORY > 0 {
         let mut dir = directory.bytes().to_vec();
-        dir.extend_from_slice(name_bytes);
+        dir.extend_from_slice(&entry.name);
         out.directory.assign_bytes(&dir);
         out.directory.append_bytes(b"\\");
         out.file.assign_bytes(b"");
     } else {
         out.directory.assign_bytes(directory.bytes());
-        out.file.assign_bytes(name_bytes);
+        out.file.assign_bytes(&entry.name);
     }
 }
 
-fn dots(data: &PlatFindData) -> bool {
-    let end = data.mName.iter().position(|&b| b == 0).unwrap_or(data.mName.len());
-    matches!(&data.mName[..end], b"." | b"..")
-}
-
-/// `Lock` (read-only on; kErrorAlreadyExists when it was) and `Unlock` (`PLAT_ATTR_NORMAL`; kErrorAlreadyExists
-/// when it was not read-only).
+/// `Lock` (read-only on; kErrorAlreadyExists when it was) and `Unlock` (read-only off; kErrorAlreadyExists when it
+/// was not read-only).
 fn lock_file(s: &EeFsSpec, on: bool) -> i32 {
     if !fits(&[&s.volume, &s.directory, &s.file]) {
         return code::BAD_PATH;
     }
     let p = path(&[&s.volume, &s.directory, &s.file]);
-    let attributes = plat_file::path_get_attributes(cstr(&p));
-    if attributes == PLAT_ATTR_INVALID {
-        record_native();
-        return code::NATIVE_ERROR;
-    }
-    if (attributes & PLAT_ATTR_READONLY != 0) == on {
+    let attributes = match game_file::attributes(&p) {
+        Ok(attributes) => attributes,
+        Err(e) => {
+            record_native(&e);
+            return code::NATIVE_ERROR;
+        }
+    };
+    if (attributes & game_file::ATTR_READONLY != 0) == on {
         return code::ALREADY_EXISTS;
     }
-    if !plat_file::path_set_attributes(cstr(&p), if on { PLAT_ATTR_READONLY } else { PLAT_ATTR_NORMAL }) {
-        record_native();
+    if let Err(e) = game_file::set_read_only(&p, on) {
+        record_native(&e);
         return code::NATIVE_ERROR;
     }
     status::OK
@@ -1040,7 +1175,7 @@ pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: 
     if !fits(&parts) {
         return None;
     }
-    let mut spec = TempSpec::stream(cstr(&path(&parts)), c"r")?;
+    let mut spec = TempSpec::stream(&path(&parts), b"r").ok()?;
     Some(spec.0.read_stream())
 }
 
@@ -1067,7 +1202,6 @@ pub fn volume_and_directory(in_path: &EeFsString, out: &mut EeFsSpec) {
 /// `FSInitialize`: the startup volume and directory (upper case) from the path, or from the current directory when
 /// the path is empty or not a directory.
 pub fn ee_fs_initialize(in_path: &EeFsString, startup_volume: &mut EeFsString, startup_directory: &mut EeFsString) {
-    let mut current = [0u8; MAX_PATH as usize];
     let mut spec = TempSpec::new();
     spec.0.init(startup_volume, startup_directory);
     let mut found = false;
@@ -1076,10 +1210,10 @@ pub fn ee_fs_initialize(in_path: &EeFsString, startup_volume: &mut EeFsString, s
         found = spec.0.is_directory();
     }
     if !found {
-        plat_file::get_current_directory(&mut current);
-        let end = current.iter().position(|&b| b == 0).unwrap_or(current.len());
+        // GetCurrentDirectory into a PLAT_MAX_PATH buffer: nothing when it fails or does not fit
+        let current = game_file::current_directory().ok().filter(|c| c.len() < MAX_PATH as usize).unwrap_or_default();
         let mut p = crate::ustring::UString::with_capacity(MAX_PATH);
-        p.assign_bytes(&current[..end]);
+        p.assign_bytes(&current);
         volume_and_directory(&p, &mut spec.0);
     }
     startup_volume.assign_bytes(spec.0.volume.bytes());
@@ -1122,7 +1256,7 @@ pub(crate) mod tests {
             assert_eq!(s.0.volume.bytes(), volume.as_bytes(), "{input}");
             assert_eq!(s.0.directory.bytes(), directory.as_bytes(), "{input}");
             assert_eq!(s.0.file.bytes(), file.as_bytes(), "{input}");
-            assert!(!s.0.is_open && s.0.handle.is_null() && s.0.file_access == FS_ACCESS_READ);
+            assert!(!s.0.is_open && !s.0.has_handle() && s.0.file_access == FS_ACCESS_READ);
         }
     }
 
@@ -1218,7 +1352,7 @@ pub(crate) mod tests {
         assert_eq!(dirspec.0.first_file(c"*.bin", &mut out.0, &v, &d), status::OK);
         assert_eq!(out.0.file.bytes(), b"f.bin");
         assert_eq!(dirspec.0.next_file(&mut out.0), code::NO_MORE_FILES);
-        assert!(dirspec.0.handle.is_null());
+        assert!(!dirspec.0.has_handle());
         assert_eq!(s.0.lock(), status::OK);
         assert_eq!(s.0.lock(), code::ALREADY_EXISTS);
         assert_eq!(s.0.unlock(), status::OK);

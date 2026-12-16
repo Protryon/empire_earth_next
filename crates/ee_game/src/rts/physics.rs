@@ -13,14 +13,14 @@
 //! The UI can clear the pending ticks during a world update. Atomic counters keep
 //! that reset and the simulation thread's tick accounting in one modification order.
 
-use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use ee_net::net::ffi_server::ServerId;
 
 use ee_base::seam::Out;
 
-use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer};
+use crate::rts::EeCxxRtsGraphics;
 use crate::sim_world::WorldScope;
+use ee_base::time::Timer;
 use ee_base::ts::ReentrantMutex;
 use ee_base::ts::{Event, MessageThread};
 use std::sync::Arc;
@@ -58,8 +58,8 @@ pub struct EeRtsPhysicsFields {
     pub mStartThreadMainLoop: Option<Arc<Event>>,
     pub mThreadDone: Option<Arc<Event>>,
     pub mTimerTick: Option<Arc<Event>>,
-    /// the ctor's timer
-    pub mTimer: *mut EeCxxTimeTimer,
+    /// the ctor's timer (the game's, shared with the startup that made it)
+    pub mTimer: Option<Arc<Timer>>,
     pub mServerMessageQueueLock: Option<Arc<ReentrantMutex>>,
 }
 
@@ -90,8 +90,6 @@ ee_base::seam! {
     fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
     fn signal_render_now(physics: usize) = rust::signal_render_now;
-    fn set_timer(physics: usize, timer: usize) = rust::set_timer;
-    fn timer(physics: usize) -> *mut c_void = rust::timer;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
     fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
     fn messages_size(physics: usize) -> usize = rust::messages_size;
@@ -123,7 +121,8 @@ ee_base::seam! {
 #[cfg(not(test))]
 pub(crate) mod rust {
     use super::*;
-    use ee_base::fs::cppfile::CppFile;
+    use core::ffi::c_void;
+    use ee_base::fs::FileHandle;
     use ee_base::fs::{FsFile, FsWrite};
 
     pub(super) fn f(physics: usize) -> *mut EeRtsPhysicsFields {
@@ -154,12 +153,6 @@ pub(crate) mod rust {
     }
     pub fn signal_render_now(physics: usize) {
         crate::rts::graphics::signal_render_now(p(physics).mGraphics as usize);
-    }
-    pub fn set_timer(physics: usize, timer: usize) {
-        p(physics).mTimer = core::ptr::with_exposed_provenance_mut(timer);
-    }
-    pub fn timer(physics: usize) -> *mut c_void {
-        p(physics).mTimer.cast()
     }
     pub fn message_dereference(message: usize) {
         crate::lle::nemsg::release(message)
@@ -207,8 +200,8 @@ pub(crate) mod rust {
     pub fn current_ct() -> u32 {
         crate::gamecpp::net::global().current_ct() as u32
     }
-    fn file(file: usize) -> CppFile {
-        unsafe { CppFile::from_raw(file as *mut c_void) }
+    fn file(file: usize) -> FileHandle {
+        FileHandle::from_raw(file as usize)
     }
     pub fn read_ulong(f: usize, out: Out<u32>) -> i32 {
         file(f).read_u32(out.0)
@@ -250,11 +243,12 @@ pub trait PhysicsPlat {
         first: &mut usize,
         second: &mut usize,
     ) -> i32;
-    fn timer_stop(&mut self, timer: *mut c_void);
-    fn timer_start(&mut self, timer: *mut c_void) -> i32;
-    fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32);
-    fn timer_set_type(&mut self, timer: *mut c_void, kind: u32);
-    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&Arc<Event>>);
+    fn timer_stop(&mut self, timer: Option<&Timer>);
+    /// 0 when it started, otherwise `TMTimer::Start`'s error code.
+    fn timer_start(&mut self, timer: Option<&Timer>) -> i32;
+    /// Milliseconds.
+    fn timer_set_interval(&mut self, timer: Option<&Timer>, interval: u32);
+    fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>);
     fn fp_precision53(&mut self);
     fn fp_check53(&mut self);
     fn time(&mut self) -> u32;
@@ -333,7 +327,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     p: &mut P,
     physics: usize,
     graphics: usize,
-    timer: usize,
+    timer: Option<Arc<Timer>>,
     default_ticks_per_second: i32,
     priority: i32,
 ) {
@@ -359,10 +353,10 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     }
     c.set_graphics(physics, graphics);
     c.set_random_seed(physics, 1);
-    c.set_timer(physics, timer);
-    let t = c.timer(physics);
+    pf(c, physics).mTimer = timer;
+    let t = pf(c, physics).mTimer.clone();
+    let t = t.as_deref();
     p.timer_stop(t);
-    p.timer_set_type(t, 1);
     p.timer_set_event(t, pf(c, physics).mTimerTick.as_ref());
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
@@ -382,7 +376,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
 /// `RTSPhysics::~RTSPhysics`: the timer stopped, the events and the thread destroyed, the queued server messages
 /// dereferenced under their lock, the lock destroyed.
 pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize) {
-    p.timer_stop(c.timer(physics));
+    p.timer_stop(pf(c, physics).mTimer.clone().as_deref());
     p.event_free(pf(c, physics).mThreadCreated.take());
     p.event_free(pf(c, physics).mThreadDone.take());
     p.event_free(pf(c, physics).mStartThreadMainLoop.take());
@@ -448,7 +442,8 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize,
         }
     }
     pf(c, physics).clear_ticks_owed();
-    let t = c.timer(physics);
+    let t = pf(c, physics).mTimer.clone();
+    let t = t.as_deref();
     p.timer_stop(t);
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
@@ -498,7 +493,8 @@ pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
             f.mTicksPerSecond = ee_base::math::um::floor_unsigned(1.0 / speed);
             (f.mTimerInterval, f.timer_running())
         };
-        let t = c.timer(physics);
+        let t = pf(c, physics).mTimer.clone();
+        let t = t.as_deref();
         p.timer_stop(t);
         p.timer_set_interval(t, interval);
         if running {
@@ -514,7 +510,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
         MESSAGE_QUIT => pf(c, physics).mStopThread.store(true, Ordering::Release),
         0x402 | 0x403 => {
             pf(c, physics).set_timer_running(false);
-            p.timer_stop(c.timer(physics));
+            p.timer_stop(pf(c, physics).mTimer.clone().as_deref());
             p.event_clear(pf(c, physics).mTimerTick.as_deref());
             if message == 0x403 {
                 let default_tps = pf(c, physics).mDefaultTicksPerSecond;
@@ -531,7 +527,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
                 f.clear_ticks_owed();
             }
             p.event_clear(pf(c, physics).mTimerTick.as_deref());
-            p.timer_start(c.timer(physics));
+            p.timer_start(pf(c, physics).mTimer.clone().as_deref());
             pf(c, physics).set_timer_running(true);
         }
         _ => {}
@@ -614,7 +610,8 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
                 let r = p.event_wait(pf(c, physics).mTimerTick.as_deref(), 3000);
                 last_time = p.time();
                 if r == WAIT_TIMEOUT {
-                    let t = c.timer(physics);
+                    let t = pf(c, physics).mTimer.clone();
+                    let t = t.as_deref();
                     p.timer_stop(t);
                     let interval = pf(c, physics).mTimerInterval;
                     p.timer_set_interval(t, interval);
@@ -700,7 +697,7 @@ impl PhysicsPlat for Plat {
             0,
             |thread| *slot = Some(Arc::clone(thread)),
             move || {
-                ee_rts_physics_main(parameter as *mut c_void);
+                ee_rts_physics_main(parameter as *mut core::ffi::c_void);
             },
         );
         if spawned.is_ok() {
@@ -739,20 +736,27 @@ impl PhysicsPlat for Plat {
             Err(_) => RECEIVE_NOTHING,
         }
     }
-    fn timer_stop(&mut self, timer: *mut c_void) {
-        ee_base::time::timer_stop(ee_base::time::TimerId(timer as usize));
+    fn timer_stop(&mut self, timer: Option<&Timer>) {
+        if let Some(timer) = timer {
+            let _ = timer.stop(); // stopped already is as good
+        }
     }
-    fn timer_start(&mut self, timer: *mut c_void) -> i32 {
-        ee_base::time::timer_start(ee_base::time::TimerId(timer as usize))
+    fn timer_start(&mut self, timer: Option<&Timer>) -> i32 {
+        match timer.map_or(Err(ee_base::time::TimerError::NotRunning), Timer::start) {
+            Ok(()) => OK,
+            Err(ee_base::time::TimerError::Busy) => 5,
+            Err(_) => 3,
+        }
     }
-    fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32) {
-        ee_base::time::timer_set_interval(ee_base::time::TimerId(timer as usize), interval, 0);
+    fn timer_set_interval(&mut self, timer: Option<&Timer>, interval: u32) {
+        if let Some(timer) = timer {
+            let _ = timer.set_interval(std::time::Duration::from_millis(interval.into()));
+        }
     }
-    fn timer_set_type(&mut self, timer: *mut c_void, kind: u32) {
-        ee_base::time::timer_set_type(ee_base::time::TimerId(timer as usize), kind);
-    }
-    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&Arc<Event>>) {
-        ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), event.cloned());
+    fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>) {
+        if let Some(timer) = timer {
+            let _ = timer.set_target(event.cloned().map(ee_base::time::TimerTarget::Event));
+        }
     }
     fn fp_precision53(&mut self) {
         ee_base::util::fp::set_precision(FP_PRECISION_53);
@@ -798,7 +802,7 @@ use ee_base::seam::Live as Ffi;
 #[cfg(not(test))]
 pub struct PhysicsConfig {
     pub graphics: usize,
-    pub timer: usize,
+    pub timer: Option<Arc<Timer>>,
     pub default_ticks_per_second: i32,
     pub priority: i32,
 }
@@ -817,7 +821,7 @@ pub fn physics_destruct(physics: usize) {
 
 /// `RTSPhysics::Main` (the thread's function).
 #[cfg(not(test))]
-pub fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
+pub fn ee_rts_physics_main(physics: *mut core::ffi::c_void) -> u32 {
     main_loop(&mut Ffi, &mut Plat, physics as usize)
 }
 
@@ -907,20 +911,17 @@ mod tests {
             *m = msg;
             r
         }
-        fn timer_stop(&mut self, _t: *mut c_void) {
+        fn timer_stop(&mut self, _t: Option<&Timer>) {
             self.note("timer_stop".into());
         }
-        fn timer_start(&mut self, _t: *mut c_void) -> i32 {
+        fn timer_start(&mut self, _t: Option<&Timer>) -> i32 {
             self.note("timer_start".into());
             0
         }
-        fn timer_set_interval(&mut self, _t: *mut c_void, i: u32) {
+        fn timer_set_interval(&mut self, _t: Option<&Timer>, i: u32) {
             self.note(format!("timer_interval({i})"));
         }
-        fn timer_set_type(&mut self, _t: *mut c_void, k: u32) {
-            self.note(format!("timer_type({k})"));
-        }
-        fn timer_set_event(&mut self, _t: *mut c_void, _e: Option<&Arc<Event>>) {
+        fn timer_set_event(&mut self, _t: Option<&Timer>, _e: Option<&Arc<Event>>) {
             self.note("timer_event".into());
         }
         fn fp_precision53(&mut self) {}
@@ -966,7 +967,8 @@ mod tests {
         let mut c = fake(&mut f);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
-        construct(&mut c, &mut p, 7, 8, 9, 15, 3);
+        let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
+        construct(&mut c, &mut p, 7, 8, Some(Arc::clone(&timer)), 15, 3);
         assert!(f.mServerMessageQueueLock.is_some());
         assert_eq!(f.mDefaultTicksPerSecond, 15);
         assert!(f.mSlowPlayback);
@@ -974,10 +976,11 @@ mod tests {
         assert_eq!(
             log.borrow().join(" "),
             "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
-             plat:timer_type(1) plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(3) \
+             plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(3) \
              plat:event_wait(4294967295) plat:name"
         );
-        assert!(c.calls().contains("set_graphics(7, 8)\nset_random_seed(7, 1)\nset_timer(7, 9)"));
+        assert!(c.calls().contains("set_graphics(7, 8)\nset_random_seed(7, 1)"));
+        assert!(f.mTimer.as_ref().is_some_and(|t| Arc::ptr_eq(t, &timer)));
         let lock = Arc::downgrade(f.mServerMessageQueueLock.as_ref().unwrap());
         c.answer("messages_size", &[1, 0]);
         c.answer("messages_front", &[91]);
@@ -1056,7 +1059,7 @@ mod tests {
     #[test]
     fn random_range_draws_once() {
         let stream = ee_base::random::RandomStream::default();
-        let mut expected = ee_base::random::EeURandom::default();
+        let mut expected = ee_base::random::LcgRandom::default();
         assert_eq!(stream.generate_int(3, 9), 3, "the initial draw rounds to the minimum");
         assert_eq!(stream.seed(), expected.next_in_series());
     }
@@ -1120,8 +1123,6 @@ mod tests {
         forward! {
             fields(physics: usize) -> *mut EeRtsPhysicsFields;
             set_graphics(physics: usize, graphics: usize);
-            set_timer(physics: usize, timer: usize);
-            timer(physics: usize) -> *mut c_void;
             random_seed(physics: usize) -> u32;
             set_random_seed(physics: usize, seed: u32);
             messages_size(physics: usize) -> usize;

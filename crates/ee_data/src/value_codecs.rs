@@ -1,8 +1,8 @@
 //! Save/load codecs for the engine's math value types (`GETransformation`, `GE3DPoint`, `GEOrientation`,
-//! `GERectangle`, `GEColor`) over `FieldIo` / `CppFile`.
+//! `GERectangle`, `GEColor`) over `FieldIo` and the files.
 
-use ee_base::fs::field_io::{CppFileIo, FieldIo, OK};
-use ee_base::fs::CppFile;
+use ee_base::fs::field_io::{FieldIo, FileFieldIo, OK};
+use ee_base::fs::FileIo;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeRectangle, GeTransformation};
 
 /// `Load(FSFile&)` (`write` false) or `Save(FSFile&)`: the sixteen elements row by row through the file's own
@@ -20,15 +20,15 @@ pub fn transform_io(t: &mut GeTransformation, io: &mut impl FieldIo, write: bool
     result
 }
 
-/// `GETransformation::Load(FSFile&)` over a C++ file ([`transform_io`]).
-pub fn transform_load(t: &mut GeTransformation, file: CppFile) -> i32 {
-    transform_io(t, &mut CppFileIo(file), false)
+/// `GETransformation::Load(FSFile&)` over a file ([`transform_io`]).
+pub fn transform_load(t: &mut GeTransformation, file: &mut (impl FileIo + ?Sized)) -> i32 {
+    transform_io(t, &mut FileFieldIo(file), false)
 }
 
-/// `GETransformation::Save(FSFile&)` over a C++ file ([`transform_io`]).
-pub fn transform_save(t: &GeTransformation, file: CppFile) -> i32 {
+/// `GETransformation::Save(FSFile&)` over a file ([`transform_io`]).
+pub fn transform_save(t: &GeTransformation, file: &mut (impl FileIo + ?Sized)) -> i32 {
     let mut copy = *t;
-    transform_io(&mut copy, &mut CppFileIo(file), true)
+    transform_io(&mut copy, &mut FileFieldIo(file), true)
 }
 
 /// `kErrorNotOpen`.
@@ -63,52 +63,52 @@ pub fn fields_io(fields: &mut [&mut f32], io: &mut impl FieldIo, open: i32, writ
 }
 
 /// [`fields_io`] over an `FSFile*`, asking `GetIsOpen()` first when `ask_open`, with no position to restore.
-fn file_fields_io(fields: &mut [&mut f32], file: CppFile, ask_open: bool, write: bool) -> i32 {
+fn file_fields_io(fields: &mut [&mut f32], file: &mut (impl FileIo + ?Sized), ask_open: bool, write: bool) -> i32 {
     let open = if ask_open { i32::from(file.is_open()) } else { -1 };
-    fields_io(fields, &mut CppFileIo(file), open, write, false)
+    fields_io(fields, &mut FileFieldIo(file), open, write, false)
 }
 
 /// `GE3DPoint::Load(F&)`: x, y, z; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn point_3d_load(v: &mut Ge3DPoint, file: CppFile) -> i32 {
+pub fn point_3d_load(v: &mut Ge3DPoint, file: &mut (impl FileIo + ?Sized)) -> i32 {
     file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, false)
 }
 
 /// `GE3DPoint::Save(F&)`: as the load.
-pub fn point_3d_save(value: &Ge3DPoint, file: CppFile) -> i32 {
+pub fn point_3d_save(value: &Ge3DPoint, file: &mut (impl FileIo + ?Sized)) -> i32 {
     let mut v = *value;
     file_fields_io(&mut [&mut v.x, &mut v.y, &mut v.z], file, true, true)
 }
 
 /// `GEOrientation::Load(F&)`: yaw, pitch, roll; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn orientation_load(v: &mut GeOrientation, file: CppFile) -> i32 {
+pub fn orientation_load(v: &mut GeOrientation, file: &mut (impl FileIo + ?Sized)) -> i32 {
     file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, false)
 }
 
 /// `GEOrientation::Save(F&)`: as the load.
-pub fn orientation_save(value: &GeOrientation, file: CppFile) -> i32 {
+pub fn orientation_save(value: &GeOrientation, file: &mut (impl FileIo + ?Sized)) -> i32 {
     let mut v = *value;
     file_fields_io(&mut [&mut v.yaw, &mut v.pitch, &mut v.roll], file, true, true)
 }
 
 /// `GERectangle::Load(F&)`: left, top, right, bottom; `kErrorNotOpen` when the file is not open ([`fields_io`]).
-pub fn rect_load(v: &mut GeRectangle, file: CppFile) -> i32 {
+pub fn rect_load(v: &mut GeRectangle, file: &mut (impl FileIo + ?Sized)) -> i32 {
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, false)
 }
 
 /// `GERectangle::Save(F&)`: as the load.
-pub fn rect_save(value: &GeRectangle, file: CppFile) -> i32 {
+pub fn rect_save(value: &GeRectangle, file: &mut (impl FileIo + ?Sized)) -> i32 {
     let mut v = *value;
     file_fields_io(&mut [&mut v.left, &mut v.top, &mut v.right, &mut v.bottom], file, true, true)
 }
 
 /// `GEColor::Load(F&)`: red, green, blue (it does not ask whether the file is open) ([`fields_io`]).
-pub fn color_load(value: &mut [f32; 3], file: CppFile) -> i32 {
+pub fn color_load(value: &mut [f32; 3], file: &mut (impl FileIo + ?Sized)) -> i32 {
     let [r, g, b] = value;
     file_fields_io(&mut [r, g, b], file, false, false)
 }
 
 /// `GEColor::Save(F&)`: as the load.
-pub fn color_save(value: &[f32; 3], file: CppFile) -> i32 {
+pub fn color_save(value: &[f32; 3], file: &mut (impl FileIo + ?Sized)) -> i32 {
     let [mut r, mut g, mut b] = *value;
     file_fields_io(&mut [&mut r, &mut g, &mut b], file, false, true)
 }

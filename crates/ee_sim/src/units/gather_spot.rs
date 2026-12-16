@@ -203,7 +203,7 @@ mod game {
                 let r = cm(w);
                 #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
                 let (x, y) = (x as i32, y as i32);
-                match r.sub_sector_id_at_in(w, crate::astar::continent_grid::EePoint { x, y }) {
+                match r.sub_sector_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y }) {
                     0 => 0,
                     id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize]
                         .get(id as usize)

@@ -5,24 +5,19 @@ use std::ffi::CStr;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use crate::fs::status;
+use crate::plat_sys::game_file;
 
 // ---- FSMemoryFile's disk copies (File System.cpp before LLE round 9)
-
-/// cbindgen:ignore
-mod disk {
-    pub use crate::plat_sys::file::safe::{create_temp_file, delete_file, get_temp_directory};
-    pub use crate::plat_sys::thread::last_error;
-}
 
 /// `FSMemoryFile::Close`: the memory file closed; an `FOpen` stream closed and its temporary file deleted.
 pub(super) fn mem_close_disk(file: &mut EeFsMemFile, spec: &mut EeFsSpec, temporary: &EeFsString) -> i32 {
     let result = file.close();
-    if spec.stream.is_null() {
+    if !spec.has_stream() {
         return result;
     }
     spec.close();
     if temporary.length() > 0 {
-        disk::delete_file(temporary.as_cstr());
+        let _ = game_file::delete_file(temporary.as_cstr().to_bytes());
     }
     result
 }
@@ -30,9 +25,10 @@ pub(super) fn mem_close_disk(file: &mut EeFsMemFile, spec: &mut EeFsSpec, tempor
 /// `FSMemoryFile::Copy(inDestination, inFailIfExists, ...)`: the contents written to a disk file; kErrorAlreadyExists
 /// when asked to fail on an existing file, kErrorNativeError when it cannot be created. The position is reset.
 pub fn mem_copy_disk(file: &mut EeFsMemFile, destination: &CStr, fail_if_exists: bool) -> i32 {
-    let result = if fail_if_exists && TempSpec::stream(destination, c"r").is_some() {
+    let destination = destination.to_bytes();
+    let result = if fail_if_exists && TempSpec::stream(destination, b"r").is_ok() {
         2 // kErrorAlreadyExists
-    } else if let Some(mut output) = TempSpec::stream(destination, c"wb") {
+    } else if let Ok(mut output) = TempSpec::stream(destination, b"wb") {
         write_contents(file, &mut output.0)
     } else {
         1 // kErrorNativeError
@@ -59,42 +55,40 @@ pub(super) fn mem_fopen_disk(
     spec: &mut EeFsSpec,
     temporary: &mut EeFsString,
 ) -> i32 {
-    const PLAT_MAX_PATH: usize = 260;
-    let mut directory = [0u8; PLAT_MAX_PATH];
-    let mut name = [0u8; PLAT_MAX_PATH];
     // Reopening replaces both the stream and its backing file. Release
     // the previous pair while the old file name is still available.
-    if !spec.stream.is_null() {
+    if spec.has_stream() {
         mem_close_disk(file, spec, temporary);
     }
     file.set_open(true);
-    if disk::get_temp_directory(&mut directory[..256]) == 0
-        || !disk::create_temp_file(CStr::from_bytes_until_nul(&directory).unwrap_or(c""), c"EE_", &mut name)
-    {
-        file.set_open(false);
-        crate::error::record_native_error(disk::last_error());
-        return 1;
-    }
-    let name = CStr::from_bytes_until_nul(&name).unwrap_or(c"");
-    temporary.assign_bytes(name.to_bytes());
-    if let Some(mut output) = TempSpec::stream(name, c"w+b") {
+    let name = match game_file::temp_directory().and_then(|directory| game_file::create_temp_file(&directory, b"EE_")) {
+        Ok(name) => name,
+        Err(e) => {
+            file.set_open(false);
+            crate::fs::spec::record_native(&e);
+            return 1;
+        }
+    };
+    temporary.assign_bytes(&name);
+    let opened = TempSpec::stream(&name, b"w+b").and_then(|mut output| {
         let result = write_contents(file, &mut output.0);
         if result == status::OK {
             // The original left the position at the end after copying.
             file.set_position(file.length() as i64, 0);
         }
         drop(output);
-        if spec.open_stream(name, mode) {
-            return result;
+        spec.open_stream(&name, mode.to_bytes()).map(|()| result)
+    });
+    match opened {
+        Ok(result) => result,
+        Err(e) => {
+            let _ = game_file::delete_file(&name);
+            temporary.clear();
+            file.set_open(false);
+            crate::fs::spec::record_native(&e);
+            1 // kErrorNativeError
         }
     }
-    // Removing the temporary must not overwrite the open error we report.
-    let error = disk::last_error();
-    disk::delete_file(name);
-    temporary.clear();
-    file.set_open(false);
-    crate::error::record_native_error(error);
-    1 // kErrorNativeError
 }
 
 #[cfg(test)]
@@ -113,12 +107,12 @@ mod tests {
         assert_eq!(file.write(b" copy"), (status::OK, 5));
         assert_eq!(mem_fopen_disk(&mut file, c"rb", &mut spec.0, &mut temporary), status::OK);
         if previous != temporary.bytes() {
-            assert!(!crate::plat_sys::file::safe::file_exists(&previous));
+            assert!(!crate::plat_sys::game_file::exists(&previous));
         }
         assert_eq!(spec.0.read_stream(), b"first copy");
         assert_eq!(mem_close_disk(&mut file, &mut spec.0, &temporary), status::OK);
         assert_eq!(mem_close_disk(&mut file, &mut spec.0, &temporary), status::NOT_OPEN);
-        assert!(!crate::plat_sys::file::safe::file_exists(temporary.bytes()));
+        assert!(!crate::plat_sys::game_file::exists(temporary.bytes()));
     }
 
     #[test]
@@ -153,7 +147,7 @@ mod tests {
         assert_eq!(std::fs::read(&name).unwrap(), b"hello");
         assert_eq!(mem_close_disk(&mut file, &mut spec.0, &temporary), status::OK);
         assert!(!spec.0.is_open);
-        assert!(spec.0.stream.is_null());
+        assert!(!spec.0.has_stream());
         assert!(!name.exists());
         crate::plat_core::test_remove_dir(&dir);
     }

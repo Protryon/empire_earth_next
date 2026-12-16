@@ -14,7 +14,7 @@
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query;
 use crate::astar::continent::EeAStarContinentList;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
@@ -33,7 +33,7 @@ fn set_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, index: usize, h: u64) {
     }
 }
 
-fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids: &[u16], p: EePoint) -> u64 {
+fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids: &[u16], p: TilePoint) -> u64 {
     for &id in ids.iter().rev() {
         let h = r.table_at(EeAStarCmTable::PathAreas, id as usize);
         if h != 0 && crate::astar::cm_host::contains_in(world, h, p) {
@@ -43,7 +43,7 @@ fn first_path_area_containing_in(world: &crate::World, r: &EeAStarCmRecord, ids:
     0
 }
 
-fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> u64 {
+fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> u64 {
     if !crate::astar::cm_host::has_tile_in(world, p) {
         return 0;
     }
@@ -77,7 +77,7 @@ fn path_area_at_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> u64
 }
 
 /// `EEAIAreaTileAt` in `world`: the tile as `repair` reads it, and its path area.
-fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> (EeAreaTile, u64) {
+fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> (EeAreaTile, u64) {
     let terrain = crate::astar::cm_host::terrain_in(world, p);
     let mut t = EeAreaTile { tile: terrain >= 0, ..Default::default() };
     let mut a = 0;
@@ -105,11 +105,11 @@ fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> (EeAre
 }
 
 /// `EEAIAreaNeighbours` in `world`: the eight neighbours in the C++'s order and their areas.
-fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> ([EeAreaTile; 8], [u64; 8]) {
+fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> ([EeAreaTile; 8], [u64; 8]) {
     let mut tiles = [EeAreaTile::default(); 8];
     let mut areas = [0u64; 8];
     for (k, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
-        let (t, a) = area_tile_in(world, r, EePoint { x: p.x + *dx as i32, y: p.y + *dy as i32 });
+        let (t, a) = area_tile_in(world, r, TilePoint { x: p.x + *dx as i32, y: p.y + *dy as i32 });
         tiles[k] = t;
         areas[k] = a;
     }
@@ -117,7 +117,7 @@ fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> ([EeA
 }
 
 /// `GetAdjacentAreaID`: inspect the tile and its neighbours in the same world.
-fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: EePoint) -> u16 {
+fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: TilePoint) -> u16 {
     if crate::astar::cm_host::map_size_in(world) < 0 {
         return 0;
     }
@@ -183,7 +183,7 @@ fn drop_area(
 
 /// `RepairPathArea(tile)`.
 pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
-    let pt = EePoint { x, y };
+    let pt = TilePoint { x, y };
     let (sub, area, terrain, kind, continent, current) = session.inspect(|w| {
         let sub = match r.sub_sector_id_at_in(w, pt) {
             0 => 0,
@@ -229,7 +229,7 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
                 points_of_in(w, best, &mut tiles);
                 if let Some(id) = w.areas().id_of(best) {
                     if let Some(pa) = w.areas_mut().path_area_mut(id) {
-                        pa.base.tiles.set.insert(EePoint { x: x as i32, y: y as i32 });
+                        pa.base.tiles.set.insert(TilePoint { x: x as i32, y: y as i32 });
                     }
                 }
             });
@@ -400,7 +400,7 @@ mod tests {
         let session = crate::astar::cm_passes::RegionOwner(&owner);
         repair_path_area(session, r, 3, 4);
         assert_eq!(r.last_serial, 0);
-        assert_eq!(session.inspect(|w| adjacent_area_id_in(w, r, (1, 2), EePoint { x: 3, y: 4 })), 0);
+        assert_eq!(session.inspect(|w| adjacent_area_id_in(w, r, (1, 2), TilePoint { x: 3, y: 4 })), 0);
     }
 
     #[test]
@@ -451,7 +451,7 @@ mod tests {
                 cont.rec.id = 1;
                 cont.rec.category = 1;
                 cont.rec.lists_mut().add_id(EeAStarContinentList::PathAreas, 1);
-                cont.base.tiles.set.create(&[EePoint { x: 0, y: 0 }, EePoint { x: 1, y: 0 }]);
+                cont.base.tiles.set.create(&[TilePoint { x: 0, y: 0 }, TilePoint { x: 1, y: 0 }]);
                 w.areas_mut().insert_payload_for_test(CONTINENT, objects::AreaPayload::Continent(cont));
 
                 let mut pa = Box::<objects::EeAStarPathAreaObj>::default();
@@ -461,7 +461,7 @@ mod tests {
                 pa.rec.land_mass = 1;
                 pa.rec.surface_region = 1;
                 pa.base.area.serial = 10;
-                pa.base.tiles.set.create(&[EePoint { x: 0, y: 0 }, EePoint { x: 1, y: 0 }]);
+                pa.base.tiles.set.create(&[TilePoint { x: 0, y: 0 }, TilePoint { x: 1, y: 0 }]);
                 w.areas_mut().insert_payload_for_test(AREA_INITIAL, objects::AreaPayload::PathArea(pa));
 
                 let mut sub = Box::<objects::EeAStarSubSectorObj>::default();

@@ -1,6 +1,6 @@
 //! The lock-step server's handle and the game's services (`server.rs`, `NESynchronousServer` whole in Rust).
 
-use ee_base::lle_enums::ESError;
+use ee_base::lle_enums::ErrorCode;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Weak};
@@ -176,6 +176,8 @@ impl SvFfiHost {
 }
 
 impl QHost for SvFfiHost {
+    type Event = native::Event;
+    type Thread = native::Thread;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -188,28 +190,28 @@ impl QHost for SvFfiHost {
     fn fpu_check(&self) {
         self.q.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &native::Event) {
         self.q.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.q.thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        self.q.thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -257,16 +259,16 @@ impl QHost for SvFfiHost {
 }
 
 impl ServerHost for SvFfiHost {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
         native::real_time()
     }
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: Thr) {
+    fn thread_priority(&self, t: &native::Thread) {
         native::thread_priority(t)
     }
     fn sleep(&self, ms: u32) {
@@ -289,8 +291,8 @@ impl ServerHost for SvFfiHost {
         self.protocol.store(*out, SeqCst);
         r
     }
-    fn publish(&self, protocol: usize, events: &[Ev; 3], server: &mut usize, allow: bool) -> i32 {
-        let r = pr_publish(protocol, SERVICE, &self.name, 2, *events, server, allow, self.announce, self.adapter);
+    fn publish(&self, protocol: usize, events: [&native::Event; 3], server: &mut usize, allow: bool) -> i32 {
+        let r = pr_publish(protocol, SERVICE, &self.name, 2, events, server, allow, self.announce, self.adapter);
         self.server.store(*server, SeqCst);
         r
     }
@@ -735,14 +737,14 @@ impl ServerId {
     }
     pub fn xfer_file_to_client(self, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
         let Some(srv) = self.live() else {
-            return ESError::kErrorNotFound as i32;
+            return ErrorCode::NotFound as i32;
         };
         let mut x = 0;
         if !srv.xfer_file_to_client(spec, user_data, slot, &mut x) {
-            return ESError::kErrorNotFound as i32;
+            return ErrorCode::NotFound as i32;
         }
         *id = x;
-        ESError::kErrorOK as i32
+        ErrorCode::Ok as i32
     }
     pub fn queue_lengths(self) -> (u32, u32) {
         self.live().map_or((0, 0), |srv| {
@@ -929,7 +931,7 @@ mod tests {
         assert_eq!(gone.record_playback_mode(), 1);
         assert_eq!(gone.process_local_user_input(5, 0), 0);
         let mut id = 7;
-        assert_eq!(gone.xfer_file_to_client(1, 2, 3, &mut id), ESError::kErrorNotFound as i32);
+        assert_eq!(gone.xfer_file_to_client(1, 2, 3, &mut id), ErrorCode::NotFound as i32);
         assert_eq!(id, 7);
         assert!(!gone.tune_server());
         assert!(gone.downgrade().upgrade().is_none());

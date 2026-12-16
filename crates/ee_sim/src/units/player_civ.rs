@@ -6,7 +6,6 @@
 //! ([`ee_civ_free`]).
 
 use crate::wide_text::WideText;
-use ee_base::fs::{FsFile, FsWrite};
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
 pub fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, player: usize, id: i32) -> bool {
@@ -87,7 +86,7 @@ pub struct EeGameCivFields {
 impl EeGameCivFields {
     /// `Load`: the purchased upgrades, the points, the flags and the name (before 0.216 a narrow one); the first read
     /// error.
-    pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut ee_base::fs::CppFile) -> i32 {
+    pub(crate) fn load(&mut self, major: u32, minor: u32, f: &mut impl ee_base::fs::FileIo) -> i32 {
         let mut count: u32 = 0;
         let mut r = f.read_u32(&mut count);
         if r != 0 {
@@ -131,7 +130,7 @@ impl EeGameCivFields {
     }
 
     /// `Save`: as `Load`, stopping at the first failed upgrade write; the first write error.
-    pub(crate) fn save(&self, f: &mut ee_base::fs::CppFile) -> i32 {
+    pub(crate) fn save(&self, f: &mut impl ee_base::fs::FileIo) -> i32 {
         let list = self.mPurchasedUpgrades.as_slice();
         let mut r = f.write_u32(list.len() as u32);
         if r != 0 {
@@ -195,7 +194,7 @@ mod tests {
 
     #[test]
     fn civilization_round_trip_keeps_points_flags_name_and_upgrade_order() {
-        use ee_base::fs::{spec::MemoryFile, CppFile, EeFsMemFile};
+        use ee_base::fs::{spec::MemoryFile, EeFsMemFile, GameFile};
         let mut data = MemoryFile::new(EeFsMemFile::new(64, true, 1));
         let mut civ = EeGameCivFields {
             mName: WideText::new(),
@@ -207,11 +206,11 @@ mod tests {
         civ.mPurchasedUpgrades.push(0x10017);
         civ.mPurchasedUpgrades.push(0x30001);
         civ.mName.assign_bytes(b"Rome");
-        let mut file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut data).cast()) };
-        assert_eq!(civ.save(&mut file), 0);
-        assert_eq!(data.state_mut().set_position(0, 0), 0);
+        let file = GameFile::of_memory(&mut data);
+        assert_eq!(civ.save(file), 0);
+        assert_eq!(file.set_position(0, 0, false), 0);
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };
-        assert_eq!(loaded.load(0, 268, &mut file), 0);
+        assert_eq!(loaded.load(0, 268, file), 0);
         assert_eq!(loaded.mPurchasedUpgrades.as_slice(), &[0x10017, 0x30001]);
         assert_eq!((loaded.mAvailablePoints, loaded.mMaxPoints), (u32::MAX, 31));
         assert!(loaded.mUnchanged && !loaded.mNoPointsAdded);

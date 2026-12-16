@@ -1,12 +1,35 @@
 //! `surface_file.rs`'s tests: the members' host calls in the original's order over a recording host (a memory surface,
-//! a file over a C temporary stream); the JPEGs real ones through that stream.
+//! a file over an in-memory stream); the JPEGs real ones through that stream.
 
 use super::*;
 use std::cell::RefCell;
 
-extern "C" {
-    fn tmpfile() -> *mut c_void;
-    fn fclose(stream: *mut c_void) -> c_int;
+use std::io::Cursor;
+use std::rc::Rc;
+
+/// The test file's stream: one buffer and position, shared as a C stream is shared by its users.
+#[derive(Clone, Default)]
+struct SharedStream(Rc<RefCell<Cursor<Vec<u8>>>>);
+
+impl Read for SharedStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().read(buf)
+    }
+}
+
+impl Write for SharedStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Seek for SharedStream {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.0.borrow_mut().seek(pos)
+    }
 }
 
 #[derive(Default)]
@@ -23,7 +46,7 @@ struct World {
     locked: bool,
     open: bool,
     access: u32,
-    stream: usize,
+    stream: Option<SharedStream>,
     position: i32,
     /// what `FileWrite`/`FileWriteU16`/`FileWriteLong` wrote
     written: Vec<u8>,
@@ -43,7 +66,11 @@ fn log(s: &str) {
     with(|w| w.log.push(s.to_string()));
 }
 
-struct TestHost;
+/// The host: the surface, or the file (its stream taken from the world when asked for).
+#[derive(Default)]
+struct TestHost {
+    stream: Option<SharedStream>,
+}
 
 impl SurfTarget for TestHost {
     fn format(&self) -> u32 {
@@ -123,9 +150,10 @@ impl SurfFile for TestHost {
         });
         0
     }
-    fn stream(&self) -> *mut c_void {
+    fn stream(&mut self) -> Option<&mut dyn FileStream> {
         log("FileStream");
-        with(|w| w.stream as *mut c_void)
+        self.stream = with(|w| w.stream.clone());
+        self.stream.as_mut().map(|s| s as &mut dyn FileStream)
     }
     fn position(&self, out: &mut i32) -> i32 {
         log("FilePosition");
@@ -194,15 +222,15 @@ fn pixel32(x: usize, y: usize) -> u32 {
 }
 
 fn save(kind: u8) -> i32 {
-    save_surface(&mut TestHost, &mut TestHost, kind)
+    save_surface(&mut TestHost::default(), &mut TestHost::default(), kind)
 }
 
 fn load(kind: u8) -> i32 {
-    load_surface(&mut TestHost, &mut TestHost, kind)
+    load_surface(&mut TestHost::default(), &mut TestHost::default(), kind)
 }
 
 fn attrs(kind: u8, out: &mut [u32; 3]) -> i32 {
-    image_file_attributes(&mut TestHost, kind, out)
+    image_file_attributes(&mut TestHost::default(), kind, out)
 }
 
 #[test]
@@ -316,30 +344,15 @@ fn a_png_lands_in_the_top_left_corner_and_a_larger_one_is_refused() {
     assert_eq!(out, [7; 3]);
 }
 
-/// A fresh C temporary stream holding `bytes`, rewound.
-fn stream_of(bytes: &[u8]) -> *mut c_void {
-    let stream = unsafe { tmpfile() };
-    assert!(!stream.is_null());
-    unsafe {
-        assert_eq!(fwrite(bytes.as_ptr().cast(), 1, bytes.len(), stream), bytes.len());
-        fseek(stream, 0, SEEK_SET);
-    }
-    stream
+/// A fresh stream holding `bytes`, rewound.
+fn stream_of(bytes: &[u8]) -> SharedStream {
+    SharedStream(Rc::new(RefCell::new(Cursor::new(bytes.to_vec()))))
 }
 
 /// The whole of a stream, rewound first.
-fn stream_bytes(stream: *mut c_void) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut chunk = [0u8; 4096];
-    unsafe { fseek(stream, 0, SEEK_SET) };
-    loop {
-        let n = unsafe { fread(chunk.as_mut_ptr().cast(), 1, chunk.len(), stream) };
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&chunk[..n]);
-    }
-    out
+fn stream_bytes(stream: &SharedStream) -> Vec<u8> {
+    stream.0.borrow_mut().set_position(0);
+    stream.0.borrow().get_ref().clone()
 }
 
 /// A JPEG of `width` x `height` RGB pixels at quality 100 without chroma subsampling.
@@ -361,7 +374,7 @@ fn a_jpeg_reads_its_rows_opaque_and_reopens_an_open_file_after_the_image() {
     // flat 2 x 2 colours: one 8 x 8 block, quality 100, within a step or two of the pixels
     let stream = stream_of(&jpeg_of(2, 2, &[200, 100, 50, 200, 100, 50, 200, 100, 50, 200, 100, 50]));
     with(|w| {
-        w.stream = stream as usize;
+        w.stream = Some(stream.clone());
         w.open = true;
         w.position = 0;
     });
@@ -391,7 +404,7 @@ fn a_jpeg_reads_its_rows_opaque_and_reopens_an_open_file_after_the_image() {
     ];
     assert_eq!(log[..expect.len()], expect);
     // reopened where the decoder's 4 KB reads left the stream: the whole (short) file read
-    let size = stream_bytes(stream).len();
+    let size = stream_bytes(&stream).len();
     assert_eq!(log[expect.len()..], [format!("at {size} 0 0")]);
 
     // a failed lock reads nothing
@@ -402,42 +415,38 @@ fn a_jpeg_reads_its_rows_opaque_and_reopens_an_open_file_after_the_image() {
     assert_eq!(load(K_IMAGE_FILE_JPG), 0);
     let log = take_log();
     assert_eq!(log[log.len() - 2..], ["Lock", "FileClose"]);
-    unsafe { fclose(stream) };
 }
 
 #[test]
 fn a_corrupt_or_larger_jpeg_fails_where_libjpeg_ended_the_process() {
     reset(2, 2, 32);
     let stream = stream_of(b"not a jpeg at all");
-    with(|w| w.stream = stream as usize);
+    with(|w| w.stream = Some(stream.clone()));
     assert_eq!(load(K_IMAGE_FILE_JPG), K_ERROR_FAILED);
     let mut out = [7; 3];
     assert_eq!(attrs(K_IMAGE_FILE_JPG, &mut out), K_ERROR_FAILED);
     assert_eq!(out, [7; 3]);
-    unsafe { fclose(stream) };
     // a 3 x 1 image does not go into a 2 x 2 surface
     reset(2, 2, 32);
     let stream = stream_of(&jpeg_of(3, 1, &[9; 9]));
-    with(|w| w.stream = stream as usize);
+    with(|w| w.stream = Some(stream.clone()));
     assert_eq!(load(K_IMAGE_FILE_JPG), K_ERROR_FAILED);
     assert_eq!(pixel32(0, 0), 0);
     let mut out = [0; 3];
-    unsafe { fseek(stream, 0, SEEK_SET) };
+    stream.0.borrow_mut().set_position(0);
     assert_eq!(attrs(K_IMAGE_FILE_JPG, &mut out), 0);
     assert_eq!(out, [3, 1, 24]);
-    unsafe { fclose(stream) };
 }
 
 /// The two offsets `SaveAsJPG2` patched through the file (`FileWriteLong`, which the test host records) written into
 /// the stream, as the real file has them.
-fn patch_offsets(stream: *mut c_void) {
+fn patch_offsets(stream: &SharedStream) {
     let written = with(|w| w.written.clone());
     assert_eq!(written.len(), 8);
-    unsafe {
-        fseek(stream, 0, SEEK_SET);
-        fwrite(written.as_ptr().cast(), 1, 8, stream);
-        fseek(stream, 0, SEEK_SET);
-    }
+    let mut stream = stream.clone();
+    stream.rewind().unwrap();
+    stream.write_all(&written).unwrap();
+    stream.rewind().unwrap();
 }
 
 #[test]
@@ -451,15 +460,15 @@ fn a_jpg2_round_trips_its_colour_and_alpha() {
             set_pixel32(x, y, want(x));
         }
     }
-    let stream = unsafe { tmpfile() };
-    with(|w| w.stream = stream as usize);
+    let stream = SharedStream::default();
+    with(|w| w.stream = Some(stream.clone()));
     assert_eq!(save(K_IMAGE_FILE_JPG2), 0);
     let log = take_log();
     let at = log.iter().position(|l| l == "FileOpen").unwrap();
     assert_eq!(log[at..], ["FileOpen", "FileSetPosition", "at 0 0 0", "FileWriteLong", "FileWriteLong", "FileClose"]);
     // the header: the alpha JPEG's offset, then the end; two JPEGs (SOI .. EOI) between
-    patch_offsets(stream);
-    let bytes = stream_bytes(stream);
+    patch_offsets(&stream);
+    let bytes = stream_bytes(&stream);
     let word = |i: usize| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
     let (alpha, end) = (word(0), word(4));
     assert_eq!(end, bytes.len());
@@ -469,8 +478,8 @@ fn a_jpg2_round_trips_its_colour_and_alpha() {
 
     // read back into a cleared surface: within the quality-80 4:2:0 encoding's error of every pixel
     reset(width, height, 32);
-    with(|w| w.stream = stream as usize);
-    unsafe { fseek(stream, 0, SEEK_SET) };
+    with(|w| w.stream = Some(stream.clone()));
+    stream.0.borrow_mut().set_position(0);
     assert_eq!(load(K_IMAGE_FILE_JPG2), 0);
     for y in 0..height as usize {
         for x in 0..width as usize {
@@ -485,10 +494,9 @@ fn a_jpg2_round_trips_its_colour_and_alpha() {
 
     // the attributes of a JPG2: its colour image's, 32 bits
     let mut out = [0; 3];
-    unsafe { fseek(stream, 0, SEEK_SET) };
+    stream.0.borrow_mut().set_position(0);
     assert_eq!(attrs(K_IMAGE_FILE_JPG2, &mut out), 0);
     assert_eq!(out, [32, 16, 32]);
-    unsafe { fclose(stream) };
 }
 
 #[test]
@@ -503,43 +511,40 @@ fn a_jpeg_round_trips_a_16_bit_surface() {
             }
         }
     });
-    let stream = unsafe { tmpfile() };
-    with(|w| w.stream = stream as usize);
+    let stream = SharedStream::default();
+    with(|w| w.stream = Some(stream.clone()));
     assert_eq!(save(K_IMAGE_FILE_JPG), 0);
     let first = with(|w| u16::from_le_bytes(w.pixels[0..2].try_into().unwrap()));
     reset(8, 8, 16);
-    with(|w| w.stream = stream as usize);
-    unsafe { fseek(stream, 0, SEEK_SET) };
+    with(|w| w.stream = Some(stream.clone()));
+    stream.0.borrow_mut().set_position(0);
     assert_eq!(load(K_IMAGE_FILE_JPG), 0);
     let back = with(|w| u16::from_le_bytes(w.pixels[0..2].try_into().unwrap()));
     assert_eq!(back >> 11, first >> 11, "{back:04x} for {first:04x}");
-    unsafe { fclose(stream) };
 }
 
 #[test]
 fn a_jpeg_of_an_unlocked_surface_is_black() {
     reset(2, 3, 16);
-    let stream = unsafe { tmpfile() };
+    let stream = SharedStream::default();
     with(|w| {
-        w.stream = stream as usize;
+        w.stream = Some(stream.clone());
         w.lock_fails = true;
     });
     assert_eq!(save(K_IMAGE_FILE_JPG), 0);
     let log = take_log();
     assert!(!log.contains(&"Unlock".to_string()));
     assert_eq!(log.last().unwrap(), "FileClose");
-    let picture = jpeg::decode(&mut jpeg::SliceInput { data: &stream_bytes(stream), pos: 0 }).unwrap();
+    let picture = jpeg::decode(&mut jpeg::SliceInput { data: &stream_bytes(&stream), pos: 0 }).unwrap();
     assert_eq!((picture.width, picture.height), (2, 3));
     assert!(picture.rows.iter().all(|&v| v <= 2));
-    unsafe { fclose(stream) };
 }
 
 #[test]
 fn an_empty_surface_saves_no_jpeg_and_fails() {
     reset(0, 2, 32);
-    let stream = unsafe { tmpfile() };
-    with(|w| w.stream = stream as usize);
+    let stream = SharedStream::default();
+    with(|w| w.stream = Some(stream.clone()));
     assert_eq!(save(K_IMAGE_FILE_JPG), K_ERROR_FAILED);
-    assert!(stream_bytes(stream).is_empty());
-    unsafe { fclose(stream) };
+    assert!(stream_bytes(&stream).is_empty());
 }

@@ -117,8 +117,8 @@ fn game_actions_rs_s_message_types_and_world_constants() {
     assert_eq!(EE_SCREENS_GA_TECH_NONE as i64, c("kTechNone"));
     assert_eq!(EE_SCREENS_GA_SLOT_SERVER as i64, c("kSlotServer"));
     assert_eq!(EE_SCREENS_GA_SLOT_NONE as i64, c("kSlotNone"));
-    assert_eq!(1, c("kModifierShift"));
-    assert_eq!(2, c("kModifierControl"));
+    assert_eq!(1, ee_base::lle_enums::ModifierState::Shift as i64);
+    assert_eq!(2, ee_base::lle_enums::ModifierState::Control as i64);
     assert_eq!(0, c("kResourceNone"));
     assert_eq!(EE_SCREENS_GA_IDS_PLAYER_NAME_IS_INVALID as i64, c("IDS_PLAYER_NAME_IS_INVALID"));
     assert_eq!(EE_SCREENS_GA_IDS_GAME_NAME_IS_INVALID as i64, c("IDS_GAME_NAME_IS_INVALID"));

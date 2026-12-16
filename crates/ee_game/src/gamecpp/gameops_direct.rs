@@ -383,7 +383,6 @@ mod imp {
     use super::super::records as rec;
     use super::super::{map, rast, P};
 
-    use ee_base::fs::{CppFile, FsFile};
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
 
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
@@ -1281,7 +1280,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_open_read(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        unsafe { CppFile::from_raw(v(p)) }.open(FILE_ACCESS_READ);
+        ee_base::fs::FileHandle::from_raw(p as usize).open(FILE_ACCESS_READ);
         0
     }
 
@@ -1289,7 +1288,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn file_close(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        unsafe { CppFile::from_raw(v(p)) }.close();
+        ee_base::fs::FileHandle::from_raw(p as usize).close();
         0
     }
 
@@ -1298,7 +1297,10 @@ mod imp {
     pub(crate) fn file_read_u_long(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
-        unsafe { CppFile::from_raw(v(p)) }.read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
+        ee_base::fs::FsFile::read_u32(
+            &mut ee_base::fs::FileHandle::from_raw(p as usize),
+            super::super::records::at_head_mut::<u32>(a[0] as usize, 0),
+        ) as i64
     }
 
     /// `CxMaxVelocity`.

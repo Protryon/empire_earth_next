@@ -544,7 +544,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
             let ground = local_continent(domains, blocked, || value(Query::UnitType));
             if ground {
                 let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                Source::Local(manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+                Source::Local(manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
             } else {
                 Source::Random(
                     crate::astar::cm_query::matching_continents_in(world, manager, 0),

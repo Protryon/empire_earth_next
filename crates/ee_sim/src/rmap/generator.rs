@@ -13,7 +13,7 @@ use crate::rmap::points::{find_closest_point, place_point_on_ring, place_points_
 use crate::rmap::resources::{
     can_place_resource, place_objects, place_player_objects, place_resources, place_spaced_objects,
 };
-use ee_base::util::EeUtilFractal;
+use ee_base::util::Fractal;
 
 const NEUTRAL_SCALE: f32 = 1.0;
 
@@ -142,9 +142,9 @@ pub fn create_land_water_map(map: &mut Map) {
     }
 }
 
-/// A smooth sample of a coarse fractal (`EeUtilFractal` of `dim` values a side): bilinear with a smoothstep weight,
+/// A smooth sample of a coarse fractal (`Fractal` of `dim` values a side): bilinear with a smoothstep weight,
 /// wrapping at the edges. The "Age of AI" coastline and biome noise.
-pub(crate) fn aoi_noise(f: &EeUtilFractal, dim: u32, x: f32, y: f32) -> f32 {
+pub(crate) fn aoi_noise(f: &Fractal, dim: u32, x: f32, y: f32) -> f32 {
     let fx = x.floor();
     let fy = y.floor();
     let x0 = (fx as i64).rem_euclid(dim as i64) as u32;
@@ -199,7 +199,7 @@ pub fn aoi_land(map: &mut Map) {
     let land_scale = [0.88f32, 1.0, 1.12][opts[2].clamp(0, 2) as usize];
     // a smooth coast: one fractal value per 8 cells, sampled bilinearly (the grids are powers of two)
     let dim = (((extent / 8) as u32) | 1).next_power_of_two().max(4);
-    let mut coast = EeUtilFractal::new(dim);
+    let mut coast = Fractal::new(dim);
     coast.compute(0.5, 1.0, seed ^ 0xA01F_C0A5);
     let noise_scale = dim as f32 / e;
 

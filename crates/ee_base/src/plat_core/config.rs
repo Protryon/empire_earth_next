@@ -1,4 +1,4 @@
-//! `platform/PlatConfig.h`: the configuration file config.yaml, YAML read and written through `crate::yaml`
+//! The configuration file config.yaml, YAML read and written through `crate::yaml`
 //! (serde-saphyr; docs/MODERNIZATION_PLAN.md A5). One implementation on every system: the C runtime's stdio for the
 //! file (its bytes are the path, as the game's other code opens files), the data root (`path`) for its place. The
 //! whole file is kept in memory as a tree of blocks (keys that differ only in ASCII case are one key), loaded on

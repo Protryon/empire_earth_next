@@ -113,6 +113,8 @@ impl Replay {
 }
 
 impl QHost for Replay {
+    type Event = usize;
+    type Thread = usize;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -125,26 +127,25 @@ impl QHost for Replay {
     fn fpu_check(&self) {
         self.num("3".into());
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &usize) {
         self.num(format!("5 e{e}"));
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.num(format!("8 e{e} {timeout}")) as i32
+    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
+        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
-        *out = k;
         let host = self.clone();
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
@@ -164,12 +165,12 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        r.parse().unwrap()
+        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
         if let Some(h) = handle {
@@ -229,11 +230,11 @@ fn conn_answer(a: &str, out: &mut usize) -> i32 {
 }
 
 impl ClientHost for Replay {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        self.num(format!("c0 {} {timeout}", list.join(","))) as i32
+        WaitAny::from_status(self.num(format!("c0 {} {timeout}", list.join(","))) as i32)
     }
-    fn thread_priority(&self, t: Thr) {
+    fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
     }
     fn protocol_count(&self) -> u32 {
@@ -244,11 +245,19 @@ impl ClientHost for Replay {
         *out = 1;
         a.split(' ').next().unwrap().parse().unwrap()
     }
-    fn connect(&self, _name: &[u8], _host: &[u8], _address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
+    fn connect(
+        &self,
+        _name: &[u8],
+        _host: &[u8],
+        _address: &[u8],
+        event: &usize,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32 {
         let a = self.op(format!("c6 e{event} c{out} {timeout}"));
         conn_answer(&a, out)
     }
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
+    fn connect_for_xfer(&self, connection: usize, event: &usize, out: &mut usize) -> i32 {
         let a = self.op(format!("c7 c{connection} e{event} c{out}"));
         conn_answer(&a, out)
     }

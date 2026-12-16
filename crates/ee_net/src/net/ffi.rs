@@ -2,7 +2,7 @@
 
 use crate::net::msgmgr::Msg;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg as QMsg, QHost, Thr};
+use crate::net::qhost::{FileAccess, FileError, FileH, Msg as QMsg, QHost, Wait};
 
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
@@ -56,6 +56,8 @@ pub struct QueueAdapter {
 }
 
 impl QHost for QueueAdapter {
+    type Event = native::Event;
+    type Thread = native::Thread;
     fn time(&self) -> u32 {
         native::time()
     }
@@ -68,28 +70,27 @@ impl QHost for QueueAdapter {
     fn fpu_check(&self) {
         native::fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         native::event_new()
     }
-    fn event_free(&self, e: Ev) {
-        native::event_free(e)
-    }
-    fn event_set(&self, e: Ev) {
+    /// The event goes with its last holder.
+    fn event_free(&self, _e: &native::Event) {}
+    fn event_set(&self, e: &native::Event) {
         native::event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         native::event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        native::thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        native::thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         native::thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         native::thread_free(t)
     }
     fn msg_reference(&self, m: QMsg) {

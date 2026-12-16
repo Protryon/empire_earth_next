@@ -1252,7 +1252,7 @@ trait EventFile {
     fn block(&mut self, out: &mut [u8]) -> i32;
 }
 
-impl EventFile for ee_base::fs::CppFile {
+impl EventFile for ee_base::fs::GameFile {
     fn open_read(&mut self) {
         self.open(1);
     }
@@ -1262,7 +1262,7 @@ impl EventFile for ee_base::fs::CppFile {
     }
     fn number(&mut self) -> (u32, i32) {
         let mut n = 0;
-        let status = self.read_i32(&mut n);
+        let status = ee_base::fs::FsFile::read_i32(self, &mut n);
         (n as u32, status)
     }
     fn block(&mut self, out: &mut [u8]) -> i32 {
@@ -1481,8 +1481,8 @@ pub(crate) fn ee_scenario_ev_trigger(
 
 impl EvTable {
     /// Finish all file callbacks before the caller borrows the destination world.
-    pub fn read_files(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> (Self, i32) {
-        Self::load(&mut events, &mut effects)
+    pub fn read_files(events: &mut ee_base::fs::GameFile, effects: &mut ee_base::fs::GameFile) -> (Self, i32) {
+        Self::load(events, effects)
     }
     pub fn install_in(self, store: &mut crate::tech::store::TechStore) {
         store.events.install(self);

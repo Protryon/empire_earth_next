@@ -3,7 +3,7 @@
 //! The original form events are compiled only for the C++ host replay.
 
 use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
-use ee_base::util::graph::{EeUtilGraph, EeUtilPoint, EeUtilSeries};
+use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 
 #[cfg(test)]
@@ -224,10 +224,10 @@ pub(crate) struct HistoryGraphs {
     pub timeline: [PlayerSeries; TIMELINE_GRAPH_IDS.len()],
 }
 
-fn history_series(host: &mut (impl PostGameHost + ?Sized), record: u32, index: u32) -> EeUtilSeries {
-    let mut series = EeUtilSeries::default();
+fn history_series(host: &mut (impl PostGameHost + ?Sized), record: u32, index: u32) -> GraphSeries {
+    let mut series = GraphSeries::default();
     for point in host.series(record, index) {
-        series.add_point(EeUtilPoint { x: point.time as i32, y: point.value as i32 });
+        series.add_point(GraphPoint { x: point.time as i32, y: point.value as i32 });
     }
     series
 }
@@ -237,7 +237,7 @@ impl HistoryGraphs {
         // Use the same integer arithmetic as BuildGraphs. add_point replaces a duplicate at the tail,
         // then prune keeps the highest remaining value per time. Each series can be pruned just once.
         let mut graph = |index| {
-            let mut data = EeUtilGraph::default();
+            let mut data = Graph::default();
             for record in 1..=players {
                 data.add_series(&history_series(host, record, index));
             }
@@ -247,10 +247,10 @@ impl HistoryGraphs {
         let epochs = graph(EPOCHS);
         let military = graph(MILITARY);
         let citizens = graph(CITIZENS);
-        let mut population = EeUtilGraph::default();
+        let mut population = Graph::default();
         citizens.combine(&military, &mut population);
 
-        let points = |g: EeUtilGraph| -> PlayerSeries {
+        let points = |g: Graph| -> PlayerSeries {
             (0..g.len()).map(|i| g.series(i).points().iter().map(|p| (p.x, p.y)).collect()).collect()
         };
         Self { epochs: points(epochs), timeline: [population, military, citizens].map(points) }

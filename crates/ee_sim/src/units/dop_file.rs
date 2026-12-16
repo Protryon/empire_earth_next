@@ -6,7 +6,7 @@ use crate::units::obj_fields::EeUnitsComplexDopFields;
 use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
-/// The typed calls of a C++ `FSFile` the fields make ([`ee_base::fs::cppfile::CppFile`]; a byte file in the tests):
+/// The typed calls of a file the fields make ([`ee_base::fs::FileHandle`]; a byte file in the tests):
 /// `Read`/`Write` of a `long` (an `int32_t` in the file), an `unsigned long` (a `uint32_t`), a `float` and a `bool`
 /// (one byte).
 pub trait DopFile {
@@ -157,43 +157,43 @@ pub(crate) mod game {
     use crate::units::dop_records::ModelView;
     use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{CppFile, FsFile, FsWrite};
+    use ee_base::fs::{FileHandle, FsFile, FsWrite};
 
-    impl DopFile for CppFile {
+    impl DopFile for FileHandle {
         fn read_i32(&mut self, v: &mut i32) -> i32 {
-            CppFile::read_i32(self, v)
+            FsFile::read_i32(self, v)
         }
         fn read_u32(&mut self, v: &mut u32) -> i32 {
             FsFile::read_u32(self, v)
         }
         fn read_f32(&mut self, v: &mut f32) -> i32 {
-            CppFile::read_f32(self, v)
+            FsFile::read_f32(self, v)
         }
         // (a `bool` is one byte in the file, read and written as the byte: `Read(unsigned char&)`)
         fn read_u8(&mut self, v: &mut u8) -> i32 {
-            CppFile::read_u8(self, v)
+            FsFile::read_u8(self, v)
         }
         fn write_i32(&mut self, v: i32) -> i32 {
-            CppFile::write_i32(self, v)
+            FsWrite::write_i32(self, v)
         }
         fn write_u32(&mut self, v: u32) -> i32 {
             FsWrite::write_u32(self, v)
         }
         fn write_f32(&mut self, v: f32) -> i32 {
-            CppFile::write_f32(self, v)
+            FsWrite::write_f32(self, v)
         }
         fn write_u8(&mut self, v: u8) -> i32 {
-            CppFile::write_u8(self, v)
+            FsWrite::write_u8(self, v)
         }
     }
 
-    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: CppFile, (major, minor): (i64, i64)) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.as_ptr() as usize as u64);
+    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: FileHandle, (major, minor): (i64, i64)) -> i64 {
+        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.raw() as u64);
         if result != 0 {
             return result;
         }
         let Some(mut fields) = linked.complex else { return 0 };
-        ee_data::value_codecs::transform_load(&mut fields.mTransformation, unsafe { file.duplicate() });
+        ee_data::value_codecs::transform_load(&mut fields.mTransformation, &mut file);
         let status = read_tail(&mut file, &mut fields, major, minor);
         RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
         i64::from(status)
@@ -210,14 +210,13 @@ pub(crate) mod game {
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
-        pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
-            let (fields, graphics) =
-                match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
-                    Err(status) => return status,
-                    Ok(None) => return 0,
-                    Ok(Some(fields)) => fields,
-                };
-            ee_data::value_codecs::transform_save(&fields.mTransformation, unsafe { file.duplicate() });
+        pub fn write_in(self, owner: &dyn GameWorld, mut file: FileHandle) -> i64 {
+            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.raw() as u64) {
+                Err(status) => return status,
+                Ok(None) => return 0,
+                Ok(Some(fields)) => fields,
+            };
+            ee_data::value_codecs::transform_save(&fields.mTransformation, &mut file);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             i64::from(write_tail(&mut file, &fields, media))
         }

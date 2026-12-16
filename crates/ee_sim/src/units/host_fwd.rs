@@ -695,7 +695,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             crate::astar::world_view::RegisteredManager::in_world(w)
                 .record()
                 .expect("live continent manager")
-                .region_id_in(w, crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 }, PATH_NON_SPACE)
+                .region_id_in(w, crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 }, PATH_NON_SPACE)
         })
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {

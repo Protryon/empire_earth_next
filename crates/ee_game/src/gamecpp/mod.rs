@@ -273,7 +273,6 @@ enum HostCmd<'a> {
     ReleaseCounted(P),
     ReferenceCounted(P),
     FwriteBytes(P, &'a [u8]),
-    Fflush(P),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     EffectQueuesDraw(u32),
@@ -300,10 +299,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => {
-                libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
-                0
+                records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).write_stream(bytes) as isize
             }
-            HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -366,7 +363,7 @@ pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
 }
-pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
+pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
@@ -394,40 +391,35 @@ pub(crate) fn sound_object_load(id: i32, load: bool) {
 
 /// `FSFile::Create` on a live file spec handle.
 pub(crate) fn cpp_file_create(p: P) -> i64 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.create() as i64
+    ee_base::fs::FileHandle::from_raw(p as usize).create() as i64
 }
 
 /// `FSMemFile::Length` on a live memory file handle.
 #[cfg(test)]
 pub(crate) fn mem_file_length(p: P) -> u32 {
     let mut len = 0u32;
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.length(&mut len);
+    ee_base::fs::FileHandle::from_raw(p as usize).length(&mut len);
     len
 }
 
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
-    let file = records::ref_of(p as *const ee_base::fs::spec::MemoryFile);
-    read(file.state().contents())
+    ee_base::fs::FileHandle::from_raw(p).with(|file| read(file.as_memory().expect("a memory file").state().contents()))
 }
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
 pub(crate) fn cpp_file_rewind(p: P) {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.set_position(0, 0, false);
+    ee_base::fs::FileHandle::from_raw(p as usize).set_position(0, 0, false);
 }
 
 /// Reads bytes from an `FSFile` handle.
 pub(crate) fn cpp_file_read_bytes(p: P, buf: &mut [u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().read_bytes(buf).0
-        as i32
+    ee_base::fs::FileHandle::from_raw(p as usize).with(|f| f.as_file_mut().read_bytes(buf).0) as i32
 }
 
 /// Writes bytes to an `FSFile` handle.
 pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }
-        .as_file_mut()
-        .write_bytes(buf)
-        .0 as i32
+    ee_base::fs::FsWrite::write_bytes(&mut ee_base::fs::FileHandle::from_raw(p as usize), buf).0 as i32
 }
 
 /// Allocates a new `GEBitmap` handle.
@@ -459,22 +451,15 @@ pub(crate) fn set_player_color(pl: P, color_index: usize) {
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }
 
-/// Writes `bytes` to a C `FILE*` stream (`fwrite`).
+/// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
 pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     if file != 0 && !bytes.is_empty() {
         exec_host(HostCmd::FwriteBytes(file, bytes));
     }
 }
 
-/// Flushes a C `FILE*` stream (`fflush`).
-pub(crate) fn fflush_stream(file: P) {
-    if file != 0 {
-        exec_host(HostCmd::Fflush(file));
-    }
-}
-
-/// Generates a uniform float in `[0, 1)` from a live `EeURandom`.
-pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
+/// Generates a uniform float in `[0, 1)` from a live `LcgRandom`.
+pub(crate) fn urandom_generate(rng: &mut ee_base::random::LcgRandom) -> f32 {
     rng.generate()
 }
 
@@ -649,19 +634,18 @@ pub(crate) fn archive_delete(p: P) {
 
 /// Allocates a new `FSFileSpec` handle.
 pub(crate) fn file_spec_new() -> P {
-    ee_base::fs::path_obj::spec_object_new() as P
+    ee_base::fs::path_obj::spec_object_new().raw()
 }
 
 /// Frees an `FSFileSpec` or memory file handle (`delete_found_file`; NULL: nothing).
 pub(crate) fn file_spec_delete(p: P) {
-    // SAFETY: the game's file handle, owned by the caller and not used again
-    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(p)) };
+    ee_base::fs::FileHandle::from_raw(p).free();
 }
 
 /// Sets a file spec's volume to the startup volume.
 pub(crate) fn set_volume_startup(spec: P) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_volume_startup(core::ptr::with_exposed_provenance_mut(spec));
+    crate::screens::fs_direct::set_volume_startup(ee_base::fs::FileHandle::from_raw(spec));
     #[cfg(test)]
     let _ = spec;
 }
@@ -1113,7 +1097,8 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
 
 /// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: P) {
-    records::at_head_mut::<ee_base::fs::spec::MemoryFile>(file, 0).state_mut().set_position(0, 0);
+    ee_base::fs::FileHandle::from_raw(file)
+        .with(|f| f.as_memory_mut().expect("a memory file").state_mut().set_position(0, 0));
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
@@ -1141,7 +1126,7 @@ pub(crate) fn archive_set(archive: P, file: P) {
 /// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
 pub(crate) fn set_directory_startup(spec: P, tail: &[u8]) {
     #[cfg(not(test))]
-    crate::screens::fs_direct::set_directory_startup(core::ptr::with_exposed_provenance_mut(spec), tail);
+    crate::screens::fs_direct::set_directory_startup(ee_base::fs::FileHandle::from_raw(spec), tail);
     #[cfg(test)]
     let _ = (spec, tail);
 }
@@ -1234,19 +1219,19 @@ pub(crate) fn human_set_name(pl: P, src: P) {
 
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
 pub(crate) fn spec_set_file(spec: P, name: &[u8]) {
-    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(name);
+    ee_base::fs::FileHandle::from_raw(spec).with(|f| f.spec_mut().file.assign_bytes(name));
 }
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
 pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
     let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
     dir.extend_from_slice(subdir);
-    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
+    ee_base::fs::FileHandle::from_raw(spec).with(|f| f.spec_mut().directory.assign_bytes(&dir));
 }
 
 /// `((FSFileSpec*)spec)->Create()`.
 pub(crate) fn spec_create(spec: P) {
-    unsafe { ee_base::fs::CppFile::from_raw(spec as *mut std::ffi::c_void) }.create();
+    ee_base::fs::FileHandle::from_raw(spec as usize).create();
 }
 
 /// A transformation's position.

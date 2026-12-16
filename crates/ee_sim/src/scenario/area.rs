@@ -49,7 +49,7 @@ impl AreaMap for Geography<'_, '_> {
     fn continent(&mut self, x: i32, y: i32) -> i32 {
         let manager =
             crate::astar::world_view::RegisteredManager::in_world(self.world).record().expect("live continent manager");
-        i32::from(manager.continent_id_at_in(self.world, ee_base::sparse::EePoint { x, y }))
+        i32::from(manager.continent_id_at_in(self.world, ee_base::sparse::TilePoint { x, y }))
     }
     fn continent_center(&self, id: i32) -> Point {
         let center = crate::astar::world_view::RegisteredManager::in_world(self.world)

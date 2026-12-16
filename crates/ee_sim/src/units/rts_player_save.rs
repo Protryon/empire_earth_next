@@ -225,8 +225,8 @@ struct PlayerRecord<'a> {
 
 #[cfg(not(test))]
 impl PlayerRecord<'_> {
-    fn stream(&self) -> ee_base::fs::CppFile {
-        unsafe { ee_base::fs::CppFile::from_raw(crate::units::player_save::SaveCtx(self.file.file).as_ptr()) }
+    fn stream(&self) -> ee_base::fs::FileHandle {
+        ee_base::fs::FileHandle::from_raw(self.file.file)
     }
 
     fn member<R>(&self, f: impl FnOnce(&mut crate::world::player::Player) -> R) -> R {
@@ -237,14 +237,14 @@ impl PlayerRecord<'_> {
 #[cfg(not(test))]
 impl PlayerRecordIo for PlayerRecord<'_> {
     fn read_bool(&mut self, out: &mut bool) -> i32 {
-        self.stream().read_bool(out)
+        ee_base::fs::FsFile::read_bool(&mut self.stream(), out)
     }
     fn read_ulong(&mut self, out: &mut u32) -> i32 {
         use ee_base::fs::FsFile;
         self.stream().read_u32(out)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        self.stream().write_bool(value)
+        ee_base::fs::FsWrite::write_bool(&mut self.stream(), value)
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
         use ee_base::fs::FsWrite;
@@ -254,7 +254,7 @@ impl PlayerRecordIo for PlayerRecord<'_> {
         self.member(|pl| {
             let c = &mut pl.objects.mColor;
             let mut rgb = [c.red, c.green, c.blue];
-            let result = ee_data::value_codecs::color_load(&mut rgb, self.stream());
+            let result = ee_data::value_codecs::color_load(&mut rgb, &mut self.stream());
             [c.red, c.green, c.blue] = rgb;
             result
         })
@@ -264,7 +264,7 @@ impl PlayerRecordIo for PlayerRecord<'_> {
             let c = w.player_by_handle(self.player).expect("saving player").objects.mColor;
             [c.red, c.green, c.blue]
         });
-        ee_data::value_codecs::color_save(&rgb, self.stream())
+        ee_data::value_codecs::color_save(&rgb, &mut self.stream())
     }
     fn shade(&mut self) {
         self.member(|pl| {

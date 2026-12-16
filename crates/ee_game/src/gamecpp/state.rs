@@ -168,7 +168,7 @@ fn res_string_verify(dst: P, id_line: (i64, u32)) {
 }
 
 fn spec_set_file_w(spec: P, name: P) {
-    super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(&wstr::bytes(name));
+    ee_base::fs::FileHandle::from_raw(spec).with(|f| f.spec_mut().file.assign_bytes(&wstr::bytes(name)));
 }
 
 fn campaign_file_name(dst: P, opt: P) {
@@ -678,7 +678,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
-        let mut random = ee_base::random::EeURandom {
+        let mut random = ee_base::random::LcgRandom {
             seed: super::records::user_interface().seed() as i64 as u32,
             multiplier: 0x343fd,
             modulus: 0x8000_0000,

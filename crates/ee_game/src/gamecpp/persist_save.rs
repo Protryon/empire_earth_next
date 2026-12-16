@@ -218,12 +218,12 @@ impl Chunk {
         if result != PF_OK {
             return result;
         }
-        self.0.save_to_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
+        self.0.save_to_file(&mut ee_base::fs::FileHandle::from_raw(file as usize)) as i64
     }
 
     /// `LoadChunkFromFile(file)`.
     pub(crate) fn load_from_file(&mut self, file: P) -> i64 {
-        self.0.load_from_file(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64
+        self.0.load_from_file(&mut ee_base::fs::FileHandle::from_raw(file as usize)) as i64
     }
 }
 
@@ -313,9 +313,11 @@ pub fn ee_gamecpp_ps_load_from_directory(
         return r as i32;
     }
     if mute(false, quiet) == 0
-        && ee_gamecpp_ps_validate(core::ptr::from_mut(&mut file.0).cast(), error_message() as *mut c_void)
+        && ee_base::fs::FileHandle::lend_spec(&mut file.0, |file| {
+            ee_gamecpp_ps_validate(file.raw() as *mut c_void, error_message() as *mut c_void)
+        })
     {
-        r = load_into_game(core::ptr::from_mut(&mut file.0) as P, reload, game_state());
+        r = ee_base::fs::FileHandle::lend_spec(&mut file.0, |file| load_into_game(file.raw(), reload, game_state()));
         if r == PF_OK {
             r = unmute(None, true, quiet);
         }
@@ -493,12 +495,15 @@ fn save_to_file(spec: &mut ee_base::fs::spec::EeFsSpec, time: u32) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     delete_text_twin(spec);
     let mut r = write_save(spec.file.bytes(), time, memory.0, memory.0);
-    let file = core::ptr::from_mut(spec) as P;
     if r == PF_OK {
-        r = memory.save(file);
-        if r == PF_OK {
-            r = Pf(file).close();
-        }
+        r = ee_base::fs::FileHandle::lend_spec(spec, |file| {
+            let r = memory.save(file.raw());
+            if r == PF_OK {
+                Pf(file.raw()).close()
+            } else {
+                r
+            }
+        });
     } else {
         super::wstr::resource(error_message(), PS_IDS_ERROR_SAVING_FILE);
     }
@@ -695,13 +700,11 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
                     let mut chunk = Chunk::new();
-                    err =
-                        chunk.0.load_header(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
+                    err = chunk.0.load_header(&mut ee_base::fs::FileHandle::from_raw(file as usize)) as i64;
                     if err == PF_OK {
                         if let Some(size) = chunk.0.size() {
                             if size as u64 <= 0x8000_0000 {
-                                err = chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) })
-                                    as i64;
+                                err = chunk.0.skip(&mut ee_base::fs::FileHandle::from_raw(file as usize)) as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -740,8 +743,7 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: *mut c_void, other
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> Option<&'static crate::sim_world::WorldCell> {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let source = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
-    let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
+    let scenario = super::persist_text::is_scenario_file(&ee_base::fs::FileHandle::from_raw(file as usize).file_name());
     let owner = crate::sim_world::cell();
     ee_sim::scenario::store::during_load_for(owner, scenario, || {
         if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
@@ -988,13 +990,12 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
     let header = super::persist_parts::Header::new();
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let name = ee_base::ustring::UString::from_bytes(if name.contains(&0) { &[] } else { name });
-    let mut spec = std::ptr::null_mut();
     let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let mut r = i64::from(
-        super::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut directory.0))
-            .unwrap_or(ee_base::fs::status::NOT_FOUND),
-    );
-    let found = spec as P;
+    let (mut r, found) = match super::startup::with_data_path(|path| path.find_file(&name, &mut directory.0)) {
+        Some(Ok(found)) => (PF_OK, found.into_handle().raw()),
+        Some(Err(status)) => (i64::from(status), 0),
+        None => (i64::from(ee_base::fs::status::NOT_FOUND), 0),
+    };
     let mut effects = None;
     if r == PF_OK {
         r = Pf(found).open(PS_READ);
@@ -1019,7 +1020,7 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                     }
                     break;
                 }
-                chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(memory.0 as *mut c_void) });
+                chunk.0.skip(&mut ee_base::fs::FileHandle::from_raw(memory.0 as usize));
             }
         }
         super::file_spec_delete(found);

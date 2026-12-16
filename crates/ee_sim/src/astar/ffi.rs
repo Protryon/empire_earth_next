@@ -2,7 +2,7 @@
 
 use crate::astar::graph::{self, GraphStorage};
 use crate::astar::storage::{Storage, NIL};
-pub use ee_base::sparse::EeSparseArray;
+pub use ee_base::sparse::SparsePoints;
 
 /// A node as the goals and the capture see it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -103,11 +103,11 @@ impl UnitLoader for World {
 
 impl ReloadHost for World {
     fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
-        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.write_i32(0x4321), 0);
+        assert_eq!(ee_base::fs::FsWrite::write_i32(ee_base::fs::GameFile::of_memory(file), 0x4321), 0);
     }
     fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
         let mut marker = 0;
-        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.read_i32(&mut marker), 0);
+        assert_eq!(ee_base::fs::FsFile::read_i32(ee_base::fs::GameFile::of_memory(file), &mut marker), 0);
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
@@ -799,7 +799,7 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     for (x, continent) in [(2, 5), (4, 7)] {
         let town = world.towns_mut().alloc_town(owner.as_handle()).1;
         let record = world.towns_mut().get_mut(town).unwrap();
-        record.area.tiles.set.insert(ee_base::sparse::EePoint { x, y: 1 });
+        record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
         slots.push(town);
     }

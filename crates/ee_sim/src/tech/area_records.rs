@@ -288,7 +288,7 @@ impl ae::AreaEffectHost for Regions<'_> {
         debug_assert_eq!(call.op, ae::EeAreaEffectOp::Continent);
         let manager =
             crate::astar::world_view::RegisteredManager::in_world(self.0).record().expect("live continent manager");
-        let tile = crate::astar::continent_grid::EePoint { x: call.a, y: call.b };
+        let tile = crate::astar::continent_grid::TilePoint { x: call.a, y: call.b };
         let region = manager.region_id_in(self.0, tile, crate::astar::cm_unit::PATH_NON_SPACE);
         ae::EeAreaEffectReply { value: i32::from(region), ..Default::default() }
     }

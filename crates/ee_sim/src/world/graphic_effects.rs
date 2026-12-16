@@ -308,7 +308,7 @@ fn capture_restores_the_latest_detail_for_its_own_catalog() {
 fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
     let session = super::game_hooks::SharedWorld::default();
     let table = &session.graphic_effects;
-    let mut expected = ee_base::random::EeURandom::default();
+    let mut expected = ee_base::random::LcgRandom::default();
     let direct = table.fixture(Default::default(), 31);
     let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
     assert_eq!(session.effect_media(0), 0);
@@ -326,7 +326,7 @@ fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
 fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     let session = super::game_hooks::SharedWorld::default();
     let other = super::game_hooks::SharedWorld::default();
-    let mut expected = ee_base::random::EeURandom::default();
+    let mut expected = ee_base::random::LcgRandom::default();
     let catalog = session.graphic_effects.clone();
     let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
     catalog.file_media(&[(41, Some(5)), (42, Some(5))]);

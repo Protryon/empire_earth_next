@@ -5,6 +5,8 @@
 use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
+pub use ee_net_tcp::host::Event;
+
 #[cfg(not(test))]
 mod sys {
     pub use crate::net::tokio_host::{
@@ -14,10 +16,6 @@ mod sys {
         reset_client_connection, reset_xfer, search_for_game, send, send_single, send_to, set_runtime, xfer_receive,
         xfer_send_to,
     };
-    /// Passes the event handle (`native::handles`) directly to `tokio_host` (no raw `PlatEvent` pointer).
-    pub fn event_handle(event: usize) -> usize {
-        event
-    }
 }
 
 #[cfg(test)]
@@ -219,19 +217,19 @@ pub fn pr_connect(
     host: &[u8],
     address: &[u8],
     port: u32,
-    event: usize,
+    event: &Event,
     out: &mut usize,
     timeout: u32,
 ) -> i32 {
-    let (r, new) = sys::connect(name, host, address, port as i32, sys::event_handle(event), timeout);
+    let (r, new) = sys::connect(name, host, address, port as i32, event, timeout);
     let (r, h) = opened(r, new);
     *out = h;
     r
 }
 
 /// `ConnectForXfer(connection, port, event, out)`
-pub fn pr_connect_for_xfer(_p: usize, connection: usize, port: u32, event: usize, out: &mut usize) -> i32 {
-    let (r, new) = sys::connect_for_xfer(connection, port as i32, sys::event_handle(event));
+pub fn pr_connect_for_xfer(_p: usize, connection: usize, port: u32, event: &Event, out: &mut usize) -> i32 {
+    let (r, new) = sys::connect_for_xfer(connection, port as i32, event);
     let (r, h) = opened(r, new);
     *out = h;
     r
@@ -285,23 +283,13 @@ pub fn pr_publish(
     name: &[u8],
     address: &[u8],
     port: u32,
-    events: [usize; 3],
+    events: [&Event; 3],
     out: &mut usize,
     allow: bool,
     announce: bool,
     max_connections: u32,
 ) -> i32 {
-    let (r, new) = sys::publish(
-        name,
-        address,
-        port,
-        sys::event_handle(events[0]),
-        sys::event_handle(events[1]),
-        sys::event_handle(events[2]),
-        allow,
-        announce,
-        max_connections,
-    );
+    let (r, new) = sys::publish(name, address, port, events[0], events[1], events[2], allow, announce, max_connections);
     let (r, h) = opened(r, new);
     *out = h;
     r

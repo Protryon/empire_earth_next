@@ -1,8 +1,6 @@
 //! The platform layer's leaves in Rust (docs/RUST_PLAN.md R1.1, R1.2). Each platform function or variable here
 //! implements the contract formerly declared in `include/platform/Plat*.h` (`src/Platform/{Common,Win32,Posix}` is
 //! gone). Text and paths are the game's bytes (RUST_PLAN.md 2.3), never `String`.
-//!
-//! The POSIX system timers set their events through `plat_sys::thread`.
 
 pub mod config;
 pub mod message;

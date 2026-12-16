@@ -157,7 +157,7 @@ pub fn freeze(ms: Option<u32>) {
 /// time's own.
 pub fn pin_render_clock() {
     let ms = FROZEN_MS.load(Ordering::SeqCst);
-    ee_base::time::pin_time(ms);
+    ee_base::time::pin_time(u32::try_from(ms).ok());
     if ms >= 0 && RESTART.swap(false, Ordering::SeqCst) {
         restart_frame_clocks(ms as u32);
     }

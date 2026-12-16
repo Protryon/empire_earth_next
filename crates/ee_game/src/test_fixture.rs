@@ -96,10 +96,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().y;
             0
         }
-        Op::FxModifierState => {
-            (ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2))
-                as i64
-        }
+        Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
         Op::FxTileSeenByLocal => {
             if c.h == 0 {
                 return Some(0);
@@ -511,7 +508,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             }
             let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
-            unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) }.as_file_mut().fopen(&mode) as i64
+            ee_base::fs::FileHandle::from_raw(p as usize).with(|f| f.as_file_mut().fopen(&mode)) as i64
         }
         #[cfg(not(test))]
         O::PostAction => {
@@ -520,17 +517,18 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         #[cfg(test)]
         O::PostAction => 0,
-        O::SpecNew => ee_base::fs::path_obj::spec_object_new() as usize as i64,
+        O::SpecNew => ee_base::fs::path_obj::spec_object_new().raw() as i64,
         O::SpecSetDirectoryStartup => {
             if p == 0 {
                 return Some(0);
             }
             let sub = s.unwrap_or(&[]);
-            let mut file = unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) };
-            if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
-                spec.directory.assign(&ee_base::ustring::startup_path(true));
-                spec.directory.append_bytes(sub);
-            }
+            ee_base::fs::FileHandle::from_raw(p as usize).with(|file| {
+                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
+                    spec.directory.assign(&ee_base::ustring::startup_path(true));
+                    spec.directory.append_bytes(sub);
+                }
+            });
             0
         }
         O::SpecSetFile => {
@@ -543,7 +541,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 {
                 0
             } else {
-                unsafe { ee_base::fs::CppFile::from_raw(ptr(p)) }.open(2) as i64
+                ee_base::fs::FileHandle::from_raw(p as usize).open(2) as i64
             }
         }
         O::MouseSetPosition => {

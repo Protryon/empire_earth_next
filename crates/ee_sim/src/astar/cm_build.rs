@@ -13,7 +13,7 @@
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::cm_host;
-use crate::astar::continent_grid::{ContinentGrid, EePoint};
+use crate::astar::continent_grid::{ContinentGrid, TilePoint};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::tile_values;
@@ -22,7 +22,7 @@ const CATEGORY_LAND: u8 = 1;
 const CATEGORY_WATER: u8 = 2;
 const CATEGORY_SPACE: u8 = 4;
 
-fn hull_point(p: EePoint) -> EeHullPoint {
+fn hull_point(p: TilePoint) -> EeHullPoint {
     EeHullPoint { x: p.x as i32, y: p.y as i32 }
 }
 
@@ -74,8 +74,8 @@ impl EeAStarCmRecord {
         let mut terrain = vec![0i32; count];
         let mut weights = vec![0i32; if water { 0 } else { count }];
         session.inspect(|w| cm_host::tile_inputs(w, size, &mut terrain, &mut weights));
-        let points = |list: &[EeHullPoint]| -> Vec<EePoint> {
-            list.iter().map(|p| EePoint { x: p.x as i32, y: p.y as i32 }).collect()
+        let points = |list: &[EeHullPoint]| -> Vec<TilePoint> {
+            list.iter().map(|p| TilePoint { x: p.x as i32, y: p.y as i32 }).collect()
         };
         let shore = points(&self.tables().shore[EeAStarCmShore::Shore as usize]);
         let ice = points(&self.tables().shore[EeAStarCmShore::IceShore as usize]);
@@ -131,7 +131,7 @@ impl EeAStarCmRecord {
             while x <= rect.right {
                 let mut y = rect.top;
                 while y <= rect.bottom {
-                    let pt = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+                    let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
                     if cm_host::terrain_in(w, pt) >= 0 {
                         let id = self.continent_id_at_in(w, pt);
                         let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };

@@ -10,6 +10,7 @@
 
 use crate::dx7::api::*;
 use crate::dx7::vertex::float_to_long;
+use ee_base::plat_winit::WindowOptions;
 
 // kPixelFormat* (rust/render/gestate.h)
 const PIXEL_FORMAT_Z32: u32 = 9;
@@ -569,7 +570,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
     screen.set_32bit_support(device32, texture32);
 }
 
-/// What `CreateAWindow` makes of its style, display and origin: which platform call, its size and flags.
+/// What `CreateAWindow` makes of its style, display and origin: which platform call, its size and options.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowParams {
     pub create_at: bool,
@@ -577,14 +578,8 @@ pub struct WindowParams {
     pub y: i32,
     pub width: i32,
     pub height: i32,
-    pub flags: u32,
+    pub options: WindowOptions,
 }
-
-const PLAT_WINDOW_RESIZABLE: u32 = 0x1;
-const PLAT_WINDOW_FULLSCREEN: u32 = 0x2;
-const PLAT_WINDOW_HIDDEN: u32 = 0x4;
-const PLAT_WINDOW_BORDERLESS: u32 = 0x10;
-const PLAT_WINDOW_TOPMOST: u32 = 0x20;
 
 /// `CreateAWindow`'s choice: `sim` the headless simulation; `style` as `GEScreen::CreateAWindow`.
 pub fn window_params(
@@ -597,11 +592,11 @@ pub fn window_params(
     x: f32,
     y: f32,
 ) -> WindowParams {
-    let plain = |flags| WindowParams { create_at: false, x: 0, y: 0, width, height, flags };
+    let plain = |options| WindowParams { create_at: false, x: 0, y: 0, width, height, options };
     if sim || style == 2 {
-        plain(PLAT_WINDOW_HIDDEN | PLAT_WINDOW_BORDERLESS)
+        plain(WindowOptions { hidden: true, borderless: true, ..Default::default() })
     } else if style == 1 {
-        plain(PLAT_WINDOW_RESIZABLE)
+        plain(WindowOptions { resizable: true, ..Default::default() })
     } else if width >= display_width && height >= display_height {
         WindowParams {
             create_at: false,
@@ -609,7 +604,7 @@ pub fn window_params(
             y: 0,
             width: display_width,
             height: display_height,
-            flags: PLAT_WINDOW_FULLSCREEN,
+            options: WindowOptions { fullscreen: true, ..Default::default() },
         }
     } else {
         WindowParams {
@@ -618,7 +613,7 @@ pub fn window_params(
             y: float_to_long(y),
             width,
             height,
-            flags: PLAT_WINDOW_BORDERLESS | PLAT_WINDOW_TOPMOST,
+            options: WindowOptions { borderless: true, topmost: true, ..Default::default() },
         }
     }
 }
@@ -1077,17 +1072,35 @@ mod tests {
 
     #[test]
     fn create_window_style_mapping() {
-        let plain = |f| WindowParams { create_at: false, x: 0, y: 0, width: 800, height: 600, flags: f };
-        assert_eq!(window_params(true, 0, 800, 600, 1920, 1080, 0.0, 0.0), plain(0x14));
-        assert_eq!(window_params(false, 1, 800, 600, 1920, 1080, 0.0, 0.0), plain(1));
-        assert_eq!(window_params(false, 2, 800, 600, 1920, 1080, 0.0, 0.0), plain(0x14));
+        let plain = |options| WindowParams { create_at: false, x: 0, y: 0, width: 800, height: 600, options };
+        let probe = WindowOptions { hidden: true, borderless: true, ..Default::default() };
+        assert_eq!(window_params(true, 0, 800, 600, 1920, 1080, 0.0, 0.0), plain(probe));
+        assert_eq!(
+            window_params(false, 1, 800, 600, 1920, 1080, 0.0, 0.0),
+            plain(WindowOptions { resizable: true, ..Default::default() })
+        );
+        assert_eq!(window_params(false, 2, 800, 600, 1920, 1080, 0.0, 0.0), plain(probe));
         assert_eq!(
             window_params(false, 0, 1920, 1080, 1920, 1080, 0.0, 0.0),
-            WindowParams { create_at: false, x: 0, y: 0, width: 1920, height: 1080, flags: 2 }
+            WindowParams {
+                create_at: false,
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                options: WindowOptions { fullscreen: true, ..Default::default() }
+            }
         );
         assert_eq!(
             window_params(false, 0, 800, 600, 1920, 1080, 3.4, 4.6),
-            WindowParams { create_at: true, x: 3, y: 5, width: 800, height: 600, flags: 0x30 }
+            WindowParams {
+                create_at: true,
+                x: 3,
+                y: 5,
+                width: 800,
+                height: 600,
+                options: WindowOptions { borderless: true, topmost: true, ..Default::default() }
+            }
         );
         // the display's size is the window's in the full screen branch (a larger one is clipped by the platform)
         assert_eq!(window_params(false, 0, 2000, 2000, 1920, 1080, 0.0, 0.0).width, 1920);

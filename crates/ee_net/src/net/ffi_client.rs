@@ -10,7 +10,7 @@ use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
 use crate::net::handles::Table;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg, QHost, Thr};
+use crate::net::qhost::{FileAccess, FileError, FileH, Msg, QHost, Wait, WaitAny};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -85,6 +85,8 @@ impl ClFfiHost {
 }
 
 impl QHost for ClFfiHost {
+    type Event = native::Event;
+    type Thread = native::Thread;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -97,28 +99,28 @@ impl QHost for ClFfiHost {
     fn fpu_check(&self) {
         self.q.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &native::Event) {
         self.q.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.q.thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        self.q.thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -166,16 +168,16 @@ impl QHost for ClFfiHost {
 }
 
 impl ClientHost for ClFfiHost {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
         native::real_time()
     }
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: Thr) {
+    fn thread_priority(&self, t: &native::Thread) {
         native::thread_priority(t)
     }
     fn protocol_count(&self) -> u32 {
@@ -186,10 +188,18 @@ impl ClientHost for ClFfiHost {
         self.protocol.store(*out, SeqCst);
         r
     }
-    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
+    fn connect(
+        &self,
+        name: &[u8],
+        host: &[u8],
+        address: &[u8],
+        event: &native::Event,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32 {
         pr_connect(self.p(), name, host, address, 2, event, out, timeout)
     }
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
+    fn connect_for_xfer(&self, connection: usize, event: &native::Event, out: &mut usize) -> i32 {
         pr_connect_for_xfer(self.p(), connection, 1, event, out)
     }
     fn conn_close(&self, connection: usize) -> i32 {

@@ -618,7 +618,7 @@ pub fn ee_gamecpp_world_dump_media(
     super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     super::app_direct::dump_textures_and_models(file);
     if leaks {
-        super::unit_complex_host::dump_unit_leaks(file as *mut _, report.leaks);
+        super::unit_complex_host::dump_unit_leaks(ee_base::fs::FileHandle::from_raw(file as usize), report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n");
     }
 }
@@ -1416,12 +1416,9 @@ pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, 
     [x * size, 0.0, -(y * size)]
 }
 
+/// `fwrite` to the dump file (`file`: a live `FSFileSpec*`).
 fn dump_file_bytes(file: P, bytes: &[u8]) {
-    // SAFETY: `file` is a live `FSFileSpec*`
-    let fp = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
-    if !fp.is_null() {
-        super::fwrite_bytes(fp as usize, bytes);
-    }
+    super::fwrite_bytes(file, bytes);
 }
 
 fn delete_environment(w: P) {

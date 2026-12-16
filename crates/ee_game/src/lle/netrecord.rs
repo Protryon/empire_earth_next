@@ -133,8 +133,8 @@ pub fn input_at(record: usize, index: usize) -> usize {
 /// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
 const OK: i32 = 0;
 /// (round 8 had 0x10 and 6, kErrorNotReadable and kErrorBusy: tests/net's ne_message_test golden has the original's)
-const BAD_PATH: i32 = ee_base::lle_enums::ESError::kErrorBadPath as i32;
-const BEYOND_END: i32 = ee_base::lle_enums::ESError::kErrorBeyondEnd as i32;
+const BAD_PATH: i32 = ee_base::lle_enums::ErrorCode::BadPath as i32;
+const BEYOND_END: i32 = ee_base::lle_enums::ErrorCode::BeyondEnd as i32;
 
 /// The verifies' file (the original's `__FILE__`).
 #[cfg(not(test))]

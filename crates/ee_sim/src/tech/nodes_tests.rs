@@ -753,11 +753,19 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         id
     });
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
-    assert_eq!(save_player_tree_in(owner, id, SaveCtx::from_ptr(&mut file)), 0);
+    assert_eq!(ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(owner, id, SaveCtx::of(h))), 0);
     assert_eq!(file.state().position(), 24);
     file.state_mut().set_position(0, 0);
     let loaded = owner.update(|world| world.tech_mut().new_tree());
-    assert_eq!(load_player_tree_in(owner, loaded, SaveCtx::from_ptr(&mut file), crate::save_versions::CURRENT), 0);
+    assert_eq!(
+        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
+            owner,
+            loaded,
+            SaveCtx::of(h),
+            crate::save_versions::CURRENT
+        )),
+        0
+    );
     let result = owner.update(|world| world.tech_mut().remove_tree(loaded)).unwrap();
     assert!(result.mIsLoaded);
     assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
@@ -947,15 +955,22 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
     // Save from `first` and load into `second`'s staged tree through explicit owners.
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
-    assert_eq!(save_player_tree_in(first_owner, first_live_tree, SaveCtx::from_ptr(&mut file)), 0);
+    assert_eq!(
+        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
+            first_owner,
+            first_live_tree,
+            SaveCtx::of(h)
+        )),
+        0
+    );
     file.state_mut().set_position(0, 0);
     assert_eq!(
-        load_player_tree_in(
+        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
             second_owner,
             second_staged_tree,
-            SaveCtx::from_ptr(&mut file),
+            SaveCtx::of(h),
             crate::save_versions::CURRENT
-        ),
+        )),
         0
     );
     TreeWalk::in_owner(second_owner, second_staged_tree).apply_saved_state(false, true);

@@ -82,13 +82,13 @@ pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
 
 /// Append the texture manager and model cache reports to the same stream.
 pub(crate) fn dump_textures_and_models(file: P) {
-    let mut dump = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
-    let mut output = dump.as_file_mut();
-    let file = output.as_spec_mut();
-    if let Some(manager) = super::texture_manager::current() {
-        manager.dump(file);
-    }
-    file.write_stream(&ee_render::model_cache::cache().dump_text());
+    ee_base::fs::FileHandle::from_raw(file as usize).with(|dump| {
+        let file = dump.spec_mut();
+        if let Some(manager) = super::texture_manager::current() {
+            manager.dump(file);
+        }
+        file.write_stream(&ee_render::model_cache::cache().dump_text());
+    });
 }
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.

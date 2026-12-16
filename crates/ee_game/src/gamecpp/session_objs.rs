@@ -894,7 +894,7 @@ mod tests {
         let session = sessions().insert(comms, Role::Client(client_record()), &owner);
         let frame = Frame::new(session, false);
         let random = &owner.random;
-        let mut expected = ee_base::random::EeURandom { seed: random.seed(), ..Default::default() };
+        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
         random.set_trace(Some(Arc::new(move |_, _| {
             assert_eq!(handles(session).comms, Some(comms));
         })));

@@ -15,8 +15,8 @@
 use crate::astar::area_geom::EeHullRect;
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmGrid, EeAStarCmRecord, EeAStarCmShore, EeAStarCmTable};
 use crate::astar::continent::{EeAStarContinentList, EE_ASTAR_CONTINENT_LISTS};
-use crate::astar::continent_grid::EePoint;
-use crate::astar::ffi::EeSparseArray;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::ffi::SparsePoints;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects::{AreaPayload, AreaTable};
 use crate::astar::sector_rec::EeAStarSubSectorLink;
@@ -59,9 +59,9 @@ pub fn set_forest_next_renewal_in(world: &mut crate::World, h: u64, time: u32) {
 pub(crate) fn closest_town_tile(
     world: &crate::World,
     town: u64,
-    point: EePoint,
+    point: TilePoint,
     continent: Option<u16>,
-) -> Option<EePoint> {
+) -> Option<TilePoint> {
     let record = world.towns().get(town);
     if continent.is_some_and(|c| record.map_or(0, |r| r.town.mContinent) != c) {
         return None;
@@ -75,7 +75,7 @@ pub fn area_tile_count_in(world: &crate::World, h: u64) -> i32 {
 }
 
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`) in `world`.
-pub fn area_tile_points_in(world: &crate::World, h: u64) -> Vec<EePoint> {
+pub fn area_tile_points_in(world: &crate::World, h: u64) -> Vec<TilePoint> {
     let mut list = Vec::new();
     crate::astar::objects::inspect_area_in(world, h, |_, t| {
         t.set.points(crate::astar::sparse::PointList::All(1), &mut list);
@@ -121,7 +121,7 @@ impl EeAStarCmRecord {
     }
 
     pub(crate) fn category_at(&self, world: &crate::World, x: i32, y: i32) -> Option<u8> {
-        let id = self.continent_id_at_in(world, EePoint { x, y });
+        let id = self.continent_id_at_in(world, TilePoint { x, y });
         let h = self.continent_of_id(id);
         if h == 0 {
             return None;
@@ -134,7 +134,7 @@ impl EeAStarCmRecord {
     }
 
     /// `FindPathSubSector` in `world`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
-    pub fn find_sub_sector_in(&self, world: &crate::World, pt: EePoint) -> u64 {
+    pub fn find_sub_sector_in(&self, world: &crate::World, pt: TilePoint) -> u64 {
         let Some(s) = self.listed_sector(pt.x, pt.y) else { return 0 };
         crate::astar::objects::inspect_sector_in(world, s, |sec| {
             sec.lists
@@ -223,7 +223,7 @@ impl Out {
 }
 
 /// `WriteSparse`: the set as `GetRaw` gives it.
-fn write_sparse(o: &mut Out, s: &EeSparseArray) {
+fn write_sparse(o: &mut Out, s: &SparsePoints) {
     let mut raw = Vec::new();
     s.set.raw(&mut raw);
     let mut at = 0usize;
@@ -264,7 +264,7 @@ fn write_sparse(o: &mut Out, s: &EeSparseArray) {
 }
 
 /// `WriteArea`: serial, type, tiles, hull, bounds.
-fn write_area(o: &mut Out, a: &crate::astar::area::EeAStarAreaRecord, tiles: &EeSparseArray) {
+fn write_area(o: &mut Out, a: &crate::astar::area::EeAStarAreaRecord, tiles: &SparsePoints) {
     o.u32(a.serial as u32);
     o.long(a.area_type);
     write_sparse(o, tiles);
@@ -612,7 +612,7 @@ pub fn regions_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u32 {
 
 // ---- the capture (TEST ONLY: CNTR, CNTQ's digest)
 
-fn cap_tiles(o: &mut Out, s: &EeSparseArray) {
+fn cap_tiles(o: &mut Out, s: &SparsePoints) {
     let n = s.set.size();
     o.i32(n);
     for i in 0..n.max(0) {
@@ -665,7 +665,7 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     o.i32(r.tile_flags.is_some() as i32);
     for x in 0..r.width as i32 {
         for y in 0..r.height as i32 {
-            let pt = EePoint { x, y };
+            let pt = TilePoint { x, y };
             o.u32(r.continent_id_at_in(world, pt) as u32);
             o.u32(r.sub_sector_id_at_in(world, pt) as u32);
             let at = (x as u32).wrapping_mul(r.width).wrapping_add(y as u32) as usize;
@@ -929,7 +929,7 @@ impl In<'_> {
     }
 }
 
-fn read_sparse(i: &mut In, s: &mut EeSparseArray) -> Option<()> {
+fn read_sparse(i: &mut In, s: &mut SparsePoints) -> Option<()> {
     let mut raw = vec![i.i32()?];
     let second = i.i32()?;
     let columns = i.count()?;
@@ -953,7 +953,7 @@ fn read_sparse(i: &mut In, s: &mut EeSparseArray) -> Option<()> {
 }
 
 /// `ReadArea`: serial and type set once the rest was read.
-fn read_area(i: &mut In, a: &mut crate::astar::area::EeAStarAreaRecord, tiles: &mut EeSparseArray) -> Option<()> {
+fn read_area(i: &mut In, a: &mut crate::astar::area::EeAStarAreaRecord, tiles: &mut SparsePoints) -> Option<()> {
     let serial = i.u32()?;
     let kind = i.long()?;
 
@@ -1502,7 +1502,7 @@ mod tests {
             c.rec.category = category;
             let p = EeHullPoint::new;
             c.base.area.set_hull(&[p(0, 0), p(3, 0), p(3, 3), p(0, 3)]);
-            c.base.tiles.set.insert(EePoint { x: 1, y: 1 });
+            c.base.tiles.set.insert(TilePoint { x: 1, y: 1 });
             handle
         };
         let first = add(1, 1);
@@ -1523,7 +1523,7 @@ mod tests {
         let mut world = crate::World::new();
         let (_, town) = world.towns_mut().alloc_town(0);
         let (_, herd) = world.areas_mut().alloc_herd(9);
-        let query = EePoint { x: 2, y: 1 };
+        let query = TilePoint { x: 2, y: 1 };
         assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), query);
         objects::with_area_in(&mut world, town, |area, tiles| {
             area.set_hull(&[
@@ -1532,33 +1532,33 @@ mod tests {
                 EeHullPoint::new(4, 4),
                 EeHullPoint::new(0, 4),
             ]);
-            tiles.set.insert_all(&[EePoint { x: 1, y: 1 }, EePoint { x: 3, y: 1 }, EePoint { x: 8, y: 8 }]);
+            tiles.set.insert_all(&[TilePoint { x: 1, y: 1 }, TilePoint { x: 3, y: 1 }, TilePoint { x: 8, y: 8 }]);
         })
         .unwrap();
         objects::with_area_in(&mut world, herd, |_, tiles| tiles.set.insert(query)).unwrap();
 
         assert_eq!(cm_io::area_tile_count_in(&world, town), 3);
         assert_eq!(cm_io::area_tile_count_in(&world, herd), 1);
-        assert!(cm_host::contains_in(&world, town, EePoint { x: 1, y: 1 }));
-        assert!(!cm_host::contains_in(&world, town, EePoint { x: 2, y: 1 })); // inside the hull, absent from the set
-        assert!(!cm_host::contains_in(&world, town, EePoint { x: 8, y: 8 })); // present in the set, outside the hull
-        assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), EePoint { x: 3, y: 1 });
+        assert!(cm_host::contains_in(&world, town, TilePoint { x: 1, y: 1 }));
+        assert!(!cm_host::contains_in(&world, town, TilePoint { x: 2, y: 1 })); // inside the hull, absent from the set
+        assert!(!cm_host::contains_in(&world, town, TilePoint { x: 8, y: 8 })); // present in the set, outside the hull
+        assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), TilePoint { x: 3, y: 1 });
 
         world.towns_mut().remove_town(town).unwrap();
         world.areas_mut().remove_herd(herd).unwrap();
-        assert!(!cm_host::contains_in(&world, town, EePoint { x: 1, y: 1 }));
+        assert!(!cm_host::contains_in(&world, town, TilePoint { x: 1, y: 1 }));
         assert_eq!(cm_io::area_tile_count_in(&world, herd), 0);
         assert_eq!(closest_town_tile(&world, town, query, None).unwrap(), query);
     }
 
-    fn set() -> EeSparseArray {
-        EeSparseArray::default()
+    fn set() -> SparsePoints {
+        SparsePoints::default()
     }
 
     #[test]
     fn sparse_round_trip() {
         let mut s = set();
-        s.set.create(&[EePoint { x: 2, y: 3 }, EePoint { x: 2, y: 4 }, EePoint { x: 5, y: 1 }]);
+        s.set.create(&[TilePoint { x: 2, y: 3 }, TilePoint { x: 2, y: 4 }, TilePoint { x: 5, y: 1 }]);
         let mut o = Out { bytes: Vec::new(), capture: false };
         write_sparse(&mut o, &s);
         let mut t = set();
@@ -1598,7 +1598,7 @@ mod tests {
             let (_, h) = w.areas_mut().alloc(EeAStarCmTable::Forests);
             let AreaPayload::Forest(f) = w.areas_mut().payload_mut(h).unwrap() else { unreachable!() };
             f.rec.next_renewal = time;
-            f.base.tiles.set.create(&[EePoint { x, y: 7 }]);
+            f.base.tiles.set.create(&[TilePoint { x, y: 7 }]);
             h
         };
         let a = add(55, 3);
@@ -1632,7 +1632,7 @@ mod tests {
             r.tables_mut().tables[table as usize] = vec![0, handle];
             if let Some(base) = src.areas_mut().payload_mut(handle).unwrap().area_base_mut() {
                 base.area.serial = handles.len() as u32;
-                base.tiles.set.create(&[EePoint { x: 3, y: 7 }]);
+                base.tiles.set.create(&[TilePoint { x: 3, y: 7 }]);
                 r.tables_mut().add_area(base.area.serial, handle);
             }
         }

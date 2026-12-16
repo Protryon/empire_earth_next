@@ -22,7 +22,7 @@ use crate::astar::cm::{EeAStarCmGrid, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
 use crate::astar::cm_queries;
 use crate::astar::continent::EeAStarContinentList;
-use crate::astar::continent_grid::{self, EePoint};
+use crate::astar::continent_grid::{self, TilePoint};
 use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
@@ -106,7 +106,7 @@ impl Pass<'_> {
     fn continent_id(&self, manager: &EeAStarCmRecord, x: i32, y: i32) -> u16 {
         manager
             .grid_continent_id(x, y)
-            .unwrap_or_else(|| self.session.inspect(|world| manager.continent_id_at_in(world, EePoint { x, y })))
+            .unwrap_or_else(|| self.session.inspect(|world| manager.continent_id_at_in(world, TilePoint { x, y })))
     }
 
     fn tile_in<'w>(&self, world: &'w crate::World, x: i32, y: i32) -> Option<TileView<'w>> {
@@ -165,7 +165,7 @@ impl<'a> Fill<'a> {
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
         self.f.run((x, y), (gx, gy), &self.view, self.session.0)
     }
-    fn collect(&mut self, id: u32) -> Vec<EePoint> {
+    fn collect(&mut self, id: u32) -> Vec<TilePoint> {
         self.f.collect(id);
         self.f.tiles().to_vec()
     }
@@ -246,7 +246,7 @@ impl Cm {
 }
 
 /// `Create(tiles)` of an area of the manager's kinds, then `UpdateBounds(gWorld.mInfluenceTable)`.
-fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[EePoint], p: &Pass<'_>) -> AStarRect {
+fn create_area(base: &mut objects::EeAStarAreaObj, area_type: i32, tiles: &[TilePoint], p: &Pass<'_>) -> AStarRect {
     let area = &mut base.area;
     area.area_type = area_type;
     base.tiles.set.create(tiles);
@@ -435,7 +435,7 @@ struct PathAreaFill<'a> {
 
 impl Cm {
     /// `EEAIAssignKindIDs`: the next kind id to every path area under the tiles and to their continents' lists.
-    fn assign_kind_ids(&mut self, session: RegionOwner<'_>, pf: &PathAreaFill, tiles: &[EePoint]) {
+    fn assign_kind_ids(&mut self, session: RegionOwner<'_>, pf: &PathAreaFill, tiles: &[TilePoint]) {
         let mode = pf.fill.state_ref().path_area.mode;
         let kind_id = pf.fill.state_ref().next_kind_id;
         let cm = self.rec();
@@ -530,7 +530,7 @@ impl Cm {
                         rec.area_at_in(
                             w,
                             crate::astar::cm_queries::CmArea::PathArea,
-                            EePoint { x: x as i32, y: y as i32 },
+                            TilePoint { x: x as i32, y: y as i32 },
                         )
                     })
                 } else {
@@ -663,8 +663,8 @@ impl Cm {
 // ---- the path sectors and sub sectors
 
 /// `ComputeCenterPoint(true)` of a sub sector's tiles (`U2DComputeCenterPoint`).
-fn center_point(tiles: &crate::astar::ffi::EeSparseArray) -> EeHullPoint {
-    let mut points: Vec<EePoint> = Vec::new();
+fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> EeHullPoint {
+    let mut points: Vec<TilePoint> = Vec::new();
     tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
     let n = points.len() as i32;
     let mut center = EeHullPoint::default();
@@ -677,7 +677,7 @@ fn center_point(tiles: &crate::astar::ffi::EeSparseArray) -> EeHullPoint {
         fy += p.y as i32 as f32 / n as f32;
     }
     center = EeHullPoint::new(fx as i32, fy as i32);
-    let hp = |p: &EePoint| EeHullPoint::new(p.x as i32, p.y as i32);
+    let hp = |p: &TilePoint| EeHullPoint::new(p.x as i32, p.y as i32);
     let d2 = |a: EeHullPoint, b: EeHullPoint| {
         let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -823,7 +823,7 @@ impl crate::astar::sub_sector_links::Grid for GridView<'_> {
         if (x as i32 as u32) >= r.width || (y as i32 as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at_in(self.world, EePoint { x: x as i32, y: y as i32 })
+        r.sub_sector_id_at_in(self.world, TilePoint { x: x as i32, y: y as i32 })
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize) != 0
@@ -886,7 +886,7 @@ impl Cm {
             let mut tiles = Vec::new();
             for x in e.left..=e.right {
                 for y in e.top..=e.bottom {
-                    tiles.push(EePoint { x, y });
+                    tiles.push(TilePoint { x, y });
                 }
             }
             // `Create`: the tiles and the hull (no bounds: the C++ did not update them here)
@@ -918,7 +918,7 @@ struct ChainVertex {
     generation: crate::ids::AreaId,
     id: i32,
     category: u8,
-    center: EePoint,
+    center: TilePoint,
     neighbors: Vec<u64>,
     counts: [u16; 7],
 }
@@ -942,7 +942,7 @@ impl ContinentChains {
                     generation,
                     id: c.rec.id as i32,
                     category: c.rec.category,
-                    center: EePoint { x: center.x as i32, y: center.y as i32 },
+                    center: TilePoint { x: center.x as i32, y: center.y as i32 },
                     neighbors,
                     counts: c.rec.counts,
                 },
@@ -984,7 +984,7 @@ impl ChainGraph for ContinentChains {
             node.counts[slot.index()] = id;
         }
     }
-    fn center(&self, o: usize) -> EePoint {
+    fn center(&self, o: usize) -> TilePoint {
         self.vertices.get(&(o as u64)).map(|c| c.center).unwrap_or_default()
     }
     fn num_neighbors(&self, o: usize) -> u32 {
@@ -1087,14 +1087,15 @@ impl Cm {
                         continue;
                     }
                     *info = p.session.inspect(|w| {
-                        let id = manager.continent_id_at_in(w, EePoint { x, y });
+                        let id = manager.continent_id_at_in(w, TilePoint { x, y });
                         let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
                         choke_tile_info(w, p.tile_in(w, x, y), continent)
                     });
                 }
                 if info.resource {
                     p.session.inspect(|w| {
-                        let forest = manager.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, EePoint { x, y });
+                        let forest =
+                            manager.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, TilePoint { x, y });
                         choke_forest(w.areas(), manager, forest, info)
                     });
                 }
@@ -1490,7 +1491,7 @@ pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> boo
         });
         // Containment and the CNTQ record observe the stale subsector.
         let a = session.inspect(|w| {
-            cm.rec().area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, EePoint { x: loc.x, y: loc.y })
+            cm.rec().area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, TilePoint { x: loc.x, y: loc.y })
         });
         session.update(|w| {
             let areas = w.areas_mut();
@@ -1590,9 +1591,9 @@ mod tests {
 
     #[test]
     fn subsector_center_breaks_distance_ties_in_sparse_column_order() {
-        let mut tiles = crate::astar::ffi::EeSparseArray::default();
+        let mut tiles = crate::astar::ffi::SparsePoints::default();
         assert_eq!(center_point(&tiles), EeHullPoint::default());
-        tiles.set.create(&[EePoint { x: 2, y: 1 }, EePoint { x: 4, y: 1 }]);
+        tiles.set.create(&[TilePoint { x: 2, y: 1 }, TilePoint { x: 4, y: 1 }]);
         assert_eq!(center_point(&tiles), EeHullPoint::new(4, 1));
     }
 
@@ -1689,7 +1690,7 @@ mod tests {
         let (_, mapped) = areas.alloc(EeAStarCmTable::Forests);
         let Some(AreaPayload::Forest(f)) = areas.payload_mut(mapped) else { panic!() };
         f.base.area.serial = 42;
-        f.base.tiles.set.create(&[EePoint { x: 1, y: 2 }]);
+        f.base.tiles.set.create(&[TilePoint { x: 1, y: 2 }]);
         manager.tables_mut().tables[EeAStarCmTable::Forests as usize] = vec![0, mapped];
         assert!(!choke_tile_info(&world, None, land).tile);
         let tile = crate::world::map::Tile::default();

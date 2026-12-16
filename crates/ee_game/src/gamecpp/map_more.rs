@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::fs::field_io::CppFileIo;
+use ee_base::fs::field_io::FileFieldIo;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, MapIo};
@@ -444,11 +444,10 @@ impl MapIo for MapTransfer {
     fn load_mesh(&mut self) -> i32 {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
         terrain_of_mut(self.ctx.map)
-            .load(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }), &valid)
+            .load(&mut FileFieldIo(ee_base::fs::FileHandle::from_raw(self.ctx.file as usize)), &valid)
     }
     fn save_mesh(&mut self) -> i32 {
-        terrain_of(self.ctx.map)
-            .save(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }))
+        terrain_of(self.ctx.map).save(&mut FileFieldIo(ee_base::fs::FileHandle::from_raw(self.ctx.file as usize)))
     }
     fn choose_default(&mut self, saved: bool) {
         self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);
