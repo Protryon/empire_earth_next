@@ -133,7 +133,7 @@ impl ActiveLists {
 
 /// Rebuild the stepping order after the old queues have released their references.
 /// Walking the placement chain and retaining units never dispatches callbacks.
-pub fn start_placed(world: &mut crate::World) {
+fn start_placed(world: &mut crate::World) {
     fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
         let key = unit.unit.mComplexUnit?;
         let cx = world.units().get(key)?;
@@ -283,9 +283,17 @@ fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
 }
 
 #[derive(Debug, PartialEq)]
-struct LastHolder {
+pub struct LastHolder {
     handle: u64,
     generation: crate::ids::UnitId,
+}
+
+#[cfg(not(test))]
+impl LastHolder {
+    /// Run destruction only after leaving the edit that found the last reference.
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        owner.release_generation(self.handle, self.generation);
+    }
 }
 
 /// A final reference stays live until the driver dispatches destruction.
@@ -450,7 +458,6 @@ enum Phase<'a> {
     Births(Transfers, &'a mut (usize, Vec<[usize; 2]>)),
     Swaps(SwapCursor),
     Tick(Transfers),
-    Clear(ClearLists),
 }
 
 #[cfg(not(test))]
@@ -486,7 +493,6 @@ impl Phase<'_> {
             }
             Self::Swaps(cursor) => cursor.resume(world),
             Self::Tick(pending) => pending.tick(world).into(),
-            Self::Clear(clear) => clear.resume(world).into(),
         }
     }
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
@@ -497,7 +503,7 @@ impl Phase<'_> {
                     walk.deliver(owner);
                 }
                 DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
-                DrainStep::Destroy(last) => owner.release_generation(last.handle, last.generation),
+                DrainStep::Destroy(last) => last.finish(owner),
                 DrainStep::Deliver => continue,
                 DrainStep::Done => return,
             }
@@ -510,9 +516,28 @@ pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
     Phase::Tick(Transfers::default()).run(owner);
 }
 
-#[cfg(not(test))]
-pub fn clear_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Clear(ClearLists::default()).run(owner);
+/// Drain the old references before optionally rebuilding the active set.
+/// Resolve the placement chain only after the last destructor returns.
+#[derive(Default)]
+pub struct ActiveReset {
+    clear: ClearLists,
+    rebuild: bool,
+}
+
+impl ActiveReset {
+    pub fn rebuild() -> Self {
+        Self { rebuild: true, ..Self::default() }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<LastHolder> {
+        if let Some(last) = self.clear.resume(world) {
+            return Some(last);
+        }
+        if std::mem::take(&mut self.rebuild) {
+            start_placed(world);
+        }
+        None
+    }
 }
 
 impl<'a> Lists<'a> {
@@ -672,7 +697,14 @@ mod swap_tests {
             next = handle as usize;
             keys.push(key);
         }
-        start_placed(&mut world);
+        let mut reset = ActiveReset::rebuild();
+        let old = install(&mut world, 99, 1);
+        world.active_lists.activate.push(99);
+        assert_eq!(reset.advance(&mut world).unwrap().generation, old);
+        assert!(world.update_order.ids().is_empty());
+        world.units_mut().remove(old).unwrap();
+        assert!(reset.advance(&mut world).is_none());
+        assert!(reset.advance(&mut world).is_none());
         assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
         assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
         let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
@@ -766,9 +798,9 @@ mod swap_tests {
         world.active_lists.unborn.push(world.units().handle_of(keys[2]).unwrap());
         world.update_order.reset(&[20, 10]);
         world.active_lists.active.extend([10, 20]);
-        let mut clear = ClearLists::default();
+        let mut clear = ActiveReset::default();
         let mut log = vec![];
-        while let Some(last) = clear.resume(&mut world) {
+        while let Some(last) = clear.advance(&mut world) {
             log.push(world.units().get(last.generation).unwrap().rts.mUnitID);
             if log.len() == 1 {
                 world.active_lists.deactivate.push(8);
