@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 81, 2026-12-16. Code checkpoint `f91570a9b7`. Fetch `origin/rust`
+Round 81, 2026-12-16. Code checkpoint `f1e3650464`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -82,7 +82,7 @@ removed from the count before measuring round 65.
 | 78 (`8e5f7e7b3f`) | 0 | 0 | 0 | 0 | 0 |
 | 79 (`a3ca46f292`) | 0 | 0 | 0 | 0 | 0 |
 | 80 (`a453541d29`) | 0 | 0 | 0 | 0 | 0 |
-| 81 (`f91570a9b7`) | 0 | 0 | 0 | 0 | 0 |
+| 81 (`f1e3650464`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -597,6 +597,18 @@ two-AI and LAN games passed. Native Windows execution remains unverified.
 Both builds matched 327 golden digests and all 111 additional round 80
 digests across oracle, late, units, effects and scenario on seed 2.
 No reference files changed.
+
+The final integration `f1e3650464` also includes the independent
+`ee_base` merge `f4b091b05d`. On this tree 3,852 simulation, standalone,
+contagion and physics replay tests passed and one was ignored. Linux
+workspace Clippy with warnings denied, the unsafe ratchet against
+`f4b091b05d`, the globals scan and the compiler probe passed. The probe
+confirmed 1,585 sites. The full workspace gate and live gameplay checks
+above predate this last merge.
+
+The base merge raised the production `ee_sim` unsafe census from 33 to
+90. Review file handle creation and duplication in `units/unit_file.rs`
+and `scenario/stream.rs` first. The physics changes added no unsafe code.
 
 **Round 80 evidence.** The Linux Rust gate passed with 8,721 tests
 and eight ignored. The release and test builds, standalone suites,
