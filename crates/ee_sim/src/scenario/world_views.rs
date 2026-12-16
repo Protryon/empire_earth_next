@@ -176,6 +176,10 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         task.install(self.world, state)
     }
 
+    pub(super) fn prepare_task(self, scan: &mut super::group_orders::TaskScan) -> Option<(u32, u64)> {
+        scan.advance(self.world)
+    }
+
     pub(super) fn group_member(
         self,
         state: &mut super::run_state::EeScenarioRunState,
