@@ -201,7 +201,15 @@ def run_game(a, server, out, stages, summary):
         ends.append(joiner)
         for g, name in zip(ends, GAME_PLAYERS):
             lan_game.open_lobby(g)
-            g.iclick('won_tab_internet', 'the Internet lobby', 90)
+            # the lobby opens on its Internet page (the login) unless it was left on the LAN's
+            end = time.monotonic() + 90
+            while not {'won_login_username', 'won_tab_internet'} & lan_game.iced_keys(g.raw()):
+                g.check_alive()
+                if time.monotonic() > end:
+                    raise RuntimeError(f'[{g.label}] timeout waiting for the lobby\'s login or its Internet tab')
+                time.sleep(0.25)
+            if 'won_login_username' not in lan_game.iced_keys(g.raw()):
+                g.iclick('won_tab_internet', 'the Internet lobby', 90)
             g.itype('won_login_username', name, 'the account')
             g.itype('won_login_password', f'{name}-bot-password', 'the password')
             g.iclick('won_login_submit', 'Log In')
