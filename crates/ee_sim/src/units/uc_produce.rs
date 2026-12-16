@@ -214,7 +214,6 @@ impl ProductionRoute {
 }
 
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
-    fn population_limit(&mut self, unit: u64) -> i32;
     fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
     fn dock_ship_placement(
         &mut self,
@@ -248,8 +247,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn is_citizen(&mut self, unit: u64) -> bool;
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
-    fn production_population(&mut self, unit: u64) -> i32;
-    fn production_route(&mut self, producer: UnitQueries, made: u64, budget: (i32, i32)) -> Option<ProductionRoute>;
+    fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
@@ -264,11 +262,8 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    // GetExtraPopulation grants one slot for every type.
-    let limit = h.population_limit(unit).wrapping_add(1);
-    let population = h.production_population(unit);
     let producer = UnitQueries { unit, class };
-    let Some(route) = h.production_route(producer, made, (population, limit)) else {
+    let Some(route) = h.production_route(producer, made) else {
         return false;
     };
     let created = if let ProductionRoute::Place { rings, orientation, .. } = route {
@@ -418,9 +413,6 @@ pub(crate) mod game {
     use crate::units::rec;
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
-        fn population_limit(&mut self, unit: u64) -> i32 {
-            crate::units::player_econ::unit_population_limit(self.records.owner, unit)
-        }
         fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
             crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
         }
@@ -562,21 +554,19 @@ pub(crate) mod game {
         fn goal_action(&mut self, goal: u64) -> u32 {
             goal_obj::invoke_in(self.records.owner, goal, GoalAction::StartAction, (0, 0)) as u32
         }
-        fn production_population(&mut self, unit: u64) -> i32 {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-                });
-            crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
-        }
-        fn production_route(
-            &mut self,
-            producer: UnitQueries,
-            made: u64,
-            budget: (i32, i32),
-        ) -> Option<ProductionRoute> {
-            self.map_records(|world| {
-                ProductionRoute::read(world, producer, made, budget, |control| {
+        fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let player = rec::player_handle_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                // Production records any computer cap recount before population.
+                // The original grants one extra slot for every product.
+                let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
+                let population = crate::units::player_econ::game::population_in(
+                    world,
+                    player,
+                    crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
+                );
+                ProductionRoute::read(world, producer, made, (population, limit), |control| {
                     control.map_or(0, |id| {
                         crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(producer.unit))
                     })

@@ -333,10 +333,15 @@ impl Room {
     }
 
     /// Keep the population capture ahead of the limit calculation.
-    pub(super) fn fits(self, population: impl FnOnce(u64) -> i32, limit: impl FnOnce() -> i32) -> bool {
+    pub(super) fn fits(
+        self,
+        world: &mut crate::World,
+        population: impl FnOnce(&crate::World, u64) -> i32,
+        limit: impl FnOnce(&mut crate::World, u64) -> i32,
+    ) -> bool {
         match self {
             Self::Decided(result) => result,
-            Self::Fortress { player, weight } => population(player).wrapping_add(weight) <= limit(),
+            Self::Fortress { player, weight } => population(world, player).wrapping_add(weight) <= limit(world, player),
         }
     }
 }
