@@ -1005,6 +1005,7 @@ mod tests {
     /// The fake host: the unit's facts, the references and modifier calls it saw.
     #[derive(Default)]
     struct Fake {
+        owner: crate::world::game_hooks::TestOwner,
         refs: Vec<(bool, u64)>,
         blocked: Vec<EePoint>,
         walls: Vec<(usize, usize)>,
@@ -1027,7 +1028,7 @@ mod tests {
 
     impl SearchSession for Fake {
         fn session(&self) -> &dyn GameWorld {
-            &crate::astar::cm_passes::Fixture
+            &self.owner
         }
     }
     impl TileWorld for Fake {

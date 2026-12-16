@@ -598,17 +598,17 @@ pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaP
 
 /// Publish a fixture with the same defaults as a region load.
 #[cfg(test)]
-pub fn new_object(t: EeAStarCmTable) -> u64 {
-    publish(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), AreaPayload::new(t))
+pub fn new_object(owner: &dyn crate::world::game_hooks::GameWorld, t: EeAStarCmTable) -> u64 {
+    publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::new(t))
 }
 
 /// Releases a fixture object. Production teardown frees complete CM tables.
 #[cfg(test)]
-pub fn free_object(h: u64) {
+pub fn free_object(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
     if h == 0 {
         return;
     }
-    crate::world::game_hooks::with_world_mut(|w| w.areas_mut().free_by_handle(h));
+    owner.update(|w| w.areas_mut().free_by_handle(h));
 }
 
 /// An area handle can name one of three independently owned record types.
@@ -1087,20 +1087,20 @@ impl<F: PlayerArea> AreaEdit<F> {
 }
 
 #[cfg(test)]
-pub fn new_herd(area_type: i32) -> u64 {
-    AreaEdit::<EeHerdFields>::Create(area_type).run_in(&super::cm_passes::Fixture, |h, _, _| h)
+pub fn new_herd(owner: &dyn crate::world::game_hooks::GameWorld, area_type: i32) -> u64 {
+    AreaEdit::<EeHerdFields>::Create(area_type).run_in(owner, |h, _, _| h)
 }
 #[cfg(test)]
-pub fn delete_herd_storage(h: u64) {
-    AreaEdit::<EeHerdFields>::Delete(h).run_in(&super::cm_passes::Fixture, |_, _, _| ());
+pub fn delete_herd_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
+    AreaEdit::<EeHerdFields>::Delete(h).run_in(owner, |_, _, _| ());
 }
 #[cfg(test)]
-pub fn new_town_storage(player: u64) -> u64 {
-    AreaEdit::<EeTownFields>::Create(player).run_in(&super::cm_passes::Fixture, |h, _, _| h)
+pub fn new_town_storage(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u64 {
+    AreaEdit::<EeTownFields>::Create(player).run_in(owner, |h, _, _| h)
 }
 #[cfg(test)]
-pub fn delete_town_storage(h: u64) {
-    AreaEdit::<EeTownFields>::Delete(h).run_in(&super::cm_passes::Fixture, |_, _, _| ());
+pub fn delete_town_storage(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
+    AreaEdit::<EeTownFields>::Delete(h).run_in(owner, |_, _, _| ());
 }
 
 /// Runs `f` mutably on the `EeTownFields` of a live town handle in `world`.
@@ -1119,45 +1119,53 @@ pub(crate) fn with_town_fields_mut_in<R>(
 mod tests {
     use super::*;
 
-    fn with_herd_fields<R>(h: u64, f: impl FnOnce(&EeHerdFields) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| world.areas().herd_fields(h).map(f))
+    fn with_herd_fields<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        h: u64,
+        f: impl FnOnce(&EeHerdFields) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| world.areas().herd_fields(h).map(f))
     }
 
-    fn with_town_fields<R>(h: u64, f: impl FnOnce(&EeTownFields) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world(|w| w.towns().get(h).map(|obj| f(&obj.town)))
+    fn with_town_fields<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        h: u64,
+        f: impl FnOnce(&EeTownFields) -> R,
+    ) -> Option<R> {
+        owner.inspect(|w| w.towns().get(h).map(|obj| f(&obj.town)))
     }
 
     #[test]
     fn no_local_changes_keep_nested_updates_but_deletion_still_retires_the_object() {
-        let owner = &super::super::cm_passes::Fixture;
-        let town = new_town_storage(0);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let town = new_town_storage(owner, 0);
         AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, _, _| {
             AreaEdit::<EeTownFields>::Update(town).run_in(owner, |_, inner, _| inner.mValue = 42);
         });
-        assert_eq!(with_town_fields(town, |t| t.mValue), Some(42));
-        delete_town_storage(town);
-        assert_eq!(with_town_fields(town, |t| t.mValue), None);
+        assert_eq!(with_town_fields(owner, town, |t| t.mValue), Some(42));
+        delete_town_storage(owner, town);
+        assert_eq!(with_town_fields(owner, town, |t| t.mValue), None);
     }
 
     #[test]
     fn companion_town_can_be_retired_during_the_edit() {
-        let owner = &super::super::cm_passes::Fixture;
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
         let source = AreaEdit::<EeTownFields>::Create(0).run_in(owner, |h, fields, _| {
             fields.mValue = 23;
             h
         });
-        let dest = new_town_storage(0);
+        let dest = new_town_storage(owner, 0);
         AreaEdit::<EeTownFields>::Update(dest).run_with_in(
             owner,
             |world| world.towns().get(source).map(|obj| obj.town),
             |_, fields, _, before| {
-                delete_town_storage(source);
+                delete_town_storage(owner, source);
                 fields.mValue = before.unwrap().mValue;
             },
         );
-        assert_eq!(with_town_fields(dest, |t| t.mValue), Some(23));
-        assert!(with_town_fields(source, |_| ()).is_none());
-        delete_town_storage(dest);
+        assert_eq!(with_town_fields(owner, dest, |t| t.mValue), Some(23));
+        assert!(with_town_fields(owner, source, |_| ()).is_none());
+        delete_town_storage(owner, dest);
     }
 
     const ALL: [EeAStarCmTable; 8] = [
@@ -1173,10 +1181,11 @@ mod tests {
 
     #[test]
     fn objects_are_made_as_the_constructors_made_them_and_freed() {
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
         for t in ALL {
-            let h = new_object(t);
+            let h = new_object(owner, t);
             assert_ne!(h, 0);
-            let id = crate::world::game_hooks::with_world(|world| {
+            let id = owner.inspect(|world| {
                 let table = world.areas();
                 let id = table.id_of(h).expect("allocated handle has AreaId");
                 assert_eq!(table.handle_of(id), Some(h));
@@ -1184,18 +1193,14 @@ mod tests {
             });
             if !matches!(t, EeAStarCmTable::PathSectors | EeAStarCmTable::PathSubSectors) {
                 let area_type =
-                    crate::world::game_hooks::with_world(|world| inspect_area_in(world, h, |a, _| a.area_type))
-                        .expect("area record");
+                    owner.inspect(|world| inspect_area_in(world, h, |a, _| a.area_type)).expect("area record");
                 assert_eq!(area_type, 0);
             }
             if t == EeAStarCmTable::PathAreas {
-                assert_eq!(
-                    crate::world::game_hooks::with_world(|world| inspect_path_area_in(world, h, |r| r.unit_id)),
-                    Some(-1)
-                );
+                assert_eq!(owner.inspect(|world| inspect_path_area_in(world, h, |r| r.unit_id)), Some(-1));
             }
-            free_object(h);
-            crate::world::game_hooks::with_world(|world| {
+            free_object(owner, h);
+            owner.inspect(|world| {
                 assert_eq!(world.areas().id_of(h), None);
                 assert_eq!(world.areas().handle_of(id), None);
             });
@@ -1276,79 +1281,78 @@ mod tests {
 
     #[test]
     fn timed_herd_update_without_physics_keeps_reentrant_membership_changes() {
-        let owner = &super::super::cm_passes::Fixture;
-        let h = new_herd(9);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let h = new_herd(owner, 9);
         AreaEdit::<EeHerdFields>::TimedUpdate(h).run_in(owner, |_, fields, runtime| {
             assert_eq!(runtime.transition, (false, false));
             assert_eq!(runtime.time, None);
             fields.mBirthTimer = 4000;
             AreaEdit::<EeHerdFields>::Update(h).run_in(owner, |_, nested, _| nested.mNumYoung = 1);
         });
-        assert_eq!(with_herd_fields(h, |f| (f.mBirthTimer, f.mNumYoung)), Some((4000, 1)));
-        delete_herd_storage(h);
+        assert_eq!(with_herd_fields(owner, h, |f| (f.mBirthTimer, f.mNumYoung)), Some((4000, 1)));
+        delete_herd_storage(owner, h);
     }
 
     #[test]
     fn nested_area_updates_merge_and_a_recycled_slot_rejects_the_outer_edit() {
-        let owner = &super::super::cm_passes::Fixture;
-        let h = new_town_storage(0);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let h = new_town_storage(owner, 0);
         AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
             outer.mTownID = 42;
             AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, inner, _| {
                 inner.mValue = 9;
             });
         });
-        assert_eq!(with_town_fields(h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
+        assert_eq!(with_town_fields(owner, h, |t| (t.mTownID, t.mValue)), Some((42, 9)));
         let replacement = AreaEdit::<EeTownFields>::Update(h).run_in(owner, |_, outer, _| {
             outer.mTownID = 99;
-            delete_town_storage(h);
+            delete_town_storage(owner, h);
             AreaEdit::<EeTownFields>::Create(0).run_in(owner, |new, t, _| {
                 t.mTownID = 77;
                 new
             })
         });
-        assert_eq!(with_town_fields(replacement, |t| t.mTownID), Some(77));
-        delete_town_storage(replacement);
+        assert_eq!(with_town_fields(owner, replacement, |t| t.mTownID), Some(77));
+        delete_town_storage(owner, replacement);
     }
 
     #[test]
     fn shared_area_access_rejects_cross_kind_and_released_handles() {
-        let town = new_town_storage(0);
-        let herd = new_herd(9);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let town = new_town_storage(owner, 0);
+        let herd = new_herd(owner, 9);
         for (h, serial) in [(town, 17), (herd, 23)] {
-            crate::world::game_hooks::with_world_mut(|w| with_area_in(w, h, |a, _| a.serial = serial))
-                .expect("area base");
-            assert!(crate::world::game_hooks::with_world(|w| inspect_continent_in(w, h, |_| ())).is_none());
-            assert_eq!(crate::world::game_hooks::with_world(|w| inspect_area_in(w, h, |a, _| a.serial)), Some(serial));
+            owner.update(|w| with_area_in(w, h, |a, _| a.serial = serial)).expect("area base");
+            assert!(owner.inspect(|w| inspect_continent_in(w, h, |_| ())).is_none());
+            assert_eq!(owner.inspect(|w| inspect_area_in(w, h, |a, _| a.serial)), Some(serial));
         }
-        assert!(with_town_fields(herd, |_| ()).is_none());
-        assert!(with_herd_fields(town, |_| ()).is_none());
-        delete_town_storage(town);
-        delete_herd_storage(herd);
+        assert!(with_town_fields(owner, herd, |_| ()).is_none());
+        assert!(with_herd_fields(owner, town, |_| ()).is_none());
+        delete_town_storage(owner, town);
+        delete_herd_storage(owner, herd);
         for h in [0, town, herd] {
-            assert!(crate::world::game_hooks::with_world(|w| inspect_area_in(w, h, |_, _| ())).is_none());
-            assert!(with_town_fields(h, |_| ()).is_none());
-            assert!(with_herd_fields(h, |_| ()).is_none());
+            assert!(owner.inspect(|w| inspect_area_in(w, h, |_, _| ())).is_none());
+            assert!(with_town_fields(owner, h, |_| ()).is_none());
+            assert!(with_herd_fields(owner, h, |_| ()).is_none());
         }
     }
 
     #[test]
     fn a_sector_frees_its_sub_sectors() {
-        let s = new_object(EeAStarCmTable::PathSectors);
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let s = new_object(owner, EeAStarCmTable::PathSectors);
         let mut child = Box::<EeAStarSubSectorObj>::default();
         child.rec.sector = s;
         child.rec.id = 3;
-        let sub = publish(
-            crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture),
-            AreaPayload::SubSector(child),
-        );
-        let sub_id = crate::world::game_hooks::with_world(|world| {
-            assert_eq!(inspect_sector_in(world, s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
-            world.areas().id_of(sub)
-        })
-        .unwrap();
-        free_object(s);
-        assert_eq!(crate::world::game_hooks::with_world(|world| world.areas().handle_of(sub_id)), None);
+        let sub = publish(crate::astar::cm_passes::RegionOwner(owner), AreaPayload::SubSector(child));
+        let sub_id = owner
+            .inspect(|world| {
+                assert_eq!(inspect_sector_in(world, s, |sec| sec.lists.sub_sectors[0].sub), Some(sub));
+                world.areas().id_of(sub)
+            })
+            .unwrap();
+        free_object(owner, s);
+        assert_eq!(owner.inspect(|world| world.areas().handle_of(sub_id)), None);
         assert_eq!(LAYOUT.area_record, 0);
         assert_eq!(LAYOUT.sector, 0);
         assert_eq!(LAYOUT.sub_sector, 0);

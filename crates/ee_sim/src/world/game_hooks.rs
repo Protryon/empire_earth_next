@@ -97,6 +97,7 @@ pub trait GameWorld: Sync {
 }
 
 #[cfg(test)]
+#[derive(Default)]
 pub(crate) struct TestOwner(pub(crate) std::sync::Mutex<crate::World>);
 
 #[cfg(test)]

@@ -22,8 +22,6 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
-#[cfg(test)]
-use crate::astar::world_view::read_world;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -1717,26 +1715,35 @@ impl SearchSession for PathServices<'_> {
         self.owner
     }
 }
+fn endpoints_with(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    map: u64,
+    tiles: [(i32, i32); 2],
+    closest_tile: impl Fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
+) -> Endpoints {
+    // Both current-map lookups are pure. The alternate-map callback may
+    // re-enter the simulation, so call it after releasing the borrow.
+    owner
+        .inspect(|world| {
+            let current = world.map();
+            let handle = current.map_or(0, |m| m.as_handle());
+            if map != 0 && map != handle {
+                return None;
+            }
+            Some(Endpoints {
+                map: handle,
+                tiles: current.map_or(tiles, |m| tiles.map(|tile| crate::astar::pm_apply::clamp(m, tile))),
+            })
+        })
+        .unwrap_or_else(|| Endpoints {
+            map,
+            tiles: tiles.map(|tile| closest_tile(map, crate::astar::pm_apply::tile_center(tile))),
+        })
+}
+
 impl PathHost for PathServices<'_> {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        // Both current-map lookups are pure. The alternate-map callback may
-        // re-enter the simulation, so call it after releasing the borrow.
-        self.owner
-            .inspect(|world| {
-                let current = world.map();
-                let handle = current.map_or(0, |m| m.as_handle());
-                if map != 0 && map != handle {
-                    return None;
-                }
-                Some(Endpoints {
-                    map: handle,
-                    tiles: current.map_or(tiles, |m| tiles.map(|tile| crate::astar::pm_apply::clamp(m, tile))),
-                })
-            })
-            .unwrap_or_else(|| Endpoints {
-                map,
-                tiles: tiles.map(|tile| (self.closest_tile)(map, crate::astar::pm_apply::tile_center(tile))),
-            })
+        endpoints_with(self.owner, map, tiles, self.closest_tile)
     }
 
     fn clock(&self) -> PathClock {

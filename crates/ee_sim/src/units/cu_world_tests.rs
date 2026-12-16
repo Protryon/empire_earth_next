@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn.
 #[derive(Default)]
 struct Mock {
+    world: Option<Box<crate::World>>,
     templates: Vec<usize>,
     contacts_taken: Vec<u64>,
     log: Vec<(Trace, u64, i64, i64, [f32; 4])>,
@@ -34,6 +35,13 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn read_record<Q: crate::units::cu_records::RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
+        if let Some(world) = &self.world {
+            return query.resolve(world, unit);
+        }
+        query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.; 4]))
+    }
+
     fn effect_origin(&mut self, _: u64) -> Option<[f32; 2]> {
         Some([2.0, -0.5])
     }
@@ -273,31 +281,34 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::hull::EeHullPoint;
-    use crate::astar::objects::{free_object, new_object, with_area_in};
     use crate::units::host::GameHost;
+    use crate::units::player_lists::PlayerList;
 
-    let town = |x| {
-        let t = new_object(EeAStarCmTable::RectangleAreas);
+    let mut world = Box::new(crate::World::new());
+    let towns = [1, 9, 15].map(|x| {
+        let (_, t) = world.areas_mut().alloc(EeAStarCmTable::RectangleAreas);
         let p = EeHullPoint::new;
-        crate::world::game_hooks::with_world_mut(|w| {
-            with_area_in(w, t, |area, _| area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]))
+        crate::astar::objects::with_area_in(&mut world, t, |area, _| {
+            area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])
         })
         .unwrap();
         t
-    };
-    let towns = [town(1), town(9), town(15)];
-    let mut h =
-        Mock::default().answer(Trace::Read(Query::TownCount), 0, 0, 3).answer(Trace::Read(Query::TileY), 0, 0, 2);
-    for (i, t) in towns.iter().enumerate() {
-        h = h.answer(Trace::Read(Query::TownAt(0)), 0, i as i64, *t as i64);
-    }
+    });
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+    world.set_player(id, player);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(id);
+    source.rts.mTileY = 2;
+    let (key, unit) = world.units_mut().insert(source, true);
+    let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
-        h = h.answer(Trace::Read(Query::TileX), 0, 0, x);
-        assert_eq!(find_nearest_town(&mut h, U), towns[expected]);
-        assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep(()).town_capture), towns[expected]);
-    }
-    for t in towns {
-        free_object(t);
+        h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.mTileX = x;
+        assert_eq!(find_nearest_town(&mut h, unit), towns[expected]);
+        assert_eq!(find_nearest_town_with_capture(&mut h, unit, GameHost::for_sweep(()).town_capture), towns[expected]);
     }
 }
 
