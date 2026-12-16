@@ -36,10 +36,9 @@ pub fn ee_screens_ae_recount(
     effect: usize,
     _value: f32,
 ) {
-    records.recount_in(
-        owner.expect("area effect recount requires world owner"),
-        AreaEffectHandle::from_raw(effect).expect("live effect"),
-    )
+    let cell = owner.expect("area effect recount requires world owner");
+    let effect = AreaEffectHandle::from_raw(effect).expect("live effect");
+    cell.inspect(std::panic::Location::caller(), |world| records.recount_in(world, effect));
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).

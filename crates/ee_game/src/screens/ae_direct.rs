@@ -109,11 +109,15 @@ pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: Effe
 
 pub(crate) fn ael_keep_strongest(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
     let list = EffectList(unit, UnitEffectList::Affecting);
-    let kept = records.strongest_in(owner.expect("area effect pass requires world owner"), unit as u64);
+    let cell = owner.expect("area effect pass requires world owner");
+    let (kept, previous) =
+        cell.inspect(std::panic::Location::caller(), |world| records.strongest_in(world, unit as u64));
     for effect in &kept.items {
         records.effects.retain(effect.raw());
     }
-    clear(owner, records, list);
+    for effect in previous {
+        effect_dereference(owner, records, effect);
+    }
     edit_list(owner, list, |list| *list = kept);
 }
 

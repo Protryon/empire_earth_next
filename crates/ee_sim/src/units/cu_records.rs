@@ -43,7 +43,7 @@ impl super::step::UnitStep<'_> {
         change.apply_to(self.world, self.handle, key)
     }
 
-    pub(super) fn retain(&mut self) -> Option<crate::ids::UnitId> {
+    pub(crate) fn retain(&mut self) -> Option<crate::ids::UnitId> {
         let id = self.key?;
         self.world.units_mut().add_holder(id)?;
         Some(id)
