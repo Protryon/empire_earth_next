@@ -86,6 +86,23 @@ impl Height {
 }
 
 impl crate::units::step::UnitStep<'_> {
+    /// Read the contact and allocate its waypoint before handing the new
+    /// order to SetGoal, which can release the previous goal and re-enter.
+    fn return_goal(self) -> Option<u64> {
+        let contact = &self.world.units().get(self.key?)?.complex;
+        let at = contact.mInitialContactLocation;
+        let order = crate::units::location::EeUnitsLocationGoal {
+            location: [at.x, at.y, at.z],
+            yaw: contact.mInitialContactHeading,
+            forced_move: false,
+            should_face: true,
+            auto_waypoint: false,
+            group_path_state: 0,
+            group_movement: false,
+        };
+        crate::units::goal_obj::GoalSeed::Location(order).insert_in(self.world, false)
+    }
+
     fn height_point(&mut self, height: Height) -> Option<[f32; 3]> {
         self.note_action(height.note());
         let unit = self.key.and_then(|id| self.world.units().get(id));
@@ -158,23 +175,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            if let Some((at, heading)) = self
-                .host
-                .inspect_link(|_, u| u.map(|u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading)))
-            {
-                let goal = crate::units::goal_calls::goal_new_location_in(
-                    self.owner,
-                    false,
-                    crate::units::location::EeUnitsLocationGoal {
-                        location: [at.x, at.y, at.z],
-                        yaw: heading,
-                        forced_move: false,
-                        should_face: true,
-                        auto_waypoint: false,
-                        group_path_state: 0,
-                        group_movement: false,
-                    },
-                );
+            if let Some(goal) = self.host.step(|step| step.return_goal()) {
                 crate::units::goals::set_goal(unit, goal, queue, 0, &mut crate::units::goals::ScopedGoals(self.owner));
             }
         }
@@ -185,15 +186,13 @@ impl ActionReads<'_> {
         {
             let part = self.host.inspect_link(|world, unit| door(world, unit, false));
             live::start_action(self.owner, part, i64::from(action));
-            let (part, class) = self
-                .host
+            // Starting the part can replace its link or class.
+            self.host
                 .inspect_link(|world, unit| {
-                    let next = next_part(world, unit)?;
-                    let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
-                    Some((next.as_handle(), class))
+                    let part = door(world, unit, false);
+                    crate::units::uck_kinds::ActionChange::for_unit(world, part)
                 })
-                .unwrap_or_default();
-            crate::units::uck_kinds::game::action_changed_in(self.owner, class, part);
+                .deliver(self.owner);
         }
     }
     pub(super) fn kill_unit_and_parts(&mut self) {
@@ -207,14 +206,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE));
-            let class = self.owner.inspect(|world| {
-                self.host
-                    .resolve(world)
-                    .unit()
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map_or(0, crate::world::UnitClass::as_handle)
-            });
-            crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit);
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false);
         }
     }
     pub(super) fn find_healee(&mut self) -> Option<u64> {
@@ -226,12 +218,10 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            use crate::units::cu_records::{FloatField, RecordQuery};
-            let sight = self.owner.inspect(|world| FloatField::LineOfSight.resolve(world, unit));
             crate::units::uc_rest::find_target_near(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 unit,
-                sight,
+                crate::units::uc_rest::HealingRange::FromStats,
             )
         }
     }
@@ -352,6 +342,24 @@ impl ActionReads<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_goal_copies_the_contact_before_replacing_orders() {
+        use crate::units::step::UnitStep;
+        let mut w = crate::World::new();
+        w.goals_mut().enable_fixture_orders();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mInitialContactLocation = Ge3DPoint { x: 2., y: 3., z: 4. };
+        u.complex.mInitialContactHeading = -0.0;
+        let (id, unit) = w.units_mut().insert(u, false);
+        let goal = UnitStep::for_tick(&mut w, unit).return_goal().unwrap();
+        w.units_mut().remove(id).unwrap();
+        let order = crate::units::goal_calls::location_goal_of_in(&w, goal);
+        assert_eq!(order.location, [2., 3., 4.]);
+        assert_eq!(order.yaw.to_bits(), (-0.0f32).to_bits());
+        assert!(order.should_face && !order.forced_move && !order.group_movement);
+        assert!(UnitStep::for_tick(&mut w, unit).return_goal().is_none());
+    }
 
     #[test]
     fn height_action_records_before_sampling_and_preserves_signed_zero() {

@@ -147,9 +147,6 @@ impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
     }
-    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        self.queries().resolve(world)
-    }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
         self.queries().inspect_target_for(self.owner, read)
     }

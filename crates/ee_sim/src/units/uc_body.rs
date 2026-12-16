@@ -194,8 +194,6 @@ pub enum UnitEdit {
         rank: i32,
     },
     EmptyLoad(u32),
-    BuilderDelta(i32),
-    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -339,8 +337,6 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
-            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {

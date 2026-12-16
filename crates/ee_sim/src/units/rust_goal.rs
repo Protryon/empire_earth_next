@@ -442,10 +442,7 @@ fn read_unit_for<R>(
     unit: u64,
     f: impl FnOnce(&crate::World, &crate::world::UnitView<'_>) -> R,
 ) -> R {
-    owner.inspect(|world| {
-        let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-        f(world, &view)
-    })
+    super::unit_geom::geometry_for(owner, unit, |world, view| Some(f(world, view))).expect("a unit handle")
 }
 
 fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: u64) -> bool {
@@ -617,10 +614,15 @@ impl<'a> OpHost<'a> {
     }
 }
 
-impl OpHost<'_> {
-    fn edit_unit(&self, unit: u64, edit: UnitEdit) {
-        self.owner.update(|world| edit.apply_in(world, unit));
+impl<'w> super::step::UnitStep<'w> {
+    /// Goal writes address the generation resolved by this step, including
+    /// held units. A callback requires a fresh step before another write.
+    fn goal_unit(self) -> Option<&'w mut crate::world::Unit> {
+        self.world.units_mut().get_mut(self.key?)
     }
+}
+
+impl OpHost<'_> {
     fn begin_action(&self, unit: u64, action: i64) {
         #[cfg(not(test))]
         super::cu_body::start_action(
@@ -672,16 +674,23 @@ impl GoalHost for OpHost<'_> {
         super::world::WorldHost::action_changed(self, unit);
     }
     fn unit_position(&mut self, unit: u64) -> [f32; 3] {
-        read_unit_for(self.owner, unit, |world, _| crate::units::unit_geom::position_of_in(world, unit))
+        super::unit_geom::position_of_for(self.owner, unit)
     }
     fn tile_location(&mut self, x: i64, y: i64) -> [f32; 3] {
-        self.owner.inspect(|w| w.map().and_then(|map| map.tile_location(x as i32, y as i32)).unwrap_or([0.0; 3]))
+        super::rec::MapSource::Active(0)
+            .read(self.owner, |_, map| map.tile_location(x as i32, y as i32))
+            .flatten()
+            .unwrap_or_default()
     }
     fn tell_group(&mut self, unit: u64, point: [f32; 3]) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| step.reserve_destination(point));
     }
     fn set_physics_action(&mut self, unit: u64, action: i64) {
-        self.edit_unit(unit, UnitEdit::PhysicsAction(action as u32));
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            if let Some(unit) = step.goal_unit() {
+                unit.complex.mCurrentPhysicsAction = action as u32;
+            }
+        });
     }
     fn set_animation(&mut self, unit: u64, animation: i64) {
         crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(unit, animation as i32));
@@ -900,7 +909,11 @@ impl CalamityHost for OpHost<'_> {
         }
     }
     fn spend_power(&mut self, unit: u64, cost: i32) {
-        self.edit_unit(unit, UnitEdit::SpendFaith(cost));
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            if let Some(unit) = step.goal_unit() {
+                unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+            }
+        });
     }
     fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool {
         #[cfg(not(test))]
@@ -1160,11 +1173,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             // Starting an action may replace the class.
-            if let Some(class) =
-                super::rec::with_unit_and_class_in(self.owner, unit, |_, _, c| c.map(|c| c.as_handle())).flatten()
-            {
-                super::uck_kinds::game::action_changed_in(self.owner, class, unit);
-            }
+            super::uck_kinds::game::current_action(self.owner, unit, true);
         }
         #[cfg(test)]
         {
@@ -1272,7 +1281,11 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                 },
             });
             // The beam request always stored zero, even after successful creation.
-            self.edit_unit(unit, UnitEdit::FireEffect(0));
+            super::step::UnitStep::for_owner(self.owner, unit, |step| {
+                if let Some(unit) = step.goal_unit() {
+                    unit.complex.mFireEffect.mValue = 0;
+                }
+            });
         }
         #[cfg(test)]
         {
@@ -1751,8 +1764,16 @@ impl BuildHost for OpHost<'_> {
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
         goal_obj::read_goal(self.owner, goal, |record| super::build::BuildIdentity::read(record))
     }
-    fn builders_add(&mut self, unit: u64, delta: i32) {
-        self.edit_unit(unit, UnitEdit::BuilderDelta(delta));
+    fn count_builder(&mut self, unit: u64, change: super::build::BuilderChange) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let Some(row) = step.goal_unit() else {
+                // Joining was a best-effort edit. Leaving reads a live site first.
+                assert!(unit == 0 || matches!(change, super::build::BuilderChange::Join), "a unit handle");
+                return;
+            };
+            let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            change.apply(&mut row.complex.mNumBuilders, complex);
+        });
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::uu_direct::attack_part(self.owner, unit, target)
@@ -1809,8 +1830,12 @@ impl BuildHost for OpHost<'_> {
             let _ = (unit, effect);
         }
     }
-    fn set_production_time(&mut self, unit: u64, time: i32) {
-        self.edit_unit(unit, UnitEdit::ProductionTime(time));
+    fn finish_production(&mut self, unit: u64, goal: u64) -> bool {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let unit = step.goal_unit().expect("a unit handle");
+            unit.complex.mProductionTime = 0;
+            unit.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) == goal
+        })
     }
     fn face_target(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
@@ -2033,9 +2058,6 @@ impl BuildHost for OpHost<'_> {
     fn deposit(&mut self, unit: u64, target: u64) {
         LoadHost::deposit(self, unit, target);
     }
-    fn goal_state(&mut self, unit: u64) -> u64 {
-        read_unit_for(self.owner, unit, |_, u| u.goal_handle())
-    }
     fn write_f32(&mut self, value: f32) -> i32 {
         self.file().write_f32(value)
     }
@@ -2055,7 +2077,11 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(unit, t));
     }
     fn set_target_search_timer(&mut self, unit: u64, value: i64) {
-        self.edit_unit(unit, UnitEdit::SearchTimer(value as i32));
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            if let Some(unit) = step.goal_unit() {
+                unit.complex.mTargetSearchTimer = value as i32;
+            }
+        });
     }
     fn goal_queue_len(&mut self, unit: u64) -> i64 {
         goals::queue_len(self.owner, unit, 0).unwrap_or_default() as i64
@@ -2785,6 +2811,53 @@ mod work_site_tests {
                 Some(queue)
             );
         }
+    }
+
+    #[test]
+    fn goal_updates_preserve_signed_timer_values_and_builder_overflow() {
+        use crate::units::{build::BuilderChange, location::LocationHost};
+        let mut world = crate::World::new();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.complex.mNumBuilders = i32::MAX;
+        let (key, unit) = world.units_mut().insert(u, false);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &owner);
+        host.count_builder(unit, BuilderChange::Join);
+        host.set_target_search_timer(unit, -1);
+        host.owner.inspect(|w| {
+            let c = &w.units().get(key).unwrap().complex;
+            assert_eq!(c.mNumBuilders, i32::MIN);
+            assert_eq!(c.mTargetSearchTimer, -1);
+        });
+    }
+
+    #[test]
+    fn completion_resets_production_but_keeps_a_replacement_order() {
+        use crate::units::build::BuilderChange;
+        let mut world = crate::World::new();
+        let original = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
+        let replacement = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mGoalState = Some(replacement);
+        unit.complex.mProductionTime = 50;
+        unit.complex.mNumBuilders = 0;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &owner);
+        assert!(!host.finish_production(handle, original.to_raw()));
+        host.count_builder(handle, BuilderChange::Leave);
+        host.count_builder(handle, BuilderChange::Join);
+        host.owner.inspect(|world| {
+            let c = &world.units().get(key).unwrap().complex;
+            assert_eq!(c.mProductionTime, 0);
+            assert_eq!(c.mGoalState, Some(replacement));
+            assert_eq!(c.mNumBuilders, 1);
+        });
+        assert!(host.finish_production(handle, replacement.to_raw()));
     }
 
     #[test]
