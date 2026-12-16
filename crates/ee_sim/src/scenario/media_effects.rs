@@ -98,7 +98,12 @@ impl<T: super::host::Host> MediaEffects for T {
     }
 }
 
-use super::{elements::EESMMediaStrings, fields::EeScenarioEffectFields, store::ScenarioCameraKey};
+use super::{
+    elements::{EESMDialogMessage, EESMMediaStrings},
+    store::{ScenarioCameraKey, ScenarioLists},
+};
+use crate::ids::ScenarioElementId;
+use crate::world::unit_arrays::VecMember;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 fn edit_section(strings: &mut EESMMediaStrings, section: u32, description: Option<&[u8]>) {
@@ -129,89 +134,90 @@ fn camera_key(offset: Ge3DPoint, focus: Ge3DPoint, offset_turn: GeTransformation
     }
 }
 
-/// Keep the message alive while evaluating the speaker. Evaluation can run other
-/// scenario code, so borrow neither the message nor its manager across that call.
+fn file_name(world: &crate::World, effect: Option<ScenarioElementId>) -> Vec<u8> {
+    effect.and_then(|id| world.scenario().element(id)?.as_effect().map(|e| e.mFileName.bytes_vec())).unwrap_or_default()
+}
+
+fn speaker(
+    world: &crate::World,
+    object: ScenarioElementId,
+    view: Option<crate::world::WorldView<'_>>,
+) -> Option<(u32, u32)> {
+    let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
+    let id = *o.mUnits.as_slice().first()?;
+    let unit = crate::units::uu_cases::world_unit_in_view(world, view?, id);
+    if unit == 0 {
+        return None;
+    }
+    Some(
+        crate::world::UnitView::from_world_handle(world, unit)
+            .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type() as u32), u.id())),
+    )
+}
+
+struct Dialogue {
+    effect: ScenarioElementId,
+    object: ScenarioElementId,
+    speed: i32,
+    message: EESMDialogMessage,
+}
+
+impl Dialogue {
+    fn prepare(lists: ScenarioLists<'_>, effect: ScenarioElementId, text: &[u8], cinematic: bool) -> Self {
+        use super::lists::ScenarioElementKind::Objects;
+        let fields = &lists.by_id(effect).and_then(|e| e.as_effect()).expect("live effect").mFields;
+        let object = lists.list(Objects)[fields.mObject as usize];
+        let mut message = EESMDialogMessage::new();
+        message.mText.assign_bytes(text);
+        message.mFields.mDuration = fields.mDuration.wrapping_mul(1000);
+        message.mFields.mIsCinematic = cinematic;
+        Self { effect, object, speed: fields.mIntValue1, message }
+    }
+
+    fn resolve(&mut self, world: &crate::World, view: Option<crate::world::WorldView<'_>>) -> Vec<u8> {
+        if let Some((unit_type, unit_id)) = speaker(world, self.object, view) {
+            self.message.mFields.mUnitType = unit_type;
+            self.message.mFields.mScrollSpeed = self.speed;
+            self.message.mFields.mUnitID = unit_id;
+        }
+        file_name(world, Some(self.effect))
+    }
+}
+
+/// Keep the message local across nested effects. Evaluation may replace the
+/// sound file, but duration and scroll speed belong to the original request.
 fn queue_dialogue(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    effect: &EeScenarioEffectFields,
-    text: &[u8],
-    cinematic: bool,
-    speaker: impl FnOnce(u32) -> Option<(u32, u32)>,
-    sound: impl FnOnce() -> Vec<u8>,
+    mut request: Dialogue,
+    evaluate: impl FnOnce(ScenarioElementId),
+    sound_path: impl FnOnce() -> Vec<u8>,
     manager: impl FnOnce() -> Option<crate::ids::ScenarioManagerId>,
 ) {
-    let id = owner.update(|world| {
-        let store = world.scenario_mut();
-        let id = store.new_message();
-        let msg = store.message_mut(id).expect("new dialog message");
-        msg.mText.assign_bytes(text);
-        msg.mFields.mDuration = effect.mDuration.wrapping_mul(1000);
-        msg.mFields.mIsCinematic = cinematic;
-        id
-    });
-    if let Some((unit_type, unit_id)) = speaker(effect.mObject) {
+    evaluate(request.object);
+    let file = owner.inspect(|world| request.resolve(world, crate::world::WorldView::from_world(world)));
+    let mut message = request.message;
+    let mut path = sound_path();
+    path.extend_from_slice(&file);
+    message.mSound.assign_bytes(&path);
+    if let Some(current) = manager() {
         owner.update(|world| {
-            let Some(msg) = world.scenario_mut().message_mut(id) else { return };
-            msg.mFields.mUnitType = unit_type;
-            msg.mFields.mScrollSpeed = effect.mIntValue1;
-            msg.mFields.mUnitID = unit_id;
+            if let Some(manager) = world.scenario_mut().manager_mut(current) {
+                manager.messages.items.push(message);
+            }
         });
     }
-    let path = sound();
-    owner.update(|world| {
-        if let Some(msg) = world.scenario_mut().message_mut(id) {
-            msg.mSound.assign_bytes(&path);
-        }
-    });
-    let manager = manager();
-    owner.update(|world| {
-        let store = world.scenario_mut();
-        if let Some(manager) = manager {
-            store.queue_message(manager, id);
-        }
-        store.remove_message(id);
-    });
 }
 
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::ids::ScenarioElementId;
     use crate::scenario::{
         cinematic,
         entry::{self, ScenarioGame},
         host::EeScenarioHost,
-        lists::ScenarioElementKind,
         manager_compose,
-        world_views::{self, ScenarioCameraCommand as Camera},
+        world_views::ScenarioCameraCommand as Camera,
     };
-    use crate::world::unit_arrays::VecMember;
-
-    fn speaker<G: ScenarioGame>(scene: world_views::ScenarioContext<'_>, index: u32) -> Option<(u32, u32)> {
-        let object = entry::current_element(scene, ScenarioElementKind::Objects, index as usize).expect("live object");
-        entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
-        scene.owner().inspect(|world| {
-            let o = world.scenario().element(object).and_then(|o| o.as_object()).expect("live object");
-            let id = *o.mUnits.as_slice().first()?;
-            let unit = crate::units::uu_cases::world_unit_in(world, id);
-            if unit == 0 {
-                return None;
-            }
-            Some(
-                crate::world::UnitView::from_world_handle(world, unit)
-                    .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type() as u32), u.id())),
-            )
-        })
-    }
-
-    fn file_name(scene: world_views::ScenarioContext<'_>, effect: Option<ScenarioElementId>) -> Vec<u8> {
-        effect
-            .and_then(|id| {
-                scene.owner().inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mFileName.bytes_vec()))
-            })
-            .unwrap_or_default()
-    }
-
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, tile: (i32, i32)) {
             let handle = self.scene.player(player as usize).unwrap_or(0);
@@ -220,7 +226,8 @@ mod live {
 
         fn play_sound(&mut self) {
             let Some(run) = self.ctx.run_mut() else { return };
-            let file = file_name(self.scene, entry::opt_elem_id(run.ctx.effect));
+            let effect = entry::opt_elem_id(run.ctx.effect);
+            let file = self.scene.owner().inspect(|world| file_name(world, effect));
             let mut path = b"Sounds\\".to_vec();
             path.extend_from_slice(&G::sound_path());
             path.extend_from_slice(&file);
@@ -230,16 +237,13 @@ mod live {
         fn change_text(&mut self, section: u32, clear: bool) {
             G::scenario_form();
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
-                let desc = (!clear).then(|| {
-                    entry::opt_elem_id(self.ctx.host().effect)
-                        .and_then(|id| {
-                            self.scene
-                                .owner()
-                                .inspect(|w| w.scenario().element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
-                        })
-                        .unwrap_or_default()
-                });
+                let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
                 entry::edit_current_scenario(self.scene, |s, id| {
+                    let desc = (!clear).then(|| {
+                        effect
+                            .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))
+                            .unwrap_or_default()
+                    });
                     if let Some(m) = s.manager_mut(id) {
                         edit_section(&mut m.media_strings, section, desc.as_deref());
                     }
@@ -260,22 +264,14 @@ mod live {
             let scene = self.scene;
             let run = self.ctx.run_mut().expect("effect run");
             let effect = entry::opt_elem_id(run.ctx.effect).expect("live effect id");
-            let fields = scene
-                .owner()
-                .inspect(|w| w.scenario().element(effect)?.as_effect().map(|e| e.mFields))
-                .expect("live effect");
+            let request = scene.current_lists(|lists| Dialogue::prepare(lists, effect, run.text.bytes(), cinematic));
             queue_dialogue(
                 scene.owner(),
-                &fields,
-                &run.text.bytes_vec(),
-                cinematic,
-                |id| speaker::<G>(scene, id),
-                || {
-                    let file = file_name(scene, Some(effect));
-                    let mut path = G::sound_path();
-                    path.extend_from_slice(&file);
-                    path
+                request,
+                |object| {
+                    entry::ee_scenario_en_object_evaluate::<G>(scene, entry::elem_ptr(object), false);
                 },
+                G::sound_path,
                 || scene.manager(),
             );
         }
@@ -424,25 +420,73 @@ mod tests {
     }
 
     #[test]
+    fn dialogue_resolves_the_first_evaluated_unit_in_the_player_bucket() {
+        let f = crate::world::view_tests::fixture();
+        let view = crate::world::WorldView::fixture(&f.world);
+        crate::scenario::world_views::write_world(|w| {
+            let object = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
+            let id = w.units().get(f.soldier_id).unwrap().rts.mUnitID;
+            let first = f.soldier_addr;
+            w.player_by_handle_mut(f.player_addr as u64).unwrap().buckets[id as usize & 0x7f] =
+                crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
+            assert_eq!(speaker(w, object, Some(view)), None);
+            w.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.push(id);
+            let effect = w.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Effects);
+            let mut request = Dialogue { effect, object, speed: -2, message: EESMDialogMessage::new() };
+            assert!(request.resolve(w, Some(view)).is_empty());
+            let fields = &request.message.mFields;
+            assert_eq!((fields.mUnitType, fields.mUnitID, fields.mScrollSpeed), (0x2e7, id, -2));
+            w.scenario_mut().remove_element(effect);
+            w.scenario_mut().remove_element(object);
+        });
+    }
+
+    #[test]
     fn nested_dialogue_queues_before_its_caller_and_preserves_speaker_defaults() {
-        let manager = store::new_manager(crate::scenario::world_views::fixture_scene(None).owner());
-        let fields = EeScenarioEffectFields { mObject: 6, mDuration: 4, mIntValue1: -2, ..Default::default() };
-        let owner = crate::scenario::world_views::fixture_scene(None).owner();
+        use crate::scenario::lists::ScenarioElementKind::*;
+        let local = crate::scenario::world_views::TestOwner::new();
+        let owner = local.scene().owner();
+        let (manager, effect, object) = owner.update(|world| {
+            let store = world.scenario_mut();
+            let manager = store.new_manager();
+            crate::scenario::lists::reset(store, manager, Some(manager));
+            let lists = &store.manager(manager).unwrap().lists;
+            let object = lists.list(Objects)[0];
+            let effect = lists.list(Effects)[0];
+            let fields = &mut store.element_mut(effect).unwrap().as_effect_mut().unwrap().mFields;
+            fields.mObject = 0;
+            fields.mDuration = 4;
+            fields.mIntValue1 = -2;
+            (manager, effect, object)
+        });
+        let prepare = |text: &[u8], cinematic| {
+            owner.inspect(|w| {
+                Dialogue::prepare(ScenarioLists::new(w.scenario(), Some(manager)), effect, text, cinematic)
+            })
+        };
         queue_dialogue(
             owner,
-            &fields,
-            b"outer",
-            true,
-            |object| {
-                assert_eq!(object, 6);
-                let inner = EeScenarioEffectFields { mDuration: u32::MAX, ..fields };
-                queue_dialogue(owner, &inner, b"inner", false, |_| None, Vec::new, || Some(manager));
-                Some((17, 123))
+            prepare(b"outer", true),
+            |id| {
+                assert_eq!(id, object);
+                owner.update(|world| {
+                    let e = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
+                    e.mFields.mDuration = u32::MAX;
+                    e.mFields.mIntValue1 = 7;
+                    e.mFileName.assign_bytes(b"lk.wav");
+                });
+                queue_dialogue(owner, prepare(b"inner", false), |_| {}, Vec::new, || Some(manager));
             },
-            || b"talk.wav".to_vec(),
+            || {
+                owner.update(|world| {
+                    let effect = world.scenario_mut().element_mut(effect).unwrap().as_effect_mut().unwrap();
+                    effect.mFileName.assign_bytes(b"ignored");
+                });
+                b"ta".to_vec()
+            },
             || Some(manager),
         );
-        store::with_manager(crate::scenario::world_views::fixture_scene(None).owner(), manager, |m| {
+        store::with_manager(owner, manager, |m| {
             let [first, second] = &m.messages.items[..] else { panic!("two queued messages") };
             assert_eq!(first.mText.bytes_vec(), b"inner");
             assert_eq!(first.mFields.mDuration, u32::MAX.wrapping_mul(1000));
@@ -452,9 +496,9 @@ mod tests {
             assert_eq!(second.mSound.bytes_vec(), b"talk.wav");
             assert_eq!(second.mFields.mDuration, 4000);
             assert!(second.mFields.mIsCinematic);
-            assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (17, 123, -2));
+            assert_eq!((second.mFields.mUnitType, second.mFields.mUnitID, second.mFields.mScrollSpeed), (0, 0, -1));
         })
         .expect("live manager");
-        store::remove_manager(crate::scenario::world_views::fixture_scene(None).owner(), manager);
+        store::remove_manager(owner, manager);
     }
 }
