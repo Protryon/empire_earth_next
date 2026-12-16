@@ -239,6 +239,7 @@ pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
 
 /// Claim the world's once-only diagnostic alongside the lookup. Write to
 /// stderr only after returning the machine and releasing the world.
+#[derive(Default)]
 pub(super) struct MissingUnit(Option<u64>);
 impl MissingUnit {
     pub(super) fn record(world: &mut crate::World, handle: Option<u64>) -> Self {
