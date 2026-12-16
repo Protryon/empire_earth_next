@@ -1110,7 +1110,11 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         }
     }
     update_weather(p, &step);
-    ee_sim::astar::pm::update(frame.owner);
+    if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(frame.owner) {
+        while let Some(phase) = paths.run() {
+            frame.owner.inspect(std::panic::Location::caller(), |world| phase.prepare(world));
+        }
+    }
     if step.area_check_due() {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }

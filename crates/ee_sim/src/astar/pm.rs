@@ -49,6 +49,16 @@ pub struct PathClock {
     pub speed: f32,
 }
 
+impl PathClock {
+    fn read(world: &crate::World) -> Self {
+        crate::world::WorldView::from_world(world).map_or_else(Self::default, |w| Self {
+            time: w.game_time() as u32,
+            speed: w.game_speed(),
+            loading: w.loading_saved_game(),
+        })
+    }
+}
+
 /// The search map and the two endpoint tiles in that map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoints {
@@ -111,7 +121,6 @@ pub trait PathHost:
     + crate::astar::pm_host::PathUnits
 {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
-    fn clock(&self) -> PathClock;
     fn unit_stranded(&mut self, unit: u64);
 }
 /// `EEPathManagerNode`: a search in progress.
@@ -706,23 +715,6 @@ impl PathManager {
 
     // ---- the updates
 
-    /// Use opening time only until the first search may call out. A later
-    /// phase must see any clock change made by the preceding callbacks.
-    fn update(&mut self, host: &mut dyn PathHost, mut opening_time: Option<u32>) {
-        if !self.auto_paths.is_empty() {
-            self.update_auto_paths(host);
-            opening_time = None;
-        }
-        if !self.paths.is_empty() {
-            let time = opening_time.take().unwrap_or_else(|| host.clock().time);
-            self.update_paths(host, time);
-        }
-        if self.updating_regions {
-            let time = opening_time.unwrap_or_else(|| host.clock().time);
-            self.update_regions(host, time);
-        }
-    }
-
     /// Run a queued node without losing its identity during callbacks.
     /// A cancelled node cannot be reused by a replacement search until
     /// both the run and any application of its result have returned.
@@ -800,52 +792,12 @@ impl PathManager {
         }
     }
 
-    /// `UpdateAutoPaths`: the graph searches in turn until 32 steps are spent.
-    fn update_auto_paths(&mut self, host: &mut dyn PathHost) {
-        self.update_queue(host, Queue::Graph);
-    }
-
-    /// `UpdatePaths`: the tile searches in turn until 32 steps are spent, then the record's prunes.
-    fn update_paths(&mut self, host: &mut dyn PathHost, time: u32) {
-        self.update_queue(host, Queue::Tile);
-        let (history, regions) = self.record.due(time);
-        if !history && !regions {
-            return;
-        }
-        let clock = host.clock();
-        if history {
-            self.record.prune_history(clock.time, clock.loading);
-        }
-        if regions {
-            for id in self.record.prune_regions(clock.loading) {
-                let unit = host.bindings(PathUnit::Live(id as u32), None).unit;
-                if unit != 0 {
-                    self.cancel_paths(host, unit, true);
-                    self.during_callback(|| host.unit_stranded(unit));
-                }
-            }
-        }
-    }
-
-    /// `UpdateRegions`: when due and no graph search is queued, the regions rebuilt (again in 0.1 s until done).
-    fn update_regions(&mut self, host: &mut dyn PathHost, time: u32) {
-        if self.next_region_time > time || !self.auto_paths.is_empty() {
-            return;
-        }
-        if !self.during_callback(|| host.rebuild_regions()) {
-            self.next_region_time = time.wrapping_add(100);
-            return;
-        }
-        self.updating_regions = false;
-    }
-
     /// `SetRegionUpdates`
-    pub fn set_region_updates(&mut self, host: &mut dyn PathHost, on: bool, now: bool) {
+    fn set_region_updates(&mut self, clock: PathClock, on: bool, now: bool) {
         if self.updating_regions == on {
             return;
         }
         if on {
-            let clock = host.clock();
             let delay = if now { 1 } else { ee_base::math::um::lrintf(clock.speed * 10000.0) as u32 };
             self.next_region_time = clock.time.wrapping_add(delay);
         }
@@ -1710,16 +1662,6 @@ impl PathHost for PathServices<'_> {
         endpoints_with(self.owner, map, tiles, self.closest_tile)
     }
 
-    fn clock(&self) -> PathClock {
-        self.owner.inspect(|world| {
-            crate::world::WorldView::from_world(world).map_or_else(PathClock::default, |w| PathClock {
-                time: w.game_time() as u32,
-                speed: w.game_speed(),
-                loading: w.loading_saved_game(),
-            })
-        })
-    }
-
     fn unit_stranded(&mut self, unit: u64) {
         #[cfg(not(test))]
         crate::units::player_kind::unit_stranded(self.owner, unit);
@@ -1831,21 +1773,144 @@ pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<Save
     Some(searches)
 }
 
-/// The physics tick supplies its own world. Take only the manager and
-/// services, releasing the borrow before running nested path callbacks.
-pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
-    let Some((mut host, mut running, (scope, time))) = prepare_path(owner, |world, m, host| {
-        let scope = super::pm_capture::open_update(world, m, host);
-        let time = (m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions))
-            .then(|| crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32));
-        (scope, time)
-    })
-    .and_then(Prepared::into_manager) else {
-        return;
-    };
-    running.manager.update(&mut host, time);
-    if let Some(scope) = scope {
-        super::pm_capture::close(scope, &running.manager, None);
+/// A tick releases the World for searches and for each reentrant unit
+/// notification. Only this outer guard holds services and capture cleanup.
+pub struct PathUpdate<'a> {
+    scope: Option<super::pm_capture::Scope<'a>>,
+    running: Running,
+    host: PathServices<'a>,
+    work: Option<Work>,
+}
+
+enum Work {
+    Graphs,
+    Tiles(u32),
+    Stranded { unit: u64, remaining: std::vec::IntoIter<i32> },
+    Rebuild(u32),
+}
+
+/// Reconsider only the work downstream of a callback. A changed clock,
+/// roster or queue must be observed before deciding what happens next.
+enum Resume {
+    AfterGraphs,
+    Prune { history: bool, regions: bool },
+    AfterStranded(std::vec::IntoIter<i32>),
+}
+
+impl Work {
+    fn first(m: &PathManager, time: u32) -> Option<Self> {
+        if m.auto_paths.is_empty() {
+            Self::tiles(m, time)
+        } else {
+            Some(Self::Graphs)
+        }
+    }
+
+    fn tiles(m: &PathManager, time: u32) -> Option<Self> {
+        if m.paths.is_empty() {
+            Self::regions(m, time)
+        } else {
+            Some(Self::Tiles(time))
+        }
+    }
+
+    fn regions(m: &PathManager, time: u32) -> Option<Self> {
+        (m.updating_regions && m.auto_paths.is_empty() && m.next_region_time <= time).then_some(Self::Rebuild(time))
+    }
+
+    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> Option<Resume> {
+        match self {
+            Self::Graphs => {
+                m.update_queue(host, Queue::Graph);
+                (!m.paths.is_empty() || m.updating_regions).then_some(Resume::AfterGraphs)
+            }
+            Self::Tiles(time) => {
+                m.update_queue(host, Queue::Tile);
+                let (history, regions) = m.record.due(time);
+                (history || regions || m.updating_regions).then_some(Resume::Prune { history, regions })
+            }
+            Self::Stranded { unit, remaining } => {
+                m.cancel_paths(host, unit, true);
+                m.during_callback(|| host.unit_stranded(unit));
+                (!remaining.as_slice().is_empty() || m.updating_regions).then_some(Resume::AfterStranded(remaining))
+            }
+            Self::Rebuild(time) => {
+                if m.during_callback(|| host.rebuild_regions()) {
+                    m.updating_regions = false;
+                } else {
+                    m.next_region_time = time.wrapping_add(100);
+                }
+                None
+            }
+        }
+    }
+}
+
+impl Resume {
+    fn read(self, world: &crate::World, m: &mut PathManager, clock: PathClock) -> Option<Work> {
+        let mut remaining = match self {
+            Self::AfterGraphs => return Work::tiles(m, clock.time),
+            Self::Prune { history, regions } => {
+                if history {
+                    m.record.prune_history(clock.time, clock.loading);
+                }
+                if !regions {
+                    return Work::regions(m, clock.time);
+                }
+                m.record.prune_regions(clock.loading).into_iter()
+            }
+            Self::AfterStranded(ids) => ids,
+        };
+        for id in remaining.by_ref() {
+            let unit = PathBindings::read(world, PathUnit::Live(id as u32), None).unit;
+            if unit != 0 {
+                return Some(Work::Stranded { unit, remaining });
+            }
+        }
+        Work::regions(m, clock.time)
+    }
+}
+
+/// The driver supplies a fresh borrow here after each callback boundary.
+/// No session or capture writer is available to the scheduling phase.
+#[must_use]
+pub struct PathPhase<'a> {
+    manager: &'a mut PathManager,
+    work: &'a mut Option<Work>,
+    resume: Resume,
+}
+
+impl PathPhase<'_> {
+    pub fn prepare(self, world: &crate::World) {
+        *self.work = self.resume.read(world, self.manager, PathClock::read(world));
+    }
+}
+
+impl<'a> PathUpdate<'a> {
+    pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Option<Self> {
+        let (host, running, (scope, work)) = prepare_path(owner, |world, m, host| {
+            let scope = super::pm_capture::open_update(world, m, host);
+            let time = if m.auto_paths.is_empty() && (!m.paths.is_empty() || m.updating_regions) {
+                crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32)
+            } else {
+                0
+            };
+            (scope, Work::first(m, time))
+        })?
+        .into_manager()?;
+        Some(Self { scope, running, host, work })
+    }
+
+    /// Execute callbacks outside the borrow. A final PMRQ snapshot and
+    /// writer run before the guard returns the queues to the manager slot.
+    pub fn run(&mut self) -> Option<PathPhase<'_>> {
+        if let Some(resume) = self.work.take().and_then(|work| work.run(&mut self.running.manager, &mut self.host)) {
+            return Some(PathPhase { manager: &mut self.running.manager, work: &mut self.work, resume });
+        }
+        if let Some(scope) = self.scope.take() {
+            super::pm_capture::close(scope, &self.running.manager, None);
+        }
+        None
     }
 }
 
@@ -1974,14 +2039,14 @@ impl PathReply {
 
 impl PathManager {
     /// One call's body.
-    fn run(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
+    fn run(&mut self, host: &mut dyn PathHost, c: PathCall, clock: PathClock) -> PathReply {
         use PathCall as C;
         match c {
             C::Reset => self.reset(host),
             C::Clear => self.clear(host),
             C::FreePaths => self.free_paths(host),
             C::RequestPendingPaths => self.request_pending_paths(host),
-            C::SetRegionUpdates { on, now } => self.set_region_updates(host, on, now),
+            C::SetRegionUpdates { on, now } => self.set_region_updates(clock, on, now),
             C::CancelPaths { unit, auto_paths } => self.cancel_paths(host, unit, auto_paths),
             C::CancelAutoPathRequest { request } => self.cancel_auto_path_request(host, request),
             C::CompletePath { unit } => self.complete_path(host, unit),
@@ -2022,13 +2087,18 @@ fn run_call<'a, T>(
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
 ) -> Option<Completed<'a, T>> {
-    let (mut host, mut running, (c, data, scope)) = prepare_path(owner, |world, m, host| {
+    let (mut host, mut running, (c, data, scope, clock)) = prepare_path(owner, |world, m, host| {
         let (c, data) = inputs(world);
         let scope = super::pm_capture::open_call(world, m, host, &c);
-        (c, data, scope)
+        let clock = if matches!(c, PathCall::SetRegionUpdates { on: true, .. }) && !m.updating_regions {
+            PathClock::read(world)
+        } else {
+            PathClock::default()
+        };
+        (c, data, scope, clock)
     })?
     .into_manager()?;
-    let reply = running.manager.run(&mut host, c);
+    let reply = running.manager.run(&mut host, c, clock);
     let scope = scope.map(|s| super::pm_capture::close(s, &running.manager, Some((&c, &reply))));
     Some(Completed { scope, running, reply, data })
 }

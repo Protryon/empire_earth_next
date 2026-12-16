@@ -206,7 +206,11 @@ impl Driver {
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        ee_sim::astar::pm::update(owner);
+        if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
+            while let Some(phase) = paths.run() {
+                owner.inspect(|world| phase.prepare(world));
+            }
+        }
         let area_due = tick.area_check_due();
         let shift_due = tick.shift_check_due();
         tick.player_tick().update_units(owner, None, 16).unwrap();

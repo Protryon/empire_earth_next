@@ -69,8 +69,15 @@ impl Fake {
         Fake { next: 0x100, runs_per_search: runs, steps, ..Fake::default() }
     }
     fn update(&mut self, manager: &mut PathManager) {
-        let time = self.time as u32;
-        manager.update(self, Some(time));
+        self.update_at(manager, self.time as u32);
+    }
+
+    fn update_at(&mut self, manager: &mut PathManager, time: u32) {
+        let mut work = Work::first(manager, time);
+        while let Some(resume) = work.and_then(|w| w.run(manager, self)) {
+            let clock = PathClock { time: self.time as u32, ..Default::default() };
+            work = self.session().inspect(|world| resume.read(world, manager, clock));
+        }
     }
 
     fn machine(&mut self, graph: bool) -> u64 {
@@ -116,9 +123,6 @@ impl SearchSession for Fake {
 impl PathHost for Fake {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
-    }
-    fn clock(&self) -> PathClock {
-        PathClock { time: self.time as u32, ..Default::default() }
     }
     fn unit_stranded(&mut self, _unit: u64) {}
 }
@@ -283,9 +287,8 @@ fn pending_last_first() {
 #[test]
 fn region_updates() {
     let mut host = Fake::new(3, 1);
-    host.time = 500;
     let mut m = PathManager::default();
-    m.set_region_updates(&mut host, true, true);
+    m.set_region_updates(PathClock { time: 500, ..Default::default() }, true, true);
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 501);
     host.time = 501;
@@ -299,16 +302,47 @@ fn region_updates() {
 fn region_checks_reuse_opening_time_only_until_tile_callbacks_run() {
     let mut host = Fake::new(3, 32);
     let mut manager = PathManager::default();
-    host.time = 500;
-    manager.set_region_updates(&mut host, true, true);
+    manager.set_region_updates(PathClock { time: 500, ..Default::default() }, true, true);
     host.time = 501;
-    manager.update(&mut host, Some(500));
+    host.update_at(&mut manager, 500);
     assert_eq!(manager.next_region_time, 501);
 
     manager.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), true, -1, false, None, false);
     assert!(!manager.paths.is_empty());
-    manager.update(&mut host, Some(500));
+    host.update_at(&mut manager, 500);
     assert_eq!(manager.next_region_time, 601);
+}
+
+#[test]
+fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
+    use crate::astar::pm_record::TileKey;
+    let world = crate::World::new();
+    let mut manager = PathManager::default();
+    manager.record.regions.entry(17).or_default().insert(TileKey::new(1, 4), 8);
+    manager.set_region_updates(PathClock { time: 50, ..Default::default() }, true, true);
+    let mut pending = None;
+    let loading = PathClock { time: 50, loading: true, ..Default::default() };
+    assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
+    assert_eq!(manager.record.regions.len(), 1);
+    PathPhase { manager: &mut manager, work: &mut pending, resume: Resume::Prune { history: false, regions: true } }
+        .prepare(&world);
+    assert!(manager.record.regions.is_empty());
+    assert!(pending.is_none());
+    let resumed = Resume::AfterStranded(vec![17].into_iter());
+    let clock = PathClock { time: 51, ..Default::default() };
+    assert!(matches!(resumed.read(&world, &mut manager, clock), Some(Work::Rebuild(51))));
+}
+
+#[test]
+fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
+    let first = install_for_test();
+    let second = install_for_test();
+    let mut tick = PathUpdate::begin(first.as_ref()).unwrap();
+    assert!(PathUpdate::begin(first.as_ref()).is_none());
+    assert!(PathUpdate::begin(second.as_ref()).unwrap().run().is_none());
+    assert!(tick.run().is_none());
+    drop(tick);
+    assert!(PathUpdate::begin(first.as_ref()).is_some());
 }
 
 /// The dump's lines.
