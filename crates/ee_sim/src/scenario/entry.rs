@@ -90,13 +90,15 @@ pub mod game {
     use std::ffi::c_void;
 
     use super::*;
+    use crate::app::capture_record::Record;
+    use crate::ids::ScenarioElementId;
     use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::EESMArea;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
     use crate::scenario::round::EeScenarioRoundHost;
-    use crate::scenario::sm_capture::EeScenarioCapVersion;
+    use crate::scenario::sm_capture::{self, AreaResult, EeScenarioCapVersion};
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement, trigger_members};
@@ -811,74 +813,105 @@ pub mod game {
         })
     }
 
+    fn area_capture(
+        world: &crate::World,
+        scene: v::ScenarioContext<'_>,
+        id: ScenarioElementId,
+        result: AreaResult,
+    ) -> Option<Record> {
+        if !scene.capturing() {
+            return None;
+        }
+        let lists = store::ScenarioLists::new(world.scenario(), scene.manager());
+        sm_capture::area(world.scenario().capture(), &lists, id, result)
+    }
+
+    fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
+        if let (Some(sink), Some(record)) = (scene.recording, record) {
+            sink.commit(record.tag, &record.data);
+        }
+    }
+
+    enum AreaPoint {
+        Unit(i32),
+        Tile(i32, i32),
+    }
+
     /// Missing areas suppress capture. A missing unit still records a miss.
-    pub(crate) fn area_contains_unit<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        index: u32,
-        unit: i32,
-    ) -> Option<bool> {
-        let (a, result, id) = scene.owner().inspect(|world| {
+    fn contains(scene: v::ScenarioContext<'_>, index: u32, point: AreaPoint) -> Option<bool> {
+        let (hit, record) = scene.owner().inspect(|world| {
             let area = area_id(world, index)?;
-            let handle = crate::units::uu_cases::world_unit_in(world, unit as u32);
-            if handle == 0 {
-                return Some((area, false, -1));
-            }
-            let record = area_record(world, area);
-            let source = world.units().get_by_handle(handle);
-            let position = source.map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default();
-            let previous = source.and_then(|u| u.unit.mComplexUnit).map(|id| {
-                world.units().get(id).map(|u| (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32)).unwrap_or_default()
-            });
-            let result =
-                area::contains_unit(&mut area::Geography { world, view: scene.view }, &record, position, previous);
-            Some((area, result, source.map_or(0, |u| u.rts.mUnitID as i32)))
+            let mut geography = area::Geography { world, view: scene.view };
+            let (hit, result) = match point {
+                AreaPoint::Tile(x, y) => {
+                    let hit = area::contains_tile(&mut geography, &area_record(world, area), x, y);
+                    (hit, AreaResult::Tile { x, y, hit })
+                }
+                AreaPoint::Unit(unit) => {
+                    let handle = crate::units::uu_cases::world_unit_in(world, unit as u32);
+                    let (id, hit) = if handle == 0 {
+                        (-1, false)
+                    } else {
+                        let source = world.units().get_by_handle(handle);
+                        let position = source.map(|u| (u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or_default();
+                        let previous = source.and_then(|u| u.unit.mComplexUnit).map(|id| {
+                            world
+                                .units()
+                                .get(id)
+                                .map(|u| (u.complex.mU0DC.x as i32, u.complex.mU0DC.y as i32))
+                                .unwrap_or_default()
+                        });
+                        let hit = area::contains_unit(&mut geography, &area_record(world, area), position, previous);
+                        (source.map_or(0, |u| u.rts.mUnitID as i32), hit)
+                    };
+                    (hit, AreaResult::Unit { id, hit })
+                }
+            };
+            Some((hit, area_capture(world, scene, area, result)))
         })?;
-        if scene.capturing() {
-            cap::ee_scenario_cap_area::<G>(scene, elem_ptr(a), 0, id, 0, [result as i32, 0], 0);
-        }
-        Some(result)
+        deliver_area(scene, record);
+        Some(hit)
     }
 
-    pub(crate) fn area_contains_tile<G: ScenarioGame>(
+    pub(crate) fn area_contains_unit(scene: v::ScenarioContext<'_>, index: u32, unit: i32) -> Option<bool> {
+        contains(scene, index, AreaPoint::Unit(unit))
+    }
+
+    pub(crate) fn area_contains_tile(scene: v::ScenarioContext<'_>, index: u32, tile: (i32, i32)) -> bool {
+        contains(scene, index, AreaPoint::Tile(tile.0, tile.1)).expect("live area")
+    }
+
+    fn cached_area<T>(
         scene: v::ScenarioContext<'_>,
         index: u32,
-        x: i32,
-        y: i32,
-    ) -> bool {
-        let (a, result) = scene.owner().inspect(|world| {
-            let id = area_id(world, index).expect("live area");
-            let record = area_record(world, id);
-            (id, area::contains_tile(&mut area::Geography { world, view: scene.view }, &record, x, y))
-        });
-        if scene.capturing() {
-            cap::ee_scenario_cap_area::<G>(scene, elem_ptr(a), 1, x, y, [result as i32, 0], 0);
-        }
-        result
+        refresh: impl FnOnce(&mut crate::World, ScenarioElementId) -> (T, AreaResult),
+    ) -> Option<T> {
+        let (value, record) = scene.owner().update(|world| {
+            let id = area_id(world, index)?;
+            let (value, result) = refresh(world, id);
+            Some((value, area_capture(world, scene, id, result)))
+        })?;
+        deliver_area(scene, record);
+        Some(value)
     }
 
-    pub(crate) fn area_center<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
-        let (id, (x, y)) = scene.owner().update(|world| {
-            let id = area_id(world, index).expect("live area");
+    pub(crate) fn area_center(scene: v::ScenarioContext<'_>, index: u32) -> (i32, i32) {
+        cached_area(scene, index, |world, id| {
             let mut record = area_record(world, id);
             let tile = area::center_tile(&mut area::Geography { world, view: scene.view }, &mut record);
             let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
             area.mFields.mCenterTile.mX = record.center_x;
             area.mFields.mCenterTile.mY = record.center_y;
-            (id, tile)
-        });
-        if scene.capturing() {
-            cap::ee_scenario_cap_area::<G>(scene, elem_ptr(id), 2, 0, 0, [x, y], 0);
-        }
-        (x, y)
+            (tile, AreaResult::Center(tile.0, tile.1))
+        })
+        .expect("live area")
     }
 
-    /// `EESMArea::GetTiles` (with the SMAR record kind 3): the cache rebuilt when empty or unread for 3000 ticks,
-    /// every read restarting the timer and returning a snapshot.
-    pub(crate) fn area_tiles<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
+    /// `EESMArea::GetTiles` refreshes an empty cache or one unread for
+    /// 3000 ticks. Every read restarts the timer and returns a snapshot.
+    pub(crate) fn area_tiles(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
-        let capturing = scene.capturing();
-        let Some((id, tiles_xy, time, hash)) = scene.owner().update(|world| {
-            let id = area_id(world, index)?;
+        cached_area(scene, index, |world, id| {
             let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
                 .map_or(0, |p| p.mCurrentTick as u32);
@@ -904,15 +937,12 @@ pub mod game {
             }
             area.mFields.mTilesTime = tick;
             let tiles_xy: Vec<_> = area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)).collect();
-            let hash = if capturing { crate::scenario::object_reads::tiles_hash(tiles_xy.iter().copied()) } else { 0 };
-            Some((id, tiles_xy, area.mFields.mTilesTime as i32, hash))
-        }) else {
-            return Vec::new();
-        };
-        if capturing {
-            cap::ee_scenario_cap_area::<G>(scene, elem_ptr(id), 3, time, 0, [tiles_xy.len() as i32, 0], hash);
-        }
-        tiles_xy
+            let hash =
+                if scene.capturing() { crate::scenario::object_reads::tiles_hash(tiles_xy.iter().copied()) } else { 0 };
+            let result = AreaResult::Tiles { time: tick as i32, count: tiles_xy.len(), hash };
+            (tiles_xy, result)
+        })
+        .unwrap_or_default()
     }
 
     /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:

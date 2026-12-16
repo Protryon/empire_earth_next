@@ -351,7 +351,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
             return value;
         }
-        if let Some(value) = object_reads::compose::<G>(self.scene, op) {
+        if let Some(value) = object_reads::compose(self.scene, op) {
             return value;
         }
         self.call_read(op)
@@ -434,7 +434,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
-            return crate::scenario::entry::area_tiles::<G>(self.scene, index as u32);
+            return crate::scenario::entry::area_tiles(self.scene, index as u32);
         }
         crate::scenario::object_reads::tiles(self.scene, op)
     }
@@ -442,7 +442,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::entry::area_state(self.scene, index)
     }
     fn area_center(&mut self, index: u32) -> (i32, i32) {
-        crate::scenario::entry::area_center::<G>(self.scene, index)
+        crate::scenario::entry::area_center(self.scene, index)
     }
     fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
         self.scene.tile(x, y, crate::world::Tile::height)

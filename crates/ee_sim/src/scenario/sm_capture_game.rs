@@ -202,28 +202,6 @@ pub(crate) fn ee_scenario_cap_players<G: ScenarioGame>(
     sm_capture::players(&mut Game::<Live<G>>::new(scene), kind, single, result, players, seed);
 }
 
-/// SMAR (`area` an `EESMArea*`).
-pub(crate) fn ee_scenario_cap_area<G: ScenarioGame>(
-    scene: ScenarioContext<'_>,
-    area: *const c_void,
-    kind: i32,
-    a: i32,
-    b: i32,
-    [x, y]: [i32; 2],
-    hash: u64,
-) {
-    sm_capture::area(
-        &mut Game::<Live<G>>::new(scene),
-        h(area),
-        kind as i32,
-        a as i32,
-        b as i32,
-        x as i32,
-        y as i32,
-        hash,
-    );
-}
-
 /// SMEX and SMEW record the original scheduled effect after execution.
 pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
     scene: ScenarioContext<'_>,

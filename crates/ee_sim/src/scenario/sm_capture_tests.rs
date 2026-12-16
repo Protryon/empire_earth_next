@@ -240,7 +240,10 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     }
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
     players(&mut w, 1, true, 2, None, 0);
-    area(&mut w, 0x30, 0, 0, 0, 0, 0, 0);
+    owner.inspect(|world| {
+        let lists = ScenarioLists::new(world.scenario(), Some(mid));
+        assert!(area(&w.session, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
+    });
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![9]);
     object_end(&mut w, o, true, true, &before);
     store::remove_manager(owner, mid);
@@ -609,4 +612,27 @@ fn manager_archive_writes_pending_as_effects_before_the_manager() {
     let pending_hash = fnv(FNV_BASIS, &pending.to_raw().to_le_bytes());
     assert_eq!(&data[96..104], &pending_hash.to_le_bytes());
     store::remove_manager(owner, mid);
+}
+
+#[test]
+fn area_capture_keeps_the_query_fields_and_hash_order() {
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let id = store.new_element(ScenarioElementKind::Areas);
+    store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Areas).push(id);
+    let lists = ScenarioLists::new(store, Some(manager));
+    let queries = [
+        (AreaResult::Unit { id: -1, hit: false }, [u32::MAX, 0, 0, 0, 0, 0]),
+        (AreaResult::Tile { x: -1, y: 2, hit: true }, [u32::MAX, 2, 1, 0, 0, 0]),
+        (AreaResult::Center(4, 3), [0, 0, 4, 3, 0, 0]),
+        (AreaResult::Tiles { time: 9, count: 4, hash: 0x0102030405060708 }, [9, 0, 4, 0, 0x05060708, 0x01020304]),
+    ];
+    for (kind, (query, expected)) in queries.into_iter().enumerate() {
+        let record = area(store.capture(), &lists, id, query).unwrap();
+        assert_eq!(record.tag, tag(b"SMAR"));
+        let payload = words(&record);
+        assert_eq!(&payload[..2], &[kind as u32, 0]);
+        assert_eq!(&payload[10..], &expected);
+    }
 }

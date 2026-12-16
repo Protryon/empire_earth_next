@@ -144,7 +144,7 @@ impl CaptureSession {
         }
     }
 
-    fn in_object(&mut self) -> bool {
+    fn in_object(&self) -> bool {
         self.object_depth.contains_key(&std::thread::current().id())
     }
 
@@ -442,7 +442,7 @@ pub fn object_end<W: CaptureWorld>(
 
 /// SMCP distinguishes no player list from an explicitly empty list.
 pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    if w.session(CaptureSession::in_object) {
+    if w.session(|session| session.in_object()) {
         return;
     }
     let mut r = R::new(w, b"SMCP");
@@ -465,29 +465,46 @@ pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32,
     r.commit();
 }
 
-/// SMAR: an area query outside an object's Evaluate.
-#[allow(clippy::too_many_arguments)]
-pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x: i32, y: i32, hash: u64) {
-    if w.session(CaptureSession::in_object) {
-        return;
+pub(super) enum AreaResult {
+    Unit { id: i32, hit: bool },
+    Tile { x: i32, y: i32, hit: bool },
+    Center(i32, i32),
+    Tiles { time: i32, count: usize, hash: u64 },
+}
+
+/// SMAR belongs to the same world generation as the query. Return its
+/// bytes to the caller for delivery after releasing the terrain and area.
+pub(super) fn area(
+    session: &CaptureSession,
+    lists: &ScenarioLists<'_>,
+    id: ScenarioElementId,
+    result: AreaResult,
+) -> Option<Record> {
+    if session.in_object() {
+        return None;
     }
-    let manager = w.scene().manager;
-    emit(w, b"SMAR", manager, |r, lists| {
-        r.i32(kind);
-        r.i32(index_of(lists, ScenarioElementKind::Areas, area));
-        let f = capture_area(lists, area).unwrap_or_default();
-        r.u32(f.mID as u32);
-        r.u32(f.mSelectMode as u32);
-        r.i32(f.mAnchor.mX as i32);
-        r.i32(f.mAnchor.mY as i32);
-        for v in [f.mRect.mLeft, f.mRect.mTop, f.mRect.mRight, f.mRect.mBottom] {
-            r.f32(v);
-        }
-        for v in [a, b_, x, y] {
-            r.i32(v);
-        }
-        r.u64(hash);
-    });
+    let (kind, values, hash) = match result {
+        AreaResult::Unit { id, hit } => (0, [id, 0, i32::from(hit), 0], 0),
+        AreaResult::Tile { x, y, hit } => (1, [x, y, i32::from(hit), 0], 0),
+        AreaResult::Center(x, y) => (2, [0, 0, x, y], 0),
+        AreaResult::Tiles { time, count, hash } => (3, [time, 0, count as i32, 0], hash),
+    };
+    let mut r = Record::payload(tag(b"SMAR"));
+    r.i32(kind);
+    r.i32(lists.index_of(ScenarioElementKind::Areas, id).map_or(-1, |i| i as i32));
+    let f = capture_area(lists, id.to_raw()).unwrap_or_default();
+    r.u32(f.mID as u32);
+    r.u32(f.mSelectMode as u32);
+    r.i32(f.mAnchor.mX as i32);
+    r.i32(f.mAnchor.mY as i32);
+    for v in [f.mRect.mLeft, f.mRect.mTop, f.mRect.mRight, f.mRect.mBottom] {
+        r.f32(v);
+    }
+    for v in values {
+        r.i32(v);
+    }
+    r.u64(hash);
+    Some(r)
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).
