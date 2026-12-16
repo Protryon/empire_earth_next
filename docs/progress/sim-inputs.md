@@ -2,7 +2,7 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 78. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 79. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
@@ -45,8 +45,10 @@ Match submissions by request ID and keep credentials out of traces.
 
 Record activation and cancellation order and remap session-local handles.
 Presentation still consumes effect IDs, and the game still schedules steps.
-The simulation computes several effect transitions and needs the same
-terrain, timing and random inputs when rendering is absent. The shared
+The simulation computes particle and tracer motion, smoke generation,
+damage child scheduling, emitter bursts and energy wall scans. A headless
+driver still needs the same terrain, timing and random inputs. The renderer
+retains the backing records and applies events. The shared
 physics step takes daylight, wind yaw and the next enabled storm deadline.
 The game still advances the storm manager when the deadline is due.
 Trace both when comparing a standalone run. Asset loading, frame access and
@@ -76,6 +78,13 @@ the backing records used by contagion sessions are further inputs to audit.
 The game signals shutdown on its own session before running the teardown callbacks. A second World can keep running. Production code no longer polls the process shutdown flag or asks whether the game is installed. The census checks these calls and direct wall-clock reads separately from mutable storage. It cannot identify every indirect call through other crates.
 
 ## Replay boundaries
+
+Unit timers take elapsed time from the session clock even when the driver
+has no game records. Install prepared unit scripts in the same World and
+queue activation changes before the intended tick. Keep the active IDs in
+order across reload. The physics replay checks reverse traversal of the
+restored list using the USTM trace. Its checkpoint reconstructs a fixture
+and does not exercise the entire game archive.
 
 - Physics uses the session clock and shared random stream. Map generation and Lua have separate seeded generators. Lua fixes its hash seed and default sort order, and removes `math.random`. Pin script and map contents as well as seeds. Custom Lua comparators using string relations still need locale-independent keys.
 - The game receives AI replies and offers them to the simulation before the next AI turn. Record the request identity, response, and delivery tick. A reply received during a turn cannot change that turn. Keep live LLM transport disabled for deterministic runs unless the harness supplies identical responses at identical ticks. Network latency and reconnect timing are host inputs too. Replay the same ordered commands at the same ticks.
