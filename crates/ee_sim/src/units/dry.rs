@@ -231,7 +231,9 @@ pub(super) trait SweepReads: Host {
     fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32>;
     fn resolved(&self, unit: u32) -> u32;
     fn pid(&self, player: HostRef) -> u32;
-    fn keep_mobile(&self, units: &mut Vec<u32>);
+    /// A mobile keep uses only the live units. The other predicates also
+    /// compare their answer to the store while retaining the kept IDs.
+    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32;
     fn goal_state_kind(&self, id: u32) -> u8;
     fn tile(&self, id: u32) -> (i64, i64);
     fn route_words(&self, route: *mut std::ffi::c_void) -> [u32; 2];
@@ -247,21 +249,27 @@ impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::
         self.owner.inspect(|world| selection.read(world, ids)).finish()
     }
     fn resolved(&self, unit: u32) -> u32 {
-        self.owner.inspect(|w| {
-            if w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) != 0 {
-                unit
-            } else {
+        crate::units::uh_body::game::UhGame(self.owner).inspect_order(unit, |order| {
+            if order.handle == 0 {
                 EE_UNIT_ID_NONE
+            } else {
+                unit
             }
         })
     }
     /// `PlayerID(player)`: `mPlayerID`
     fn pid(&self, player: HostRef) -> u32 {
-        self.owner.inspect(|w| w.player_by_handle(player.0 as u64).map_or(0, |p| p.raw_id()))
+        self.sender(player).0
     }
 
-    fn keep_mobile(&self, units: &mut Vec<u32>) {
-        self.owner.inspect(|world| retain_mobile(world, units));
+    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32 {
+        self.owner.inspect(|world| match compare {
+            Some(filter) => filter.check(world, units),
+            None => {
+                retain_mobile(world, units);
+                0
+            }
+        })
     }
 
     fn goal_state_kind(&self, id: u32) -> u8 {
@@ -308,7 +316,11 @@ impl SweepReads for crate::units::host::tests::MockHost {
     fn pid(&self, player: HostRef) -> u32 {
         player.0 as usize as u32
     }
-    fn keep_mobile(&self, _units: &mut Vec<u32>) {}
+    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32 {
+        let Some(filter) = compare else { return 0 };
+        let object = !matches!(filter, crate::units::group::MemberFilter::Citizens);
+        filter.retain(units, |id| (self.units.get(&id).copied(), object))
+    }
     fn goal_state_kind(&self, _id: u32) -> u8 {
         0
     }
@@ -325,6 +337,10 @@ impl SweepReads for crate::units::host::tests::MockHost {
 }
 
 impl<G: SweepReads> DryHost<G> {
+    #[cfg(test)]
+    fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
+        self.goal_of(goal.as_ptr()).kind
+    }
     pub(super) fn new(game: G, units: &[u32]) -> Self {
         Self { game, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
     }
@@ -370,15 +386,15 @@ impl<G: SweepReads> DryHost<G> {
     }
 
     fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter) {
-        self.mismatches += self.game.check_members(&mut self.groups[tag(group)], filter);
+        self.mismatches += self.game.filter_members(&mut self.groups[tag(group)], Some(filter));
         self.log_group(code, group);
     }
 }
 
 impl<G: SweepReads> Host for DryHost<G> {
     type Draw = ();
-    fn unit(&mut self, id: u32) -> Option<crate::units::store::EeUnitRecord> {
-        self.game.unit(id)
+    fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
+        self.game.command_unit(id, viewer)
     }
     fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
         out.clone_from(&self.groups[tag(group)]);
@@ -415,9 +431,6 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[u32::from(made)]);
         made.then(|| self.handle(DryGoal { ctor: trace.tag, kind: trace.kind, unit: 0, real: std::ptr::null_mut() }))
     }
-    fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-        self.goal_of(goal.as_ptr()).kind
-    }
     fn goal_release(&mut self, goal: GoalHandle) {
         self.log(&[LOG_GOAL_RELEASE, self.goal_of(goal.as_ptr()).ctor]);
     }
@@ -443,16 +456,16 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[PENDING, self.game.pid(player), tag(group) as u32]);
     }
     fn group_keep_mobile(&mut self, group: HostRef) {
-        self.game.keep_mobile(&mut self.groups[tag(group)]);
+        self.game.filter_members(&mut self.groups[tag(group)], None);
         self.log_group(KEEP_MOBILE, group);
     }
     fn group_clear_goal(&mut self, group: HostRef) {
         self.log(&[CLEAR_GOAL, tag(group) as u32]);
     }
-    fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-        self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.as_ptr()).ctor, u32::from(queued)]);
-    }
-    fn group_set_action(&mut self, group: HostRef, action: i32) {
+    fn group_order(&mut self, group: HostRef, goal: Option<GoalHandle>, queued: bool, action: i32) {
+        if let Some(goal) = goal {
+            self.log(&[SET_GOAL, tag(group) as u32, self.goal_of(goal.as_ptr()).ctor, u32::from(queued)]);
+        }
         self.log(&[SET_ACTION, tag(group) as u32, action as u32]);
     }
     fn group_plan(&mut self, group: HostRef) {
@@ -470,7 +483,12 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[RANDOM, low as u32, high as u32, answer as u32]);
         answer
     }
-    fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
+    fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
+        let count = self.groups[tag(group)].len();
+        if count == 0 {
+            return;
+        }
+        let index = self.random((), 0, count as i32 - 1);
         let units = &self.groups[tag(group)];
         let unit = usize::try_from(index).ok().and_then(|i| units.get(i).copied()).unwrap_or(EE_UNIT_ID_NONE);
         self.log(&[ACKNOWLEDGE, self.game.pid(player), tag(group) as u32, index as u32, unit]);
@@ -506,9 +524,6 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
     fn command_unit_type(&mut self, unit: u32) -> i64 {
         self.game.command_unit_type(unit)
-    }
-    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
-        self.game.check_members(ids, filter)
     }
     fn group_set_queued(&mut self, group: HostRef, queued: bool) {
         self.log(&[QUEUED, tag(group) as u32, u32::from(queued)]);
@@ -763,9 +778,6 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
     fn unit_clear_goals(&mut self, unit: u32) {
         self.log(&[CLEAR_GOALS, unit]);
-    }
-    fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-        self.game.hostile_to(owner, player)
     }
     fn player_selection(&mut self, player: HostRef) -> HostRef {
         self.log(&[PLAYER_SELECTION, self.game.pid(player)]);

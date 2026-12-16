@@ -240,11 +240,7 @@ pub fn build_unit(
     for &unit in &moved {
         host.group_add_member(group, unit);
     }
-    let draw = host.group_ids(group, &mut ids);
-    if !ids.is_empty() {
-        let index = host.random(draw, 0, ids.len() as i32 - 1);
-        host.play_acknowledgement(player, group, index);
-    }
+    host.acknowledge_group(player, group);
 }
 
 /// `EEMSmartFarmers::Execute`: with a selection and a target that is a complex unit, one active group of the whole
@@ -308,11 +304,7 @@ pub fn smart_farmers(host: &mut impl Host, player: HostRef, selection: HostRef, 
             }
             host.unit_start_action(unit, action);
         }
-        let draw = host.group_ids(group, &mut ids);
-        if !ids.is_empty() {
-            let index = host.random(draw, 0, ids.len() as i32 - 1);
-            host.play_acknowledgement(player, group, index);
-        }
+        host.acknowledge_group(player, group);
     }
     host.pending_push(player, group);
     host.group_finish(group);
