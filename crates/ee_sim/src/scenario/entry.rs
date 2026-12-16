@@ -643,20 +643,17 @@ pub mod game {
     }
 
     // ----------------------------------------------------------------------------------------- the manager
-    /// A load's capture serializes the newly loaded manager. Complete the
-    /// record only once the caller has released the world used for decoding.
+    /// The caller releases the load borrow before publishing its SMSV bytes.
     #[must_use]
     pub struct ManagerLoad {
-        manager: crate::ids::ScenarioManagerId,
-        recording: std::sync::Arc<crate::app::capture::Recording>,
-        version: EeScenarioCapVersion,
+        record: Option<Record>,
         result: i32,
     }
 
     impl ManagerLoad {
-        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-            if self.recording.active() {
-                cap::ee_scenario_cap_saved(owner, &self.recording, self.manager, 0, self.result, self.version);
+        pub fn finish(self) -> i32 {
+            if let Some(record) = self.record {
+                record.commit();
             }
             self.result
         }
@@ -673,7 +670,12 @@ pub mod game {
         let store = world.scenario_mut();
         lists::reset(store, manager, current);
         let result = manager_load_in(store, manager, &mut file, (major, minor), source);
-        ManagerLoad { manager, recording: world.shared.recording.clone(), version: version(major, minor), result }
+        let record = world
+            .shared
+            .recording
+            .active()
+            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, version(major, minor)));
+        ManagerLoad { record, result }
     }
 
     /// `EEScenarioManager::Save`.

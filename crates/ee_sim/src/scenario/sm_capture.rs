@@ -260,6 +260,14 @@ impl<F: CaptureFiles> Archive<'_, F> {
         self.finish(result, file);
     }
 
+    fn manager(&mut self, manager: ScenarioManagerId) {
+        for list in ScenarioElementKind::EDITABLE {
+            self.saved_list(manager, list);
+        }
+        self.saved_list(manager, ScenarioElementKind::Pending);
+        self.save(CaptureSave::Manager(manager));
+    }
+
     fn player(&mut self, player: u64) {
         let state = capture_player(self.world, player, 0);
         for v in state.resources {
@@ -713,31 +721,39 @@ fn triggers_state(r: &mut Record, lists: &ScenarioLists<'_>, start: bool) {
     }
 }
 
-/// SMSV: the manager's saved bytes.
-pub fn saved<W: CaptureWorld>(w: &mut W, m: u64, kind: i32, result: i32, version: EeScenarioCapVersion) {
+/// SMSV after loading. Serialize with the world that decoded the manager,
+/// then deliver the detached record after the loader releases that world.
+pub(super) fn loaded_in(
+    world: &mut crate::World,
+    files: &mut impl CaptureFiles,
+    manager: ScenarioManagerId,
+    result: i32,
+    version: EeScenarioCapVersion,
+) -> Record {
+    let mut record = Record::for_recording(tag(b"SMSV"), world.shared.recording.clone());
+    record.i32(0);
+    record.i32(result);
+    Archive { world, files, version, record: &mut record }.manager(manager);
+    record
+}
+
+fn round_save(w: &mut impl CaptureWorld, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
     let mut r = R::new(w, b"SMSV");
-    r.i32(kind);
-    r.i32(result);
-    let manager = ScenarioManagerId::from_raw(m).expect("live captured manager");
-    r.serialize(version, |archive| {
-        for list in ScenarioElementKind::EDITABLE {
-            archive.saved_list(manager, list);
-        }
-        archive.saved_list(manager, ScenarioElementKind::Pending);
-        archive.save(CaptureSave::Manager(manager));
-    });
+    r.i32(1);
+    r.i32(0);
+    r.serialize(version, |archive| archive.manager(manager));
     r.commit();
 }
 
 /// SMUP: a trigger round (every 120th also SMSV, kind 1).
-pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenarioCapVersion) {
+pub fn update<W: CaptureWorld>(w: &mut W, manager: ScenarioManagerId, human: bool, version: EeScenarioCapVersion) {
     let rounds = w.session(CaptureSession::next_round);
     if rounds.is_multiple_of(120) {
-        saved(w, m, 1, 0, version);
+        round_save(w, manager, version);
     }
     let cinematic = w.scene().cinematic;
     let now = w.seed();
-    emit(w, b"SMUP", m, |r, lists| {
+    emit(w, b"SMUP", manager.to_raw(), |r, lists| {
         let manager = lists.manager();
         let f = manager.map(|m| m.fields).unwrap_or_default();
         r.f32(f.mTime);

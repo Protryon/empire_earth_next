@@ -414,7 +414,7 @@ pub(crate) fn load_scenario_manager(
     let load = owner.update(std::panic::Location::caller(), |world| {
         ee_sim::scenario::entry::manager_load_for(world, manager, file, version, source)
     });
-    load.finish(owner)
+    load.finish()
 }
 
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
