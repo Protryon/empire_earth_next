@@ -49,12 +49,6 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// A placed unit's tile and complex handle are captured before editing the active map.
-pub trait UcRegions {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions));
-}
-
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
     random: std::sync::Arc<ee_base::random::RandomStream>,
@@ -558,37 +552,21 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
 /// removed from the map's unit region of its tile.
-pub fn region<H: UcRegions + ?Sized>(h: &mut H, _class: u64, simple: u64, add: bool) {
-    let Some((tile, complex)) = h.region_member(simple) else { return };
-    h.edit_regions(|table| {
-        let size = table.size();
-        let [x, y] = tile.map(|axis| axis.wrapping_div(size) as u32);
-        if add {
-            table.add(x, y, complex)
-        } else {
-            table.remove(x, y, complex)
-        }
-    });
-}
-
-#[cfg(not(test))]
-impl UcRegions for crate::units::uc_body::game::SessionGame<'_> {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        crate::units::rec::with_unit_and_class_in(self.records.owner, simple, |world, u, class| {
-            u.rts.mTileNode?;
-            if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
-                return None;
-            }
-            let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
-            Some(([u.rts.mTileX, u.rts.mTileY], complex))
-        })?
+pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
+    let Some(u) = crate::units::rec::unit_in(world, simple) else { return };
+    if u.rts.mTileNode.is_none()
+        || u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf))
+    {
+        return;
     }
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        self.records.owner.update(|world| {
-            if let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                edit(table);
-            }
-        });
+    let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let tile = [u.rts.mTileX, u.rts.mTileY];
+    let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
+    let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
+    if add {
+        table.add(x, y, complex)
+    } else {
+        table.remove(x, y, complex)
     }
 }
 

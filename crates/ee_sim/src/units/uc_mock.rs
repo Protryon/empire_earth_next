@@ -1,7 +1,6 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
@@ -166,8 +165,6 @@ pub struct Mock {
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
     pub escape: Option<[f32; 2]>,
-    pub regions: crate::combat::regions::EeCombatUnitRegions,
-    pub path_marker: bool,
     pub garrison: Vec<Option<u64>>,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
@@ -955,14 +952,5 @@ impl UcCreateRust for Mock {
     }
     fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
         self.launch_tag.take()
-    }
-}
-
-impl UcRegions for Mock {
-    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        (self.on_map && !self.path_marker).then(|| (self.tile_coords(simple), self.complex_handle(simple)))
-    }
-    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        edit(&mut self.regions);
     }
 }

@@ -18,8 +18,8 @@ use std::collections::BTreeMap;
 
 use crate::units::msvc_sort;
 use crate::units::uu::{
-    extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
-    PlacementRead, PlacementReader, SearchHost, UuClassView, UuHost, UuView,
+    extend_wall_line, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap, PlacementRead,
+    PlacementReader, SearchHost, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
 use crate::units::uu_tiles::{
@@ -92,11 +92,6 @@ pub trait InteractionHost: UuHost {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool;
 }
 
-pub trait StepAsideHost: UuHost {
-    /// `complex->StepAside(player, class, x, y, force)`
-    fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
-}
-
 /// A borrowed view for wall assignments, escape routes and editor spacing.
 pub trait WorldSearch: PlacementReader {
     fn valid_ground(&mut self, at: Tile) -> bool;
@@ -115,11 +110,6 @@ pub trait UuWorld: SearchHost {
     /// `mUnitClass->ActionChanged(unit)`)
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn restart_idle(&mut self, unit: u64);
-    /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
-    /// resources and is killed (`Kill`, its player's `KillUnit`)
-    fn clear_ambient(&mut self, unit: u64);
-    /// Update the footprint and return whether to clear live ambient units.
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool;
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
     fn wall_rise(&mut self, wall: u64) -> f32;
@@ -583,118 +573,181 @@ pub(super) fn link_footprint(
     false
 }
 
-/// `EEClearUnderBuilding` (0x2450f1): the deletable ambient units on the square cleared (each tile's list as it
-/// stands when the tile is reached).
-pub fn clear_under_building<H: UuWorld + ?Sized>(h: &mut H, x: i32, y: i32, size: i32) {
-    let map = h.map();
-    let mut tx = x;
-    while tx < x.wrapping_add(size) {
-        let mut ty = y;
-        while ty < y.wrapping_add(size) {
-            let tile = h.map_tile(map, tx, ty);
-            if tile != 0 {
-                for u in tile_units(h, tile) {
-                    if u != 0 {
-                        h.clear_ambient(u);
-                    }
+/// Keep a snapshot of the current tile only. Moving or killing an occupant
+/// can change a later tile, or the eligibility of the next unit on this one.
+struct SiteOccupants {
+    map: u64,
+    tiles: SiteTiles,
+    at: Tile,
+    occupants: std::vec::IntoIter<u64>,
+}
+
+impl SiteOccupants {
+    fn new(reader: &mut dyn PlacementReader, tiles: SiteTiles) -> Self {
+        Self { map: reader.map_handle(), tiles, at: [0; 2], occupants: Vec::new().into_iter() }
+    }
+
+    fn next(&mut self, reader: &mut dyn PlacementReader) -> Option<u64> {
+        loop {
+            if let Some(unit) = self.occupants.find(|&u| u != 0) {
+                return Some(unit);
+            }
+            self.at = self.tiles.next()?;
+            self.occupants = reader.occupants(self.map, self.at).into_iter();
+        }
+    }
+}
+
+/// A building's square is walked lazily. Gates and runways provide an
+/// explicit list whose order was fixed before the first movement.
+enum SiteTiles {
+    Square { columns: std::ops::Range<i32>, rows: std::ops::Range<i32>, y: i32 },
+    Footprint(std::vec::IntoIter<Tile>),
+}
+
+impl SiteTiles {
+    fn square([x, y]: Tile, size: i32) -> Self {
+        Self::Square { columns: x..x.wrapping_add(size), rows: y..y.wrapping_add(size), y }
+    }
+
+    fn next(&mut self) -> Option<Tile> {
+        match self {
+            Self::Footprint(tiles) => tiles.next(),
+            Self::Square { columns, rows, y } => {
+                if columns.is_empty() || rows.is_empty() {
+                    return None;
+                }
+                let at = [columns.start, *y];
+                *y += 1;
+                if *y == rows.end {
+                    columns.start += 1;
+                    *y = rows.start;
+                }
+                Some(at)
+            }
+        }
+    }
+}
+
+/// A building enters the region table before any ambient units are cleared.
+/// Reload the next link after the last callback for this piece.
+pub(super) struct BuildingClearance {
+    site: SiteOccupants,
+    link: Option<u64>,
+}
+
+impl BuildingClearance {
+    pub(super) fn begin(world: &mut crate::World, u: UuView, add: bool) -> Option<Self> {
+        use super::uu_cases::Updates;
+        let class = u.class();
+        if !u.on_map() || !world.change_footprint([u.tile_x(), u.tile_y()], class.tile_size(), u.0.complex, add) {
+            return None;
+        }
+        if matches!(class.category(), UU_CATEGORY_NAVAL_BUILDING | UU_CATEGORY_SPACE_BUILDING)
+            && class.air_traffic_type() != 0
+        {
+            return None;
+        }
+        Some(Self::piece(&mut super::uu_cases::View(world), u))
+    }
+
+    fn piece(reader: &mut dyn PlacementReader, u: UuView) -> Self {
+        Self {
+            site: SiteOccupants::new(reader, SiteTiles::square([u.tile_x(), u.tile_y()], u.class().tile_size())),
+            link: u.on_map().then_some(u.0.complex),
+        }
+    }
+
+    pub(super) fn next_removal(&mut self, world: &mut crate::World) -> Option<u64> {
+        loop {
+            while let Some(unit) = self.site.next(&mut super::uu_cases::View(world)) {
+                if super::step::UnitStep::for_tick(world, unit).prepare_ambient_removal() {
+                    return Some(unit);
                 }
             }
-            ty += 1;
-        }
-        tx += 1;
-    }
-}
-
-/// `EEAddBuildingRegion` (0x24c8bc, `add`) / `EERemoveBuildingRegion` (0x24d779): the fortress in (or out of) the
-/// unit regions under its footprint; once entered outside a load, the ambient units under it and its linked pieces
-/// are cleared (not for a naval or space building with air traffic).
-pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add: bool) {
-    let class = u.class();
-    if !u.on_map() {
-        return;
-    }
-    if !h.regions_footprint(u.tile_x(), u.tile_y(), class.tile_size(), u.0.complex, add) {
-        return;
-    }
-    let category = class.category();
-    if (category == UU_CATEGORY_NAVAL_BUILDING || category == UU_CATEGORY_SPACE_BUILDING)
-        && class.air_traffic_type() != 0
-    {
-        return;
-    }
-    let mut piece = unit;
-    while piece != 0 {
-        let p = view(h, piece);
-        clear_under_building(h, p.tile_x(), p.tile_y(), p.class().tile_size());
-        piece = if p.on_map() { h.read_placement(|r| r.linked_part(p.0.complex, true)) } else { 0 };
-    }
-}
-
-/// `EEStepAsideFromSite` (0x24edf6): the units on a site's footprint (the unit's, else the class's square centred
-/// on the tile) make way, unless (without `force`) they are another player's that is not an ally or are busy (not
-/// idle, waiting or gathering); harmless animals always do. A flier above its tile is left. Removed units and
-/// units without stats, class or tile are skipped (the port's guards).
-pub fn step_aside_from_site<H: StepAsideHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    class: u64,
-    player: u64,
-    at: Tile,
-    force: bool,
-) {
-    let mut tiles = Vec::new();
-    if unit != 0 {
-        footprint_tiles(h, unit, &mut tiles);
-    } else {
-        let size = UuClassView(h.read_placement(|reader| reader.class_record_for(class)).fields, class).tile_size();
-        let half = size as f32 * 0.5;
-        let left = at[0].wrapping_sub(floor_unsigned(half) as i32);
-        let top = at[1].wrapping_sub(floor_unsigned(half) as i32);
-        for x in left..left.wrapping_add(size) {
-            for y in top..top.wrapping_add(size) {
-                tiles.push([x, y]);
+            let mut reader = super::uu_cases::View(world);
+            let next = reader.linked_part(self.link?, true);
+            if next == 0 {
+                return None;
             }
+            let piece = reader.record(next);
+            *self = Self::piece(&mut reader, piece);
         }
     }
-    let map = h.map();
-    for t in tiles {
-        let tile = h.map_tile(map, t[0], t[1]);
-        if tile == 0 {
-            continue;
-        }
-        for other in tile_units(h, tile) {
-            if other == 0 {
+}
+
+/// `EEStepAsideFromSite` stops at each movement. The original footprint
+/// stays fixed, while commands, ownership and flying height are live.
+pub(super) struct SiteClearance {
+    site: SiteOccupants,
+    player: u64,
+    class: u64,
+    force: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct SiteMove {
+    pub player: u64,
+    pub class: u64,
+    pub force: bool,
+    pub complex: u64,
+    pub id: i32,
+    pub at: Tile,
+}
+
+impl SiteClearance {
+    pub(super) fn new(
+        reader: &mut dyn PlacementReader,
+        unit: u64,
+        (class, player, at): (u64, u64, Tile),
+        force: bool,
+    ) -> Self {
+        let tiles = if unit != 0 {
+            let mut tiles = Vec::new();
+            let u = reader.record(unit);
+            crate::units::uu::footprint_from(reader, u, &mut tiles);
+            SiteTiles::Footprint(tiles.into_iter())
+        } else {
+            let size = UuClassView(reader.class_record_for(class).fields, class).tile_size();
+            let half = floor_unsigned(size as f32 * 0.5) as i32;
+            SiteTiles::square(at.map(|coordinate| coordinate.wrapping_sub(half)), size)
+        };
+        Self { site: SiteOccupants::new(reader, tiles), player, class, force }
+    }
+
+    pub(super) fn next_move(&mut self, reader: &mut dyn PlacementReader) -> Option<SiteMove> {
+        while let Some(other) = self.site.next(reader) {
+            let o = reader.record(other).0;
+            if o.complex == 0 || o.foundation {
                 continue;
             }
-            let mover = h.read_placement(|reader| {
-                let o = reader.record(other).0;
-                if o.complex == 0 || o.foundation {
-                    return None;
+            let c = reader.record(o.complex).0;
+            if !UuView(o).is_valid() || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
+                continue;
+            }
+            let cc = UuView(c).class();
+            if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !self.force {
+                if o.player != self.player
+                    && (o.player == 0 || self.player == 0 || reader.hostile(self.player, o.player_id))
+                {
+                    continue;
                 }
-                let c = reader.record(o.complex).0;
-                let valid = UuView(o).is_valid();
-                if !valid || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
-                    return None;
+                if !matches!(c.command, UU_ACTION_IDLE | UU_ACTION_WAIT_FOR_OPEN_POSITION | UU_ACTION_GATHER_RESOURCE) {
+                    continue;
                 }
-                let cc = UuView(c).class();
-                if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !force {
-                    if o.player != player && (o.player == 0 || player == 0 || reader.hostile(player, o.player_id)) {
-                        return None;
-                    }
-                    let command = c.command;
-                    if command != UU_ACTION_IDLE
-                        && command != UU_ACTION_WAIT_FOR_OPEN_POSITION
-                        && command != UU_ACTION_GATHER_RESOURCE
-                    {
-                        return None;
-                    }
-                }
-                (!cc.can_fly() || c.location[2] <= reader.height(c.tile)).then_some(o.complex)
-            });
-            if let Some(complex) = mover {
-                h.step_aside(complex, player, class, t[0], t[1], force);
+            }
+            if !cc.can_fly() || c.location[2] <= reader.height(c.tile) {
+                return Some(SiteMove {
+                    player: self.player,
+                    class: self.class,
+                    force: self.force,
+                    complex: o.complex,
+                    id: c.rts.mUnitID as i32,
+                    at: self.site.at,
+                });
             }
         }
+        None
     }
 }
 
@@ -1078,6 +1131,7 @@ pub(super) fn check_line<H: UuWorld + ?Sized>(h: &mut H, endpoints: LineEndpoint
 pub fn path_length_to<H: UuWorld + ?Sized>(
     h: &mut H,
     unit: u64,
+    map: super::uu::PublishedMap,
     from: Tile,
     tile: &mut Tile,
     limit: u32,
@@ -1104,7 +1158,6 @@ pub fn path_length_to<H: UuWorld + ?Sized>(
     if left <= 0 {
         left = 0;
     }
-    let map = h.published_map();
     let edge = map.size.wrapping_sub(1);
     let b = margin.wrapping_add(bottom);
     bottom = if b < edge { b } else { edge };

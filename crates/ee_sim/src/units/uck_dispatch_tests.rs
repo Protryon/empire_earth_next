@@ -183,10 +183,11 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     u.rts.mTileY = 0;
     let (id, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit, class };
-    assert!(matches!(begin_tiles(&mut world, actor, true), TileWork::Done));
+    assert!(matches!(begin_tiles(&mut world, actor, true, &mut None), TileWork::Done));
     assert_eq!(world.units().holders(id), Some(5));
     assert_eq!(world.units_mut().release_holder(id), Some(4));
-    let TileWork::Release { unit: released, mut remaining } = begin_tiles(&mut world, actor, false) else {
+    let TileWork::Release { unit: released, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None)
+    else {
         panic!("expected teardown")
     };
     assert_eq!(released, unit);
@@ -202,6 +203,43 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     resource.fields.mTileSize = 2;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
     world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
-    assert!(matches!(begin_tiles(&mut world, UnitQueries { unit, class }, true), TileWork::Done));
+    assert!(matches!(begin_tiles(&mut world, UnitQueries { unit, class }, true, &mut None), TileWork::Done));
     assert_eq!(world.units().holders(id), Some(1));
+}
+
+#[test]
+fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release() {
+    use crate::units::unit_queries::UnitQueries;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(0, 0, Some(slot));
+    world.install_map(map);
+    let id = crate::ids::ClassId::new(2);
+    let mut building = crate::world::UnitClass::new();
+    building.fields.mCategory = 2;
+    building.fields.mTileSize = 2;
+    let class = world.unit_classes_mut().insert(id, building);
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 0;
+    u.rts.mTileY = 0;
+    u.unit.mUnitClass = Some(id);
+    let (key, unit) = world.units_mut().insert(u, true);
+    let actor = UnitQueries { unit, class };
+    let mut capture = None;
+    assert!(matches!(begin_tiles(&mut world, actor, true, &mut capture), TileWork::Done));
+    let note = capture.take().unwrap();
+    assert_eq!((note.at, note.size), ([0, 0], Some(2)));
+    note.finish(&world);
+    drop(note);
+    assert_eq!(world.units_mut().release_holder(key), Some(1));
+    let TileWork::Release { fixed_map, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut capture) else {
+        panic!("expected final release")
+    };
+    assert_eq!(fixed_map, Some(crate::units::rec::MapSource::Published.select(&world).map_or(0, |m| m.as_handle())));
+    assert_eq!(remaining.next(), Some([0, 1]));
+    capture.unwrap().finish(&world);
 }

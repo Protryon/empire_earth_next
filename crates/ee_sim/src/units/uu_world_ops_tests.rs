@@ -12,7 +12,6 @@ enum Event {
     ClassType,
     Deletable,
     ResourceAmount,
-    ClearResourceAmount,
     Kill,
     PlayerKill,
     StepAside,
@@ -191,21 +190,14 @@ impl UuOps for Mock {
     fn action_changed(&mut self, unit: u64) {
         self.record(ActionChanged, unit, 0);
     }
-    fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
-        let Some(has_resource) = self.read(|r| ambient_resource(r, unit)) else { return false };
-        if has_resource {
-            self.record(ClearResourceAmount, unit, 0);
-        }
-        true
-    }
     fn kill(&mut self, unit: u64) {
         self.record(Kill, unit, 0);
     }
     fn player_kill(&mut self, unit: u64) {
         self.record(PlayerKill, unit, 0);
     }
-    fn step_aside(&mut self, unit: u64, _player: u64, _class: u64, x: i32, _y: i32, _force: bool) {
-        self.record(StepAside, unit, x);
+    fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove) {
+        self.record(StepAside, movement.complex, movement.at[0]);
     }
     fn create_unit(&mut self, class: u64, _player: u64, x: i32, _y: i32, _foundation: bool) -> u64 {
         self.record(CreateUnit, class, x)
@@ -270,26 +262,30 @@ fn notes_come_before_their_statements() {
     restart_idle(&mut m, 5);
     assert_eq!(m.which(), vec![UnitId, ClearGoals, StartIdle, ActionChanged]);
     let mut m = Mock::default();
-    step_aside(&mut m, 5, 1, 2, 3, 4, true);
-    assert_eq!(m.notes, vec![(0, 3, 4)]);
+    let movement =
+        crate::units::uu_world::SiteMove { complex: 5, player: 1, class: 2, at: [3, 4], force: true, id: 50 };
+    step_aside(&mut m, movement, None);
+    assert_eq!(m.reads, 0);
+    assert_eq!(m.notes, vec![(50, 3, 4)]);
     assert_eq!(*m.which().last().unwrap(), StepAside);
 }
 
 #[test]
 fn clear_ambient_only_a_deletable_ambient() {
     let mut m = Mock::default();
-    clear_ambient(&mut m, 5);
+    assert_eq!(ambient_resource(&mut m, 5), None);
     assert_eq!(m.which(), vec![IsAmbient]);
     let mut m = Mock::default();
     m.world_any.insert(IsAmbient, 1);
     m.world_any.insert(Deletable, 1);
     m.world_any.insert(ResourceAmount, 3);
-    clear_ambient(&mut m, 5);
-    assert_eq!(m.which(), vec![IsAmbient, ClassType, Deletable, ResourceAmount, ClearResourceAmount, Kill, PlayerKill]);
+    assert_eq!(ambient_resource(&mut m, 5), Some(true));
+    kill_ambient(&mut m, 5);
+    assert_eq!(m.which(), vec![IsAmbient, ClassType, Deletable, ResourceAmount, Kill, PlayerKill]);
     let mut m = Mock::default();
     m.world_any.insert(IsAmbient, 1);
     m.world_any.insert(ClassType, 0xdf);
-    clear_ambient(&mut m, 5);
+    assert_eq!(ambient_resource(&mut m, 5), None);
     assert_eq!(m.which(), vec![IsAmbient, ClassType]);
 }
 
