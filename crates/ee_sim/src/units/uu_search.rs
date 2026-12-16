@@ -120,6 +120,10 @@ pub enum TargetMode {
 /// Unit links, classes and capture IDs read together between combat calls.
 /// The view cannot invoke a reachability, visibility or retarget callback.
 pub trait SearchData {
+    fn stats(&self, unit: u64) -> EeCombatSearchIn;
+    fn pursuit_record(&self) -> Option<Record>;
+    fn footprint(&mut self, unit: u64, target: u64) -> (i32, i32);
+    fn neighbors(&mut self, unit: u64) -> [u64; 2];
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
     fn id(&mut self, unit: u64) -> i32;
@@ -139,10 +143,8 @@ pub trait SrHost {
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
-    fn stats(&mut self, unit: u64) -> EeCombatSearchIn;
+    fn list_stats(&mut self, unit: u64) -> EeCombatSearchIn;
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
-    fn neighbors(&mut self, unit: u64) -> [u64; 2];
-    fn dummy_head(&mut self, unit: u64) -> bool;
     fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
     fn visible_target(&mut self, unit: u64, t: u64, mode: TargetMode) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64) -> bool;
@@ -157,7 +159,6 @@ pub trait SrHost {
     fn commit(&mut self, record: &Record);
     fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool;
     fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool;
-    fn footprint_tile(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]);
     fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, hp: i32) -> bool;
 }
 
@@ -165,7 +166,6 @@ pub trait SrHost {
 enum Kind {
     Regions,
     AlongList,
-    Pursuer,
 }
 
 /// A search's state (the C++'s `EESearchContext`): the kind, the searching unit, the list search's reach tile
@@ -182,10 +182,10 @@ struct Search<'h, H: SrHost + ?Sized> {
 impl<H: SrHost + ?Sized> Search<'_, H> {
     /// A region entry is already a complex unit. For a list entry read its
     /// link, goal and goal target in the same world as the candidate.
-    fn pursuing(&mut self, t: u64, include_gather: bool) -> bool {
+    fn pursuing(&mut self, t: u64) -> bool {
         self.h.read(|data| {
             let target = if self.kind == Kind::Regions { t } else { data.complex(t) };
-            target != 0 && data.pursuing(target, self.unit, include_gather)
+            target != 0 && data.pursuing(target, self.unit, false)
         })
     }
 
@@ -205,10 +205,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         self.h.world_owner()
     }
     fn list_links(&mut self, unit: u64) -> [u64; 2] {
-        self.h.neighbors(unit)
+        self.h.read(|data| data.neighbors(unit))
     }
     fn dummy_head(&mut self, unit: u64) -> bool {
-        self.h.dummy_head(unit)
+        unit == crate::units::placement::HEAD as u64
     }
     fn candidate(&mut self, t: u64) -> bool {
         if self.kind != Kind::Regions {
@@ -256,17 +256,11 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         target != 0 && self.h.ignored(self.unit, target, true)
     }
     fn attacks_unit(&mut self, t: u64) -> bool {
-        self.pursuing(t, false)
+        self.pursuing(t)
     }
     fn list_target(&mut self, t: u64) -> TargetCheck {
         let c = self.h.candidate(self.unit, t, TechnologyOwner::Target);
         TargetCheck { enemy: c.enemy, nature: c.nature, kind_six: c.kind_six }
-    }
-    fn pursues(&mut self, t: u64) -> bool {
-        if self.kind == Kind::Regions {
-            return false;
-        }
-        self.pursuing(t, true)
     }
     fn hit_distance_squared(&mut self, unit: u64, x: f32, y: f32) -> f32 {
         self.h.distance_squared(self.unit, unit, x, y)
@@ -290,26 +284,12 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         let x = self.complex(unit);
         self.h.ignore(self.unit, x);
     }
-    fn footprint_tile(&mut self, unit: u64) -> (i32, i32) {
-        let mut tile: [i32; 2] = [0, 0];
-        self.h.footprint_tile(self.unit, unit, &mut tile);
-        (tile[0], tile[1])
-    }
-    /// the capture's trace: the candidate's id (a pursuer's complex unit's), its outcome (a pursuer's distance), the
-    /// score
     fn trace(&mut self, unit: u64, code: i32, score: i32) {
         if self.record.is_none() {
             return;
         }
-        let id = self.h.read(|data| {
-            let of = if self.kind == Kind::Pursuer { data.complex(unit) } else { unit };
-            data.id(of)
-        });
-        self.trace.push(id);
-        self.trace.push(code);
-        if self.kind != Kind::Pursuer {
-            self.trace.push(score);
-        }
+        let id = self.h.read(|data| data.id(unit));
+        self.trace.extend([id, code, score]);
     }
 }
 
@@ -317,7 +297,6 @@ fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H>
     let record = h.begin_record(match kind {
         Kind::Regions => TAG_CBST,
         Kind::AlongList => TAG_CBSL,
-        Kind::Pursuer => TAG_CBPU,
     });
     Search { h, kind, unit, tile: [0, 0], record, trace: Vec::new() }
 }
@@ -397,7 +376,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let stats = h.stats(unit);
+    let stats = h.list_stats(unit);
     walk_list(h, unit, [x, y], scale, stats, walk)
 }
 
@@ -429,31 +408,55 @@ fn walk_list<H: SrHost + ?Sized>(
     out.best
 }
 
-/// The pursuer walk: ee_combat's `pursuer_of(unit, x, y)` over the callbacks.
-pub type PursuerWalk<'w> = dyn FnMut(u64, i32, i32, &mut dyn SearchCallbacks) -> u64 + 'w;
+/// There is no gameplay callback in a pursuer walk. Resolve both directions,
+/// the chasing goals, the nearest footprint tiles and capture IDs together.
+struct Pursuit<'a, D> {
+    data: &'a mut D,
+    source: u64,
+    trace: Option<Vec<(i32, i32)>>,
+}
 
-/// `EEGetPursuerOf(unit)`: the nearest unit that attacks or gathers from the unit (its complex unit); CBPU records it.
-pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, walk: &mut PursuerWalk<'_>) -> u64 {
-    let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = h.stats(unit);
-    let mut s = search(h, Kind::Pursuer, unit);
-    let pursuer = walk(unit, x, y, &mut s);
-    let trace = std::mem::take(&mut s.trace);
-    let record = s.record;
-    if pursuer == 0 && record.is_none() {
-        return 0;
+impl<D: SearchData> crate::combat::pursuer::Pursuit for Pursuit<'_, D> {
+    fn links(&mut self, unit: u64) -> [u64; 2] {
+        self.data.neighbors(unit)
     }
-    let (result, capture) = h.read(|data| {
-        let result = if pursuer != 0 { data.complex(pursuer) } else { 0 };
-        (result, record.map(|r| (r, capture_id(data, unit), capture_id(data, result))))
+    fn head(&mut self, unit: u64) -> bool {
+        unit == crate::units::placement::HEAD as u64
+    }
+    fn pursuing_tile(&mut self, unit: u64) -> Option<(i32, i32)> {
+        let complex = self.data.complex(unit);
+        (complex != 0 && self.data.pursuing(complex, self.source, true)).then(|| self.data.footprint(self.source, unit))
+    }
+    fn distance(&mut self, unit: u64, distance: i32) {
+        if let Some(trace) = &mut self.trace {
+            let complex = self.data.complex(unit);
+            trace.push((self.data.id(complex), distance));
+        }
+    }
+}
+
+pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+    let (result, record) = h.read(|data| {
+        let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = data.stats(unit);
+        let mut record = data.pursuit_record();
+        let mut walk = Pursuit { data, source: unit, trace: record.as_ref().map(|_| Vec::new()) };
+        let best = crate::combat::pursuer::pursuer_of(unit, x, y, &mut walk);
+        let result = if best != 0 { walk.data.complex(best) } else { 0 };
+        if let (Some(r), Some(trace)) = (&mut record, walk.trace) {
+            r.i32(capture_id(walk.data, unit));
+            r.i32(x);
+            r.i32(y);
+            r.i32(trace.len() as i32);
+            for (id, distance) in trace {
+                r.i32(id);
+                r.i32(distance);
+            }
+            r.i32(capture_id(walk.data, result));
+        }
+        (result, record)
     });
-    if let Some((mut r, source, best)) = capture {
-        r.i32(source);
-        r.i32(x);
-        r.i32(y);
-        r.i32((trace.len() / 2) as i32);
-        trace.iter().for_each(|&v| r.i32(v));
-        r.i32(best);
-        h.commit(&r);
+    if let Some(record) = record {
+        h.commit(&record);
     }
     result
 }
@@ -576,6 +579,21 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
+        fn stats(&self, unit: u64) -> EeCombatSearchIn {
+            rec::unit_and_class_in(self.0, unit)
+                .map_or_else(|| search_defaults(self.0), |(source, class)| search_stats(self.0, source, class))
+        }
+        fn pursuit_record(&self) -> Option<Record> {
+            let recording = &self.0.shared.recording;
+            recording.active().then(|| Record::for_recording(TAG_CBPU, recording.clone()))
+        }
+        fn neighbors(&mut self, unit: u64) -> [u64; 2] {
+            neighbors(self.0.units(), unit)
+        }
+        fn footprint(&mut self, unit: u64, target: u64) -> (i32, i32) {
+            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.0, (unit, target));
+            (x as i32, y as i32)
+        }
         fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
             host_fwd::pursuing_in(self.0, t, unit, include_gather)
         }
@@ -608,16 +626,9 @@ pub mod game {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.owner
         }
-        fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
-            let mut recording = None;
-            let stats = self.owner.inspect(|world| {
-                recording = Some(world.shared.recording.clone());
-                let Some((source, cls)) = rec::unit_and_class_in(world, unit) else {
-                    return search_defaults(world);
-                };
-                search_stats(world, source, cls)
-            });
-            self.recording = recording;
+        fn list_stats(&mut self, unit: u64) -> EeCombatSearchIn {
+            let (stats, recording) = self.read(|data| (data.stats(unit), data.0.shared.recording.clone()));
+            self.recording = Some(recording);
             stats
         }
         fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
@@ -643,12 +654,6 @@ pub mod game {
                     Some(Candidate { kind_six, ..candidate(w, observer, Some(target)) })
                 })
                 .unwrap_or_default()
-        }
-        fn neighbors(&mut self, unit: u64) -> [u64; 2] {
-            self.owner.inspect(|w| neighbors(w.units(), unit))
-        }
-        fn dummy_head(&mut self, unit: u64) -> bool {
-            host_fwd::is_dummy_head(unit)
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
             self.read(|view| crate::combat::leaves::is_attacked_by(view.0, unit, t))
@@ -711,11 +716,6 @@ pub mod game {
         fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool {
             let [tx, ty] = tile;
             crate::combat::cg_query::is_attack_reachable_for(self.owner, unit, target, (tx, ty))
-        }
-        fn footprint_tile(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) {
-            let (_, x, y) = self.owner.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, target)));
-            tile[0] = x as i32;
-            tile[1] = y as i32;
         }
         fn screen_unit(&mut self, _unit: u64, _screen: u64, candidate: u64, hp: i32) -> bool {
             match self.screen {
@@ -807,9 +807,7 @@ pub mod game {
 
     pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
         let mut game = Game { owner, screen: None, recording: None };
-        pursuer_of(&mut game, unit, &mut |u, x, y, calls| {
-            crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: None, calls })
-        })
+        pursuer_of(&mut game, unit)
     }
 
     /// `EEFindNewTarget(screen, goal, unit, (x, y), radius, skip_kind, ignore_argument)` (units round 19: its C++
