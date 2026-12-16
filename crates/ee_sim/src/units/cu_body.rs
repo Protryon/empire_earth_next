@@ -274,14 +274,12 @@ pub trait UnitActions {
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16;
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry);
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
-    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]);
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64));
     fn flee_goal(&mut self, unit: u64, point: &mut [f32; 4]);
     fn new_location_goal(&mut self, point: [f32; 2]) -> u64;
@@ -302,7 +300,7 @@ pub trait UnitActions {
     fn set_graphic_model(&mut self, unit: u64, graphic: u64);
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
-    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
+    fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
     /// Set the expiry and return the hit point cost from the same world entry.
     fn start_fanaticism(&mut self, unit: u64) -> f32;
     fn initialize_collision(&mut self, unit: u64, class: u64);
@@ -316,8 +314,6 @@ pub trait UnitActions {
     fn model(&mut self, unit: u64) -> AnimationModel;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn camouflage_timing2(&mut self, unit: u64) -> u32;
-    fn camouflage_timing(&mut self, unit: u64) -> u32;
     fn reset_statistics(&mut self, unit: u64, series: i64);
     fn lower_statistics(&mut self, unit: u64, series: i32);
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
@@ -331,7 +327,7 @@ pub trait UnitActions {
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
-    fn continent_non_space(&mut self, unit: u64) -> u16;
+    fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
     #[cfg(test)]
@@ -340,7 +336,6 @@ pub trait UnitActions {
     fn add_event(&mut self, unit: u64, event: i32);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
-    fn waypoint_count(&mut self, unit: u64) -> usize;
     fn attack_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
