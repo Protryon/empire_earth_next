@@ -328,15 +328,8 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-
-    fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
-        false
     }
     fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
         1
@@ -374,7 +367,7 @@ impl InteractionHost for World {
 
 impl WorldSearch for World {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
-        self.valid_tile(x as u32, y as u32)
+        self.tiles.contains_key(&(x, y))
     }
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         self.position(unit)

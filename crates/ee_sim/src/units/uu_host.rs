@@ -10,8 +10,9 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use super::unit_queries::UnitQueries;
+use super::uu_cases::read_records_in;
 use crate::units::rec;
-use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
+use crate::units::uu::{PlacementReader, PublishedMap, SearchHost, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
 use crate::world::{ClassView, TileView};
@@ -128,10 +129,7 @@ impl Session<'_> {
         source: super::rec::MapSource,
         read: impl FnOnce(&crate::World, &crate::world::Map) -> R,
     ) -> Option<R> {
-        self.manager(|w, _| source.select(w).map(|map| read(w, map)))
-    }
-    fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
-        self.0.inspect(|world| read(world, RegisteredManager::in_world(world)))
+        source.read(self.0, read)
     }
 }
 
@@ -155,15 +153,14 @@ impl UuHost for Session<'_> {
         .unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
-        self.manager(|w, _| {
-            rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
-        })
+        rec::TileSource::Handle(tile).read(self.0, |t| TileView::from_tile(t).terrain_type() as i32).unwrap_or(0)
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.manager(|w, _| rec::TileSource::Handle(tile).in_world(w).map_or(0., |t| TileView::from_tile(t).height()))
+        rec::TileSource::Handle(tile).read(self.0, |t| TileView::from_tile(t).height()).unwrap_or(0.)
     }
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out = self.manager(|w, _| rec::TileSource::Handle(tile).unit_handles_in(w)).unwrap_or_default();
+        *out =
+            read_records_in(self.0, |view| rec::TileSource::Handle(tile).unit_handles_in(view.0)).unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
@@ -187,23 +184,16 @@ impl UuHost for Session<'_> {
     }
     // the continent manager's lookups: its Rust record (ee_sim::astar), its entry points where the C++ called them
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        self.manager(|w, m| {
-            m.record().map_or(0, |r| r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y }))
-        })
+        self.search_terrain(|t| t.build_continent([x, y]))
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.manager(|_, m| continent_by_id(m.record(), id))
+        self.search_terrain(|t| t.build_region(id))
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
-        self.manager(|w, m| {
-            let Some(r) = m.record() else { return 0 };
-            let id = r.continent_id_at_in(w, crate::astar::continent_grid::TilePoint { x, y });
-            r.continent_of_id(id)
-        })
+        self.search_terrain(|t| t.tile_continent([x, y]))
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
-        // SAFETY: as are_connected; a live unit
-        self.manager(|w, _| crate::astar::cm_unit::connected_for_unit_in(w, unit, a, b))
+        self.search_terrain(|t| t.connected_for(unit, [a, b]))
     }
     fn tile_line(
         &mut self,
@@ -234,11 +224,14 @@ impl UuHost for Session<'_> {
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
         use crate::terrain::ground::{record_tilt, sample_tilt, SlopeAxis};
         let axis = if roll { SlopeAxis::Roll } else { SlopeAxis::Pitch };
-        let (result, recording) = self.manager(|world, _| sample_tilt(world, rec::MapSource::Active(0), m, axis));
+        let (result, recording) =
+            read_records_in(self.0, |view| sample_tilt(view.0, rec::MapSource::Active(0), m, axis));
         record_tilt(recording, result, m, axis)
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
-        self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
+        read_records_in(self.0, |view| {
+            crate::units::player_units::Roster::Slot(index as usize).handles_in(view.0, false)
+        })
     }
 
     fn set_animation(&mut self, complex: u64, animation: i32) {
@@ -265,35 +258,49 @@ impl UuHost for Session<'_> {
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        self.read_map(super::rec::MapSource::terrain(0), |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
-    }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        self.read_map(super::rec::MapSource::terrain(0), |_, m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
-    }
-
-    fn shore_tile(&mut self, x: i32, y: i32) -> bool {
-        self.manager(|_, m| m.record().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y })))
+    fn open_water_tile(&mut self, [ux, uy]: [u32; 2], [x, y]: Tile) -> bool {
+        self.read_map(rec::MapSource::terrain(0), |world, map| {
+            map.terrain.is_valid_tile(ux, uy)
+                && map.terrain.is_space_tile(ux, uy)
+                && !RegisteredManager::in_world(world)
+                    .record()
+                    .is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
+        })
+        .unwrap_or(false)
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        self.manager(|w, m| {
-            m.record().map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, kind))
+        read_records_in(self.0, |view| {
+            RegisteredManager::in_world(view.0)
+                .record()
+                .map_or(0, |r| r.region_id_in(view.0, crate::astar::continent_grid::TilePoint { x, y }, kind))
         })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        let mut tiles = Vec::new();
-        super::uu_ffi::footprint_tiles_in(self.0, complex, &mut tiles);
-        self.manager(|w, _| crate::astar::cm_unit::footprint_region_in(w, &tiles, kind))
+        let (note, region) = read_records_in(self.0, |view| {
+            let mut tiles = Vec::new();
+            let note = super::uu_ffi::footprint_note(view.0, complex, &mut tiles);
+            (note, crate::astar::cm_unit::footprint_region_in(view.0, &tiles, kind))
+        });
+        drop(note);
+        region
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
-        self.manager(|w, m| m.record().is_some_and(|r| crate::astar::cm_queries::in_same_area(w, r, &pts, kind)))
+        read_records_in(self.0, |view| {
+            RegisteredManager::in_world(view.0)
+                .record()
+                .is_some_and(|r| crate::astar::cm_queries::in_same_area(view.0, r, &pts, kind))
+        })
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
-        self.manager(|_, m| m.record().is_some_and(|r| crate::astar::cm_queries::has_shore_tile(r, &pts)))
+        read_records_in(self.0, |view| {
+            RegisteredManager::in_world(view.0)
+                .record()
+                .is_some_and(|r| crate::astar::cm_queries::has_shore_tile(r, &pts))
+        })
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)

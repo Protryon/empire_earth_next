@@ -40,6 +40,7 @@ impl StatusHost for ClsGame<'_> {
                 player: u.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, crate::world::Player::as_handle),
                 position: super::unit_geom::position_of_in(world, unit),
                 concealed: u.complex.mIsCloakable && u.complex.mIsCloaked,
+                hidden_from_viewer: super::uu_reads::cloaked_from_viewer(world, u),
             })
         })
         .flatten()
@@ -128,7 +129,8 @@ impl StatusHost for ClsGame<'_> {
             .unwrap_or_default()
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.owner, unit)
+        use crate::units::cu_records::RecordQuery;
+        crate::units::uu_reads::CloakedFromViewer.live_in(self.owner, unit)
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};

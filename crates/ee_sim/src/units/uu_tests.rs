@@ -455,15 +455,8 @@ impl UuHost for Mock {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x + 0.5, y + 0.5)
     }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-
-    fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
-        false
     }
     fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
         1
