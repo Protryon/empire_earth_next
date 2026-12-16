@@ -1236,7 +1236,6 @@ mod recording {
         SetGathering,
         UnloadButtons,
         LoadButtons,
-        PartLoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,
@@ -1276,7 +1275,6 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
-        PartUnitCompleted,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1341,7 +1339,6 @@ mod recording {
         FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
-        PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
@@ -1434,12 +1431,10 @@ mod recording {
         Pay,
         CanAfford,
         HeroCount,
-        PartOwner,
         OffMapInfo,
         ActiveGroupHas,
         Deselect,
         IsLandBuilding,
-        PartIsLandBuilding,
         AffectingCount,
         ScenarioGame,
         Random,
@@ -1450,8 +1445,6 @@ mod recording {
         ReferenceUnit,
         UnloadCargo,
         SightOnHere,
-        PartSightOff,
-        PartSightOn,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1609,7 +1602,6 @@ mod recording {
                 | Self::ModelSound1
                 | Self::ModelSound2
                 | Self::NewLocationGoal
-                | Self::PartLoadButtons
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
@@ -1622,7 +1614,6 @@ mod recording {
                 | Self::LandContinent
                 | Self::KeepMapPosition
                 | Self::PartSetAway
-                | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
                 | Self::PlayerUpdateSelection
                 | Self::SetOffMapReason
@@ -1642,7 +1633,6 @@ mod recording {
                 | Self::Resource
                 | Self::SetRefundTotal
                 | Self::UnitStartAction
-                | Self::PartAtcAddAirport
                 | Self::TileDestination => 0,
                 _ => caller,
             }

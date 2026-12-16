@@ -680,13 +680,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
         );
     }
-    fn part_load_buttons(&mut self, part: u64) {
-        unit_class_media(
-            crate::units::cu_body::CuHost::world_owner(self),
-            part,
-            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-        );
-    }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
     }

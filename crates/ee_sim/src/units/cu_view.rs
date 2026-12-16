@@ -222,17 +222,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
     }
-    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
-        let (_, part) = parts;
-        crate::units::step::UnitStep::for_owner(self.world_owner(), part, |step| {
-            let traffic = Query::Class(super::cu_records::ClassField::AirTrafficType).get(step.world, part);
-            if traffic != 0 {
-                if let Some(control) = crate::units::uc_view::player_atc(step.world, player, traffic) {
-                    atc::add_airport_in(step.world, control, p(part));
-                }
-            }
-        });
-    }
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
         crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)

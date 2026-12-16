@@ -158,9 +158,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             refs.economy(|e| e.refund(self.world_owner(), node, kind as i32, fraction));
         }
     }
-    fn part_unit_completed(&mut self, part: u64, player: u64) {
-        crate::units::player_kind::unit_completed(self.world_owner(), player, part);
-    }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -381,12 +378,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
-    }
-    fn part_sight_off(&mut self, _unit: u64, part: u64) {
-        sight(self.world_owner(), part, None, false);
-    }
-    fn part_sight_on(&mut self, _unit: u64, part: u64) {
-        sight(self.world_owner(), part, None, true);
     }
     fn record_death(&mut self, unit: u64, count: super::cu_body::DeathCount) {
         use super::player_stats::series;

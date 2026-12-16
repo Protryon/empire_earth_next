@@ -602,7 +602,16 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
 }
 
-pub(crate) fn unit_completed_in(cp: Cp<'_>, unit: u64) {
+/// Completion and airport registration use the same live player record.
+/// The recording state is sampled after the world borrow has ended.
+pub(crate) fn completion_context(world: &crate::World, player: u64) -> Option<EeCpPlaceCtx> {
+    let (_, computer) = pk::Recipient::Player(player).select_in(world)?;
+    Some(context_in(world, computer?).expect("registered computer player"))
+}
+
+pub(crate) fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, mut ctx: EeCpPlaceCtx, unit: u64) {
+    ctx.capture = ctx.session.shared.recording.active();
+    let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
