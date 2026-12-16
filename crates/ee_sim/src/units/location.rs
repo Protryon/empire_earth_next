@@ -56,6 +56,7 @@ pub struct EeUnitsLocationGoal {
 }
 
 /// The goal's record (zeros for none).
+#[cfg(test)]
 pub fn get(goal: u64) -> EeUnitsLocationGoal {
     with_argument(goal).1
 }
@@ -69,8 +70,9 @@ fn state(host: &dyn LocationHost, goal: u64) -> EeUnitsLocationGoal {
     GoalOrder::read_for(host.world_owner(), goal).body.location()
 }
 
+#[cfg(test)]
 pub(super) fn with_argument(goal: u64) -> (bool, EeUnitsLocationGoal) {
-    let order = GoalOrder::read_for(None, goal);
+    let order = GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
     (order.base.is_some_and(|b| b.b1c), order.body.location())
 }
 
@@ -102,11 +104,12 @@ impl BodySnapshot {
     }
 }
 
+#[cfg(test)]
 pub(super) fn movement(goal: u64) -> EeUnitsLocationGoal {
     if goal == 0 {
         return EeUnitsLocationGoal::default();
     }
-    let order = GoalOrder::read_for(None, goal);
+    let order = GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
     order.base.and_then(|b| order.body.movement(b.kind)).unwrap_or_default()
 }
 

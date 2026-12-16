@@ -116,8 +116,8 @@ pub fn gather_units_in(world: &crate::World, goal: u64) -> (u64, u64) {
 }
 
 /// Resource and storage handles from one goal snapshot.
-pub fn gather_units(goal: u64) -> (u64, u64) {
-    state_for(None, goal).handles()
+pub fn gather_units(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (u64, u64) {
+    state_for(owner, goal).handles()
 }
 
 /// Resource kind for the game log while walking the owning player's units.
@@ -134,7 +134,7 @@ fn state_in(world: &crate::World, goal: u64) -> Gather {
     }
 }
 
-fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Gather {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Gather {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal).body {
         BodySnapshot::Gather(state) => state,
@@ -148,7 +148,7 @@ fn state(host: &dyn GatherHost, goal: u64) -> Gather {
 
 #[cfg(test)]
 fn get(goal: u64) -> Gather {
-    state_for(None, goal)
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
 }
 
 fn put_for(host: &dyn GatherHost, goal: u64, state: Gather) {
@@ -157,7 +157,7 @@ fn put_for(host: &dyn GatherHost, goal: u64, state: Gather) {
 
 #[cfg(test)]
 fn put(goal: u64, state: Gather) {
-    Edit::Replace(state).apply_owner(None, goal);
+    Edit::Replace(state).apply_owner(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// Apply only the fields owned by the current step. A preceding host call
@@ -180,14 +180,14 @@ pub(super) enum Edit {
 impl Edit {
     #[cfg(test)]
     fn apply(self, goal: u64) {
-        self.apply_owner(None, goal);
+        self.apply_owner(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
     }
 
     fn apply_for(self, host: &dyn GatherHost, goal: u64) {
         self.apply_owner(host.world_owner(), goal);
     }
 
-    fn apply_owner(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) {
+    fn apply_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
         GoalUpdate::Gather(self).apply_for(owner, goal);
     }
 
@@ -1286,9 +1286,9 @@ mod tests {
         let goal = crate::units::goal_obj::goal_new(GOAL_GATHER, false);
         Edit::Resource(Held::Object(R)).apply(goal);
         Edit::Storage(Held::Object(B)).apply(goal);
-        assert_eq!(gather_units(goal), (R, B));
+        assert_eq!(gather_units(crate::units::rust_goal::TEST_GOAL_OWNER, goal), (R, B));
         put(goal, Gather::empty());
-        assert_eq!(gather_units(goal), (0, 0));
+        assert_eq!(gather_units(crate::units::rust_goal::TEST_GOAL_OWNER, goal), (0, 0));
         crate::units::goal_obj::dealloc(goal);
     }
 

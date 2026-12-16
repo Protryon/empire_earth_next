@@ -1669,11 +1669,11 @@ pub mod game {
         fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
             use crate::units::{goal_calls, goals};
             let goal = if gather {
-                goal_calls::gather(false, farm, 0)
+                goal_calls::gather_in(self.owner, false, farm, 0)
             } else {
-                goal_calls::build(false, self.placement(farm).player, farm)
+                goal_calls::build_in(self.owner, false, self.placement(farm).player, farm)
             };
-            goals::ee_units_unit_set_goal(worker, goal, false, 0);
+            goals::unit_set_goal_in(self.owner, worker, goals::QueueEntry { index: 0, goal }, false);
         }
         fn attack_target(&self, goal: u64) -> u64 {
             let target = crate::combat::goal_attack::attack_of_for(self.owner, goal).target;

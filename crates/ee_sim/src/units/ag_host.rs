@@ -320,7 +320,7 @@ impl AgHost for AgGame<'_> {
     }
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64 {
         // `NewUnloadTransport(u, x, y, true)`
-        let goal = crate::units::goal_obj::goal_new_for(Some(self.owner), GOAL_UNLOAD_TRANSPORT, true);
+        let goal = crate::units::goal_obj::goal_new_for(self.owner, GOAL_UNLOAD_TRANSPORT, true);
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
@@ -339,7 +339,7 @@ impl AgHost for AgGame<'_> {
     }
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
         crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
-            .apply_for(Some(self.owner), goal);
+            .apply_for(self.owner, goal);
     }
     fn gather_targets(&mut self, goal: u64) -> Option<(u64, u64)> {
         if goal == 0 {
@@ -401,7 +401,7 @@ impl AgHost for AgGame<'_> {
     }
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`
-        let goal = crate::units::goal_obj::goal_new_for(Some(self.owner), GOAL_ATTACK_UNIT, true);
+        let goal = crate::units::goal_obj::goal_new_for(self.owner, GOAL_ATTACK_UNIT, true);
         goal_call(
             self.owner,
             crate::units::rust_goal::GoalAction::NewAttack { convert: false },

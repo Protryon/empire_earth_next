@@ -138,7 +138,7 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
     if g != 0 {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
-        crate::units::goal_calls::ee_units_goal_point(GoalAction::Location, g, 0, &mut place, true);
+        crate::units::goal_calls::goal_point_in(state.owner, GoalAction::Location, g, 0, &mut place, true);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
         target = match u.goal().map(|k| k.0) {

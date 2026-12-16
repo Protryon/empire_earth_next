@@ -82,7 +82,7 @@ impl UnloadState for crate::World {
 /// command callback must run before fetching the transport, so that path
 /// starts without a snapshot. Any second read after a callback is live.
 struct UnloadOrder<'a> {
-    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     snapshot: Option<Unload>,
 }
 
@@ -531,13 +531,8 @@ fn body_with(state: &mut impl UnloadState, req: BodyReq, io: &mut EeUnitsGoalIo,
     0
 }
 
-/// The goal's body `op` (rust_goal.rs `GoalAction`).
-pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn UnloadHost) -> i64 {
-    body_in(None, op, goal, (a, b), io, host)
-}
-
 pub(super) fn body_in(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     op: GoalAction,
     goal: u64,
     (a, b): (u64, u64),
@@ -550,7 +545,7 @@ pub(super) fn body_in(
 impl Unload {
     pub(super) fn run_in(
         self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         op: GoalAction,
         goal: u64,
         (a, b): (u64, u64),
@@ -592,6 +587,9 @@ mod tests {
     const OTHER: u64 = 0x8800;
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, o: u64, _g: bool) {
             self.log.push(format!("ref {o:x}"));
         }
@@ -743,7 +741,17 @@ mod tests {
         let mut host = world();
         let mut io = EeUnitsGoalIo::default();
         let order = Unload { transport: Held::Object(89), destination: (-9, 18), ..EMPTY };
-        assert_eq!(order.run_in(None, GoalAction::UnloadFields, 0, (0, 0), &mut io, &mut host), 89);
+        assert_eq!(
+            order.run_in(
+                crate::units::rust_goal::TEST_GOAL_OWNER,
+                GoalAction::UnloadFields,
+                0,
+                (0, 0),
+                &mut io,
+                &mut host
+            ),
+            89
+        );
         assert_eq!(io.i[..2], [-9, 18]);
     }
 

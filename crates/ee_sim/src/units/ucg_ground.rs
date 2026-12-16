@@ -250,7 +250,7 @@ pub(crate) mod game {
             }
         }
         fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(plane, tile)
+            crate::units::uc_host_fwd::new_unload(self.records.owner, plane, tile)
         }
     }
     impl UcgRust for crate::units::uc_body::game::SessionGame<'_> {

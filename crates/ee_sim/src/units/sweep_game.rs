@@ -141,7 +141,7 @@ impl ActiveGroups for UnitSweepHost<'_> {
                 (goal, last)
             }
         }
-        let (service, (goal, last)) = TownPatrol(patrol).commit_for(Some(self.0));
+        let (service, (goal, last)) = TownPatrol(patrol).commit_for(self.0);
         initialize_for_owner(
             self.0,
             service,
