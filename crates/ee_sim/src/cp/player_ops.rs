@@ -9,45 +9,83 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
-/// Activation replays placement in player order. A placement callback can
-/// replace a later unit, so retain the original keys and resolve only the
-/// next live complex handle. Publish mActive after the last callback.
-pub(super) struct Activation {
-    player: u64,
-    active: bool,
-    pending: Option<std::vec::IntoIter<crate::ids::UnitId>>,
-}
+use super::place_capture;
+use crate::app::capture::Recording;
+use std::sync::Arc;
 
-impl Activation {
-    pub(super) fn new(player: u64, active: bool) -> Self {
-        Self { player, active, pending: None }
+/// UnitAdded has no gameplay callbacks. Capture the input and the updated
+/// placement from the same borrow, even for an absent placement or unit.
+pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recording: &Arc<Recording>) {
+    use super::Selection;
+    let mut scope = place_capture::placement_in(world, recording, player, plce::UNIT_ADDED);
+    let view = super::LiveUnit(unit.into()).select_in(world);
+    if let Some(note) = scope.as_mut() {
+        note.word(view.as_ref().map_or(0xffff_fffe, |u| u.id()));
+    }
+    let facts = view.map(|u| {
+        let info = super::place_world::unit_info_in(world, u);
+        let terrain = super::place_world::Terrain::from_world(world).terrain(info.tile);
+        (info, terrain)
+    });
+    let placement =
+        world.player_by_handle_mut(player).and_then(|p| p.computer_mut()).and_then(|c| c.objects.placement.as_mut());
+    let placement = placement.map(|p| {
+        if let Some((info, terrain)) = facts {
+            Arc::make_mut(p).unit_added(info, terrain);
+        }
+        &**p
+    });
+    if let Some(note) = scope {
+        note.finish_placement(placement);
     }
 }
 
-impl crate::units::player::PlayerMutation for &mut Activation {
-    type Output = Option<u64>;
-    fn apply_in(self, world: &mut crate::World) -> Option<u64> {
-        if self.active && self.pending.is_none() {
-            let owner = world.player_by_handle(self.player).expect("registered player");
-            if !owner.computer().expect("computer player").fields.mActive {
-                let ids: Vec<_> =
-                    crate::world::PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
-                self.pending = Some(ids.into_iter());
-            }
-        }
-        if let Some(ids) = &mut self.pending {
-            for id in ids {
-                if let Some(u) = crate::world::UnitView::from_world_id(world, id) {
-                    let handle = u.complex_unit_handle_in(world);
-                    if handle != 0 {
-                        return Some(handle);
-                    }
-                }
+/// The replay only edits placement, so the roster cannot change between
+/// units. Keep its order and publish mActive after the last PLCE record.
+pub(super) struct Activation<'a> {
+    pub player: u64,
+    pub active: bool,
+    pub recording: &'a Arc<Recording>,
+}
+
+impl crate::units::player::PlayerMutation for Activation<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let owner = world.player_by_handle(self.player).expect("registered player");
+        if self.active && !owner.computer().expect("computer player").fields.mActive {
+            let units: Vec<_> = crate::world::PlayerView::from_player(owner)
+                .units_in(world)
+                .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
+                .collect();
+            for unit in units {
+                unit_added(world, self.player, unit, self.recording);
             }
         }
         let player = world.player_by_handle_mut(self.player).expect("registered player");
         player.computer_mut().expect("computer player").fields.mActive = self.active;
-        None
+    }
+}
+
+pub(super) struct ClearAfterCenters<'a> {
+    pub player: u64,
+    pub recording: &'a Arc<Recording>,
+}
+
+impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        p.computer_mut().expect("computer player").fields.mIsStarted = false;
+        let scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
+        let p = world.player_by_handle_mut(self.player).expect("registered player");
+        let cp = p.computer_mut().expect("computer player");
+        if let Some(placement) = cp.objects.placement.as_mut() {
+            Arc::make_mut(placement).reset();
+        }
+        if let Some(note) = scope {
+            note.finish_placement(cp.objects.placement.as_deref());
+        }
+        cp.fields.lists_mut().zones.clear();
     }
 }
 
@@ -754,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn activation_commits_after_placement_and_skips_a_replaced_unit() {
+    fn activation_records_each_complex_once_in_roster_order_until_cleared() {
         use crate::units::player::PlayerMutation;
         let mut world = crate::World::new();
         let insert_complex = |w: &mut crate::World| {
@@ -772,16 +810,54 @@ mod tests {
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
         let player = world.register_unplaced_player(p);
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
-        let mut run = Activation::new(player, true);
-        assert_eq!(run.apply_in(&mut world), Some(handle));
+        #[derive(Clone, Default)]
+        struct Sink(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let recording = Arc::new(Recording::default());
+        let sink = Sink::default();
+        recording.attach(sink.clone(), &[]).unwrap();
+        world.units_mut().get_mut(first).unwrap().rts.mUnitID = 42;
+        world.units_mut().get_mut(second).unwrap().rts.mUnitID = 39;
+        let activate = |active| Activation { player, active, recording: &recording };
         assert!(!active(&world));
-        world.units_mut().remove(second);
-        insert_complex(&mut world);
-        assert_eq!(run.apply_in(&mut world), None);
+        activate(true).apply_in(&mut world);
         assert!(active(&world));
-        assert_eq!(Activation::new(player, true).apply_in(&mut world), None);
-        assert_eq!(Activation::new(player, false).apply_in(&mut world), None);
+        activate(true).apply_in(&mut world);
+        activate(false).apply_in(&mut world);
         assert!(!active(&world));
+        recording.flush().unwrap();
+        let bytes = sink.0.lock().unwrap();
+        let words: Vec<_> = bytes.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+        let tag = u32::from_le_bytes(*b"PLCE");
+        assert_eq!(words, [tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 42, tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 39]);
+    }
+
+    #[test]
+    fn clearing_resets_placement_without_mutating_a_retained_snapshot() {
+        use crate::units::player::PlayerMutation;
+        let mut world = crate::World::new();
+        let mut p = Box::new(crate::world::Player::new_computer());
+        let cp = p.computer_mut().unwrap();
+        cp.fields.mLists = Some(Box::default());
+        cp.fields.mIsStarted = true;
+        let mut placement = super::super::placement::EeCpPlacementObj::new(0);
+        placement.town = [1, 2];
+        let snapshot = Arc::new(placement);
+        cp.objects.placement = Some(snapshot.clone());
+        let player = world.register_unplaced_player(p);
+        ClearAfterCenters { player, recording: &Arc::default() }.apply_in(&mut world);
+        let cp = world.player_by_handle(player).unwrap().computer().unwrap();
+        assert!(!cp.fields.mIsStarted);
+        assert_eq!(cp.objects.placement.as_ref().unwrap().town, [crate::cp::place_host::CP_NO_TILE; 2]);
+        assert_eq!(snapshot.town, [1, 2]);
     }
 
     #[test]
