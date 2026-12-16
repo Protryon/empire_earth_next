@@ -15,7 +15,6 @@ enum Event {
     Release,
     Tell(u64, [u32; 3]),
     Heal,
-    CanHeal,
 }
 
 /// Real unit records with a log of the external callbacks.
@@ -31,7 +30,6 @@ struct World {
     actors: [u64; 2],
     file: File<7>,
     log: Vec<Event>,
-    can_heal: bool,
     retarget_on_heal: Option<(u64, u64)>,
 }
 
@@ -106,10 +104,6 @@ impl GoalHost for World {
         if let Some((goal, target)) = self.retarget_on_heal.take() {
             put(&self.session, goal, EeCombatHealGoal { target, ..Default::default() });
         }
-    }
-    fn can_heal(&mut self, _: u64, _: u64) -> bool {
-        self.log.push(Event::CanHeal);
-        self.can_heal
     }
     fn text_health(&mut self, u: u64) -> i32 {
         self.log.push(Event::Read);
@@ -381,11 +375,38 @@ fn the_heal_goal_through_the_dispatch() {
     run(GoalAction::Evaluate, goal, 0x300, 9015, &mut w, &mut p);
     assert_eq!(w.condition, Some((CombatGoal::Heal, 0x300, 9015, first, goal)));
     // Suits: EECanHeal on the target, CBGO with the heal kind
-    w.can_heal = true;
-    assert_eq!(run(GoalAction::Suits, goal, 0x300, 0, &mut w, &mut p).0, 1);
+    assert_eq!(run(GoalAction::Suits, goal, second, 0, &mut w, &mut p).0, 0);
+    w.session().update(|world| {
+        use crate::ids::{ClassId, StatsHandle};
+        use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
+        let id = ClassId::new(2);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 7;
+        class.fields.mHealThreshold = 0.9;
+        world.unit_classes_mut().insert(id, class);
+        let mut stats = UnitClassUpgrade::new(Some(id));
+        stats.fields.mWonderUnitSet = 2;
+        stats.fields.mMaxHitPoints = 100;
+        let handle = world.register_upgrade(stats);
+        for unit in [first, second] {
+            let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+            u.unit.mUnitClass = Some(id);
+            u.unit.mStats = StatsHandle::from_u64(handle);
+            u.unit.mHitPoints = 50;
+            u.complex.mIsBuilt = true;
+        }
+        let mut row = [0u8; 184];
+        for _ in 0..2 {
+            crate::app::unit_sets::load_record_in(world, &row);
+        }
+        row[0x68] = 2;
+        row[0x8c] = 7;
+        crate::app::unit_sets::load_record_in(world, &row);
+    });
+    assert_eq!(run(GoalAction::Suits, goal, second, 0, &mut w, &mut p).0, 1);
     assert_eq!(
         w.capture,
-        Some((w.log.len(), 0x300, first, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result: true, point: [0; 3] }))
+        Some((w.log.len(), second, first, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result: true, point: [0; 3] }))
     );
     // the clone: a new goal of the kind for the same target at its position now
     w.place(first, [1.0, 2.0, 3.0]);
