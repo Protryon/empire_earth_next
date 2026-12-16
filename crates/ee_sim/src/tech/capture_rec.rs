@@ -139,6 +139,38 @@ pub enum UpgradePhase {
     AfterPower,
 }
 
+/// CVAP's before and after snapshots refer to the same class IDs, but
+/// resolve the published player again after the upgrade's effects run.
+pub(super) struct UpgradeRecord<'a> {
+    record: Bytes,
+    upgrade: u32,
+    player: i32,
+    types: &'a [u32],
+}
+
+impl<'a> UpgradeRecord<'a> {
+    pub(super) fn begin(world: &crate::World, upgrade: u32, player: i32, types: &'a [u32]) -> Self {
+        let handle = crate::units::player_units::Roster::Slot(player as usize).resolve(world);
+        let types = if handle == 0 { &[] } else { types };
+        let mut record = Bytes::default();
+        record.u32(upgrade).i32(player.into());
+        record.0.extend(civilization_upgrades(world, handle as usize, types, UpgradePhase::Before));
+        Self { record, upgrade, player, types }
+    }
+
+    pub(super) fn finish(mut self, world: &crate::World, result: bool) -> Vec<u8> {
+        self.record.u32(u32::from(result));
+        let handle = crate::units::player_units::Roster::Slot(self.player as usize).resolve(world);
+        let phase = if civ::is_power_level(&world.data.rules, self.upgrade & civ::LEVEL_MASK) {
+            UpgradePhase::AfterPower
+        } else {
+            UpgradePhase::After
+        };
+        self.record.0.extend(civilization_upgrades(world, handle as usize, self.types, phase));
+        self.record.0
+    }
+}
+
 /// CVAP. The first half includes the class count and IDs. The second
 /// reuses those exact IDs even if the upgrade changed their slots.
 pub fn civilization_upgrades(world: &crate::World, player: usize, types: &[u32], phase: UpgradePhase) -> Vec<u8> {
@@ -467,6 +499,14 @@ impl CivilizationFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_apply_halves_of_a_player_outside_the_table() {
+        let world = crate::World::new();
+        let before = UpgradeRecord::begin(&world, 0x10002, 20, &[2, 3]);
+        let bytes = before.finish(&world, true);
+        assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
+    }
 
     fn words(b: &[u8]) -> Vec<i32> {
         b.chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect()

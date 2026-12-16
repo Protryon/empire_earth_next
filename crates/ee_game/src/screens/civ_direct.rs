@@ -14,7 +14,6 @@ use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, 
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
-use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::civilization::EeGameCivFields;
@@ -105,11 +104,6 @@ pub(crate) fn cbh_set_civ_locked(value: bool) {
     edit_current_saved(|saved| saved.mCivilizationLocked = value);
 }
 
-/// `gWorld.mPlayers[index]` (the civilization capture's).
-pub(crate) fn civc_player(index: i64) -> usize {
-    player_handle(index)
-}
-
 /// `gWorld.mNumPlayers` (the area effects' capture).
 pub(crate) fn aec_num_players() -> u64 {
     cbh_num_players() as u64
@@ -154,27 +148,9 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     })
 }
 
-/// Record the sound among this player's loaded media.
-pub(crate) fn civh_add_sound(player: i32, sound: usize) {
-    dispatch(|screen| {
-        let handle = screen.live.and_then(|w| w.player(player as usize)).map_or(0, |p| p.handle());
-        player_lists::player_op_in(
-            screen.owner.expect("player media session"),
-            handle,
-            player_lists::PlayerList::Media,
-            player_lists::ListOp::Add(sound as u64),
-        );
-    });
-}
-
 /// `unit->mNext`.
 pub(crate) fn civh_next_unit(unit: usize) -> usize {
     aec_next_unit(unit)
-}
-
-/// `unit->mUnitClass->mUnitType`.
-pub(crate) fn civh_unit_type(unit: usize) -> u64 {
-    with_screen_owner(|owner| try_with_unit_class_in(owner, unit, |c| c.fields.mUnitType as u64)).unwrap_or(0)
 }
 
 // the area effects' host (area_effect_host.rs): the unit `t` an EEComplexUnit
@@ -400,18 +376,6 @@ pub(crate) fn civf_scenario_game() -> bool {
     read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
 }
 
-/// `node->mIsResearched` (false for none).
-pub(crate) fn civh_node_researched(node: usize) -> bool {
-    crate::tech_tree::objects::node_of_handle(node).is_some_and(|n| crate::tech_tree::objects::nf(n).mIsResearched)
-}
-
-/// `node->mIsAllowed = value` (nothing for none).
-pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
-    if let Some(n) = crate::tech_tree::objects::node_of_handle(node) {
-        crate::tech_tree::objects::set_allowed(n, value);
-    }
-}
-
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
     with_screen_owner(|owner| {
@@ -496,58 +460,6 @@ pub(crate) fn cbh_civ_max(c: usize) -> i32 {
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
 // upgrade lists (the C++'s one-statement shims of EECivilizationBuilder.cpp and EEAEManager.cpp)
 
-/// `gWorld.mPlayers[player]->GetTechTree()->Research(kind, NULL)`.
-pub(crate) fn civh_research(player: i32, kind: i64) {
-    let caller = std::panic::Location::caller();
-    dispatch(|screen| {
-        let Ok(index) = usize::try_from(player) else { return };
-        let Some(handle) = screen.live.and_then(|w| w.player(index)).map(|p| p.handle()) else { return };
-        let Some(owner) = screen.owner else { return };
-        let Some(tree) = owner.inspect(caller, |world| ee_sim::tech::nodes::active_tree(world, handle)) else {
-            return;
-        };
-        ee_sim::tech::nodes::TreeWalk::in_owner(&crate::tech_tree::host::Game, owner, tree).research(kind as i32, None);
-    });
-}
-
-/// `gWorld.mPlayers[player]->GetTechTree()->Get(kind)`.
-pub(crate) fn civh_node(player: i32, kind: i64) -> usize {
-    let caller = std::panic::Location::caller();
-    let node = dispatch(|screen| {
-        let index = usize::try_from(player).ok()?;
-        let handle = screen.live.and_then(|w| w.player(index))?.handle();
-        screen.owner?.inspect(caller, |world| {
-            let tree = ee_sim::tech::nodes::active_tree(world, handle)?;
-            world.tech().tree_get(tree, kind as i32)
-        })
-    });
-    crate::tech_tree::objects::handle_of(node)
-}
-
-/// `node->ResearchNode(NULL)`.
-pub(crate) fn civh_node_research(node: usize) {
-    let node = crate::tech_tree::objects::live(node);
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&crate::tech_tree::host::Game, owner, node)
-        {
-            walk.research_node_now(node);
-        }
-    });
-}
-
-/// `node->SetObsolete(true, false)`.
-pub(crate) fn civh_node_set_obsolete(node: usize) {
-    let node = crate::tech_tree::objects::live(node);
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&crate::tech_tree::host::Game, owner, node)
-        {
-            walk.set_obsolete(node, true);
-        }
-    });
-}
-
 /// `gWorld.mPlayers[player]->GetTechTree()->Get(t->GetUnitClass()->mTechnology)`.
 pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
     let caller = std::panic::Location::caller();
@@ -568,32 +480,6 @@ pub(crate) fn aeh_tech_kind(player: i32, t: usize) -> i64 {
         })
     })
     .unwrap_or_default()
-}
-
-/// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.
-pub(crate) fn civh_pulse_sight(player: i32, radius: f32, kind: i64) {
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        ee_sim::units::player_body::pulse_sight(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            player_handle(player as i64) as u64,
-            false,
-            radius,
-            kind as i32,
-        );
-    });
-}
-
-/// `gWorld.mPlayers[player]->EnableCamouflagePower()`.
-pub(crate) fn civh_camouflage(player: i32) {
-    dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        ee_sim::units::player_body::camouflage(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            player_handle(player as i64) as u64,
-            true,
-        );
-    });
 }
 
 /// `gWorld.PauseGame()`.
