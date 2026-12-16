@@ -252,18 +252,8 @@ impl Areas for OwnedPlayerAreas<'_> {
     fn refresh(&mut self, town: u64) {
         refresh_town_in(self.owner, town);
     }
-    fn last_point(&self, group: u64) -> u64 {
-        struct LastPoint(u64);
-        impl PlayerQuery for LastPoint {
-            type Output = u64;
-            fn read(self, w: &crate::World, _: u64) -> u64 {
-                patrol_group::last_in(w.patrol_groups(), self.0)
-            }
-        }
-        self.query(LastPoint(group))
-    }
-    fn remove_point(&mut self, group: u64, point: u64) {
-        patrol_group::game_remove(self.owner, group, point);
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
+        self.owner.update(|world| patrol_group::take_last_or_retain(world, group))
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);
@@ -273,9 +263,6 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn queue_kill(&mut self, point: u64) {
         super::player_units::kill_unit(self.owner, super::player_units::Roster::OwnerOf(point), point, false);
-    }
-    fn retain(&mut self, group: u64) {
-        patrol_group::reference(self.owner, group);
     }
     fn release(&mut self, group: u64) {
         patrol_group::game_dereference(self.owner, group);

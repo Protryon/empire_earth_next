@@ -227,16 +227,6 @@ fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 
     }
 }
 
-/// A successful load adds the patrol to the player before the loader drops
-/// its reference. A failed load still releases the temporary group.
-fn finish_patrol(result: i32, add: impl FnOnce(), release: impl FnOnce()) -> i32 {
-    if result == OK {
-        add();
-    }
-    release();
-    result
-}
-
 const TYPE_PATH_POINT: u32 = 0xdf;
 fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     details.is_some_and(

@@ -139,12 +139,13 @@ impl Areas for World {
     fn refresh(&mut self, town: u64) {
         self.log.push(format!("refresh {town}"));
     }
-    fn last_point(&self, _: u64) -> u64 {
-        self.points.last().copied().unwrap_or(0)
-    }
-    fn remove_point(&mut self, group: u64, point: u64) {
-        assert_eq!(self.points.pop(), Some(point));
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
+        let Some(point) = self.points.pop() else {
+            self.log.push(format!("retain {group}"));
+            return None;
+        };
         self.log.push(format!("remove {group} {point}"));
+        Some(point)
     }
     fn unpatrol(&mut self, point: u64) {
         self.log.push(format!("unpatrol {point}"));
@@ -154,9 +155,6 @@ impl Areas for World {
     }
     fn queue_kill(&mut self, point: u64) {
         self.log.push(format!("queue {point}"));
-    }
-    fn retain(&mut self, group: u64) {
-        self.log.push(format!("retain {group}"));
     }
     fn release(&mut self, group: u64) {
         self.log.push(format!("release {group}"));

@@ -727,15 +727,6 @@ fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
 }
 
 #[test]
-fn patrol_load_releases_the_temporary_reference_even_on_error() {
-    for status in [OK, 3] {
-        let log = std::cell::RefCell::new(Vec::new());
-        assert_eq!(finish_patrol(status, || log.borrow_mut().push("add"), || log.borrow_mut().push("release")), status);
-        assert_eq!(log.into_inner(), if status == OK { vec!["add", "release"] } else { vec!["release"] });
-    }
-}
-
-#[test]
 fn tech_reset_on_failed_counter_read_preserves_counter_and_deletes_old_tree() {
     let (mut file, _) = saved(0, 280, &sample());
     file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap());

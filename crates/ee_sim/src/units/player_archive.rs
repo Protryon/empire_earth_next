@@ -132,14 +132,14 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
-        let (g, result) = patrol_group::game_load(self.owner, self.file.major, self.file.minor, self.file.file as u64);
-        finish_patrol(
-            result,
-            || {
-                player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Add(g));
-            },
-            || patrol_group::game_dereference(self.owner, g),
-        )
+        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file as u64);
+        match self.records(|records, _| route.publish(records.owner, records.player)) {
+            Ok(()) => OK,
+            Err((group, status)) => {
+                patrol_group::game_dereference(self.owner, group);
+                status
+            }
+        }
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
         patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)

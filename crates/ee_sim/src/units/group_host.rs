@@ -87,17 +87,8 @@ mod live {
         u
     }
 
-    /// Runs `f` on a live player's group lists in `owner`.
-    pub(crate) fn with_lists_in<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R,
-    ) -> R {
-        owner
-            .update(|world| {
-                crate::units::player::with_player_mut_in(world, player, |pl| pl.group_lists.as_mut().map(f)).flatten()
-            })
-            .expect("live player for group lists")
+    fn lists_mut(world: &mut crate::World, player: u64) -> &mut EeUnitsPlayerGroups {
+        world.player_by_handle_mut(player).and_then(|p| p.group_lists.as_mut()).expect("live player for group lists")
     }
 
     impl go::GroupRecords for crate::World {
@@ -316,13 +307,19 @@ mod live {
             }
         }
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
+            self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
         }
         fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.erase_first(list, group))
+            self.update_world(|w| lists_mut(w, player).erase_first(list, group))
         }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
+            self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
+        }
+        fn publish_finished(&mut self, group: G) {
+            self.update_world(|world| {
+                let player = go::finish_in(world, group);
+                lists_mut(world, player).finished.push(go::raw_of(group));
+            });
         }
         fn goal_location(&mut self, goal: u64) -> [f32; 3] {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();

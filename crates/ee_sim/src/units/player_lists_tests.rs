@@ -273,3 +273,40 @@ fn area_snapshot_keeps_patrol_point_order_and_null_or_stale_groups() {
     assert_eq!(stale.patrols.len(), 1);
     assert!(stale.patrols[0].points.is_empty());
 }
+
+#[test]
+fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructor() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = player.as_handle();
+    world.set_player(slot, player);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    let (a, old) = world.units_mut().insert(unit, false);
+    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for edit in [
+        ListEdit::RegisterSite(old),
+        ListEdit::RegisterSite(old),
+        ListEdit::OffMap(owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }),
+        ListEdit::Reason(old, -7),
+    ] {
+        let mut changes = Vec::new();
+        edit.apply(&mut world, &mut changes);
+        let mut changes = changes.into_iter();
+        retain_prefix(&mut world, &mut changes);
+        assert!(changes.as_slice().is_empty());
+    }
+    assert_eq!(world.units().holders(a), Some(3));
+    let mut changes = Vec::new();
+    let edit = ListEdit::Entry(owner.into(), PlayerList::Sites, ListOp::Replace(old, new));
+    assert_eq!(edit.apply(&mut world, &mut changes), 1);
+    let mut changes = changes.into_iter();
+    retain_prefix(&mut world, &mut changes);
+    assert_eq!(world.units().holders(b), Some(1));
+    assert_eq!(changes.next(), Some(RefChange::Release(ListReference::Unit(old))));
+    world.units_mut().release_holder(a);
+    retain_prefix(&mut world, &mut changes);
+    assert_eq!(world.units().holders(b), Some(2));
+}
