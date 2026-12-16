@@ -78,8 +78,20 @@ pub(crate) fn chat_log_io(file: crate::gamecpp::persistent::Pf, save: bool) -> i
     }
 }
 
-pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], time: u32, kind: u32) {
+pub(crate) enum ChatDuration {
+    Fixed(u32),
+    DisplayTimes(u32),
+}
+
+pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDuration, kind: u32) {
     if let Some(owner) = super::ui_objects::ui() {
+        // Resolve the display interval against the same session that receives the line.
+        let time = match duration {
+            ChatDuration::Fixed(time) => time,
+            ChatDuration::DisplayTimes(factor) => {
+                ee_sim::world::ui_posts::chat_time(&owner.session.data()).wrapping_mul(factor)
+            }
+        };
         owner.session.ui.post_chat(ChatMessage { colour, name, text, time, kind });
     }
 }

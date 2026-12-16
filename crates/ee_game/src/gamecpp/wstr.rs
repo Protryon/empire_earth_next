@@ -216,11 +216,11 @@ pub(crate) mod narrow {
     }
 }
 
-use ee_sim::world::ui_posts::chat_time;
+use crate::screens::chat_log_ffi::ChatDuration;
 
 /// `gUserInterface->AddChatLogEntry(colour, name, text, time, kind)` (a 0x418 post of a new chat entry; nothing
 /// without the UI object).
-pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: u32, kind: u32) {
+pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: ChatDuration, kind: u32) {
     #[cfg(test)]
     let _ = (colour, name, text, time, kind);
     #[cfg(not(test))]
@@ -230,22 +230,22 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: u3
 /// `gUserInterface->AddChatLogEntry(text, kind)`: a white " > " line shown three times the usual time (the kind is
 /// not used: always 2).
 pub(crate) fn add_chat(text: P) {
-    add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), chat_time().wrapping_mul(3), 2);
+    add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), ChatDuration::DisplayTimes(3), 2);
 }
 
 /// `gUserInterface->AddChatLogEntry(UWideString(text), kind)` (as [`add_chat`]).
 pub(crate) fn add_chat_text(text: &[u8]) {
-    add_chat_line([1.0, 1.0, 1.0], b" > ", text, chat_time().wrapping_mul(3), 2);
+    add_chat_line([1.0, 1.0, 1.0], b" > ", text, ChatDuration::DisplayTimes(3), 2);
 }
 
 /// `AddChatLogEntry(GEColor(1, 1, 1), name, text, the display time * 2, 0)`: a game line in white.
 pub(crate) fn add_chat_game_line(text: P, name: P) {
-    add_chat_line([1.0, 1.0, 1.0], &bytes(name), &bytes(text), chat_time().wrapping_mul(2), 0);
+    add_chat_line([1.0, 1.0, 1.0], &bytes(name), &bytes(text), ChatDuration::DisplayTimes(2), 0);
 }
 
 /// `AddChatLogEntry(pl->mColor, pl->mName, text, the display time, 0)`: a player's line.
 pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
-    add_chat_line(super::pcolor(pl), &super::player_name(pl), text, chat_time(), 0);
+    add_chat_line(super::pcolor(pl), &super::player_name(pl), text, ChatDuration::DisplayTimes(1), 0);
 }
 
 enum FreeStr<'a> {

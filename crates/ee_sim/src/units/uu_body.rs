@@ -1437,7 +1437,7 @@ pub mod game {
             });
             if let Some(((colour, name), assets)) = sender {
                 let text = adaptation_message(&resource(32900).unwrap_or_default(), acquired);
-                let message = crate::world::ui_posts::ChatMessage::announcement(colour, &name, &text);
+                let message = crate::world::ui_posts::ChatMessage::announcement(&assets.data(), colour, &name, &text);
                 assets.ui.post_chat(message);
             }
         }
