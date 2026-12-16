@@ -167,13 +167,13 @@ pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: u64, target: u64, distanc
     finish_contact(h, input)
 }
 
-#[cfg(not(test))]
-pub(super) fn goal_contact(h: &mut Stored<'_, impl WorldHost>, unit: u64, target: u64) -> bool {
-    let input = h.read_records(|w| {
-        let distance = crate::units::goal_split::contact_distance(w, unit, target);
-        contact_input(w, unit, target, distance, sphere(w, target))
-    });
-    finish_contact(h, input)
+/// Calamity goals already hold their world while testing the range.
+pub(crate) fn goal_contact(world: &crate::World, unit: u64, target: u64) -> bool {
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
+    let input = contact_input(world, unit, target, distance, sphere(world, target));
+    let out = can_reach(&input);
+    super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
+    out != 0
 }
 
 fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
