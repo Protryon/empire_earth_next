@@ -75,10 +75,6 @@ pub(super) fn tech_kind(owner: &dyn crate::world::game_hooks::GameWorld, player:
         .flatten()
 }
 
-pub(super) fn is_epoch(id: i32) -> bool {
-    id >= 0 && id < crate::tech::tech_ids::ee_tech_epoch_count() as i32
-}
-
 pub(super) fn repairable(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     owner
         .inspect(|world| {

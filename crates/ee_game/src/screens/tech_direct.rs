@@ -65,13 +65,3 @@ pub(crate) fn up_node(technology: i64) -> usize {
 pub(crate) fn pt_node(id: i64) -> usize {
     handle_of(get(player_tree(current_player()), id as i32))
 }
-
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->mStartEpoch`.
-pub(crate) fn group_start_epoch() -> i32 {
-    with_tree(player_tree(current_player()), |t| t.mStartEpoch as i32)
-}
-
-/// `gWorld.GetCurrentPlayer()->GetTechTree()->mEndEpoch`.
-pub(crate) fn group_end_epoch() -> i32 {
-    with_tree(player_tree(current_player()), |t| t.mEndEpoch as i32)
-}
