@@ -277,11 +277,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
         crate::units::cu_cargo::release_cargo(self, target, unit);
     }
-    fn build_target_dereference(&mut self, unit: u64, index: i64) {
-        let target =
-            crate::units::cu_records::Query::BuildTarget(index as usize).live_in(self.world_owner(), unit) as u64;
-        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
-    }
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |u| u.build_queue(step))
     }

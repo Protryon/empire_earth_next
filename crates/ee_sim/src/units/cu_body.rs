@@ -78,6 +78,7 @@ pub trait UnitProperties {
     fn held_clear_holder(&mut self, unit: u64, index: i64);
     #[cfg(test)]
     fn held_dereference(&mut self, unit: u64, index: i64);
+    #[cfg(test)]
     fn build_target_dereference(&mut self, unit: u64, index: i64);
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
     fn citizen_front_dereference(&mut self, unit: u64, target: u64);
@@ -930,27 +931,14 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
             h.pay_insurance(unit, amount);
         }
     }
-    let attacker = h.read_record(unit, Query::LastAttacker) as u64;
-    if attacker != 0 {
-        h.dereference(unit, attacker);
-    }
-    h.write_record(unit, Change::Link(Link::LastAttacker, 0));
-    let owner = h.read_record(unit, Query::Owner) as u64;
-    if owner != 0 {
-        h.dereference(unit, owner);
-    }
-    h.write_record(unit, Change::Link(Link::Owner, 0));
+    release_links(h, unit, &[LinkSlot::LastAttacker, LinkSlot::Owner]);
     h.update_jit(unit);
     crate::units::cu_world::clear_contacts(h, unit);
     h.kill_cargo(unit);
     h.write_record(unit, Change::Field(Field::ClearGarrison));
     if h.read_record(unit, Query::Holder) != 0 {
         h.holder_release(unit);
-        let holder = h.read_record(unit, Query::Holder) as u64;
-        if holder != 0 {
-            h.dereference(unit, holder);
-        }
-        h.write_record(unit, Change::Link(Link::Holder, 0));
+        release_links(h, unit, &[LinkSlot::Holder]);
     } else {
         crate::units::cu_world::release_held_units(h, unit);
     }
@@ -1010,21 +998,119 @@ fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// A pointer member's `if (m) m->Dereference(); m = NULL;`.
-fn release<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: Query, clear: Link) {
-    let object = h.read_record(unit, get) as u64;
-    if object != 0 {
-        h.dereference(unit, object);
-    }
-    h.write_record(unit, Change::Link(clear, 0));
+/// Ordered teardown of the reference-counted members. Some fields must be
+/// cleared even when the old handle no longer resolves.
+#[derive(Clone, Copy)]
+pub(super) enum LinkSlot {
+    Owner,
+    LastAttacker,
+    Holder,
+    Previous,
+    Next,
+    Home,
+    Container,
+    Mine,
 }
 
-/// A pointer member's `if (m) { m->Dereference(); m = NULL; }`.
-fn release_set<H: CuHost + ?Sized>(h: &mut H, unit: u64, get: Query, clear: Link) {
-    let object = h.read_record(unit, get) as u64;
-    if object != 0 {
-        h.dereference(unit, object);
-        h.write_record(unit, Change::Link(clear, 0));
+impl LinkSlot {
+    fn fields(self) -> (Query, Link) {
+        match self {
+            Self::Owner => (Query::Owner, Link::Owner),
+            Self::LastAttacker => (Query::LastAttacker, Link::LastAttacker),
+            Self::Holder => (Query::Holder, Link::Holder),
+            Self::Previous => (Query::PreviousPart, Link::PreviousPart),
+            Self::Next => (Query::NextPart, Link::NextPart),
+            Self::Home => (Query::HomeBase, Link::HomeBase),
+            Self::Container => (Query::Container, Link::Container),
+            Self::Mine => (Query::Mine, Link::Mine),
+        }
+    }
+
+    fn always_clear(self) -> bool {
+        matches!(self, Self::Owner | Self::LastAttacker | Self::Holder)
+    }
+}
+
+#[derive(Default)]
+struct LinkDrain {
+    targets: Option<usize>,
+    index: usize,
+    resume: Option<crate::ids::UnitId>,
+}
+
+impl LinkDrain {
+    fn advance(
+        &mut self,
+        mut step: super::step::UnitStep<'_>,
+        slots: &[LinkSlot],
+    ) -> Option<super::cu_records::FinalRelease> {
+        let key = step.key?;
+        if let Some(original) = self.resume.take() {
+            if key != original {
+                return None;
+            }
+            if self.targets.is_none() {
+                step.change(Change::Link(slots[self.index].fields().1, 0));
+                self.index += 1;
+            }
+        }
+        // Invalidation walks the live citizen queue without popping it:
+        // each final release may change the remaining targets.
+        while let Some(index) = self.targets {
+            let queue = &step.world.units().get(key)?.complex.mCitizenBuildQueue;
+            let Some(&entry) = queue.get(index) else {
+                step.change(Change::Field(Field::ClearBuildTargets));
+                self.targets = None;
+                break;
+            };
+            self.targets = Some(index + 1);
+            if let Some(target) = entry.and_then(|id| step.world.units().handle_of(id)) {
+                if let Some(last) = super::cu_records::FinalRelease::take(step.world, target) {
+                    self.resume = Some(key);
+                    return Some(last);
+                }
+            }
+        }
+        while let Some(&slot) = slots.get(self.index) {
+            let (query, field) = slot.fields();
+            let target = query.get(step.world, step.handle) as u64;
+            if target != 0 {
+                if let Some(last) = super::cu_records::FinalRelease::take(step.world, target) {
+                    self.resume = Some(key);
+                    return Some(last);
+                }
+            }
+            if target != 0 || slot.always_clear() {
+                step.change(Change::Link(field, 0));
+            }
+            self.index += 1;
+        }
+        None
+    }
+}
+
+#[cfg(not(test))]
+impl LinkDrain {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, slots: &[LinkSlot]) {
+        while let Some(last) = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, slots)) {
+            last.finish(owner);
+        }
+    }
+}
+
+pub(super) fn release_links<H: CuHost + ?Sized>(h: &mut H, unit: u64, slots: &[LinkSlot]) {
+    #[cfg(not(test))]
+    LinkDrain::default().run(h.world_owner(), unit, slots);
+    #[cfg(test)]
+    for &slot in slots {
+        let (get, clear) = slot.fields();
+        let object = h.read_record(unit, get) as u64;
+        if object != 0 {
+            h.dereference(unit, object);
+        }
+        if object != 0 || slot.always_clear() {
+            h.write_record(unit, Change::Link(clear, 0));
+        }
     }
 }
 
@@ -1041,14 +1127,19 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     h.write_record(unit, Change::Field(Field::Sound(None)));
     clear_goal_queues(h, unit);
-    let mut j: i64 = 0;
-    while j < h.read_record(unit, Query::TargetCount) {
-        h.build_target_dereference(unit, j);
-        j += 1;
+    let initial = [LinkSlot::Owner, LinkSlot::LastAttacker];
+    #[cfg(not(test))]
+    LinkDrain { targets: Some(0), ..Default::default() }.run(h.world_owner(), unit, &initial);
+    #[cfg(test)]
+    {
+        let mut j: i64 = 0;
+        while j < h.read_record(unit, Query::TargetCount) {
+            h.build_target_dereference(unit, j);
+            j += 1;
+        }
+        h.write_record(unit, Change::Field(Field::ClearBuildTargets));
+        release_links(h, unit, &initial);
     }
-    h.write_record(unit, Change::Field(Field::ClearBuildTargets));
-    release(h, unit, Query::Owner, Link::Owner);
-    release(h, unit, Query::LastAttacker, Link::LastAttacker);
     let group = h.read_record(unit, Query::PatrolGroup) as u64;
     if group != 0 {
         h.patrol_remove(unit, group);
@@ -1059,13 +1150,19 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             h.write_record(unit, Change::PatrolGroup(0));
         }
     }
-    release_set(h, unit, Query::PreviousPart, Link::PreviousPart);
-    release_set(h, unit, Query::NextPart, Link::NextPart);
-    release_set(h, unit, Query::HomeBase, Link::HomeBase);
-    release_set(h, unit, Query::Container, Link::Container);
-    release_set(h, unit, Query::Mine, Link::Mine);
-    release(h, unit, Query::Owner, Link::Owner);
-    release(h, unit, Query::LastAttacker, Link::LastAttacker);
+    release_links(
+        h,
+        unit,
+        &[
+            LinkSlot::Previous,
+            LinkSlot::Next,
+            LinkSlot::Home,
+            LinkSlot::Container,
+            LinkSlot::Mine,
+            LinkSlot::Owner,
+            LinkSlot::LastAttacker,
+        ],
+    );
     crate::units::cu_world::clear_contacts(h, unit);
     h.write_records(unit, [Change::Field(Field::ClearActiveGoal), Change::Field(Field::ClearGoal)]);
     if h.read_record(unit, Query::Holder) != 0 {

@@ -14,6 +14,27 @@ pub(super) enum Release<R> {
     Simple,
 }
 
+/// Decrement during the edit which found the link. Only the last holder
+/// needs a callback, and the link remains observable until that callback ends.
+pub(super) struct FinalRelease {
+    pub unit: u64,
+    pub release: Release<()>,
+}
+
+impl FinalRelease {
+    pub(super) fn take(world: &mut World, unit: u64) -> Option<Self> {
+        match super::step::UnitStep::for_tick(world, unit).release(|_, _| ())? {
+            Release::Retained(()) => None,
+            release => Some(Self { unit, release }),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        super::cu_fwd_view::finish_release(owner, self.unit, self.release);
+    }
+}
+
 impl super::step::UnitStep<'_> {
     /// Consecutive stores use the same resolved generation. Reacquire a
     /// step after any operation that invokes the host or releases a unit.

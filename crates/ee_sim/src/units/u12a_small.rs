@@ -5,7 +5,7 @@
 
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Link, Query};
+use crate::units::cu_records::{Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
@@ -78,23 +78,12 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, un
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
 pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64) {
-    let old = h.read_record(unit, Query::Owner) as u64;
-    if old != owner {
-        if old != 0 {
-            h.dereference(unit, old);
-        }
-        h.write_record(unit, Change::Link(Link::Owner, owner));
-        h.reference_other(unit, owner);
-    }
+    super::cu_world::set_link(h, unit, owner, Query::Owner, Link::Owner);
 }
 
 /// `ClearHolder()`: the holder dereferenced and forgotten.
 pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let holder = h.read_record(unit, Query::Holder) as u64;
-    if holder != 0 {
-        h.dereference(unit, holder);
-    }
-    h.write_record(unit, Change::Link(Link::Holder, 0));
+    super::cu_body::release_links(h, unit, &[super::cu_body::LinkSlot::Holder]);
 }
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).

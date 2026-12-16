@@ -28,17 +28,14 @@ impl UnitLife for Mock {
         self.log.push("write");
         if killed && !self.complex {
             self.log.push("effects");
+            self.log.push("sound");
         }
-        self.complex
-    }
-    fn death_sound(&mut self) {
-        self.log.push("sound")
-    }
-    fn clear_death_resource(&mut self) {
         if loses_resource(self.category, self.kind) {
             self.amount = 0;
             self.log.push("clear");
         }
+        self.log.push("sight on");
+        self.complex
     }
     fn take(&mut self, v: i32) -> bool {
         self.amount -= v;
@@ -48,9 +45,6 @@ impl UnitLife for Mock {
         self.amount = 0;
         self.log.push("clear");
         self.category == CATEGORY_RESOURCE
-    }
-    fn restore_sight(&mut self) {
-        self.log.push("sight on")
     }
     fn leave_minimap(&mut self) {
         self.log.push("minimap")
@@ -237,6 +231,40 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.complex.mF24C, unit.complex.mCollisionResolutionCount), (7.0, 0.0));
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
+}
+
+#[test]
+fn death_clears_resources_only_after_the_last_media_callback() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mUnitType = UNIT_TYPE_FARM;
+    world.unit_classes_mut().insert(class, fields);
+    let mut u = Box::new(crate::world::Unit::new(false));
+    u.unit.mHitPoints = 5;
+    u.unit.mResourceAmount = 42;
+    u.rts.mTileX = OFF_MAP as i32;
+    let (id, unit) = world.units_mut().insert(u, false);
+    let start = DeathStart::read(&world, world.units().get(id).unwrap()).unwrap();
+    assert_eq!((start.tile, start.off_map_owner, start.sight), (0, Some(0), None));
+    assert!(matches!(UnitStep::new(&mut world, unit, false).mark_dead(true), DeathPhase::Play { effect: None }));
+    let u = world.units_mut().get_mut(id).unwrap();
+    assert_eq!((u.unit.mHitPoints, u.unit.mResourceAmount), (0, 42));
+    u.unit.mUnitClass = Some(class);
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_death(), None);
+    let u = world.units_mut().get_mut(id).unwrap();
+    assert_eq!(u.unit.mResourceAmount, 0);
+    u.unit.mResourceAmount = 8;
+    u.unit.mComplexUnit = Some(id);
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mTileX = 10;
+    u.rts.mTileY = 11;
+    assert!(matches!(
+        UnitStep::new(&mut world, unit, false).mark_dead(true),
+        DeathPhase::Ready { complex: true, sight: Some((10, 11)) }
+    ));
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
 
 #[test]

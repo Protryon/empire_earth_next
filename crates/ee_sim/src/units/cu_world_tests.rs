@@ -417,6 +417,54 @@ fn fanaticism_costs_hit_points_but_leaves_one() {
 }
 
 #[test]
+fn pending_links_never_publish_a_recycled_owner_or_peer() {
+    use crate::units::step::UnitStep;
+    for recycle_owner in [false, true] {
+        let mut world = crate::World::new();
+        let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (source, unit) = add();
+        let (old, previous) = add();
+        let (target, next) = add();
+        world.units_mut().get_mut(source).unwrap().complex.mHolder = Some(old);
+        let (pending, last) = PendingLink::begin(
+            UnitStep::new(&mut world, unit, false),
+            LinkChange { previous, next, link: Link::Holder },
+        )
+        .unwrap();
+        assert_eq!(last.unit, previous);
+        assert_eq!(world.units().get(source).unwrap().complex.mHolder, Some(old));
+        let removed = world.units_mut().remove(if recycle_owner { source } else { target }).unwrap().unit;
+        let (replacement, handle) = world.units_mut().insert(removed, false);
+        assert_eq!(handle, if recycle_owner { unit } else { next });
+        pending.finish(UnitStep::new(&mut world, unit, false));
+        if recycle_owner {
+            assert_eq!(world.units().get(replacement).unwrap().complex.mHolder, Some(old));
+            assert_eq!(world.units().holders(target), Some(1));
+        } else {
+            assert!(world.units().get(source).unwrap().complex.mHolder.is_none());
+            assert_eq!(world.units().holders(replacement), Some(1));
+        }
+    }
+}
+
+#[test]
+fn surviving_holder_transfer_is_committed_in_one_step() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (source, unit) = add();
+    let (old, previous) = add();
+    let (target, next) = add();
+    world.units_mut().add_holder(old);
+    world.units_mut().get_mut(source).unwrap().complex.mHolder = Some(old);
+    let change = LinkChange { previous, next, link: Link::Holder };
+    assert!(PendingLink::begin(UnitStep::new(&mut world, unit, false), change).is_none());
+    assert_eq!(world.units().get(source).unwrap().complex.mHolder, Some(target));
+    assert_eq!(world.units().holders(old), Some(1));
+    assert_eq!(world.units().holders(target), Some(2));
+}
+
+#[test]
 fn links_move_their_references() {
     let mut h = Mock::default().answer(Trace::Read(Query::Blocking), 0, 0, 5);
     set_link(&mut h, U, 6, Query::Blocking, Link::BlockingUnit);
