@@ -776,27 +776,15 @@ impl AreaRecords {
     pub fn mark_dirty(&self, effect: usize) {
         self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
     }
-    fn report_fields_in(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        effect: AreaEffectHandle,
-    ) -> (EeAreaEffectFields, Option<u32>) {
-        let e = self.fields(effect.raw());
-        let id = e.mUnit.map(|o| rec::with_unit_in(owner, o.raw() as u64, |u| u.rts.mUnitID).unwrap_or(0));
-        (e, id)
-    }
     pub(crate) fn checksum_in(world: &crate::World, effect: AreaEffectHandle) -> i32 {
         let fields = world.shared.areas.fields(effect.raw());
         let owner = fields.mUnit.and_then(|unit| rec::unit_in(world, unit.raw() as u64));
         ae::checksum(&fields, fields.mLocation, owner.map_or(0, |u| u.rts.mUnitID as i32))
     }
-    pub fn checksum_for(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> i32 {
-        let (e, id) = self.report_fields_in(owner, effect);
-        ae::checksum(&e, e.mLocation, id.unwrap_or(0) as i32)
-    }
-    pub fn dump_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> String {
-        let (e, id) = self.report_fields_in(owner, effect);
-        dump_text(&e, id)
+    pub(crate) fn dump_in(&self, world: &crate::World, effect: AreaEffectHandle) -> String {
+        let fields = self.fields(effect.raw());
+        let id = fields.mUnit.map(|u| rec::unit_in(world, u.raw() as u64).map_or(0, |record| record.rts.mUnitID));
+        dump_text(&fields, id)
     }
 }
 
@@ -1129,9 +1117,8 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
-        assert_eq!(records.checksum_for(session, morale), 0x123 + 5);
         assert_eq!(session.inspect(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
-        assert!(records.dump_in(session, healing).contains("#00000123"));
+        assert!(session.inspect(|w| records.dump_in(w, healing)).contains("#00000123"));
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});
         }
@@ -1346,8 +1333,8 @@ mod tests {
         let (areas_a, unit_a, weak_a, strong_a) = populate(&first, (0x111, 50), 1.5);
         let (areas_b, unit_b, weak_b, strong_b) = populate(&second, (0x222, 90), 3.0);
 
-        for (owner, areas, unit, weak, strong) in
-            [(&first, &areas_a, unit_a, weak_a, strong_a), (&second, &areas_b, unit_b, weak_b, strong_b)]
+        for (owner, areas, unit, weak, strong, id) in
+            [(&first, &areas_a, unit_a, weak_a, strong_a, 0x111), (&second, &areas_b, unit_b, weak_b, strong_b, 0x222)]
         {
             (owner as &dyn GameWorld).inspect(|world| {
                 let (winners, previous) = areas.strongest_in(world, unit);
@@ -1356,13 +1343,10 @@ mod tests {
                 assert_eq!(areas.level_in(world, weak), 2);
                 assert_eq!(areas.level_in(world, strong), 6);
                 assert_eq!(areas.radius_in(world, strong), 0.0);
+                assert_eq!(AreaRecords::checksum_in(world, weak), id + 2);
+                assert!(areas.dump_in(world, strong).contains(&format!("#{id:08x}")));
             });
         }
-        assert_eq!(areas_a.checksum_for(&first, weak_a), 0x111 + 2);
-        assert_eq!(areas_b.checksum_for(&second, weak_b), 0x222 + 2);
-        assert!(areas_a.dump_in(&first, strong_a).contains("#00000111"));
-        assert!(areas_b.dump_in(&second, strong_b).contains("#00000222"));
-
         // The same class ID has distinct garrison bonuses in these two worlds.
         for (owner, areas, effect, expected) in [(&first, areas_a, weak_a, 15), (&second, areas_b, weak_b, 30)] {
             areas.effects.update(effect.raw(), |e| e.fields.mKind = ae::EE_AREA_EFFECT_ECONOMY_FROM_UNITS);
