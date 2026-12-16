@@ -239,6 +239,59 @@ impl PlayerMutation for JoinHerd {
     }
 }
 
+struct Joined<'a> {
+    unit: u64,
+    time: u32,
+    ids: &'a [u32],
+}
+
+impl PlayerMutation for Joined<'_> {
+    type Output = (Vec<super::herd::EeHerdPoint>, super::herd::EeHerdUnit);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if let Some(u) = world.units_mut().get_by_handle_mut(self.unit) {
+            u.complex.mGrazeTime = self.time;
+        }
+        let tiles = self
+            .ids
+            .iter()
+            .rev()
+            .map(|&id| {
+                let handle = SavedMember(id).select_in(world).unwrap_or(0);
+                super::read_unit_in(world, handle, |_, u| {
+                    let r = u.rts_fields();
+                    super::herd::EeHerdPoint::new(r.mTileX, r.mTileY)
+                })
+                .unwrap_or_default()
+            })
+            .collect();
+        (tiles, member_record(world, self.unit))
+    }
+}
+
+pub(super) fn member_record(world: &crate::World, unit: u64) -> super::herd::EeHerdUnit {
+    let mut u = super::herd::EeHerdUnit::default();
+    super::read_unit_in(world, unit, |w, member| unit_record(w, member, &mut u));
+    u
+}
+
+fn vulnerable(w: &crate::World, u: crate::world::UnitView<'_>, ammo: i32) -> bool {
+    u.class_in(w).is_some_and(|c| {
+        let fields = &c.unit_class().fields;
+        !fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.0
+    })
+}
+
+/// The whole herd uses the roster from before the first attack goal.
+pub(super) fn counter_attack(world: &crate::World, member: &super::herd::EeHerdUnit, ids: &[u32]) -> Option<Vec<u64>> {
+    if member.attack <= 0
+        || member.last_attacker == 0
+        || !super::read_unit_in(world, member.last_attacker, |w, u| vulnerable(w, u, member.ammo_type)).unwrap_or(false)
+    {
+        return None;
+    }
+    HerdMembers(ids).select_in(world)
+}
+
 /// Save repair starts from the player bucket, then resolves the resulting ID
 /// through the shadow-aware roster before adding a reference.
 struct RestoredMember(u32);
@@ -289,24 +342,69 @@ pub(super) fn restore_roster(world: &mut crate::World, herd: u64, f: &mut super:
     f.mLeader = restore_link(world, f.mLeader, None);
 }
 
-/// Growth callbacks can replace the holder. Read the resulting growth and
-/// holder alongside the timer write, before running any release callbacks.
-struct FinishGrowth {
-    unit: u64,
-    time: u32,
+/// The player sweep grows members in reverse order, yielding only when
+/// releasing a reciprocal holder can invoke a destructor.
+pub(crate) struct Growth {
+    remaining: usize,
+    pub(crate) young: i32,
+    clearing: Option<crate::ids::UnitId>,
 }
-
-impl PlayerMutation for FinishGrowth {
-    type Output = u64;
-    fn apply_in(self, world: &mut crate::World) -> u64 {
-        super::UnitKey::Handle(self.unit).edit_in(world, |unit| {
-            unit.complex.mGrowTime = self.time;
-            if unit.complex.mGrowth >= 1. {
-                unit.complex.mHolder
-            } else {
-                None
+impl Growth {
+    pub(crate) fn new(fields: &super::herd::EeHerdFields) -> Option<Self> {
+        (fields.mNumYoung != 0).then_some(Self { remaining: fields.mLists.units.len(), young: 0, clearing: None })
+    }
+    pub(crate) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        fields: &super::herd::EeHerdFields,
+        animal: ee_data::tables::EeDataAnimalFields,
+        time: u32,
+        clock: Option<i32>,
+    ) -> Option<crate::units::FinalRelease> {
+        use crate::units::{step::UnitStep, FinalRelease};
+        loop {
+            if let Some(child) = self.clearing.take() {
+                let holder = world.units_mut().get_mut(child).and_then(|unit| unit.complex.mHolder.take());
+                if let Some(handle) = holder.and_then(|id| world.units().handle_of(id)) {
+                    if let Some(release) = FinalRelease::take(world, handle) {
+                        return Some(release);
+                    }
+                }
             }
-        })
+            self.remaining = self.remaining.checked_sub(1)?;
+            let saved = fields.mLists.units[self.remaining];
+            let Some(child) = SavedMember(saved).select_in(world).and_then(|u| world.units().id_of_handle(u)) else {
+                // An unresolved roster entry read as the default zero-growth unit.
+                self.young = self.young.wrapping_add(1);
+                continue;
+            };
+            let cx = &world.units().get(child).unwrap().complex;
+            let initial = cx.mGrowth;
+            if initial.is_nan() || initial >= 1.0 {
+                continue;
+            }
+            self.young = self.young.wrapping_add(1);
+            if cx.mGrowTime > time {
+                continue;
+            }
+            let mut scale = animal.mGrowthStep + initial;
+            if scale > 1.0 {
+                scale = 1.0;
+            }
+            UnitStep::retained(world, child).grow(scale);
+            let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
+            cx.mGrowTime = (clock.unwrap_or(-1) as u32).wrapping_add(animal.mGrowInterval as u32);
+            let holder = cx.mHolder;
+            if scale >= 1.0 {
+                if let Some(parent) = holder.and_then(|id| world.units().handle_of(id)) {
+                    self.young = self.young.wrapping_sub(1);
+                    self.clearing = Some(child);
+                    if let Some(release) = UnitStep::retained(world, child).detach_held(Some(parent)).1 {
+                        return Some(release);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -398,20 +496,28 @@ fn newborn_handle(handle: u64, unit: &crate::world::Unit) -> u64 {
     }
 }
 
-struct NewbornTimers {
+struct Newborn {
     class: u64,
-    young: u64,
+    created: u64,
+    growth: f32,
     now: u32,
 }
-impl PlayerMutation for NewbornTimers {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
+impl PlayerMutation for Newborn {
+    type Output = u64;
+    fn apply_in(self, world: &mut crate::World) -> u64 {
+        let Some(id) = world.units().id_of_handle(self.created) else { return 0 };
+        let young = newborn_handle(self.created, world.units().get(id).unwrap());
+        if young == 0 {
+            return 0;
+        }
+        crate::units::step::UnitStep::retained(world, id).grow(self.growth);
         let search = crate::world::ClassView::from_world_handle(world, self.class)
             .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
-        if let Some(u) = world.units_mut().get_by_handle_mut(self.young) {
+        if let Some(u) = world.units_mut().get_mut(id) {
             u.complex.mGrowTime = self.now.wrapping_add(4000);
             u.complex.mTargetSearchTimer = search as i32;
         }
+        young
     }
 }
 
@@ -650,30 +756,25 @@ pub mod game {
         }
     }
 
-    struct Admission<'a> {
-        unit: u64,
+    pub(crate) fn admit(
+        world: &mut crate::World,
         herd: u64,
-        fields: &'a EeHerdFields,
-    }
-
-    impl PlayerMutation for Admission<'_> {
-        type Output = Option<(EeHerdUnit, u16)>;
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            // A populated territory accepts members unconditionally.
-            // A new herd still requires an eligible animal and an open slot.
-            let occupied = HerdArea(self.herd).select_in(world).is_some_and(|a| a.tiles.set.size() != 0);
-            let mut u = EeHerdUnit::default();
-            crate::cp::read_unit_in(world, self.unit, |w, unit| unit_record(w, unit, &mut u));
-            if !occupied
-                && (!self.fields.has_room_for(&u)
-                    || !world.units().get_by_handle(self.unit).is_some_and(|v| is_placed_animal(world, v)))
-            {
-                return None;
-            }
-            let continent = continent_at_unit(world, self.unit);
-            (u.initialized, u.graze_time) = JoinHerd { unit: self.unit, herd: self.herd }.apply_in(world);
-            Some((u, continent))
+        fields: &EeHerdFields,
+        unit: u64,
+    ) -> Option<(EeHerdUnit, u16)> {
+        // A populated territory accepts members unconditionally.
+        // A new herd still requires an eligible animal and an open slot.
+        let occupied = HerdArea(herd).select_in(world).is_some_and(|a| a.tiles.set.size() != 0);
+        let mut u = member_record(world, unit);
+        if !occupied
+            && (!fields.has_room_for(&u)
+                || !world.units().get_by_handle(unit).is_some_and(|v| is_placed_animal(world, v)))
+        {
+            return None;
         }
+        let continent = continent_at_unit(world, unit);
+        (u.initialized, u.graze_time) = JoinHerd { unit, herd }.apply_in(world);
+        Some((u, continent))
     }
 
     impl<'a> Game<'a> {
@@ -842,18 +943,11 @@ pub mod game {
         fn set_herd(&mut self, u: u64, herd: u64) {
             self.edit_unit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
         }
-        fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)> {
-            self.notify(Admission { unit, herd: self.ctx.herd, fields })
+        fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit) {
+            self.notify(Joined { unit, time, ids })
         }
         fn set_graze(&mut self, u: u64, t: u32) {
             self.edit_unit(u, |u| u.complex.mGrazeTime = t)
-        }
-        fn set_growth(&mut self, u: u64, growth: f32) {
-            crate::units::cu_world::set_growth(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                u,
-                growth,
-            );
         }
         fn draw(&mut self) -> f32 {
             self.ctx.assets.random.generate()
@@ -960,13 +1054,7 @@ pub mod game {
             crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, u);
         }
         fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
-            self.read_unit(unit, |w, u| {
-                u.class_in(w).is_some_and(|c| {
-                    let fields = &c.unit_class().fields;
-                    !fields.mIsFlare && w.unit_classes().damage_factor(fields.mFamily as i32, ammo) > 0.0
-                })
-            })
-            .unwrap_or(false)
+            self.read_unit(unit, |w, u| vulnerable(w, u, ammo)).unwrap_or(false)
         }
         fn clear_attacker(&mut self, u: u64) {
             let attacker = self.detach_unit(u, |u| u.complex.mLastAttacker.take());
@@ -1108,9 +1196,6 @@ pub mod game {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
             self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
         }
-        fn finish_growth(&mut self, unit: u64, time: u32) -> u64 {
-            self.notify(FinishGrowth { unit, time })
-        }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
             loop {
@@ -1121,17 +1206,6 @@ pub mod game {
                         next = CirclePlacement::Resume(circle, radius);
                     }
                 }
-            }
-        }
-        fn release_holder(&mut self, u: u64, holder: u64) {
-            crate::units::cu_world::release_held(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                holder,
-                u,
-            );
-            let holder = self.detach_unit(u, |unit| unit.complex.mHolder.take());
-            if holder != 0 {
-                self.dereference(holder)
             }
         }
         fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
@@ -1159,11 +1233,9 @@ pub mod game {
             let created =
                 crate::units::uck_dispatch::game::create_unit(self.owner, plan.class, 0, plan.tile, plan.player, false)
                     as u64;
-            // Creation can reenter AssignHerds. Validate the returned object
-            // before applying growth, which can itself change the class data.
-            let young = self.with_unit(created, |_, unit| newborn_handle(created, unit)).unwrap_or(0);
-            self.set_growth(young, plan.growth);
-            self.notify(NewbornTimers { class: plan.class, young, now });
+            // Creation can reenter AssignHerds. Validate the resulting object
+            // and initialize its scale and timers in one world edit.
+            let young = self.notify(Newborn { class: plan.class, created, growth: plan.growth, now });
             crate::units::cu_small::hold_unit(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 parent,
@@ -1176,6 +1248,40 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_and_retaliation_read_the_live_roster_before_callbacks() {
+        let mut w = crate::World::new();
+        let key = crate::ids::ClassId::new(3);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mFamily = 0;
+        class.fields.mIsFlare = false;
+        let class = w.unit_classes_mut().insert(key, class);
+        w.unit_classes_mut().damage =
+            crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
+        let mut attacker = Box::new(crate::world::Unit::new(true));
+        attacker.unit.mUnitClass = Some(key);
+        attacker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (attacker, target) = w.units_mut().insert(attacker, false);
+        let mut animal = Box::new(crate::world::Unit::new(true));
+        animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        animal.complex.mLastAttacker = Some(attacker);
+        animal.rts.mTileX = 4;
+        animal.rts.mTileY = 5;
+        let (_, unit) = w.units_mut().insert(animal, false);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
+        let ids = &[7, 8];
+        let (tiles, mut member) = Joined { unit, time: 456, ids }.apply_in(&mut w);
+        assert_eq!((member.graze_time, member.last_attacker), (456, target));
+        assert_eq!(tiles, [crate::cp::herd::EeHerdPoint::default(), crate::cp::herd::EeHerdPoint::new(4, 5)]);
+        member.attack = 0;
+        assert_eq!(counter_attack(&w, &member, ids), None);
+        member.attack = 1;
+        member.ammo_type = 0;
+        assert_eq!(counter_attack(&w, &member, ids), Some(vec![unit, 0]));
+        w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsFlare = true;
+        assert_eq!(counter_attack(&w, &member, ids), None);
+    }
 
     #[test]
     fn a_member_edit_targets_the_herd_selected_before_the_callback() {
@@ -1264,18 +1370,15 @@ mod tests {
         assert_eq!(newborn_handle(11, &child), 0);
         child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         child.complex.mHolder = Some(id);
-        child.complex.mGrowth = plan.growth;
+        child.complex.mGrowth = 1.0;
         let (child, young) = w.units_mut().insert(child, false);
         assert_eq!(newborn_handle(young, w.units().get(child).unwrap()), young);
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mTargetSearchInterval = 37;
-        NewbornTimers { class, young, now: u32::MAX }.apply_in(&mut w);
+        let initialized = Newborn { class, created: young, growth: plan.growth, now: u32::MAX }.apply_in(&mut w);
+        assert_eq!(initialized, young);
         let fields = &w.units().get(child).unwrap().complex;
         assert_eq!((fields.mGrowTime, fields.mTargetSearchTimer), (3999, 37));
-        assert_eq!(FinishGrowth { unit: young, time: 5000 }.apply_in(&mut w), 0);
-        w.units_mut().get_mut(child).unwrap().complex.mGrowth = 1.;
-        assert_eq!(FinishGrowth { unit: young, time: 6000 }.apply_in(&mut w), parent);
-        let fields = &w.units().get(child).unwrap().complex;
-        assert_eq!((fields.mGrowTime, fields.mHolder), (6000, Some(id)));
+        assert_eq!((fields.mGrowth, fields.mHolder), (plan.growth, Some(id)));
     }
 
     #[test]

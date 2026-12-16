@@ -661,8 +661,8 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     let offer = h.read_record(unit, super::tech_cases::ResearchOffer(technology));
     let node = offer.node;
     #[cfg(not(test))]
-    let affordable = super::player::refs_of(h.world_owner(), offer.player)
-        .is_some_and(|r| r.can_afford(h.world_owner(), node, offer.kind, 1));
+    let affordable =
+        super::player::refs_of(h.world_owner(), offer.player).is_some_and(|r| r.can_afford(node, offer.kind, 1));
     #[cfg(test)]
     let affordable = h.can_afford(unit, node);
     if !affordable {

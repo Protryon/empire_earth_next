@@ -1210,8 +1210,39 @@ pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64) {
     );
 }
 
-pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
-    run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
+/// The command supplies a live registry ID. Keep the exact controller and
+/// airport selected by the first edit across callbacks, even if the ID is reused.
+struct ClearOrder {
+    id: u32,
+    queue: Option<OneController<Departures>>,
+}
+impl ClearOrder {
+    fn select(&self, world: &crate::World) -> Option<OneController<Departures>> {
+        let order = super::unit_queries::UnitQueries::order(self.id).resolve(world);
+        let class = order.unit()?.unit.mUnitClass.and_then(|id| world.class(id));
+        // An unclassified airport historically uses the first control.
+        let index = class.map_or(1, |class| class.fields.mAirTrafficType as usize).checked_sub(1)?;
+        let control = (*order.owner()?.objects.mAirTraffic.get(index)?)?;
+        let airport = UnitPtrHandle::from_raw(order.handle as usize).as_ptr().cast();
+        Some(OneController {
+            source: Controller::Known(AtcRef(control)),
+            phase: Departures { mode: Cancel::Idle { airport, filter: DepartureFilter::All }, pending: None },
+        })
+    }
+}
+impl TrafficJob for ClearOrder {
+    type Output = bool;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action, bool> {
+        if self.queue.is_none() {
+            self.queue = self.select(world);
+        }
+        self.queue.as_mut().map_or(Continue(false), |q| q.advance(world))
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_order(owner: &dyn GameWorld, id: u32) {
+    ClearOrder { id, queue: None }.drive(owner);
 }
 pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> bool {
     let control = AtcRef(p);

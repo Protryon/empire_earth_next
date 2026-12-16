@@ -219,6 +219,20 @@ impl Target<'_> {
         crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
     }
 
+    pub(super) fn rally_attack(&self, id: u32, viewer: u64, aircraft: Option<u32>) -> bool {
+        let world = self.world;
+        let seen = crate::combat::leaves::seen_by_in(world, self.handle, Some(viewer), true);
+        rally_targetable(world, id, self.handle, seen)
+            && aircraft.is_none_or(|actor| {
+                let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
+                    return false;
+                };
+                let attacker = UnitQueries::order(actor).resolve(world);
+                crate::world::UnitView::from_world_handle(world, attacker.handle)
+                    .is_some_and(|unit| can_attack_class_in(world, unit, target.unit_class()))
+            })
+    }
+
     pub(super) fn attackable(&self, damage_index: i32) -> bool {
         self.unit().and_then(|u| self.world.class(u.unit.mUnitClass?)).is_some_and(|c| {
             !c.fields.mIsFlare && self.world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index) > 0.
@@ -414,6 +428,19 @@ pub(crate) fn targetable_input(
         }
     }
     input
+}
+
+/// Shared attack test for the simulation and the cursor, with the attack and
+/// target classes resolved under the caller's existing world borrow.
+pub fn can_attack_class_in(
+    world: &crate::World,
+    u: crate::world::UnitView<'_>,
+    target: &crate::world::UnitClass,
+) -> bool {
+    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
+    stats.upgrade().fields.mAttack > 0.0
+        && !target.fields.mIsFlare
+        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
 }
 
 /// The ghost belongs to the live registry entry. The target class follows

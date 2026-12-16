@@ -397,10 +397,10 @@ pub trait HerdHost {
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
-    /// Admission, continent and retained membership before any random draw.
-    fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)>;
+    /// Commit the timer after the draw and snapshot the live member tiles
+    /// and the joining unit's media before any media callbacks.
+    fn finish_join(&mut self, unit: u64, time: u32, ids: &[u32]) -> (Vec<EeHerdPoint>, EeHerdUnit);
     fn set_graze(&mut self, u: u64, t: u32);
-    fn set_growth(&mut self, u: u64, growth: f32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
     /// None keeps the target. Some releases it before scanning the region.
@@ -505,10 +505,7 @@ pub(super) fn find_mother(animals: impl Iterator<Item = (u64, EeHerdUnit)>, pref
 /// Only physics updates may move formations or advance births and growth.
 pub trait HerdTickHost: HerdHost {
     fn area_point(&mut self, area: u64) -> EeHerdPoint;
-    /// Commit the timer after growth and return a holder to release for an adult.
-    fn finish_growth(&mut self, u: u64, t: u32) -> u64;
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>);
-    fn release_holder(&mut self, u: u64, holder: u64);
     fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing>;
 }
 
@@ -673,9 +670,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `AddUnit`: an animal joins (unchecked once the herd has tiles, else if `CanTake` accepts it); the area is made
     /// again when it is adult or the territory small.
-    pub fn add_unit(&mut self, unit: u64) -> bool {
-        let mut tiles = Vec::new();
-        let Some((u, continent)) = self.h.admit(unit, self.f) else { return false };
+    pub(super) fn join(&mut self, unit: u64, (u, continent): (EeHerdUnit, u16)) {
         if u.growth != 1.0 {
             self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
         }
@@ -685,18 +680,13 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let graze_time = u.graze_time;
         let a = self.animal();
         let now = self.h.game_time();
-        if now >= 0 {
+        let time = if now >= 0 {
             let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-            self.h.set_graze(unit, (now as i32).wrapping_add(r) as u32);
+            now.wrapping_add(r) as u32
         } else {
-            self.h.set_graze(unit, graze_time.wrapping_add(a.mMinGrazeTime as u32));
-        }
-        for i in (0..self.unit_count()).rev() {
-            let p = self.unit_at(i);
-            let t = self.h.unit(p);
-            tiles.push(EeHerdPoint::new(t.tile_x, t.tile_y));
-        }
-        let u = self.h.unit(unit);
+            graze_time.wrapping_add(a.mMinGrazeTime as u32)
+        };
+        let (tiles, u) = self.h.finish_join(unit, time, &self.f.mLists.units);
         self.set_unit_media(u.model, u.unit_id);
         let b = self.f().mBounds2;
         if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
@@ -705,13 +695,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         if self.h.unit(unit).regrowing {
             self.f().mState = 10;
         }
-        true
     }
 
     /// `HandleUnitHit`: a predator strikes back one time in four at an attacker it can hurt, else the animal flees;
     /// its last attacker is forgotten.
-    pub fn handle_unit_hit(&mut self, unit: u64) {
-        let u = self.h.unit(unit);
+    pub(super) fn handle_unit_hit(&mut self, unit: u64, u: EeHerdUnit) {
         let attacker = u.last_attacker;
         let herd = u.herd;
         let herd_animal = if herd == self.h.this() { self.f.mAnimal } else { u.herd_animal.expect("live herd fields") };
@@ -727,7 +715,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// `Attack`: an attack goal per unit, from the last.
-    fn attack(&mut self, target: u64, units: &[u64]) {
+    pub(super) fn attack(&mut self, target: u64, units: &[u64]) {
         for &u in units.iter().rev() {
             self.h.goal_attack(u, target);
         }
@@ -1015,40 +1003,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         EeHerdPoint::new(px, b.mTop.wrapping_add(y))
     }
 
-    /// `AttackBack`: the hit animal (or the whole herd) attacks its last attacker when it can hurt it.
-    pub fn attack_back(&mut self, unit: u64, all: bool) {
-        let u = self.h.unit(unit);
-        let attacker = u.last_attacker;
-        if attacker == 0 || u.attack <= 0 {
-            return;
-        }
-        if !self.h.can_damage(attacker, u.ammo_type) {
-            return;
-        }
-        let units = if all { self.units() } else { vec![unit] };
-        self.attack(attacker, &units);
-    }
-
-    /// `GrowUnit`: a young one grows a step; an adult is let go by its parent.
-    fn grow_unit(&mut self, unit: u64)
-    where
-        H: HerdTickHost,
-    {
-        let a = self.animal();
-        let mut growth = a.mGrowthStep + self.h.unit(unit).growth;
-        if 1.0 < growth {
-            growth = 1.0;
-        }
-        self.h.set_growth(unit, growth);
-        let t = (self.h.game_time() as u32).wrapping_add(a.mGrowInterval as u32);
-        let holder = self.h.finish_growth(unit, t);
-        if holder == 0 {
-            return;
-        }
-        self.f().mNumYoung = self.f().mNumYoung.wrapping_sub(1);
-        self.h.release_holder(unit, holder);
-    }
-
     /// `FollowNearestHerd`: the herd surrounds the animal nearest its leader in the nearest other herd of another,
     /// harmless animal on its continent. Whether the herd has a target.
     fn follow_nearest_herd(&mut self) -> bool
@@ -1074,26 +1028,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.target() != 0
     }
 
-    /// `Update`: the young that are due grow, the state's handler runs, the next update is set.
+    /// Dispatch the state after the player's growth and holder releases.
     pub fn update(&mut self, time: u32)
     where
         H: HerdTickHost,
     {
         let mut delay: u32 = 1000;
-        if self.f().mNumYoung != 0 {
-            self.f().mNumYoung = 0;
-            for i in (0..self.unit_count()).rev() {
-                let u = self.unit_at(i);
-                let info = self.h.unit(u);
-                if !(info.growth < 1.0) {
-                    continue;
-                }
-                self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
-                if info.grow_time <= time {
-                    self.grow_unit(u);
-                }
-            }
-        }
         match self.f().mState {
             0 => delay = self.update_resting(time),
             2 => delay = self.update_surrounding(time),

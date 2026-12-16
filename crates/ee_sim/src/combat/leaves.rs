@@ -88,18 +88,8 @@ fn through_walls(w: &crate::World, unit: u64) -> bool {
 
 /// `EEIsInRangeToHit(unit, target)`: within range (a crusader's heal range; half a land building's inner sphere
 /// off), on the same continent, and (unless the unit shoots high or over walls) a clear line.
-pub fn in_range_to_hit<H: WorldHost>(
-    #[cfg(not(test))] h: &mut Stored<'_, H>,
-    #[cfg(test)] h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> bool {
-    #[cfg(not(test))]
-    let input = {
-        let sample = h.read_records(|w| RangeSample::read(w, unit, target));
-        sample.resolve(h, target)
-    };
-    #[cfg(test)]
+#[cfg(test)]
+pub fn in_range_to_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
     let input = {
         let mut input = EeCombatRangeIn { range: h.range(unit), ..Default::default() };
         input.crusader = i32::from(h.is_crusader(unit));
@@ -177,13 +167,13 @@ pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: u64, target: u64, distanc
     finish_contact(h, input)
 }
 
-#[cfg(not(test))]
-pub(super) fn goal_contact(h: &mut Stored<'_, impl WorldHost>, unit: u64, target: u64) -> bool {
-    let input = h.read_records(|w| {
-        let distance = crate::units::goal_split::contact_distance(w, unit, target);
-        contact_input(w, unit, target, distance, sphere(w, target))
-    });
-    finish_contact(h, input)
+/// Calamity goals already hold their world while testing the range.
+pub(crate) fn goal_contact(world: &crate::World, unit: u64, target: u64) -> bool {
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
+    let input = contact_input(world, unit, target, distance, sphere(world, target));
+    let out = can_reach(&input);
+    super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
+    out != 0
 }
 
 fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
@@ -335,7 +325,7 @@ pub(super) struct RangeSample {
     positions: (Ge3DPoint, HitAim),
 }
 impl RangeSample {
-    fn read(w: &crate::World, unit: u64, target: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64) -> Self {
         Self { input: range_input(w, unit, target), positions: hit_positions(w, unit, target) }
     }
 

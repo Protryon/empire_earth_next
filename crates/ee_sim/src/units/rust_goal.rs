@@ -834,7 +834,7 @@ impl StorageAction {
 }
 
 impl CastClass {
-    fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
+    pub(super) fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
         (class.handle != 0).then_some(Self {
@@ -947,35 +947,14 @@ impl CalamityHost for OpHost<'_> {
             false
         }
     }
-    fn unit_in_set(&mut self, unit: u64, set: i64) -> bool {
-        // gUnitSetManager.GetSet((long)set) != NULL && its Contains(the class's type) (the unit sets are Rust)
-        #[cfg(not(test))]
-        return read_unit_for(self.owner, unit, |world, u| {
-            let kind = u.class_in(world).map_or(0, |c| c.unit_type()) as u32;
-            crate::app::unit_sets::contains_in(world, set as i32 as u32 as usize, kind)
-        });
-        #[cfg(test)]
-        {
-            let _ = (unit, set);
-            false
-        }
-    }
-    fn stats_range(&mut self, unit: u64) -> f32 {
-        read_unit_for(self.owner, unit, |_, u| u.stats().expect("a unit's stats").range())
-    }
-    fn contact_range(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            false
-        }
-    }
-    fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, unit, target)
+    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
+        super::goal_obj::read_goal(self.owner, goal, |record| {
+            let cast = match record.kind {
+                Some(crate::world::GoalKind::Calamity(c)) => *c,
+                _ => super::calamity::EMPTY,
+            };
+            cast.in_range(record.world, unit)
+        })
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |_, u| u.height())

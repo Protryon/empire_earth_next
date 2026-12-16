@@ -13,6 +13,18 @@ use ee_base::math::types::Ge3DPoint;
 pub const EE_COMBAT_IMPACT_PROJECTILE_GROUND: i32 = 0;
 /// `EEUCProjectile::CheckWaterImpact`.
 pub const EE_COMBAT_IMPACT_PROJECTILE_WATER: i32 = 1;
+/// The unit layer must yield to a goal-location callback exactly when
+/// the ground test reaches that read. CP bases may fly without a goal.
+pub(crate) fn missile_eligible(i: &EeCombatImpactIn) -> bool {
+    let base = i.launcher_cp_base != 0;
+    let goal = i.has_goal != 0;
+    if base {
+        !goal || i.goal_kind == GOAL_ATTACK_GROUND
+    } else {
+        goal
+    }
+}
+
 /// `EEUCMissile::CheckGroundImpact`.
 pub const EE_COMBAT_IMPACT_MISSILE_GROUND: i32 = 2;
 /// `EEUCMissile::CheckWaterImpact`.
@@ -224,7 +236,7 @@ pub fn missile_ground(i: &mut EeCombatImpactIn, host: &mut dyn ImpactHost) -> Ee
     let base = i.launcher_cp_base != 0;
     let goal = i.has_goal != 0;
     let attack_ground = i.goal_kind == GOAL_ATTACK_GROUND;
-    if (!base && !goal) || (base && goal && !attack_ground) {
+    if !missile_eligible(i) {
         return out;
     }
     let mut near = false;

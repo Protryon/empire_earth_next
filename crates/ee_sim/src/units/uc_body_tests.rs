@@ -799,8 +799,24 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     assert!(other.begin_dying_animation(unit));
     other.action_owner().update(|w| copy_rot_time(w, unit, 33));
     assert_eq!(linked_time(), 17);
-    assert_eq!(host.tile_centre(unit)[2], 2.5);
-    assert_eq!(other.tile_centre(unit)[2], 0.0);
+    let centre = crate::units::uc_create::TileCentre(unit);
+    assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
+    assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
+    assert!(host.centre_move(unit).is_none());
+    host.action_owner().update(|w| {
+        w.goals_mut().enable_fixture_orders();
+        let u = w.units_mut().get_by_handle_mut(unit).unwrap();
+        assert_eq!(u.complex.mCurrentPhysicsAction, 0);
+        u.rts.mTileX = 9;
+        u.rts.mTileY = 4;
+        u.complex.mHeight = 8.;
+    });
+    let goal = host.centre_goal(unit);
+    host.action_owner().inspect(|w| {
+        let move_to = crate::units::location::movement_in(w, goal);
+        assert_eq!(move_to.location, [9.5, 4.5, 8.]);
+        assert!(move_to.forced_move);
+    });
 }
 
 #[test]

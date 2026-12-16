@@ -29,12 +29,6 @@ impl crate::units::uh_body::game::UhGame<'_> {
         })
     }
 
-    pub(super) fn rally_targetable(&mut self, id: u32, seen: bool) -> bool {
-        UnitQueries::order(id).inspect_target_for(self.0, |order| {
-            crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen)
-        })
-    }
-
     /// Resolve the goal and its live route while its owner is still borrowed.
     pub(super) fn unit_goal_patrol_route(&mut self, id: u32) -> u64 {
         UnitQueries::order(id).inspect_target_for(self.0, |order| {

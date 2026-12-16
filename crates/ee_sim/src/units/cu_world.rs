@@ -604,14 +604,9 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
     }
 }
 
-/// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
-#[cfg(not(test))]
-pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.grow(scale));
-}
-
 impl super::step::UnitStep<'_> {
-    fn grow(self, scale: f32) {
+    /// Update growth, model scale and the collision radius (minimum 0.05).
+    pub(crate) fn grow(self, scale: f32) {
         use super::cu_records::RecordQuery;
         let Some(id) = self.key else { return };
         if scale == 1. && FloatField::Growth.resolve(self.world, self.handle) == 1. {
@@ -884,12 +879,6 @@ pub fn can_delete(world: &crate::World, unit: u64) -> bool {
             && Query::Capitols.get(world, unit) == 1)
 }
 
-/// `ReleaseHeld(other)`: a unit removed from those this one holds; whether it was held.
-#[cfg(not(test))]
-pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
-    detach_held(h.world_owner(), Some(unit), other)
-}
-
 #[cfg(not(test))]
 pub(super) fn detach_held(owner: &dyn crate::world::game_hooks::GameWorld, holder: Option<u64>, other: u64) -> bool {
     let (removed, pending) = super::step::UnitStep::for_owner(owner, other, |step| step.detach_held(holder));
@@ -902,7 +891,7 @@ pub(super) fn detach_held(owner: &dyn crate::world::game_hooks::GameWorld, holde
 impl super::step::UnitStep<'_> {
     /// An explicit holder can differ from the unit's own reciprocal link.
     /// Remove only the first match and defer any destructor until after removal.
-    fn detach_held(self, holder: Option<u64>) -> (bool, Option<super::cu_records::FinalRelease>) {
+    pub(crate) fn detach_held(self, holder: Option<u64>) -> (bool, Option<super::cu_records::FinalRelease>) {
         let holder = holder.unwrap_or_else(|| Query::Holder.get(self.world, self.handle) as u64);
         let index = Query::FindHeld(self.handle).get(self.world, holder);
         let Ok(index) = usize::try_from(index) else { return (false, None) };
@@ -1341,17 +1330,10 @@ pub fn set_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     set_link(h, unit, other, Query::Holder, Link::Holder);
 }
 
-/// `SetMine(other)`: the unit's mine (reference counted).
-pub fn set_mine<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
-    set_link(h, unit, other, Query::Mine, Link::Mine);
-}
-
 pub(super) fn set_link<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, get: Query, set: Link) {
     #[cfg(not(test))]
-    replace_link(h.world_owner(), unit, |world| LinkChange {
-        previous: get.get(world, unit) as u64,
-        next: other,
-        link: set,
+    replace_link(h.world_owner(), unit, |world, unit| {
+        Some(LinkChange { previous: get.get(world, unit) as u64, next: other, link: set })
     });
     #[cfg(test)]
     {
@@ -1410,18 +1392,22 @@ impl PendingLink {
     }
 }
 
+/// Resolve the candidate and start the reference transfer in the same
+/// borrow. No candidate leaves the old link intact. A final release may
+/// reenter the simulation, so resume against the original owner handle.
 #[cfg(not(test))]
-fn replace_link(
+pub(super) fn replace_link(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    read: impl FnOnce(&crate::World) -> LinkChange,
+    unit: impl Into<super::step::StepUnit>,
+    read: impl FnOnce(&crate::World, u64) -> Option<LinkChange>,
 ) {
     use super::step::UnitStep;
     let pending = UnitStep::for_owner(owner, unit, |step| {
-        let change = read(step.world);
-        PendingLink::begin(step, change)
+        let unit = step.handle;
+        let change = read(step.world, unit)?;
+        PendingLink::begin(step, change).map(|(link, last)| (unit, link, last))
     });
-    if let Some((link, last)) = pending {
+    if let Some((unit, link, last)) = pending {
         last.finish(owner);
         UnitStep::for_owner(owner, unit, |step| link.finish(step));
     }
@@ -1467,7 +1453,7 @@ impl LinkChange {
 
     pub fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
         #[cfg(not(test))]
-        replace_link(h.world_owner(), unit, |_| self);
+        replace_link(h.world_owner(), unit, |_, _| Some(self));
         #[cfg(test)]
         {
             if self.unchanged() {

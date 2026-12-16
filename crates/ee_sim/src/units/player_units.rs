@@ -815,9 +815,9 @@ impl HeroCounts {
     }
 }
 
-struct HeroTotal {
-    living: bool,
-    orders: bool,
+pub(super) struct HeroTotal {
+    pub(super) living: bool,
+    pub(super) orders: bool,
 }
 impl HeroTotal {
     fn count(self, f: &EeUnitsPlayerFields) -> i32 {

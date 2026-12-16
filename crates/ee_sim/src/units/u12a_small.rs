@@ -90,12 +90,19 @@ fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
 pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
-    let tag_before = h.read_record(unit, Query::WeaponTag);
-    let reach = h.in_reach(unit, target);
-    if !scope.query {
-        h.capture_in_reach(unit, target, (reach, tag_before));
+    #[cfg(not(test))]
+    {
+        crate::combat::cg_query::cgq_in_reach(h.world_owner(), unit, target, scope)
     }
-    reach
+    #[cfg(test)]
+    {
+        let tag_before = h.read_record(unit, Query::WeaponTag);
+        let reach = h.in_reach(unit, target);
+        if !scope.query {
+            h.capture_in_reach(unit, target, (reach, tag_before));
+        }
+        reach
+    }
 }
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.

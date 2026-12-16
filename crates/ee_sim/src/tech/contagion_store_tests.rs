@@ -647,17 +647,31 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
     let params = EeContagionParams { chance: 2., radius: 10., ..Default::default() };
-    let pending = h.candidates(&w, &params, 1000., &random, Default::default()).units;
-    assert_eq!(pending, [u[1], u[3]]);
+    let mut spread = Spread {
+        helper: &mut h,
+        session: &mut w,
+        flags: params.flags,
+        skip: false,
+        scan: Some(CandidateWalk::new(&params, 1000., Default::default())),
+        pending: Default::default(),
+    };
+    for expected in [(u[1], 34), (u[3], 68)] {
+        let Some(SpreadPause::Draw { unit, id }) = arena.update(|world| spread.advance(world)) else {
+            panic!("candidate should request a draw");
+        };
+        assert_eq!((unit, id), expected);
+        assert!(spread.session.io.log.is_empty());
+        spread.scan.as_mut().unwrap().previous = Some((unit, id, random.generate()));
+    }
     let seed = random.seed();
     let before = held(&arena, u[3]);
-    assert!(arena.update(|world| h.admit_in(world, &mut w, pending[0], 0)));
+    assert!(matches!(arena.update(|world| spread.advance(world)), Some(SpreadPause::Infect(unit)) if unit == u[1]));
     arena.update(|world| world.units_mut().get_by_handle_mut(u[3]).unwrap().unit.mHitPoints = 0);
-    assert!(!arena.update(|world| h.admit_in(world, &mut w, pending[1], 0)));
+    assert!(arena.update(|world| spread.advance(world)).is_none());
     assert_eq!(random.seed(), seed);
     assert_eq!(held(&arena, u[3]), before);
     assert_eq!(h.units, [u[0], u[1]]);
-    assert_eq!(w.io.log.last().unwrap(), "event 4 68 1");
+    assert!(w.io.log.ends_with(&["event 4 68 1".to_owned(), "event 10 0 0".to_owned()]));
 }
 
 impl EeContagionHelper {

@@ -11,9 +11,8 @@ struct Citizen {
     completed: Vec<i64>,
     placed: Vec<u32>,
     sounds: Vec<(u64, [f32; 3])>,
-    timer: i32,
-    worked: bool,
-    fanaticism: bool,
+    records: Option<Box<crate::World>>,
+    worked: Option<u64>,
 }
 
 impl UcHost for Citizen {
@@ -58,14 +57,6 @@ impl UcHost for Citizen {
 }
 
 impl CitizenHost for Citizen {
-    fn prepare_research(&mut self, unit: u64) -> Option<bool> {
-        if !self.living(unit) {
-            return None;
-        }
-        let stop = self.goals.iter().copied().rev().any(idle_for_goal);
-        self.edit_unit(unit, UnitEdit::ClearResourceAmount);
-        Some(stop)
-    }
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
@@ -99,43 +90,49 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         self.sounds.push((sound.handle, params));
     }
-    fn advance_work(&mut self, unit: u64) -> Option<DueWork> {
-        let step = advance_work_timer(self.timer, self.base.clock.ms, |value| {
-            self.timer = value;
-            self.edit_unit(unit, UnitEdit::WorkTimer(value));
-        })?;
-        is_work(self.unit_command(unit)).then(|| DueWork { goal: self.current_goal(unit), step })
-    }
-    fn finish_work(&mut self, unit: u64, step: i32) {
-        if let Some(value) = restarted_timer(self.timer, step) {
-            self.edit_unit(unit, UnitEdit::WorkTimer(value));
+    fn citizen_stage(&mut self, unit: u64, stage: CitizenStage) -> CitizenAction {
+        if let Some(world) = &mut self.records {
+            return stage.advance(world, unit);
         }
+        let technology = match stage {
+            CitizenStage::ExplicitEffect(technology) => technology,
+            CitizenStage::Start => {
+                if self.research == TECH_NONE
+                    || !research_due(self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit))
+                {
+                    return CitizenAction::Done;
+                }
+                self.edit_unit(unit, UnitEdit::ProductionTime(0));
+                self.due_reads += 1;
+                match self.due {
+                    Some((technology, true)) => technology,
+                    Some((technology, false)) => return CitizenAction::Research(technology),
+                    None => return CitizenAction::Done,
+                }
+            }
+            _ => unreachable!(),
+        };
+        let stop = self.living(unit).then(|| {
+            let stop = self.goals.iter().copied().rev().any(idle_for_goal);
+            self.edit_unit(unit, UnitEdit::ClearResourceAmount);
+            stop
+        });
+        CitizenAction::Effect { technology, stop }
     }
     fn work(&mut self, goal: u64, unit: u64) {
-        assert_eq!((goal, unit), (9, 2));
-        self.worked = true;
-        self.timer = 300;
-    }
-    fn fanaticism(&mut self, _: u64) {
-        self.fanaticism = true;
-    }
-    fn take_due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
-        assert!(self.fanaticism);
-        if self.research == TECH_NONE
-            || !research_due(self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit))
-        {
-            return None;
-        }
-        self.edit_unit(unit, UnitEdit::ProductionTime(0));
-        self.due_reads += 1;
-        self.due
+        assert_eq!(self.worked.replace(goal), None);
+        let world = self.records.as_mut().unwrap();
+        let worker = world.units_mut().get_by_handle_mut(unit).unwrap();
+        assert_eq!(worker.complex.mWorkTimer, 0);
+        worker.complex.mWorkTimer = 300;
+        worker.complex.mCloaked = 250;
     }
 }
 
 #[test]
 fn a_researched_effect_idles_a_unit_with_other_goals_and_spares_a_survivor() {
     let mut h = Citizen { base: Mock::default().with_life(&[true, true]), goals: vec![4, 1], ..Default::default() };
-    play_unit_effect(&mut h, 1, 2, 77);
+    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77));
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
     assert_eq!(h.completed, [77]);
     assert_eq!(h.base.stopped_effects, [2]);
@@ -150,7 +147,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
         goals: vec![2, 7, 10],
         ..Default::default()
     };
-    play_unit_effect(&mut h, 1, 2, 77);
+    update_citizen(&mut h, 2, CitizenStage::ExplicitEffect(77));
     assert!(h.base.start_actions.is_empty());
     assert_eq!(h.placed, [8, 9]);
     assert_eq!(h.sounds, [(5, [0.5, 0., -1.]), (6, [0.5, 0., 1.])]);
@@ -172,39 +169,58 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
 }
 
 #[test]
-fn work_overshoot_cannot_erase_a_new_interval_or_start_an_idle_worker() {
-    for (action, worked) in [(ACTION_REPAIR_BUILDING, true), (0, false)] {
-        let mut h = Citizen {
-            base: Mock::default().with_ms(400).with_command(action).with_goal(9),
-            timer: 50,
-            research: TECH_NONE,
-            ..Default::default()
-        };
-        update_citizen(&mut h, 1, 2);
-        assert_eq!(h.worked, worked);
-        assert_eq!(h.base.edits.len(), if worked { 2 } else { 1 });
-        assert!(matches!(h.base.edits.last(), Some((_, 2, UnitEdit::WorkTimer(value))) if *value == i32::from(worked)));
+fn work_callbacks_restart_the_timer_before_color_and_research() {
+    use crate::ids::ActionHandle;
+    use crate::world::graphic_effects::EffectRow;
+    for (command, tick, expected) in
+        [(ACTION_REPAIR_BUILDING, 400, 1), (ACTION_GATHER_RESOURCE, 100, 250), (ACTION_IDLE, 400, 0)]
+    {
+        let mut world = Box::new(crate::World::new());
+        let action = Box::new(crate::units::script::Action::new(command));
+        let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, true, 0);
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.mCommand = ActionHandle::from_raw(std::ptr::from_ref(action.as_ref()) as usize);
+        worker.complex.mWorkTimer = 50;
+        worker.complex.mGoalState = Some(goal);
+        worker.complex.mCurrentResearch = 400;
+        worker.complex.mProductionTime = 10;
+        let (id, unit) = world.units_mut().insert(worker, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        world.shared.clock.update(|clock| {
+            clock.mTickTimeMs = tick;
+            clock.mGameTime = 0;
+        });
+        world.shared.clock.publish();
+        world.fanaticism_colors.time = u32::MAX;
+        let index = crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as usize;
+        let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
+        rows[index] = Some(EffectRow {
+            fields: ee_data::tables::EeDataGraphicEffectFields { mIntParam1: 500, mParam1: 1., ..Default::default() },
+            object: 0,
+            linked: [0; 3],
+        });
+        world.shared.graphic_effects.replace(rows);
+        let mut h = Citizen { records: Some(world), ..Default::default() };
+        update_citizen(&mut h, unit, CitizenStage::Start);
+        let world = h.records.as_ref().unwrap();
+        let fields = &world.units().get(id).unwrap().complex;
+        assert_eq!(fields.mWorkTimer, expected);
+        assert_eq!(fields.mProductionTime, 0);
+        assert_eq!(h.worked, (command != ACTION_IDLE).then_some(goal.to_raw()));
+        if command == ACTION_IDLE {
+            assert_eq!(world.fanaticism_colors.time, u32::MAX);
+        } else {
+            assert_eq!(world.fanaticism_colors.time, 0);
+            assert_eq!(fields.mColor.red, 0.5);
+        }
     }
-}
-
-#[test]
-fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
-    let mut h = Citizen {
-        base: Mock::default().with_ms(100).with_command(ACTION_GATHER_RESOURCE).with_goal(9),
-        timer: 50,
-        research: TECH_NONE,
-        ..Default::default()
-    };
-    update_citizen(&mut h, 1, 2);
-    assert!(matches!(h.base.edits.as_slice(), [(_, 2, UnitEdit::WorkTimer(0)), (_, 2, UnitEdit::WorkTimer(250))]));
-    assert!(h.worked && h.fanaticism);
-    assert_eq!(h.due_reads, 0);
 }
 
 #[test]
 fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     let mut h = Citizen { research: 400, due: Some((400, true)), ..Default::default() };
-    update_citizen(&mut h, 1, 2);
+    update_citizen(&mut h, 2, CitizenStage::Start);
     assert!(h.completed.is_empty());
     assert!(!h.base.life_reads.is_empty());
     let mut h = Citizen {
@@ -213,7 +229,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, true)),
         ..Default::default()
     };
-    update_citizen(&mut h, 1, 2);
+    update_citizen(&mut h, 2, CitizenStage::Start);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
         base: Mock::default().with_production(5000).with_ms(100),
@@ -221,10 +237,10 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
         due: Some((400, false)),
         ..Default::default()
     };
-    update_citizen(&mut h, 1, 2);
+    update_citizen(&mut h, 2, CitizenStage::Start);
     assert_eq!(h.due_reads, 0);
     h.base = h.base.with_instant_build();
-    update_citizen(&mut h, 1, 2);
+    update_citizen(&mut h, 2, CitizenStage::Start);
     assert_eq!(h.completed, [400]);
 }
 
@@ -332,23 +348,13 @@ impl ConversionHost for Priest {
         self.release(unit);
         Some(3)
     }
-    fn finish_conversion(
-        &mut self,
-        unit: u64,
-        ConversionSource { stats, old_player }: ConversionSource,
-    ) -> Option<crate::units::audio::Cue> {
-        self.edit_unit(unit, UnitEdit::SpendFaith(5));
-        assert_eq!(stats, 60);
-        assert_eq!(old_player, 3);
-        Some(crate::units::audio::Cue::mock(70))
-    }
     fn play_full(&mut self, sound: crate::units::audio::Cue) {
         self.events.push(Play(sound.handle))
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         unreachable!()
     }
-    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> Option<ConversionCheck> {
+    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> ConversionProgress {
         assert_eq!(priest, 2);
         let (other, target) = match query {
             ConversionQuery::Direct(target) => (target, target),
@@ -358,7 +364,11 @@ impl ConversionHost for Priest {
                     area.near = vec![11, 12];
                 }
                 loop {
-                    let other = area.near.pop()?;
+                    let Some(other) = area.near.pop() else {
+                        self.edit_unit(priest, UnitEdit::SpendFaith(5));
+                        assert_eq!((area.stats, area.old_player), (Some(60), 3));
+                        return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
+                    };
                     let complex = self.base.complex_handle(other);
                     if complex != 0 {
                         break (other, complex);
@@ -367,7 +377,7 @@ impl ConversionHost for Priest {
             }
         };
         self.conversion_checks.push(target);
-        Some(ConversionCheck {
+        ConversionProgress::Continue(ConversionCheck {
             other,
             input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
             trace: Default::default(),
@@ -693,7 +703,9 @@ fn spending_faith_keeps_the_low_word_of_signed_subtraction() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for (power, cost) in [(20, 5), (0, 1), (i32::MIN, 1), (i32::MAX, -1)] {
         UnitEdit::Power(power).apply_in(&mut world, handle).unwrap();
-        UnitEdit::SpendFaith(cost).apply_in(&mut world, handle).unwrap();
+        world.units_mut().get_mut(id).unwrap().complex.mConversionStartTime = 99;
+        spend_conversion_faith(&mut world, handle, cost);
+        assert_eq!(world.units().get(id).unwrap().complex.mConversionStartTime, 0);
         assert_eq!(world.units().get(id).unwrap().complex.mPower, (i64::from(power) - i64::from(cost)) as i32);
     }
 }
@@ -748,7 +760,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mComplexUnit = Some(other);
     let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
-    let mut area = ConversionArea { converted: unit, stats: Some(5), near: vec![unit, unit, unit, 0] };
+    let mut area = ConversionArea { converted: unit, old_player: 0, stats: Some(5), near: vec![unit, unit, unit, 0] };
     let next = |area: &mut ConversionArea, world: &crate::World| {
         let player = query.resolve(world).view().and_then(|u| u.player_in(world));
         area.next_visible(world, player.as_ref())

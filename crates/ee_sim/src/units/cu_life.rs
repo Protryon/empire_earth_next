@@ -1207,14 +1207,41 @@ impl FanaticismColors {
 
 /// Only the first active pulse of a tick needs a sample from the effect catalog.
 /// Do not hold the world while reading the catalog's table lock.
-struct PulseSample {
+pub(super) struct PulseSample {
     effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
     key: crate::ids::UnitId,
     now: u32,
     left: u32,
 }
 
+pub(super) struct PulseTint {
+    sample: PulseSample,
+    period: i32,
+    params: [f32; 6],
+}
+
+impl PulseTint {
+    pub(super) fn apply(self, step: crate::units::step::UnitStep<'_>) {
+        self.sample.finish(step, self.period, self.params);
+    }
+}
+
 impl PulseSample {
+    pub(super) fn live(step: crate::units::step::UnitStep<'_>) -> Option<Self> {
+        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
+        Self::begin(step, now)
+    }
+
+    /// Read the graphic catalog only after releasing the simulation records.
+    pub(super) fn tint(self) -> PulseTint {
+        let effect = self
+            .effects
+            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
+            .unwrap_or_default();
+        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
+        PulseTint { sample: self, period: effect.mIntParam1, params }
+    }
+
     fn begin(step: crate::units::step::UnitStep<'_>, now: u32) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units().get(key)?;
@@ -1249,17 +1276,9 @@ impl PulseSample {
 #[cfg(not(test))]
 pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::step::UnitStep;
-    let pending = UnitStep::for_owner(owner, unit, |step| {
-        let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
-        PulseSample::begin(step, now)
-    });
-    if let Some(sample) = pending {
-        let effect = sample
-            .effects
-            .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
-            .unwrap_or_default();
-        let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        UnitStep::for_owner(owner, unit, |step| sample.finish(step, effect.mIntParam1, params));
+    if let Some(sample) = UnitStep::for_owner(owner, unit, PulseSample::live) {
+        let tint = sample.tint();
+        UnitStep::for_owner(owner, unit, |step| tint.apply(step));
     }
 }
 

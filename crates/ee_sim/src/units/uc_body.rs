@@ -405,7 +405,8 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::WakeTimer(v) => c.mWakeTimer = v,
+            Self::WakeTimer(v) if c.mWakeTimer != v => c.mWakeTimer = v,
+            Self::WakeTimer(_) => {}
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
                 let launcher = world.unit_classes().id_of_handle(class);
@@ -892,17 +893,12 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
-    /// Resolve the current tile and height after the path release.
-    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            let Some(u) = target.unit() else { return [0.5, 0.5, 0.] };
-            let z = if u.unit.mUnitClass.and_then(|id| target.world.class(id)).is_some_and(|c| c.fields.mCanFly) {
-                u.complex.mHeight
-            } else {
-                super::rec::TileSource::Unit(unit).in_world(target.world).map_or(0., |t| t.height())
-            };
-            [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
-        })
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.centre_move())
+    }
+    fn centre_goal(&mut self, unit: u64) -> u64 {
+        use super::goal_obj::GoalMutation;
+        super::uc_create::TileCentre(unit).commit_for(self.action_owner())
     }
     fn initialize_health(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
@@ -920,14 +916,23 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
-    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
-        self.map_records(|world| launch_tile_in(world, tile, point))
-    }
     #[cfg(not(test))]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot);
     #[cfg(test)]
-    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
-        panic!("unexpected special shot check {unit} {flaming}")
+    fn launch_site(
+        &mut self,
+        unit: u64,
+        _tile: [i32; 2],
+        _point: [f32; 3],
+        _flaming: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        panic!("unexpected launch site check for {unit}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -941,19 +946,6 @@ pub trait UcHost {
             panic!("unexpected can_attack_target {unit:?} {target:?}")
         }
     }
-    fn stray_distance(&mut self) -> f32 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32).mFloatValue
-            })
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected stray_distance ")
-        }
-    }
-
     #[cfg(test)]
     fn tick_ms(&mut self) -> i32 {
         0
@@ -973,35 +965,29 @@ pub trait UcHost {
     fn advance_trail(&mut self, unit: u64) -> bool {
         panic!("unexpected trail tick for {unit}")
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
-    }
     #[cfg(test)]
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         panic!("unexpected trail for {class}, {unit}")
     }
-    fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, class: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         #[cfg(not(test))]
         {
-            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit)
+            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class}, {unit}")
+        panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
     }
-    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+    fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
-        {
-            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
-                crate::world::outputs::MediaRequest::effect(EffectRequest {
-                    graphic_effect: ripple.handle,
-                    place: EffectPlace::Transformation(*at),
-                })
-                .submit(self.action_owner());
-            }
-        }
+        crate::world::outputs::MediaRequest::effect(EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Transformation(*at),
+        })
+        .submit(self.action_owner());
         #[cfg(test)]
-        panic!("unexpected ripple for {class} at {:?}", at.m);
+        panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
+    #[cfg(test)]
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
@@ -1306,6 +1292,7 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
+    #[cfg(test)]
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1534,44 +1521,25 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    #[cfg(test)]
     fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
-        #[cfg(not(test))]
-        {
-            let (model, mut pose, scale) = self.map_records(|world| {
-                let u = world.units().get_by_handle(unit)?;
-                Some((
-                    super::host_fwd::UnitModel::linked(world, Some(u)),
-                    u.physical_model.location,
-                    u.physical_model.scale,
-                ))
-            })?;
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            if part.points.is_empty() || !self.seen_by_current(unit) {
-                return None;
-            }
-            crate::geom::graphic::scale(&mut pose, scale);
-            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
-        }
-        #[cfg(test)]
         panic!("unexpected ripple points for {unit}")
     }
     fn ripple_sample(
         &mut self,
+        class: u64,
         unit: u64,
         model: &ee_base::math::types::GeTransformation,
         tag: crate::geom::graphic::Tag,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
         use ee_base::math::um::floor;
         self.map_records(|world| {
             let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
             let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
             let xy = [floor(location.x) as i32, floor(location.y) as i32];
             let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
-            (location, ground)
+            let graphic = world.unit_classes().by_handle(class)?.links.mRippleEffect.raw() as u64;
+            Some((location, ground, graphic))
         })
     }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
@@ -2179,8 +2147,18 @@ pub(crate) mod game {
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
         }
-        fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
+        fn launch_site(
+            &mut self,
+            unit: u64,
+            tile: [i32; 2],
+            point: [f32; 3],
+            flaming: bool,
+        ) -> ([i32; 2], crate::units::uc_create::SpecialShot) {
+            self.records.records(|world| {
+                let tile = launch_tile_in(world, tile, point);
+                let special = crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming);
+                (tile, special)
+            })
         }
         fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
             self.records.records(|world| {

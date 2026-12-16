@@ -123,8 +123,17 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn create_tech(&mut self) -> Self::Tree {
         crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
     }
-    fn after_copy(&mut self) -> Self::Tree {
-        ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree")
+    fn load_copied_tech(&mut self) -> i32 {
+        let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
+        crate::tech::nodes::load_player_tree_in(
+            self.owner,
+            tree,
+            SaveCtx(self.file.file),
+            (self.file.major, self.file.minor),
+        )
+    }
+    fn save_tech(&mut self, tree: Self::Tree) -> i32 {
+        crate::tech::nodes::save_player_tree_in(self.owner, tree, SaveCtx(self.file.file))
     }
     fn begin_upgrades(&mut self, _line: u32) -> bool {
         self.dummy = StandInUpgrade.apply_in(self.owner);

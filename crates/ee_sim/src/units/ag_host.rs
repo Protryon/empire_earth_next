@@ -20,6 +20,17 @@ pub(crate) struct AgGame<'a> {
 }
 
 impl ag::AgRecords for crate::World {
+    fn live_handle(&self, id: u32) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
+    }
+    fn cast_target(&self, order: ag::CastOrder) -> (u64, u64) {
+        super::player::PlayerQuery::read(
+            super::commands::SplitTarget { technology: order.technology, target: order.target },
+            self,
+            order.player,
+        )
+    }
+
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&self, g: u64) -> EeUnitsAgGroup {
@@ -502,7 +513,7 @@ pub fn ee_units_ag_spread_around_unit(
     x: i32,
     y: i32,
 ) {
-    ag::spread_around_unit(&mut AgGame { owner, markers: true }, group, target, x, y)
+    ag::spread_around_unit(&mut AgGame { owner, markers: true }, group, ag::SpreadTarget::Handle(target), x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
@@ -598,18 +609,7 @@ pub(crate) fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool 
     can_attack_class_in(world, u, target)
 }
 
-/// Shared attack test for the simulation and the cursor, with the attack and
-/// target classes resolved under the caller's existing world borrow.
-pub fn can_attack_class_in(
-    world: &crate::World,
-    u: crate::world::UnitView<'_>,
-    target: &crate::world::UnitClass,
-) -> bool {
-    let (Some(stats), Some(uclass)) = (u.stats(), u.class_in(world)) else { return false };
-    stats.upgrade().fields.mAttack > 0.0
-        && !target.fields.mIsFlare
-        && world.unit_classes().damage_factor(target.fields.mFamily as i32, uclass.unit_class().fields.mAmmoType) > 0.0
-}
+pub use super::uh_body::can_attack_class_in;
 
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
 /// `RefreshGoals()` and `RefreshActiveGoal()` (units round 20: was C++, EEComputerPlayer.cpp, through EEGroup.cpp's

@@ -182,13 +182,6 @@ impl PlayerArchive for Mock {
     fn copy_database(&mut self, _: Self::Technology) {
         self.log.push((Trace::TechCopy, 0, 0));
     }
-    fn load_tech(&mut self, _: Self::Technology) -> i32 {
-        self.obj("tech", 0)
-    }
-    fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
-        self.out.push(Tok::Obj("tech", 0));
-        OK
-    }
     fn load_patrol(&mut self) -> i32 {
         self.obj("patrol", -1)
     }
@@ -233,10 +226,14 @@ impl PlayerRecords for Mock {
     fn create_tech(&mut self) {
         self.tech = true;
     }
-    fn after_copy(&mut self) {
+    fn load_copied_tech(&mut self) -> i32 {
         assert!(self.tech);
+        self.obj("tech", 0)
     }
-
+    fn save_tech(&mut self, _tree: Self::Tree) -> i32 {
+        self.out.push(Tok::Obj("tech", 0));
+        OK
+    }
     fn begin_upgrades(&mut self, line: u32) -> bool {
         self.log.push((Trace::UpgradeDummyNew, line, 0));
         true

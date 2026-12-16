@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::capture_units::game::{capture_read_for, capture_read_with, ReadCapture};
+use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
@@ -184,17 +184,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                 .is_some_and(crate::units::cls_dispatch::is_aircraft),
         })
     }
-    fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
-        let (reach, before) = result;
-        capture_read_with(self.world_owner(), unit, |view| ReadCapture {
-            which: 0,
-            func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
-            unit,
-            target,
-            result: i32::from(reach),
-            extra: [before as u32, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
-        });
-    }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
             self.world_owner(),
@@ -208,19 +197,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             },
         );
     }
-    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        capture_read_for(
-            self.world_owner(),
-            ReadCapture {
-                which: 1,
-                func: crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
-                unit,
-                target,
-                result: i32::from(result),
-                extra: [0; 3],
-            },
-        );
-    }
+
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         sight(self.world_owner(), unit, Some((x as u32, y as u32)), true);
@@ -312,8 +289,15 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player_kind::pay(self.world_owner(), player, node, kind, 1.0);
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(self.world_owner(), owner_in(self.world_owner(), unit))
-            .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
+        use super::player::PlayerQuery;
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.world_owner(), |target| {
+            let player = super::cu_view::LocalOwnership.resolve(target.world, unit).owner;
+            if player == 0 {
+                return 0;
+            }
+            super::player_econ::game::Heroes(super::player_units::HeroTotal { living: true, orders: true })
+                .read(target.world, player)
+        })
     }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
