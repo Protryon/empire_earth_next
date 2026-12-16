@@ -166,19 +166,6 @@ impl super::player::PlayerQuery for CompletedFootprint {
 }
 
 #[cfg(not(test))]
-struct ExplorationPulse(u64);
-
-#[cfg(not(test))]
-impl super::player::PlayerQuery for ExplorationPulse {
-    type Output = (f32, i32);
-    fn read(self, world: &crate::World, _: u64) -> Self::Output {
-        let amount = world.tech().civ.power(POWER_EXPLORATION).map_or(0.0, |q| q.mAmount);
-        let id = super::rec::unit_in(world, self.0).map_or(0, |u| u.rts.mUnitID as i32);
-        (amount, id)
-    }
-}
-
-#[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         super::player_kind::unit_placed(owner, self.player as u64, unit);
@@ -208,14 +195,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
     fn pulse(&mut self, unit: u64) {
-        let (amount, id) = self.read(ExplorationPulse(unit));
-        super::player_body::pulse_sight(
-            &mut super::group_host::GameGroups::for_owner(self.owner),
-            self.player as u64,
-            true,
-            amount,
-            id,
-        );
+        super::player_body::PulseTargets::Exploration(unit).run(&super::group_host::GameGroups::for_owner(self.owner));
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
@@ -250,7 +230,7 @@ const TECH_TOWN_CENTER: i64 = 1025;
 const TECH_CAPITOL: i64 = 1053;
 const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
-const POWER_EXPLORATION: i32 = 0x2c;
+pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
 const TYPE_CITIZEN: i64 = 0x20;

@@ -399,13 +399,8 @@ impl CivHost for Session<'_> {
         }
     }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
-        crate::units::player_body::pulse_sight(
-            &mut GameGroups::for_owner(self.owner),
-            self.player(player),
-            false,
-            radius,
-            unit as i32,
-        );
+        crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit as i32, radius }
+            .run(&GameGroups::for_owner(self.owner));
     }
     fn camouflage(&mut self, player: i32) {
         crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), self.player(player), true);

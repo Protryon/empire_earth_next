@@ -9,51 +9,65 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
 use ts::OwnedGame;
 
-fn unit_sight(world: &crate::World, u: u64) -> (EeUnitsSightUnit, crate::world::view::WorldPublication) {
-    let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
-    let class = view.class_in(world).expect("ee_units::sight: the unit's class");
-    let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-    let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
-    let hit_points: i32 = view.hit_points() as i32;
-    let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
-    let publication = crate::world::view::WorldPublication::for_player(player);
-    let footprint_visible = if hit_points > 0 && view.is_built() {
-        false
-    } else {
-        let current = publication.clone().read().view().and_then(|v| v.current_player()).map_or(0, |p| p.handle());
-        player.is_some_and(|p| {
-            p.handle() == current
-                || PlayerView::from_world_handle(world, current).is_some_and(|a| {
-                    a.enemy(p.id() as usize) == 0 && p.enemy(a.id() as usize) == 0 && a.shared_los() && p.shared_los()
-                })
-        })
-    };
-    let foundation = view.rts_fields().mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-        && view.complex_fields().mIsFoundation;
-    (
-        EeUnitsSightUnit {
-            footprint_visible,
-            foundation,
-            updates_enabled: world.sight_updates_enabled,
-            line_of_sight: stats + view.sight(),
-            player: player.map_or(0, |p| p.handle()),
-            save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
-            hit_points,
-            is_built: u8::from(view.is_built()),
-            land_building: u8::from({
-                let cat = class.category();
-                crate::units::cls_dispatch::is_land_building(cat as usize)
-            }),
-            tile_size: class.tile_size() as i32,
-            wonder_bonus,
-            node_kind: player
-                .and_then(|p| p.tech_tree_in(world))
-                .and_then(|tree| tree.node(class.technology()))
-                .and_then(|node| node.data().map(|d| d.mKind))
-                .unwrap_or(-1),
-        },
-        publication,
-    )
+pub(super) struct PreparedSight {
+    source: EeUnitsSightUnit,
+    publication: crate::world::view::WorldPublication,
+}
+
+impl PreparedSight {
+    pub(super) fn read(world: &crate::World, u: u64) -> Self {
+        let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
+        let class = view.class_in(world).expect("ee_units::sight: the unit's class");
+        let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
+        let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
+        let hit_points: i32 = view.hit_points() as i32;
+        let wonder_bonus: i32 = class.unit_class().fields.mWonderBonus;
+        let publication = crate::world::view::WorldPublication::for_player(player);
+        let footprint_visible = if hit_points > 0 && view.is_built() {
+            false
+        } else {
+            let current = publication.clone().read().view().and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+            player.is_some_and(|p| {
+                p.handle() == current
+                    || PlayerView::from_world_handle(world, current).is_some_and(|a| {
+                        a.enemy(p.id() as usize) == 0
+                            && p.enemy(a.id() as usize) == 0
+                            && a.shared_los()
+                            && p.shared_los()
+                    })
+            })
+        };
+        let foundation = view.rts_fields().mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            && view.complex_fields().mIsFoundation;
+        Self {
+            source: EeUnitsSightUnit {
+                footprint_visible,
+                foundation,
+                updates_enabled: world.sight_updates_enabled,
+                line_of_sight: stats + view.sight(),
+                player: player.map_or(0, |p| p.handle()),
+                save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
+                hit_points,
+                is_built: u8::from(view.is_built()),
+                land_building: u8::from({
+                    let cat = class.category();
+                    crate::units::cls_dispatch::is_land_building(cat as usize)
+                }),
+                tile_size: class.tile_size() as i32,
+                wonder_bonus,
+                node_kind: player
+                    .and_then(|p| p.tech_tree_in(world))
+                    .and_then(|tree| tree.node(class.technology()))
+                    .and_then(|node| node.data().map(|d| d.mKind))
+                    .unwrap_or(-1),
+            },
+            publication,
+        }
+    }
+    pub(super) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
+        let token = self.publication.read_for(owner);
+        sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
+    }
 }
 impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
@@ -120,7 +134,7 @@ enum SightLocation {
 }
 
 fn sight_for(owner: &dyn GameWorld, unit: u64, at: SightLocation, on: bool) {
-    let Some(((source, publication), (x, y))) = owner.inspect(|w| {
+    let Some((prepared, (x, y))) = owner.inspect(|w| {
         let point = match at {
             SightLocation::Known(point) => point,
             SightLocation::Complex(at) => {
@@ -131,10 +145,9 @@ fn sight_for(owner: &dyn GameWorld, unit: u64, at: SightLocation, on: bool) {
                 at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32))
             }
         };
-        Some((unit_sight(w, unit), point))
+        Some((PreparedSight::read(w, unit), point))
     }) else {
         return;
     };
-    let token = publication.read_for(owner);
-    sight(source, &mut OwnedGame { owner, token: &token }, x, y, on);
+    prepared.run(owner, [x, y], on);
 }
