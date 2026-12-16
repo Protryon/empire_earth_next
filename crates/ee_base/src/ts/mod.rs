@@ -284,6 +284,6 @@ mod tests {
         // a dispatched event with no queued id: nothing to report
         assert_eq!(me.receive(&s), Err(Error::NotFound));
         s.dispatch();
-        assert_eq!(PUMPED.load(SeqCst), 4);
+        assert_eq!(PUMPED.load(SeqCst), 3, "one in the receive, two in the dispatch");
     }
 }

@@ -16,4 +16,3 @@ fn strncpy_truncates_without_terminator() {
     strncpy(&mut empty, b"");
     assert_eq!(empty, [0, 0]);
 }
-

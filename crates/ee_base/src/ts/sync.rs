@@ -21,8 +21,8 @@ fn deadline(timeout_ms: u32) -> Option<Instant> {
     if timeout_ms == 0 || timeout_ms == INFINITE {
         return None;
     }
-    let ns = crate::plat_core::sim_clock::real_timeout_nanoseconds(timeout_ms)
-        .unwrap_or(u64::from(timeout_ms) * 1_000_000);
+    let ns =
+        crate::plat_core::sim_clock::real_timeout_nanoseconds(timeout_ms).unwrap_or(u64::from(timeout_ms) * 1_000_000);
     Some(Instant::now() + Duration::from_nanos(ns))
 }
 

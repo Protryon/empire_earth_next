@@ -154,13 +154,11 @@ impl MessageThread {
     /// The start of a spawned thread, on it: its id known, its priority applied.
     fn started(&self) {
         let _ = self.id.set(std::thread::current().id());
-        let mut native = lock(&self.native);
         #[cfg(target_os = "linux")]
         {
-            native.tid = os::tid();
+            lock(&self.native).tid = os::tid();
         }
         let value = self.priority();
-        drop(native);
         if value != priority::NORMAL {
             os::apply_current(value);
         }

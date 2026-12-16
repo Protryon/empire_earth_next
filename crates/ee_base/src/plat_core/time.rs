@@ -51,7 +51,7 @@ mod imp {
     use super::*;
     use std::collections::BTreeMap;
     use std::mem::MaybeUninit;
-    use std::ptr::{null, null_mut};
+    use std::ptr::null;
     use std::sync::{Mutex, PoisonError};
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::Foundation::SYSTEMTIME;
@@ -63,9 +63,9 @@ mod imp {
     use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime, GetTickCount64};
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, CreateWaitableTimerExW, GetCurrentThread, SetEvent, SetThreadPriority,
-        SetWaitableTimer, Sleep, WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-        INFINITE, THREAD_PRIORITY_TIME_CRITICAL, TIMER_ALL_ACCESS,
+        CreateEventW, CreateWaitableTimerExW, GetCurrentThread, SetEvent, SetThreadPriority, SetWaitableTimer, Sleep,
+        WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE,
+        THREAD_PRIORITY_TIME_CRITICAL, TIMER_ALL_ACCESS,
     };
 
     pub fn milliseconds() -> u32 {
@@ -611,9 +611,6 @@ pub fn PlatSimSetTimeFactor(num: u32, den: u32) -> c_int {
 pub fn PlatSimGetTimeFactor() -> (u32, u32) {
     sim_clock::scale().map_or((1, 1), |s| (s.num, s.den))
 }
-
-#[cfg(windows)]
-pub use imp::sim_wait;
 
 pub fn PlatTimeBeginPeriod(milliseconds: u32) {
     imp::begin_period(milliseconds)
