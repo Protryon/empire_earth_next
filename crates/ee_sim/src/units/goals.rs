@@ -676,7 +676,7 @@ enum Phase {
     Done,
 }
 
-enum Callback {
+pub(super) enum Callback {
     Delete(goal_obj::PendingDelete),
     Bind { call: goal_obj::GoalCall, owner: u64 },
     Suits(goal_obj::GoalCall),
