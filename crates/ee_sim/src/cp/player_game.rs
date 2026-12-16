@@ -541,38 +541,36 @@ impl<Context> Cp<'_, Context> {
     }
 }
 
-enum UnitArrival {
-    Placed,
+enum UnitArrival<'a> {
+    Placed(&'a Arc<crate::app::capture::Recording>),
     Completed,
 }
-struct ArrivalNotice {
-    kind: UnitArrival,
+struct ArrivalNotice<'a> {
+    kind: UnitArrival<'a>,
     player: crate::ai::CpHandle,
     unit: u64,
 }
 
-/// Apply the notification before deciding whether placement should act.
-/// Placement can reenter, so only the boolean leaves the borrow.
-impl PlayerMutation for ArrivalNotice {
+/// Apply the notification and placement together. Adopting a completed
+/// building may call back into the game, so return it to the caller.
+impl PlayerMutation for ArrivalNotice<'_> {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
         let Self { kind, player, unit } = self;
         if unit != 0 {
             let event = match kind {
-                UnitArrival::Placed => 3,
+                UnitArrival::Placed(_) => 3,
                 UnitArrival::Completed => 4,
             };
             crate::ai::units_bind::unit_notice(player, event, unit).apply_in(world);
         }
         match kind {
-            UnitArrival::Placed => {
-                world
-                    .player_by_handle(player.0)
-                    .expect("registered player")
-                    .computer()
-                    .expect("computer player")
-                    .fields
-                    .mActive
+            UnitArrival::Placed(recording) => {
+                let p = world.player_by_handle(player.0).expect("registered player");
+                if p.computer().expect("computer player").fields.mActive {
+                    ops::unit_added(world, player.0, unit, recording);
+                }
+                false
             }
             UnitArrival::Completed => LiveUnit(unit.into())
                 .select_in(world)
@@ -582,49 +580,17 @@ impl PlayerMutation for ArrivalNotice {
     }
 }
 
-/// Mutate the current player record and return the exact post-event state
-/// for PLCE. No search or capture can observe a partially edited placement.
-enum PlacementEdit {
-    UnitAdded(u64),
-    Reset,
-    LoadTown([i32; 2]),
-}
+struct LoadTown(u64, [i32; 2]);
 
-struct EditPlacement(u64, PlacementEdit);
-
-impl PlayerMutation for EditPlacement {
+impl PlayerMutation for LoadTown {
     type Output = Option<Arc<EeCpPlacementObj>>;
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Self(player, edit) = self;
-        let arrival = match edit {
-            PlacementEdit::UnitAdded(unit) if unit != 0 => LiveUnit(unit.into()).read_in(world, |world, view| {
-                let info = super::place_world::unit_info_in(world, view);
-                let terrain = super::place_world::Terrain::from_world(world).terrain(info.tile);
-                (info, terrain)
-            }),
-            _ => None,
-        };
-        let cp = world.player_by_handle_mut(player)?.computer_mut()?;
+        let cp = world.player_by_handle_mut(self.0)?.computer_mut()?;
         let placement = cp.objects.placement.as_mut()?;
-        match edit {
-            PlacementEdit::UnitAdded(_) => {
-                if let Some((info, terrain)) = arrival {
-                    Arc::make_mut(placement).unit_added(info, terrain);
-                }
-            }
-            PlacementEdit::Reset => Arc::make_mut(placement).reset(),
-            PlacementEdit::LoadTown(tile) => Arc::make_mut(placement).town = tile,
-        }
+        Arc::make_mut(placement).town = self.1;
         Some(placement.clone())
     }
-}
-
-fn unit_added(cp: &Cp<'_>, unit: u64) {
-    let s = cp.place_scope(plce::UNIT_ADDED);
-    s.u(unit);
-    let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::UnitAdded(unit)));
-    s.state(state.as_deref());
 }
 
 pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
@@ -632,9 +598,8 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64) {
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
     pk::own_unit_placed(owner, player, unit);
-    if cp.notify(ArrivalNotice { kind: UnitArrival::Placed, player: cp.cp_handle(), unit }) {
-        unit_added(&cp, unit);
-    }
+    let kind = UnitArrival::Placed(&cp.session().shared.recording);
+    cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit });
 }
 
 pub(crate) fn unit_completed_in(cp: Cp<'_>, unit: u64) {
@@ -790,10 +755,7 @@ pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::SET_ACTIVE);
     s.i(active as i64);
-    let mut activation = ops::Activation::new(player, active);
-    while let Some(complex) = cp.notify(&mut activation) {
-        unit_added(&cp, complex);
-    }
+    cp.notify(ops::Activation { player, active, recording: &cp.session().shared.recording });
 }
 
 /// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
@@ -1430,13 +1392,7 @@ pub(crate) fn clear_in(cp: Cp<'_>) {
     let (owner, player) = (cp.owner, cp.me());
     pk::own_clear(owner, player);
     pg::centers_delete_in(&cp);
-    cp.edit_fields(|f| f.mIsStarted = false);
-    {
-        let s = cp.place_scope(plce::RESET);
-        let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::Reset));
-        s.state(state.as_deref());
-    }
-    cp.edit_fields(|f| f.lists_mut().zones.clear());
+    cp.notify(ops::ClearAfterCenters { player, recording: &cp.session().shared.recording });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1625,7 +1581,7 @@ impl save::Sections for SaveCtx<'_> {
     }
     fn set_town_tile(&mut self, tile: [i32; 2]) {
         self.placement = None;
-        self.placement = self.cp.notify(EditPlacement(self.cp.me(), PlacementEdit::LoadTown(tile)));
+        self.placement = self.cp.notify(LoadTown(self.cp.me(), tile));
     }
     fn load_center(&mut self, file: &mut SaveFile) -> i32 {
         pg::center_load_in(&self.cp, file, (self.major, self.minor))

@@ -328,6 +328,11 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
+        let terrain = tile_in(self.map?, tile)?.terrain_type();
+        (terrain >= 0).then_some(terrain)
+    }
+
     pub(super) fn shore_tiles(self, continent: u64) -> Vec<Tile> {
         objects::inspect_continent_in(self.world, continent, |c| {
             c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
@@ -397,11 +402,6 @@ mod game {
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-            let terrain = tile_in(self.map?, tile)?.terrain_type();
-            (terrain >= 0).then_some(terrain)
-        }
-
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
