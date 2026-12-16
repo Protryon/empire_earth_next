@@ -923,7 +923,7 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
+pub(crate) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
     let unit = super::cu_misc::release_resource(h, source);
     super::goals::QueuePass::cancel(h.world_owner(), unit, index);
 }

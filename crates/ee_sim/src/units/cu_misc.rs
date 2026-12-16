@@ -568,9 +568,16 @@ pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous:
 
 /// `ClearGoalQueue(index)`: the first queue's goals abandoned, the queue cleared, the gathered resource released,
 /// an air base's queue cleared, the goals refreshed.
+#[cfg(not(test))]
+pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, source: impl super::unit_queries::UnitAddress, index: i64) {
+    let index = index as u32;
+    let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source);
+    finish_queue_clear(h, unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
-    #[cfg(test)]
     if index == 0 {
         let mut i = 0;
         while i < h.first_queue_len(unit) {
@@ -578,10 +585,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
             i += 1;
         }
     }
-    #[cfg(test)]
     h.goal_queue_clear(unit, index as usize);
-    #[cfg(not(test))]
-    super::goals::QueuePass::abandon(index as usize).run(h.world_owner(), unit);
     finish_queue_clear(h, unit, index);
 }
 
