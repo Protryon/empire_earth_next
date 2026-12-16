@@ -25,6 +25,7 @@ struct MockGoal {
     resource: u64,
     unload_ok: bool,
     suits: bool,
+    convert: bool,
 }
 
 #[derive(Default)]
@@ -36,6 +37,7 @@ struct Mock {
     next: u64,
     log: Vec<String>,
     can_attack: bool,
+    convert_on_check: Option<u64>,
     can_get_to: bool,
     can_take: bool,
     seen: bool,
@@ -156,6 +158,15 @@ impl AgRecords for Mock {
     fn goal_b1c(&self, goal: u64) -> bool {
         self.goals[&goal].fields.b1c
     }
+    fn attack_target(&self, goal: u64) -> u64 {
+        self.goals[&goal].target
+    }
+    fn is_convert_attack(&self, goal: u64) -> bool {
+        self.goals[&goal].convert
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        self.goals[&goal].target
+    }
     fn gather_targets(&self, goal: u64) -> Option<(u64, u64)> {
         let record = self.goals.get(&goal)?;
         (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
@@ -247,8 +258,10 @@ impl AgHost for Mock {
         self.groups.get_mut(&group).unwrap().units.push(unit);
         group
     }
-    fn set_formation(&mut self, ng: u64, g: u64) {
+    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]) {
         self.say(format!("formation {ng} {g}"));
+        let first = first_unit(self, ng);
+        (first, self.unit(first).location)
     }
     fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
         let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
@@ -293,6 +306,9 @@ impl AgHost for Mock {
     }
     fn can_convert(&mut self, _u: u64, _t: u64, flag: &mut bool) -> bool {
         *flag = true;
+        if let Some(goal) = self.convert_on_check.take() {
+            self.goals.get_mut(&goal).unwrap().convert = true;
+        }
         true
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
@@ -353,17 +369,8 @@ impl AgHost for Mock {
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         self.say(format!("storage {goal} {storage}"));
     }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].target
-    }
-    fn is_convert_attack(&mut self, _goal: u64) -> bool {
-        false
-    }
     fn clear_attacker(&mut self, goal: u64) {
         self.say(format!("no attacker {goal}"));
-    }
-    fn heal_target(&mut self, goal: u64) -> u64 {
-        self.goals[&goal].target
     }
     fn suits(&mut self, goal: u64, _u: u64) -> bool {
         self.goals[&goal].suits
@@ -718,4 +725,22 @@ fn member_scan_resumes_on_the_shifted_member_after_removal() {
     h.set(last, |s| s.hit_points = 0);
     let (index, unit, _) = next_member(&h, group, index, dead).unwrap();
     assert_eq!((index, unit), (1, last));
+}
+
+#[test]
+fn crusader_uses_the_goal_after_the_conversion_check() {
+    let mut m = Mock::new();
+    let target = m.soldier(7.0, 8.0);
+    m.set(target, |u| u.complex = u.obj);
+    let goal = m.goal(MockGoal { kind: 2, target, ..Default::default() });
+    let unit = m.soldier(0.0, 0.0);
+    m.set(unit, |s| (s.is_priest, s.is_crusader) = (1, 1));
+    let group = m.group_of(&[unit], goal, ACTION_ATTACK_ENEMY_UNIT);
+    plan(&mut m, group);
+    assert!(m.has(&format!("act {unit} {ACTION_INITIAL_ATTACK_STATE}")));
+    m.log.clear();
+    m.convert_on_check = Some(goal);
+    plan(&mut m, group);
+    assert!(m.has(&format!("act {unit} {ACTION_CONVERT_ENEMY_UNIT}")));
+    assert!(!m.has(&format!("act {unit} {ACTION_INITIAL_ATTACK_STATE}")));
 }

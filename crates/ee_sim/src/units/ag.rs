@@ -271,6 +271,9 @@ pub trait AgRecords {
     fn location_fields(&self, goal: u64) -> LocationFields;
     /// `GetB1C()`
     fn goal_b1c(&self, goal: u64) -> bool;
+    fn attack_target(&self, goal: u64) -> u64;
+    fn is_convert_attack(&self, goal: u64) -> bool;
+    fn heal_target(&self, goal: u64) -> u64;
     fn gather_targets(&self, goal: u64) -> Option<(u64, u64)>;
     /// `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
     fn patrol_point(&self, goal: u64) -> u64;
@@ -307,8 +310,8 @@ pub trait AgHost {
     ) -> Option<FormationStep>;
     /// Create the active subgroup on its first admission attempt.
     fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64;
-    /// `ng->SetFormation(g->mFormation)`
-    fn set_formation(&mut self, ng: u64, g: u64);
+    /// Copy the source formation, returning the leader and its location in that edit.
+    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]);
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     fn launch(&mut self, source: u64, order: SplitOrder);
@@ -357,11 +360,8 @@ pub trait AgHost {
     /// Mark an immediate goal or reset path state for a queued location.
     fn prepare_formation_goal(&mut self, goal: u64, behind: bool);
     fn set_gather_storage(&mut self, goal: u64, storage: u64);
-    fn attack_target(&mut self, goal: u64) -> u64;
-    fn is_convert_attack(&mut self, goal: u64) -> bool;
     /// `SetAttacker(NULL)`
     fn clear_attacker(&mut self, goal: u64);
-    fn heal_target(&mut self, goal: u64) -> u64;
     fn suits(&mut self, goal: u64, u: u64) -> bool;
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32);
     /// `EEUGRust::NewAttackUnit(first, target, true, false)`
@@ -390,7 +390,7 @@ impl Rect {
     }
 }
 
-fn first_unit(records: &impl AgRecords, group: u64) -> u64 {
+pub(super) fn first_unit(records: &impl AgRecords, group: u64) -> u64 {
     if records.group(group).count == 0 {
         0
     } else {
@@ -492,17 +492,10 @@ pub fn keep_mobile<H: AgHost + ?Sized>(h: &mut H, g: u64) {
     });
 }
 
-/// The heading from the group's first unit to the tile's centre (`UMArcTan2(-dx, dy)`, dx and dy to `x + 0.5`,
-/// `y + 0.5`).
-fn heading_to(records: &impl AgRecords, group: u64, x: f32, y: f32) -> f32 {
-    let l = records.unit(first_unit(records, group)).location;
-    um::um_arctan2(-(x + 0.5 - l[0]), y + 0.5 - l[1])
-}
-
 /// The split-off group's move to `point` facing from its first unit to the tile (x, y).
 fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], x: f32, y: f32) {
-    h.set_formation(ng, g);
-    let heading = h.read_plan(|r| heading_to(r, ng, x, y));
+    let (_, leader) = h.form_split(ng, g);
+    let heading = um::um_arctan2(-(x + 0.5 - leader[0]), y + 0.5 - leader[1]);
     let goal = h.new_location(NewLocation {
         point: [point[0], point[1], 0.0],
         b1c: true,
@@ -677,8 +670,7 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u
     if ng == 0 {
         return;
     }
-    h.set_formation(ng, g);
-    let first = h.read_plan(|r| first_unit(r, ng));
+    let (first, _) = h.form_split(ng, g);
     let goal = h.new_attack_unit(first, target);
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
@@ -777,17 +769,39 @@ fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64
     Some(DropOff::Move([tile.0 as f32, tile.1 as f32, 0.]))
 }
 
+/// Only data read before the first member receives its order belongs here.
+/// Member state, suitability and conversion flags are refreshed after callbacks.
+#[derive(Default)]
+struct PlanTargets {
+    resource: u64,
+    storage: u64,
+    enemy: u64,
+    patient: u64,
+    location: [f32; 3],
+}
+
+fn plan_inputs(records: &impl AgRecords, g: u64) -> (EeUnitsAgGroup, PlanTargets) {
+    let group = records.group(g);
+    let mut targets = PlanTargets::default();
+    if group.count > 0 {
+        match group.action {
+            ACTION_DROPOFF_RESOURCE | ACTION_GATHER_RESOURCE => {
+                (targets.resource, targets.storage) = records.gather_targets(group.goal).unwrap_or_default();
+            }
+            ACTION_ATTACK_ENEMY_UNIT => targets.enemy = records.attack_target(group.goal),
+            ACTION_HEAL_UNIT => {
+                targets.patient = records.heal_target(group.goal);
+                targets.location = records.unit(targets.patient).location;
+            }
+            _ => {}
+        }
+    }
+    (group, targets)
+}
+
 /// `Plan`: hands the group's goal to its units by the group's action.
 pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
-    let (gs, (resource, storage)) = h.read_plan(|r| {
-        let group = r.group(g);
-        let targets = if group.count > 0 && matches!(group.action, ACTION_DROPOFF_RESOURCE | ACTION_GATHER_RESOURCE) {
-            r.gather_targets(group.goal).unwrap_or_default()
-        } else {
-            (0, 0)
-        };
-        (group, targets)
-    });
+    let (gs, PlanTargets { resource, storage, enemy, patient, location }) = h.read_plan(|r| plan_inputs(r, g));
     let count = gs.count;
     let queued = gs.queued != 0;
     let goal = gs.goal;
@@ -892,10 +906,8 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                 }
             }
         }
-        ACTION_ATTACK_ENEMY_UNIT => plan_attack_unit(h, g, &gs),
+        ACTION_ATTACK_ENEMY_UNIT => plan_attack_unit(h, g, &gs, enemy),
         ACTION_HEAL_UNIT => {
-            let target = h.heal_target(goal);
-            let location = h.read_plan(|r| r.unit(target)).location;
             let mut healing = false;
             let heal_move = |h: &mut H| h.new_location(NewLocation::plain(location, false));
             for i in 0..count {
@@ -913,7 +925,7 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                     h.act(u, ACTION_PREPARE_TO_MOVE);
                 }
             }
-            h.send_command(g, target, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE });
+            h.send_command(g, patient, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE });
         }
         ACTION_UNLOAD_TRANSPORT => lay_out_formation(h, g, true),
         ACTION_PREPARE_TO_MOVE => lay_out_formation(h, g, false),
@@ -1029,10 +1041,9 @@ impl AttackPlan {
 }
 
 /// Plan's attack on a unit (`kActionAttackEnemyUnit`).
-fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) {
+fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup, target: u64) {
     let goal = gs.goal;
     let queued = gs.queued != 0;
-    let target = h.attack_target(goal);
     let mut flag = false;
     for i in 0..gs.count {
         let Some((u, behind, plan)) = h.read_plan(|r| AttackPlan::choose(r, r.member(g, i), target, queued)) else {
@@ -1079,12 +1090,20 @@ fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) 
                 }
             }
             AttackPlan::Priest { complex, class, crusader } => {
-                let converts =
-                    complex != 0 && h.can_convert(u, complex, &mut flag) && (!crusader || h.is_convert_attack(goal));
-                if converts {
-                    attack(h, ACTION_CONVERT_ENEMY_UNIT);
-                } else if h.read_plan(|r| r.can_attack_class(u, class)) {
-                    attack(h, ACTION_INITIAL_ATTACK_STATE);
+                let converts = complex != 0 && h.can_convert(u, complex, &mut flag);
+                let action = if converts && !crusader {
+                    Some(ACTION_CONVERT_ENEMY_UNIT)
+                } else {
+                    h.read_plan(|r| {
+                        if converts && r.is_convert_attack(goal) {
+                            Some(ACTION_CONVERT_ENEMY_UNIT)
+                        } else {
+                            r.can_attack_class(u, class).then_some(ACTION_INITIAL_ATTACK_STATE)
+                        }
+                    })
+                };
+                if let Some(action) = action {
+                    attack(h, action);
                 }
             }
         }

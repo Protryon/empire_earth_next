@@ -1206,11 +1206,6 @@ impl PlayerMutation for Arrange {
     }
 }
 
-/// `SetFormation(formation)` via `h`: the reference moves.
-pub fn set_formation_in<H: GroupHost>(h: &H, group: u64, source: FormationSource) {
-    apply_group_mutation(h, GroupSetup::Assign { group, source });
-}
-
 pub enum FormationOrder {
     /// Take the reference created before posting. Resolve the selection only
     /// after posting and closing the menu, since both may reenter UI code.

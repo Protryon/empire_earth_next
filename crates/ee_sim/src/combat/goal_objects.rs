@@ -461,7 +461,7 @@ impl GoalObservation {
 pub(super) use crate::units::goal_obj::{read_goal, GoalRecord};
 
 impl GoalRecord<'_> {
-    pub(super) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
+    pub(crate) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
         match self.kind {
             Some(GoalKind::AttackUnit(x)) => *x,
             _ => Default::default(),
@@ -535,7 +535,7 @@ impl GoalRecord<'_> {
             })
     }
 
-    pub(super) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
+    pub(crate) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
         match self.kind {
             Some(GoalKind::Heal(x)) => *x,
             _ => Default::default(),
