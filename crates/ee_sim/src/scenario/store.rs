@@ -257,6 +257,10 @@ pub struct ScenarioStore {
 }
 
 impl ScenarioStore {
+    pub(super) fn capture(&self) -> &super::sm_capture::CaptureSession {
+        &self.capture
+    }
+
     pub fn capture_mut(&mut self) -> &mut super::sm_capture::CaptureSession {
         &mut self.capture
     }

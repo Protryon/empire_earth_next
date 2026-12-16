@@ -35,10 +35,7 @@ fn area_result(result: Option<bool>) -> i64 {
 }
 
 #[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: ScenarioRead,
-) -> Option<i64> {
+pub(super) fn compose(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use super::entry;
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
@@ -46,7 +43,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
             i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
-            area_result(entry::area_contains_unit::<G>(scene, index as u32, unit))
+            area_result(entry::area_contains_unit(scene, index as u32, unit))
         }
         ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
         _ => return None,

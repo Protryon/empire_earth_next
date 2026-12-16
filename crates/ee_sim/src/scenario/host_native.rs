@@ -64,7 +64,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::UnitAttribute(a, b, c) => scene
             .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),
-        ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile::<G>(scene, a as u32, b, c) as i64,
+        ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {
             i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
         }
