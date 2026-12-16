@@ -3,12 +3,6 @@
 
 use crate::combat::world::ShotClass;
 use crate::world::game_hooks::GameWorld;
-use crate::world::view::UnitView;
-
-pub(crate) fn location_in(w: &crate::World, unit: u64) -> [[f32; 4]; 4] {
-    UnitView::from_world_handle(w, unit).map_or([[0.0; 4]; 4], |u| u.transform_in(w))
-}
-
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(owner: &dyn GameWorld, unit: u64, m: &ee_base::math::types::GeTransformation) {
     crate::units::u12a_small::set_transformation(
