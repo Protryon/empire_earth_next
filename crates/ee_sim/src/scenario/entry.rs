@@ -213,23 +213,16 @@ pub mod game {
         fn latency(&mut self, ms: u32) {
             G::latency(ms)
         }
-        fn delay_timers(&mut self, shift: i32) {
-            self.scene.owner().update(|world| cinematic::delay_timers(world.scenario_mut(), self.manager, shift));
+        fn transition<R>(&mut self, step: impl FnOnce(&mut cinematic::Transition<'_, '_>) -> R) -> R {
+            self.scene
+                .owner()
+                .update(|world| step(&mut cinematic::Transition::new(world, self.manager, self.scene.view)))
         }
         fn post_hide(&mut self) {
             G::hide_messages()
         }
         fn num_players(&mut self) -> u32 {
             self.world().num_players() as u32
-        }
-        fn delay_wonders(&mut self, index: u32, elapsed: i32) {
-            if let Some(player) = self.world().player(index as usize).map(|p| p.handle()) {
-                crate::units::player_rest::delay_wonder_timers(
-                    &mut crate::units::player_rest::game::Game(self.scene.owner()),
-                    player,
-                    elapsed,
-                )
-            }
         }
         fn letterbox_out(&mut self) {
             G::letterbox_out()

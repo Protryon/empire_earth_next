@@ -51,10 +51,8 @@ pub trait MediaEffects {
     fn display_empty(&mut self);
     fn chat_box(&mut self);
     fn in_cinematic(&mut self) -> bool;
-    fn dialog_idle(&mut self) -> bool;
     fn start_cinematic(&mut self);
-    fn end_cinematic(&mut self);
-    fn timed_not_run(&mut self);
+    fn end_after_dialogue(&mut self);
     fn camera_reset(&mut self);
     fn camera_turn_reset(&mut self);
     fn camera_zoom(&mut self, level: f32);
@@ -95,17 +93,12 @@ impl<T: super::host::Host> MediaEffects for T {
     fn in_cinematic(&mut self) -> bool {
         self.record(Trace::InCinematic, &[]) != 0
     }
-    fn dialog_idle(&mut self) -> bool {
-        self.record(Trace::DialogIdle, &[]) != 0
-    }
     fn start_cinematic(&mut self) {
         self.record(Trace::StartCinematic, &[]);
     }
-    fn end_cinematic(&mut self) {
-        self.record(Trace::EndCinematic, &[]);
-    }
-    fn timed_not_run(&mut self) {
-        self.record(Trace::TimedNotRun, &[]);
+    fn end_after_dialogue(&mut self) {
+        let action = if self.record(Trace::DialogIdle, &[]) != 0 { Trace::EndCinematic } else { Trace::TimedNotRun };
+        self.record(action, &[]);
     }
     fn camera_reset(&mut self) {
         self.record(Trace::CameraReset, &[]);
@@ -268,7 +261,6 @@ mod live {
         cinematic,
         entry::{self, ScenarioGame},
         host::EeScenarioHost,
-        manager_compose,
         world_views::ScenarioCameraCommand as Camera,
     };
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
@@ -345,28 +337,13 @@ mod live {
             self.scene.cinematic()
         }
 
-        fn dialog_idle(&mut self) -> bool {
-            self.scene.owner().inspect(|w| {
-                entry::current_manager_in(w)
-                    .and_then(|id| w.scenario().manager(id))
-                    .is_some_and(|m| !m.fields.mIsShowingDialog && m.messages.items.is_empty())
-            })
-        }
-
         fn start_cinematic(&mut self) {
             cinematic::start_cinematic(&mut self.scene.round::<G>());
         }
 
-        fn end_cinematic(&mut self) {
-            cinematic::end_cinematic(&mut self.scene.round::<G>());
-        }
-
-        fn timed_not_run(&mut self) {
-            manager_compose::set_timed_has_run(
-                &mut self.scene.round::<G>(),
-                entry::opt_elem_id(self.ctx.host().effect),
-                false,
-            )
+        fn end_after_dialogue(&mut self) {
+            let effect = entry::opt_elem_id(self.ctx.host().effect);
+            cinematic::end_after_dialogue(&mut self.scene.round::<G>(), effect);
         }
 
         fn camera_reset(&mut self) {

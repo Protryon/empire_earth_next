@@ -1,14 +1,69 @@
 //! Cinematic transitions and dialog presentation. Every game call runs outside manager borrows.
+use super::store::ScenarioManager;
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::ftol;
-use crate::scenario::round::ManagerState;
-pub trait Cinematic: ManagerState {
+
+/// Only the transition methods in this module can access the borrowed world.
+pub struct Transition<'a, 'view> {
+    world: &'a mut crate::World,
+    manager: ScenarioManagerId,
+    view: Option<crate::world::WorldView<'view>>,
+}
+
+impl<'a, 'view> Transition<'a, 'view> {
+    pub(super) fn new(
+        world: &'a mut crate::World,
+        manager: ScenarioManagerId,
+        view: Option<crate::world::WorldView<'view>>,
+    ) -> Self {
+        Self { world, manager, view }
+    }
+
+    fn manager(&mut self) -> &mut ScenarioManager {
+        self.world.scenario_mut().manager_mut(self.manager).expect("live cinematic manager")
+    }
+
+    fn prepare_end(&mut self, request: EndRequest) -> Option<(f32, bool)> {
+        if let EndRequest::AfterDialogue(effect) = request {
+            // The display belongs to the published manager. The timed entry
+            // belongs to the manager selected by the calling round.
+            let idle = super::entry::current_manager_in(self.world)
+                .and_then(|id| self.world.scenario().manager(id))
+                .is_some_and(|m| !m.fields.mIsShowingDialog && m.messages.items.is_empty());
+            if !idle {
+                super::manager_compose::set_timed_has_run(self.manager(), effect, false);
+                return None;
+            }
+        }
+        let f = &self.manager().fields;
+        Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
+    }
+
+    fn finish_messages(&mut self, elapsed: i32) {
+        drop_messages(&mut self.manager().messages, true);
+        if let Some(view) = self.view {
+            for i in 0..view.num_players() as usize {
+                if let Some(player) = view.player(i) {
+                    crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, player.handle());
+                }
+            }
+        }
+        self.manager().fields.mCinematicStartTime = 0.;
+    }
+}
+
+enum EndRequest {
+    Immediate,
+    AfterDialogue(Option<ScenarioElementId>),
+}
+
+pub trait Cinematic {
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R;
     fn in_cinematic(&mut self) -> bool;
     fn set_in_cinematic(&mut self, enabled: bool);
     fn latency(&mut self, ms: u32);
-    fn delay_timers(&mut self, shift: i32);
     fn post_hide(&mut self);
     fn num_players(&mut self) -> u32;
-    fn delay_wonders(&mut self, index: u32, elapsed: i32);
     fn letterbox_out(&mut self);
     fn restore_camera(&mut self);
     fn restore_game_speed(&mut self);
@@ -55,23 +110,25 @@ pub(super) fn delay_timers(store: &mut super::store::ScenarioStore, mid: crate::
 /// and 3 s, its unrun effects and dialog messages dropped, the wonder timers delayed and the camera StartCinematic
 /// saved restored.
 pub fn end_cinematic<H: Cinematic>(h: &mut H) {
-    let (elapsed, ending) =
-        h.edit_manager(|m| (m.fields.mTime - m.fields.mCinematicStartTime, m.fields.mIsEndingCinematic));
+    end(h, EndRequest::Immediate);
+}
+
+pub(super) fn end_after_dialogue<H: Cinematic>(h: &mut H, effect: Option<ScenarioElementId>) {
+    end(h, EndRequest::AfterDialogue(effect));
+}
+
+fn end<H: Cinematic>(h: &mut H, request: EndRequest) {
+    let Some((elapsed, ending)) = h.transition(|state| state.prepare_end(request)) else { return };
     if !h.in_cinematic() || ending {
         return;
     }
     h.latency(100);
     let shift = ftol(elapsed).wrapping_add(CINEMATIC_DELAY);
-    h.delay_timers(shift);
+    h.transition(|state| delay_timers(state.world.scenario_mut(), state.manager, shift));
     h.post_hide();
-    h.edit_manager(|m| drop_messages(&mut m.messages, true));
-    let players = h.num_players();
-    for i in 0..players {
-        h.delay_wonders(i, ftol(elapsed));
-    }
-    h.edit_manager(|m| m.fields.mCinematicStartTime = 0.0);
+    h.transition(|state| state.finish_messages(ftol(elapsed)));
     h.letterbox_out();
-    h.edit_manager(|m| m.fields.mIsEndingCinematic = true);
+    h.transition(|state| state.manager().fields.mIsEndingCinematic = true);
     h.restore_camera();
 }
 /// `EEScenarioManager::ExitCinematic`: once the end's letterbox is gone, the game speed, the main game form and the
@@ -94,7 +151,10 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H) {
         return;
     }
     h.latency(300);
-    h.edit_manager(|m| m.fields.mCinematicStartTime = m.fields.mTime);
+    h.transition(|state| {
+        let f = &mut state.manager().fields;
+        f.mCinematicStartTime = f.mTime;
+    });
     h.set_in_cinematic(true);
     h.save_game_speed();
     h.close_main_form();
@@ -109,7 +169,7 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H) {
         h.copy_selection(i);
     }
     h.post_hide();
-    h.edit_manager(|m| drop_messages(&mut m.messages, false));
+    h.transition(|state| drop_messages(&mut state.manager().messages, false));
     h.letterbox_in();
 }
 

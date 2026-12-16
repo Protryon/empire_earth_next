@@ -1,16 +1,6 @@
 use super::*;
 use crate::scenario::{manager::EeScenarioTimedEntry, store::ScenarioManager};
 
-#[derive(Default)]
-struct Mock {
-    manager: ScenarioManager,
-}
-impl crate::scenario::round::ManagerState for Mock {
-    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
-        edit(&mut self.manager)
-    }
-}
-
 #[test]
 fn teardown_releases_the_manager_and_its_elements_only() {
     use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
@@ -65,25 +55,24 @@ fn a_pending_copy_unless_blocked() {
 fn the_timed_flag_by_the_effects_index() {
     let id = |n| crate::ids::ScenarioElementId::from_raw((1u64 << 32) + n);
     let fixture = || {
-        let mut m = Mock::default();
-        m.manager
-            .lists
+        let mut m = ScenarioManager::new();
+        m.lists
             .list_mut(crate::scenario::lists::ScenarioElementKind::Effects)
             .extend([10, 20, 30].into_iter().filter_map(id));
         m
     };
     let mut m = fixture();
-    m.manager.timed.add(1, 100, false);
-    m.manager.timed.add(2, 200, false);
+    m.timed.add(1, 100, false);
+    m.timed.add(2, 200, false);
     set_timed_has_run(&mut m, id(20), true);
-    let runs: Vec<bool> = (0..2).map(|i| m.manager.timed.entries[i].mHasRun).collect();
+    let runs: Vec<bool> = (0..2).map(|i| m.timed.entries[i].mHasRun).collect();
     assert_eq!(runs, vec![true, false]);
     // not in the list, and null: nothing found
     let mut m = fixture();
-    m.manager.timed.add(1, 100, false);
+    m.timed.add(1, 100, false);
     set_timed_has_run(&mut m, id(99), true);
     set_timed_has_run(&mut m, None, true);
-    let e: EeScenarioTimedEntry = m.manager.timed.entries[0];
+    let e: EeScenarioTimedEntry = m.timed.entries[0];
     assert!(!e.mHasRun);
 }
 

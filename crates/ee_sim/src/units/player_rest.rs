@@ -413,7 +413,7 @@ pub enum WonderChange {
 }
 
 impl WonderChange {
-    pub(super) fn update(self, world: &mut crate::World, player: u64) {
+    pub(crate) fn update(self, world: &mut crate::World, player: u64) {
         match self {
             Self::Restart { other } => {
                 let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
@@ -438,10 +438,6 @@ impl WonderChange {
 /// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
 pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
     h.change_wonders(p, WonderChange::Restart { other });
-}
-
-pub fn delay_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, amount: i32) {
-    h.change_wonders(p, WonderChange::Delay(amount));
 }
 
 /// `SetAllResources(value)`: resources 2..6.
