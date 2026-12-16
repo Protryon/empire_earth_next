@@ -2248,3 +2248,45 @@ Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5b
   lan-game PT 3000/3002.
 ||||||| 14dd6eec2c
 ||||||| 5831782e76
+
+### R4 idiomatic dx7 lane (`r4-dx7`, 2026-12-16)
+
+Scope: the DX7 3D side (`dx7/rastobj.rs`, `state.rs`, `draw_ffi.rs`, `raster.rs`, `scrobj_replay.rs`) and its ee_game
+glue (`rast.rs`, `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `render_to.rs`, `render_object.rs`,
+`gfxops_direct.rs`). Base `14dd6eec2c`.
+
+- The last D3D7 draw moved: the effects' marching-order screen line (`GfxOps::draw_screen_line`, `ee_dx7r_draw_lines`)
+  is a world2d line (`World2dDraws::push_effect_line`: white, alpha 1.0 -> 0.3, depth tested against 0, alpha
+  blended), flushed at once as the placement lines are, in the effects' scene viewport. The DX7 device draws nothing
+  any more; it only clears and presents.
+- Deleted with it: `dx7/draw_ffi.rs`; the GE -> D3D render-state mapping, the texture-stage cache, the 2D/3D mode
+  switches, the vertex buffers and the activation's default states (`raster.rs`, `state.rs` 805 -> 50 lines,
+  `golden_raster.txt` sections); the rasterizer setters `startup.rs` called (fog, lighting, culling, ...: the
+  renderer's `SceneState` holds them); GE's write-only ambient colour; unused GX consts in `api.rs`.
+- Converted:
+  - `dx7/rastobj.rs`: the `EeDx7RastOp` host dispatcher and the `ee_dx7r_*` exports became `EeDx7Rasterizer`
+    methods (`activate_screen`, `deactivate`, `begin_scene`, `end_scene`, `clear`, `clear_z`, `show_scene`,
+    `total_video_memory -> Result`) over typed screen and surface functions; `ScreenState` has Rust field names
+    and no layout;
+  - `Rast` (`rast.rs`): the `RastCmd` dispatcher and the unconstrained `dx7()` borrow became per-call borrows
+    (`with_dx7`, `with_base`); GE reads through accessors instead of the integer-coded `ee_ge_rast_get`;
+    a texture's stages set through one borrow with typed `StageSetting`s;
+  - `GfxCmd` (`gfxops_direct.rs`) and `RvCmd` (`ro_views.rs`) inlined at their callers;
+  - the windowed present (`raster::show_scene`) copies through GX's typed `copy_surface`, not `surface_blt`;
+  - the render objects' bodies lost their `ee_gamecpp_*` prefixes (`raster_table`, `release_scene`,
+    `terrain_render_scene`, `fill_render_lists`, `render_to`, ...).
+- Counts (the docs/idiomatic.md scan over the 12 files, `14dd6eec2c` -> lane tip before the merges): `unsafe {`
+  92 -> 94, `unsafe fn` 27 -> 25, raw pointers 154 -> 93, `fn ee_` 29 -> 0, lines 9553 -> 7720. Census:
+  `ee_render` unsafe 626 -> 618, raw-pointer fns 452 -> 430; `ee_game` `unsafe {` 50 -> 52 (one blanket block per
+  dispatcher split into one per raw call, each with its SAFETY note), C-named fns 530 -> 505.
+- Checks (after merging `origin/idiomatic-render` with r4-gx, r4-gfx, r4-ge, r4-geval and r4-gx round 2):
+  both builds link; `rust_build.py gate` PASS; oracle seed 2 PASS (106 digests, 4 without a golden);
+  `gates.sh` GATES PASS (tour; ai-game PT 10239, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3122/3129); `core` against `20261216-040544-A-base` (run `20261216-095028-B4`): 0% on every shot
+  but four with the known strip (row 814, 0.0202%). Earlier `core` runs under five lanes' load lost frames
+  (`stone`: GX read-back timed out; `stone-volcano-later` captured the PT 1240 picture; `stone-volcano` 1.45%,
+  the rising volcano's known run-to-run difference); the final run matched.
+- Remaining: `scrobj_replay.rs` (58 blocks: the replay of r4-gx's screen and surface objects, which change with
+  them); `gRasterizer`'s two-pointer record (`GeRasterizerCxx`, made by `ge/startup.rs`); `EeGeRasterizer::activate`
+  over a raw self; the render target's surfaces as reference-counted addresses (`begin_scene` is `unsafe`);
+  `game_viewport()`; the map handles (`terrain_of_mut`); `draw2d.rs` has no production caller left.

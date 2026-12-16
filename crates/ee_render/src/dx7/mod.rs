@@ -17,8 +17,6 @@ pub mod surfobj;
 pub use crate::ge::vertarr as vertex;
 
 #[cfg(not(test))]
-pub mod draw_ffi;
-#[cfg(not(test))]
 pub mod gx;
 #[cfg(not(test))]
 pub mod rastobj;

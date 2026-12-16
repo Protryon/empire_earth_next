@@ -47802,6 +47802,28 @@ changes the panel height.
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
 
+## The DX7 device's last draw and its dead state (R4, lane r4-dx7, 2026-12-16)
+
+The effects' marching-order screen line (`GfxOps::draw_screen_line`) was the D3D7 device's last
+`DrawPrimitive`. While it stayed, the rasterizer's whole D3D7 state machine stayed with it: the GE→D3D
+render-state mapping, the texture-stage cache, the 2D/3D mode switches, the vertex buffers and the
+activation's default states. Moving the line into the renderer's world2d lines (white, alpha fading
+1.0→0.3, depth tested against 0, alpha blended; flushed at once as the placement lines are, so its
+order among the 2D draws holds) left all of that write-only, and it went in one step. Before deleting
+emulation, find the last consumer of the state it feeds: here one line held up a few thousand.
+
+The world2d pass has no alpha test. The classic line ran under the effect's alpha reference (compare
+GREATER); with the line's alpha never below 0.3 that only differs for a reference at 0.3 or above.
+
+A golden text file can be CRLF in the index while the rest of the repository is LF
+(`dx7/golden_raster.txt`, `ge/startup.rs`). Rewriting such a file from Python or with an editor that
+normalises endings shows the whole file as changed. Keep each file's index ending and compare
+`git diff --shortstat` with `git diff --shortstat --ignore-cr-at-eol` before every commit.
+
+Command enums run through one `exec` under a single `unsafe` block (`RastCmd`, `GfxCmd`, `RvCmd`) hide
+which calls are raw: most of their arms were safe. Call each operation where it is needed, borrowing
+an object only for the call (`Rast::with_dx7`/`with_base`), and leave `unsafe` on the raw calls alone.
+
 ## geval, openformats and the surface files made plain Rust (lane r4-geval, 2026-12-16)
 
 - **Wrappers that only forward.** `geval/viewport_ffi.rs` and `geval/values.rs` were one-line `ee_ge_*` functions
@@ -47931,5 +47953,3 @@ check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before commi
   `tr -cd '\r' < f | wc -c`.
 - The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
   the file tool, and pass them paths.
-||||||| 14dd6eec2c
-||||||| 5831782e76

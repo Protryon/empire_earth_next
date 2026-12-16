@@ -11,7 +11,6 @@ use ee_render::dx7::gx::{RawGx, RawHost};
 use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
-use crate::gamecpp::rast::screen_clear_rect;
 use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
 
@@ -57,8 +56,6 @@ pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
     crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen)
 }
 
-const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
-
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
@@ -83,31 +80,22 @@ pub fn raster_clear_view(rasterizer: usize, screen: u32) {
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
-    rs(rasterizer, screen).dx7().clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
+    rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
-/// `ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(mDX7, inSurface, inScreen)`.
+/// `BeginScene(inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
-    // SAFETY: the live DX7 rasterizer and target
-    unsafe {
-        ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(
-            crate::gamecpp::rast::objects_of(rasterizer as *mut c_void).1,
-            surface as *mut c_void,
-            screen,
-        ) as i32
-    }
+    rs(rasterizer, screen).begin_scene(surface as *mut c_void)
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
-    rs(rasterizer, screen).dx7().end_scene(screen)
+    rs(rasterizer, screen).end_scene()
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
     rs(rasterizer, screen).show_scene()
 }
-/// The alpha reference 0 (`ee_dx7r_set_float(mDX7, false, 0, inScreen)`) before the render objects' scenes: the
-/// rasterizer's and the 3D scene's.
-pub fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) {
-    rs(rasterizer, screen).set_alpha_ref(0.0);
+/// The alpha reference 0 before the render objects' scenes: the 3D scene's (the rasterizer's device draws nothing).
+pub fn raster_alpha_ref_zero(_rasterizer: usize, _screen: u32) {
     crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
