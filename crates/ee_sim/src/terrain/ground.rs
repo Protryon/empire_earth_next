@@ -33,15 +33,31 @@ impl crate::world::Map {
     }
 }
 
-/// Resolve the slope first, then record it after releasing the map.
-pub(crate) fn terrain_tilt(
+/// A movement decision uses one published terrain. Emit the selected
+/// capture records in pitch, roll order after releasing the terrain.
+pub(crate) fn published_slopes(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    map: crate::units::rec::MapSource,
     transform: &GeTransformation,
-    axis: SlopeAxis,
-) -> f32 {
-    let (result, recording) = owner.inspect(|world| sample_tilt(world, map, transform, axis));
-    record_tilt(recording, result, transform, axis)
+    pitch: bool,
+    roll: bool,
+) -> (f32, f32) {
+    let (angles, recording) = crate::units::rec::MapSource::Published
+        .read(owner, |world, map| (slopes(&map.terrain, transform, pitch, roll), world.shared.recording.clone()))
+        .expect("terrain map");
+    if pitch {
+        record_tilt(recording.clone(), angles.0, transform, SlopeAxis::Pitch);
+    }
+    if roll {
+        record_tilt(recording, angles.1, transform, SlopeAxis::Roll);
+    }
+    angles
+}
+
+fn slopes(terrain: &TerrainField, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
+    (
+        if pitch { slope(terrain, t, SlopeAxis::Pitch) } else { 0.0 },
+        if roll { slope(terrain, t, SlopeAxis::Roll) } else { 0.0 },
+    )
 }
 
 pub(crate) fn sample_tilt(
@@ -66,11 +82,6 @@ pub(crate) fn record_tilt(
         record.commit();
     }
     result
-}
-
-#[cfg(not(test))]
-pub(crate) fn project(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, point: [f32; 3]) -> [f32; 3] {
-    owner.inspect(|world| project_in(world, map, point))
 }
 
 #[cfg(not(test))]
@@ -156,7 +167,7 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
 
 /// Use the editor's published map, which can differ from the active simulation map.
 pub fn editor_pitch(owner: &dyn crate::world::game_hooks::GameWorld, location: &GeTransformation) -> f32 {
-    terrain_tilt(owner, crate::units::rec::MapSource::Published, location, SlopeAxis::Pitch)
+    published_slopes(owner, location, true, false).0
 }
 
 #[cfg(test)]
@@ -201,6 +212,25 @@ mod tests {
         let at = Ge3DPoint::new(-0.25, 7.5, -3.5);
         assert_eq!(ground_point(&terrain, &at), at);
     }
+    #[test]
+    fn movement_samples_only_the_enabled_axes() {
+        let mut terrain = TerrainField::default();
+        terrain.create_flat_mesh(8, 8);
+        for x in 7..=9 {
+            for y in 7..=9 {
+                terrain.set_z(x, y, (x + 2 * y) as f32 * 0.125);
+            }
+        }
+        let mut t = GeTransformation::IDENTITY;
+        t.m[0][3] = 8.0;
+        t.m[1][3] = 8.0;
+        let p = slope(&terrain, &t, SlopeAxis::Pitch);
+        let r = slope(&terrain, &t, SlopeAxis::Roll);
+        assert_eq!(slopes(&terrain, &t, true, false), (p, 0.0));
+        assert_eq!(slopes(&terrain, &t, false, true), (0.0, r));
+        assert_eq!(slopes(&terrain, &t, true, true), (p, r));
+    }
+
     #[test]
     fn slope_keeps_row_order_and_float_bits() {
         let mut location = GeTransformation::default();

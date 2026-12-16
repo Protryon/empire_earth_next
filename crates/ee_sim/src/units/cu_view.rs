@@ -162,7 +162,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         })
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        crate::terrain::ground::project(self.owner, 0, point)[2]
+        rec::MapSource::Published
+            .read(self.owner, |_, map| {
+                let [x, y, z] = point;
+                crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
+            })
+            .expect("terrain map")
     }
     fn has_queued_build(&mut self, unit: u64) -> bool {
         rec::with_unit_in(self.owner, unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)

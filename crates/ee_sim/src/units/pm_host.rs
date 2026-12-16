@@ -632,21 +632,8 @@ impl PmHost for Game<'_> {
             .read(self.owner, |_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
             .expect("terrain map")
     }
-    fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
-        crate::terrain::ground::terrain_tilt(
-            self.owner,
-            crate::units::rec::MapSource::terrain(0),
-            t,
-            crate::terrain::ground::SlopeAxis::Pitch,
-        )
-    }
-    fn terrain_roll(&mut self, t: &GeTransformation) -> f32 {
-        crate::terrain::ground::terrain_tilt(
-            self.owner,
-            crate::units::rec::MapSource::terrain(0),
-            t,
-            crate::terrain::ground::SlopeAxis::Roll,
-        )
+    fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
+        crate::terrain::ground::published_slopes(self.owner, t, pitch, roll)
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
