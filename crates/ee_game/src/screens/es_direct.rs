@@ -705,7 +705,7 @@ pub fn tp_campaign_built_in(text: EeScreensShimText) -> u32 {
 
 /// `GERasterizer::GetRasterizerCount()`.
 pub fn rasterizer_count() -> u32 {
-    ee_render::ge::rastobj::ee_ge_rast_list(2, core::ptr::null_mut(), 0) as usize as u32
+    ee_render::ge::rastobj::list::count() as u32
 }
 
 pub fn gv_rasterizer_count() -> u32 {
@@ -811,7 +811,7 @@ pub fn gv_conductor() -> usize {
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
-    ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize) == get!(gRasterizer)
+    ee_render::ge::rastobj::list::rasterizer(index as usize) == get!(gRasterizer)
 }
 
 /// Fixed-size output names shared between enumeration and selection.
@@ -986,7 +986,7 @@ pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
 
 /// `GERasterizer::GetRasterizer(index)->GetName()`.
 pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
+    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
     shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
 }
 
@@ -1322,7 +1322,7 @@ pub fn cl_read_string(file: usize) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_load(&mut colour(), file as *mut c_void)
+    ee_data::value_codecs::color_load(&mut colour(), CppFile(file as *mut _))
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
@@ -1340,7 +1340,7 @@ pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_save(&colour(), file as *mut c_void)
+    ee_data::value_codecs::color_save(&colour(), CppFile(file as *mut _))
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp

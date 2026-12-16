@@ -380,7 +380,7 @@ mod live {
             let pack = texture_files::with_pack(|p| p.clone());
             let path = crate::gamecpp::globals::get!(gDataPath) as usize;
             let files = texture_files::texture_files(name, &request, &pack, |file| {
-                let (_, found) = ee_render::openformats::find::find_texture_in_path(path, file.as_bytes());
+                let found = ee_render::openformats::find::find_texture_in_path(path, file.as_bytes()).ok();
                 found.map(|png| png.frames.len() as u32)
             })?;
             let (_, first) = files.frames[0];
@@ -402,7 +402,7 @@ mod live {
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
         let found = [name, stem]
             .into_iter()
-            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).1)
+            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).ok())
             .or_else(|| ro_views::sky_texture_png(name));
         if found.is_none() {
             ee_render::gx::ffi::log_line(&format!("renderer: model texture {name} not found (drawn untextured)"));
