@@ -239,15 +239,6 @@ pub(crate) fn set_cur_game_type(ty: i32) {
     }
 }
 
-pub(crate) fn init_failed() -> bool {
-    lock().init_error.is_some()
-}
-
-#[cfg(feature = "test_profile")]
-pub(crate) fn clear_init_failed() {
-    lock().init_error = None;
-}
-
 pub(crate) fn init_error() -> Option<String> {
     lock().init_error.clone()
 }
@@ -876,13 +867,6 @@ pub(crate) fn ee_won_lobby_show_login_page(page: i32) {
         if let Some(prv) = lock().prv.as_mut() {
             prv.login_page = page;
         }
-    }
-}
-
-pub(crate) fn open_login_help(text: String) {
-    if let Some(session) = lock().prv.as_mut() {
-        session.login_help = text.into();
-        session.login_page = LoginPage::Help;
     }
 }
 
