@@ -648,7 +648,7 @@ pub mod game {
             crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.prepare_research())
         }
         fn research(&mut self, unit: u64, technology: i64) {
-            crate::units::tech_cases::research_unit(unit, technology);
+            crate::units::tech_cases::research_unit_in(self.records.owner, unit, technology);
         }
         fn removal_media(&mut self, unit: u64) -> RemovalMedia {
             use crate::units::cu_records::RecordQuery;

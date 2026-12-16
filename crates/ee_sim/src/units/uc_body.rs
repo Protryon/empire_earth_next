@@ -1033,9 +1033,6 @@ pub trait UcHost {
     fn building_disabled(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
     }
-    fn complete_research(&mut self, unit: u64) -> Option<u64> {
-        crate::units::tech_cases::complete_research(unit)
-    }
     fn continue_production(&mut self, unit: u64) {
         #[cfg(not(test))]
         if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
@@ -1669,6 +1666,7 @@ pub trait TickHost: UcHost {
 
 /// Only building updates finish queued production.
 pub trait BuildingHost: TickHost {
+    fn complete_research(&mut self, unit: u64) -> Option<u64>;
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
     #[cfg(test)]
@@ -1837,6 +1835,9 @@ pub(crate) mod game {
     }
 
     impl BuildingHost for SessionGame<'_> {
+        fn complete_research(&mut self, unit: u64) -> Option<u64> {
+            crate::units::tech_cases::complete_research_in(self.records.owner, unit)
+        }
         fn production_tick(&mut self, unit: u64) -> ProductionTick {
             crate::units::rec::with_world_unit_in(self.records.owner, unit, |world, _, u| {
                 ProductionTick::read(world, u)

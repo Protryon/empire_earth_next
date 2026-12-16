@@ -872,8 +872,12 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                 if complex == 0 || (unit_type != 0x20 && unit_type != 0x1e0) {
                     continue;
                 }
-                if crate::units::goal_obj::invoke(g, crate::units::rust_goal::GoalAction::LoadHasUnit, (complex, 0))
-                    == 0
+                if crate::units::goal_obj::invoke_in(
+                    cp.owner,
+                    g,
+                    crate::units::rust_goal::GoalAction::LoadHasUnit,
+                    (complex, 0),
+                ) == 0
                 {
                     continue;
                 }
@@ -883,14 +887,16 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
             }
             if changed {
                 if cargo() > 0
-                    && crate::units::goal_obj::invoke(
+                    && crate::units::goal_obj::invoke_in(
+                        cp.owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
                         (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
                     ) != 0
                 {
                     let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                    crate::units::goal_obj::invoke_io(
+                    crate::units::goal_obj::invoke_io_in(
+                        cp.owner,
                         g,
                         crate::units::rust_goal::GoalAction::LoadFields,
                         (0, 0),

@@ -187,7 +187,6 @@ pub(crate) fn due_research(unit: u64) -> Option<(i64, bool)> {
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
 
-#[allow(dead_code)]
 pub(crate) fn research_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tech: i64) {
     let pending = owner.inspect(|world| {
         let handle = UnitQuery::Unit(unit).resolve(world)?;
@@ -196,16 +195,6 @@ pub(crate) fn research_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, 
     });
     if let Some((tree, researcher)) = pending {
         tree.walk_in(owner).research(tech as i32, Some(researcher));
-    }
-}
-
-pub(crate) fn research_unit(unit: u64, tech: i64) {
-    let pending = UnitQuery::Unit(unit).read(|world, handle| {
-        let owner = ResearchOwner::read(world, handle)?;
-        Some((owner.bind(world)?, owner.unit))
-    });
-    if let Some((tree, researcher)) = pending.flatten() {
-        tree.walk().research(tech as i32, Some(researcher));
     }
 }
 
@@ -425,7 +414,6 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// Resolve one completed queue entry. A unit-producing node returns its
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
-#[allow(dead_code)]
 pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
     let (task, tree) = owner.inspect(|world| {
         let handle = UnitQuery::Unit(unit).resolve(world)?;
@@ -435,18 +423,6 @@ pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWor
     })?;
     if let Some(tree) = tree {
         tree.walk_in(owner).research(task.technology, Some(task.owner.unit));
-    }
-    task.product
-}
-
-pub(super) fn complete_research(unit: u64) -> Option<u64> {
-    let (task, tree) = UnitQuery::Unit(unit).read(|world, handle| {
-        let task = Research::read(world, handle)?;
-        let tree = if task.product.is_none() { task.owner.bind(world) } else { None };
-        Some((task, tree))
-    })??;
-    if let Some(tree) = tree {
-        tree.walk().research(task.technology, Some(task.owner.unit));
     }
     task.product
 }
@@ -576,7 +552,7 @@ pub(crate) struct GoalCall {
 
 pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, req: GoalCall) -> Option<i64> {
     let Some(owner) = owner else {
-        return goal(req.op, req.a, req.b, req.arg);
+        return goal(req.op, req.a, req.arg);
     };
     let read_node = |read: NodeRead| owner.inspect(|w| read.read(w, 0));
     Some(match req.op {
@@ -585,6 +561,7 @@ pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, r
             Some(h(ResearchOwner::read(world, handle)?.technology(world, req.arg as i32)))
         })?,
         GoalOp::PlayerHasTech => i64::from(owner.inspect(|w| PlayerHasTree.query_in(w, req.a))),
+        // Completing a building runs from the evaluating unit’s session.
         GoalOp::ResearchClass => {
             let (tree, tech) = owner.inspect(|world| {
                 let handle = UnitQuery::Unit(req.b).resolve(world)?;
@@ -619,22 +596,11 @@ pub(crate) fn goal_in(owner: Option<&dyn crate::world::game_hooks::GameWorld>, r
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
-fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
+fn goal(op: GoalOp, a: u64, i0: i64) -> Option<i64> {
     Some(match op {
         GoalOp::TechTreeGet => UnitQuery::Unit(a)
             .read(|world, handle| Some(h(ResearchOwner::read(world, handle)?.technology(world, i0 as i32))))??,
         GoalOp::PlayerHasTech => i64::from(PlayerHasTree.query(a)),
-        GoalOp::ResearchClass => {
-            let (tree, tech) = UnitQuery::Unit(b).read(|world, handle| {
-                let tree = ActiveTree.read(world, a);
-                let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
-                Some((tree, class.fields.mTechnology))
-            })??;
-            if let Some(tree) = tree {
-                tree.walk().research(tech as i32, None);
-            }
-            0
-        }
         GoalOp::PlayerTechAvailable => i64::from(PlayerTechAvailable(i0 as i32).query(a)),
         GoalOp::NodeNewClass => NodeRead::NewClass(nd(a).expect("a live tech node")).query(0).number,
         GoalOp::NodeAvailable => i64::from(available(nd(a))),
