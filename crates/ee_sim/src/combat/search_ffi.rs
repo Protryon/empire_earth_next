@@ -24,13 +24,11 @@ pub trait SearchCallbacks {
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
     fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
     fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
-    fn pursues(&mut self, unit: EeCombatHandle) -> bool;
     fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32;
     fn attack_factor(&mut self, unit: EeCombatHandle) -> f32;
     fn line_blocked(&mut self, unit: EeCombatHandle) -> bool;
     fn reachable(&mut self, unit: EeCombatHandle) -> bool;
     fn ignore(&mut self, unit: EeCombatHandle);
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
     fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32);
 }
 
@@ -112,9 +110,6 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn list_target(&mut self, t: u64) -> TargetCheck {
         self.calls.list_target(t)
     }
-    fn pursues(&mut self, t: u64) -> bool {
-        self.calls.pursues(t)
-    }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         // its class's size and type, its stats' attack and maximum velocity
         rec::with_unit_and_class_in(self.calls.world_owner(), unit, |w, u, class| {
@@ -144,9 +139,6 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     }
     fn ignore(&mut self, unit: EeCombatHandle) {
         self.calls.ignore(unit)
-    }
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
-        self.calls.footprint_tile(unit)
     }
     fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32) {
         self.calls.trace(unit, code, score)
