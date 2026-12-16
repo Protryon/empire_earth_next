@@ -1038,16 +1038,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn upgrades_clear(&mut self, _player: u64) {
         self.log.push("body upgrades_clear 0x0 0 0".to_owned());
     }
-    fn tech_copy(&mut self, _player: u64) {
-        self.log.push("body tech_copy 0x0 0 0".to_owned());
-    }
     fn tech_delete(&mut self, _player: u64) {
         self.log.push("body tech_delete 0x0 0 0".to_owned());
     }
     fn tech_null(&mut self, _player: u64) {
         self.log.push("body tech_null 0x0 0 0".to_owned());
     }
-    fn reset_controls(&mut self, _player: u64) {
+    fn reset_controls_and_events(&mut self, player: u64) {
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
             let control = self.answer("atc_new") as u64;
@@ -1057,6 +1054,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
         let mining_limit = self.world_long(crate::units::player_body::WORLD_GATHERERS_MAX);
         self.log.push(format!("fields {starting_citizens} {mining_limit}"));
         self.log.push("body healed_clear 0x0 0 0".to_owned());
+        self.clear_events(player, true);
+        self.log.push("record trade and buildings".to_string());
     }
     fn atc_delete(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body atc_delete 0x0 {} 0", index));
@@ -1281,17 +1280,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
             }
         }
     }
-    fn bind_tree_and_reset_economy(&mut self, _player: u64) {
-        self.log.push("body tech_set_player 0x0 0 0".to_owned());
-        self.log.push("body bb44_clear 0x0 0 0".to_owned());
-    }
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
     }
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
     }
-    fn reset_record_and_tree(&mut self, player: u64) {
+    fn reset_record_and_tree(&mut self, _player: u64) {
         self.log.push("record".to_string());
         self.log.push("body stats_clear 0x0 0 0".to_owned());
         self.log.push("body stats_name 0x0 0 0".to_owned());
@@ -1302,10 +1297,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
             self.log.push(format!("body upgrade_new 0x0 {} 0", index));
         }
         self.log.push("body tech_new 0x0 0 0".to_owned());
-        self.tech_copy(player);
-    }
-    fn reset_trade_and_buildings(&mut self, _: u64) {
-        self.log.push("record trade and buildings".to_string());
+        self.log.push("body tech_copy 0x0 0 0".to_owned());
     }
     fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {
