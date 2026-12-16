@@ -526,7 +526,8 @@ pub mod game {
         type Target = crate::units::uu_cases::Attachment;
         fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
             let target = crate::units::uu_cases::read_records_in(self.0, |v| Self::Target::capture(v.0, unit));
-            let created = target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
+            let created =
+                target.create(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
             (target, created)
         }
         fn set_cloak(&mut self, target: Self::Target, handle: u32) {
@@ -540,8 +541,8 @@ pub mod game {
                 (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
             })
         }
-        fn destroy(&mut self, target: &Self::Target, handle: u32) {
-            target.destroy(handle);
+        fn destroy(&mut self, _: &Self::Target, handle: u32) {
+            self.0.destroy_effect(crate::world::effects::EffectHandle(handle));
         }
     }
 
