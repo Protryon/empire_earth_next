@@ -89,30 +89,7 @@ pub struct SwapCaps {
     pub present_modes: Vec<wgpu::PresentMode>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AdapterInfo {
-    pub name: String,
-    pub vendor_id: u32,
-    pub device_id: u32,
-    pub backend: u32,
-    pub device_type: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartError {
-    NoInstance,
-    NoAdapter,
-    NoDevice,
-}
-
-/// What to bring the device up with (the `EE_WGPU_*` environment).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StartConfig {
-    pub backends: wgpu::Backends,
-    pub flags: wgpu::InstanceFlags,
-    pub dxc: bool,
-    pub force_fallback: bool,
-}
+pub use crate::renderer::gpu::{AdapterInfo, GpuConfig, GpuError};
 
 /// What the UI overlay draws into (docs/progress/iced-migration-plan.md): the device, and the back buffer's texture
 /// view, format and size in texels (`physical`) and in the game's pixels (`logical`; they differ under a render
@@ -129,7 +106,7 @@ pub struct OverlayTarget<'a> {
 
 /// Everything GX needs of a GPU. The real one is `gpu::WgpuBackend`.
 pub trait Backend {
-    fn start(&mut self, config: &StartConfig) -> Result<AdapterInfo, StartError>;
+    fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError>;
     fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool;
     fn release_surface(&mut self, id: SurfaceId);
     fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]);
@@ -496,26 +473,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if let Some(level) = self.plat.env("EE_GX_LOG") {
             self.plat.install_wgpu_log(&level);
         }
-        let mut backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::METAL;
-        let mut flags = wgpu::InstanceFlags::empty();
-        if let Some(text) = self.plat.env("EE_WGPU_FLAGS") {
-            let bits = crate::gx::cformat::strtoul_0(&text);
-            flags = instance_flags(bits);
-        }
-        let dxc = self.plat.env("EE_WGPU_DX12_COMPILER").is_some_and(|c| c.eq_ignore_ascii_case("dxc"));
-        if let Some(backend) = self.plat.env("EE_WGPU_BACKEND") {
-            if backend.eq_ignore_ascii_case("dx12") {
-                backends = wgpu::Backends::DX12;
-            } else if backend.eq_ignore_ascii_case("vulkan") {
-                backends = wgpu::Backends::VULKAN;
-            } else if backend.eq_ignore_ascii_case("gl") {
-                backends = wgpu::Backends::GL;
-            } else if backend.eq_ignore_ascii_case("metal") {
-                backends = wgpu::Backends::METAL;
-            }
-        }
-        let force_fallback = self.plat.env("EE_WGPU_FALLBACK").is_some();
-        match self.backend.start(&StartConfig { backends, flags, dxc, force_fallback }) {
+        let config = GpuConfig::from_env(|name| self.plat.env(name));
+        match self.backend.start(&config) {
             Ok(info) => {
                 self.log(&format!("GX: adapter {} (backend {}, type {})", info.name, info.backend, info.device_type));
                 self.adapter = info;
@@ -523,16 +482,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
                 self.failed = false;
                 true
             }
-            Err(StartError::NoInstance) => {
-                self.log("GX: no wgpu instance");
-                false
-            }
-            Err(StartError::NoAdapter) => {
-                self.log("GX: no adapter");
-                false
-            }
-            Err(StartError::NoDevice) => {
-                self.log("GX: no device");
+            Err(error) => {
+                self.log(&format!("GX: {error}"));
                 false
             }
         }
@@ -1633,24 +1584,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         self.for_cpu_write(target);
         GX_OK
     }
-}
-
-/// `WGPUInstanceFlag`s to wgpu's.
-pub fn instance_flags(bits: u32) -> wgpu::InstanceFlags {
-    if bits == 0 {
-        return wgpu::InstanceFlags::empty(); // WGPUInstanceFlag_Default in a release build
-    }
-    let mut flags = wgpu::InstanceFlags::empty();
-    if bits & 1 != 0 {
-        flags |= wgpu::InstanceFlags::DEBUG;
-    }
-    if bits & 2 != 0 {
-        flags |= wgpu::InstanceFlags::VALIDATION;
-    }
-    if bits & 4 != 0 {
-        flags |= wgpu::InstanceFlags::DISCARD_HAL_LABELS;
-    }
-    flags
 }
 
 /// `Present`'s no-v-sync choice: the last immediate or mailbox mode the surface lists, else FIFO.

@@ -21,6 +21,7 @@ pub mod effect_pass;
 pub mod effects;
 pub mod frame;
 pub mod gltf_mesh;
+pub mod gpu;
 pub mod ids;
 pub mod lights;
 pub mod minimap;
