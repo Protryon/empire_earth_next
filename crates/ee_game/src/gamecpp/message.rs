@@ -844,16 +844,7 @@ pub fn msg_world_act(
         WorldCommand::AttackPlayers { unit_id, target } => {
             super::startup::ee_gamecpp_startup_attack_players(owner, unit_id as i32, target as u8);
         }
-        WorldCommand::BuildGate { gate, start, end, x, y } => {
-            ee_sim::units::ucb_gate::game::build(
-                owner,
-                [x as i32, y as i32],
-                gate as i32,
-                start as i32,
-                end as i32,
-                super::unit_ai_host::apply_unit_action,
-            );
-        }
+        WorldCommand::BuildGate(order) => order.apply(owner),
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
             super::records::physics_obj(super::globals::get!(gPhysics) as usize).shared.clock.update(|s| s.mF84 = 0.0);
