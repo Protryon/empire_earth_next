@@ -1984,7 +1984,7 @@ pub mod game {
     }
 
     #[derive(Clone, Copy)]
-    pub(crate) enum Search {
+    pub(in crate::units) enum Search {
         Near([i32; 2], f32),
         Nearby,
         Explore,
@@ -2011,7 +2011,7 @@ pub mod game {
     }
 
     impl Search {
-        pub(crate) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
+        pub(in crate::units) fn run(self, owner: &dyn GameWorld, unit: u64) -> u64 {
             use crate::units::cu_records::RecordQuery;
             self.live_in(owner, unit).map_or(0, |search| search.run(owner, unit))
         }
