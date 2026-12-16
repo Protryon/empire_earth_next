@@ -370,7 +370,7 @@ pub trait MsgHost {
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
     fn lock_selection(&mut self, lock: bool);
-    fn mark_local_selection(&mut self, local: bool);
+    fn with_local_selection(&mut self, execute: impl FnOnce(&mut Self));
     fn selection_id(&mut self) -> u8;
     fn last_selection_id(&mut self, player: u64) -> u8;
     fn set_last_selection_id(&mut self, player: u64, id: u8);
@@ -571,13 +571,11 @@ pub fn execute_framed<H: MsgHost + ?Sized>(
         b.h.lock_selection(true);
         let marks = decide::ee_netmsg_selection_marks_local(server, local);
         b.decision(DecisionKind::SelectionMarksLocal, &[server as i64, local as i64, marks as i64]);
-        if marks != 0 {
-            b.h.mark_local_selection(true);
-        }
         let Body { h, m, list, .. } = &mut b;
-        execute(*h, message, message_type, slot, m.bytes, list);
         if marks != 0 {
-            b.h.mark_local_selection(false);
+            h.with_local_selection(|host| execute(host, message, message_type, slot, m.bytes, list));
+        } else {
+            execute(*h, message, message_type, slot, m.bytes, list);
         }
         let current_id = b.h.selection_id();
         let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
@@ -2413,10 +2411,15 @@ mod tests {
             self.selection.push(command);
             self.answer(Question::Selection(command));
         }
-        fn mark_local_selection(&mut self, local: bool) {
-            let command = FastSelection::MarkLocal { local };
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
+        fn with_local_selection(&mut self, execute: impl FnOnce(&mut Self)) {
+            let mark = |host: &mut Self, local| {
+                let command = FastSelection::MarkLocal { local };
+                host.selection.push(command);
+                host.answer(Question::Selection(command));
+            };
+            mark(self, true);
+            execute(self);
+            mark(self, false);
         }
         fn selection_id(&mut self) -> u8 {
             let command = FastSelection::CurrentId;
