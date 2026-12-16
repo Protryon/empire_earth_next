@@ -42,7 +42,6 @@ use crate::units::player_lists::{apply_vec, PlayerList};
 struct World {
     towns: Vec<u64>,
     closest: Vec<(u64, (i32, i32))>,
-    registered: Vec<u64>,
     herds: Vec<u64>,
     allies: Vec<u64>,
     patrols: Vec<u64>,
@@ -193,9 +192,6 @@ impl FootprintHost for World {
 }
 
 impl ListHost for World {
-    fn register_area(&mut self, area: u64) {
-        self.registered.push(area);
-    }
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
@@ -233,8 +229,8 @@ impl TownSearch for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn nearest_town(&mut self, player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
-        closest_in_order((x, y), &self.towns(player), |town| {
+    fn nearest_town(&mut self, _player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
+        closest_in_order((x, y), &self.towns.clone(), |town| {
             if let Some(expected) = continent {
                 self.observe(TownContinent, town, 0, 0);
                 if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
@@ -353,13 +349,6 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
     assert!(matching_herds(&world, &player, 9).is_empty());
     world.areas_mut().remove_herd(first);
     assert_eq!(matching_herds(&world, &player, 3), vec![last as usize]);
-}
-
-#[test]
-fn registering_walks_from_the_end() {
-    let mut w = World { towns: vec![1, 0, 2], ..Default::default() };
-    register(&mut w, 1, 0);
-    assert_eq!(w.registered, [2, 1]);
 }
 
 #[test]

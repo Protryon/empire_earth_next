@@ -1481,7 +1481,8 @@ pub mod game {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
                 }
                 fn register_herds(&mut self, player: u64) {
-                    player_rest::register(&mut player_rest::game::Lists(self.world_owner()), player, 1);
+                    use crate::units::player_areas::{Areas,AreaKind};
+                    native::OwnedPlayerAreas{owner:self.world_owner(),player}.register_areas(AreaKind::Herd);
                 }
                 fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
                     let _ = version;

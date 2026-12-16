@@ -522,17 +522,17 @@ pub(crate) fn end_cinematic_event_new() -> usize {
     crate::screens::cpp_direct::screen_event_new(crate::screens::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
 /// Register the player’s herds or towns with the continent manager.
-fn player_register(player: u32, herds: i64) {
+fn player_register(player: u32, kind: ee_sim::units::player_areas::AreaKind) {
+    use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::capture();
-    let p = world.at(player as i64);
-    ee_sim::units::player_rest::register(
-        &mut ee_sim::units::player_rest::game::Lists(world.owner.expect("register areas for live player")),
-        p as u64,
-        herds,
-    );
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        player: world.at(player as i64) as u64,
+        owner: world.owner.expect("register areas for live player"),
+    }
+    .register_areas(kind)
 }
 pub(crate) fn player_register_herds(player: u32) {
-    player_register(player, 1)
+    player_register(player, ee_sim::units::player_areas::AreaKind::Herd)
 }
 pub(crate) fn player_assign_herds(player: u32) {
     use ee_sim::units::player_areas::Areas;
@@ -544,7 +544,7 @@ pub(crate) fn player_assign_herds(player: u32) {
     .assign_herds()
 }
 pub(crate) fn player_register_towns(player: u32) {
-    player_register(player, 0)
+    player_register(player, ee_sim::units::player_areas::AreaKind::Town)
 }
 pub(crate) fn player_assign_towns(player: u32) {
     use ee_sim::units::player_areas::Areas;

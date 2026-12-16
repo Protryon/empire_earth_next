@@ -377,17 +377,35 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 /// honor the live kind tag even during installation and teardown.
 pub(crate) enum PopulationSeat {
     Player(u64),
+    Unit(u64),
     Computer(crate::ai::CpHandle),
 }
 
+impl Selection for PopulationSeat {
+    type Matched<'w> = (&'w crate::world::Player, bool);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        let (handle, dispatch) = match self {
+            Self::Player(handle) => (handle, true),
+            Self::Computer(cp) => (cp.0, false),
+            Self::Unit(unit) => {
+                let id = crate::units::rec::unit_in(world, unit)?.rts.mPlayer?;
+                // During load this may still be a staged player.
+                let handle = world.player_handle(id);
+                if handle == 0 {
+                    return None;
+                }
+                (handle, true)
+            }
+        };
+        Some((world.player_by_handle(handle).expect("live player"), dispatch))
+    }
+}
+
 pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
-    let (player, dispatch) = match seat {
-        PopulationSeat::Player(player) => (player, true),
-        PopulationSeat::Computer(cp) => (cp.0, false),
-    };
     use std::ops::ControlFlow::{Break, Continue};
-    let decision = super::Owner::Player(player)
-        .read_for(owner, |world, p| {
+    let decision = seat
+        .read_for(owner, |world, (p, dispatch)| {
             let base = || crate::units::player_econ::base_population_limit(world, p);
             if dispatch && !p.is_computer() {
                 return Break(base());
@@ -401,7 +419,7 @@ pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorl
             }
             Continue(context_in(world, p).expect("registered computer player"))
         })
-        .expect("live player");
+        .unwrap_or(Break(0));
     let mut ctx = match decision {
         Break(limit) => return limit,
         Continue(ctx) => ctx,

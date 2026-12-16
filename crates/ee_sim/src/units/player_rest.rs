@@ -72,24 +72,9 @@ pub trait FootprintHost {
 
 /// Player lists and their linked town, route and unit records.
 pub trait ListHost {
-    fn register_area(&mut self, area: u64);
     fn unload_media(&mut self, index: usize);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`'s entries
-    fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-        (0..self.list_len(p, list)).map(|i| self.list_at(p, list, i)).collect()
-    }
-    /// the player's `mTowns`, `mHerds`, `mAllies` (null entries kept)
-    fn towns(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Towns)
-    }
-    fn herds(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Herds)
-    }
-    fn allies(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Allies)
-    }
     /// the player's list `list`: length, entry, push, cleared
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
@@ -227,17 +212,6 @@ pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> P
         .map(|tree| world.tech().tree_checksum(tree))
         .unwrap_or_default();
     PlayerChecksum { tree, sum: sum.wrapping_add(saved.mPopulationCount as u32) }
-}
-
-/// `RegisterTowns` (kind 0) and `RegisterHerds` (1): each area, the last first, under a new serial.
-pub fn register<H: ListHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
-    let areas = if kind == 0 { h.towns(p) } else { h.herds(p) };
-    for &area in areas.iter().rev() {
-        if area == 0 {
-            continue;
-        }
-        h.register_area(area);
-    }
 }
 
 /// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
@@ -1232,17 +1206,11 @@ pub mod game {
 
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
-        fn register_area(&mut self, area: u64) {
-            crate::astar::cm_passes::register_player_area_in(self.0, area);
-        }
         fn unload_media(&mut self, index: usize) {
             crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Slot(index), false);
         }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op_in(self.0, p, list, op)
-        }
-        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-            crate::units::player_lists::list_snapshot(self.0, p, list).expect("live player for mLists")
         }
         fn pg_dereference(&mut self, group: u64) {
             game_dereference(self.0, group)
