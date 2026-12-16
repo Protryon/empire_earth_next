@@ -38,6 +38,20 @@ pub struct AnimationModel {
     pub(super) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
+impl AnimationModel {
+    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+        let graphic = world.units().get_by_handle(handle).map_or(0, |unit| {
+            let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+            super::uu_body::linked_graphic(world, unit, class).raw() as u64
+        });
+        Self {
+            handle: graphic,
+            #[cfg(not(test))]
+            assets: world.shared.clone(),
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl AnimationModel {
     pub(super) fn fields(&self) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
@@ -340,7 +354,7 @@ pub trait UnitActions {
     fn model_sound1(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn model_sound2(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn set_foundation_model(&mut self, unit: u64);
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<AnimationModel>;
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     #[cfg(test)]
@@ -353,6 +367,7 @@ pub trait UnitActions {
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
+    #[cfg(test)]
     fn model(&mut self, unit: u64) -> AnimationModel;
     #[cfg(test)]
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
@@ -389,6 +404,7 @@ pub trait UnitActions {
     fn sight_ready(&mut self, unit: u64) -> bool;
     #[cfg(test)]
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
+    #[cfg(test)]
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
@@ -1752,10 +1768,10 @@ impl super::step::UnitStep<'_> {
 /// `SetAnimation(part, frame, paused)`: the animation and frame switched (not twice the same death or idle), the
 /// sound stopped, the new frame's sound played.
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
-    let model = h.model(unit);
-    let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
     #[cfg(test)]
-    let foundation = {
+    let (model, frame, foundation) = {
+        let model = h.model(unit);
+        let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
         let animation = h.read_record(unit, Query::Animation);
         if matches!(part, 2 | 0xd) && part == animation {
             return;
@@ -1766,12 +1782,18 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
             h.write_record(unit, Change::Field(Field::ClearAnimationTime));
             h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
         }
-        foundation
+        (model, frame, foundation)
     };
     #[cfg(not(test))]
-    let Some(foundation) =
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.switch_part(part, paused))
-    else {
+    let Some((model, frame, foundation)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        let model = AnimationModel::read(step.world, step.handle);
+        let frame = if frame == -1 {
+            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+        } else {
+            frame
+        };
+        Some((model, frame, step.switch_part(part, paused)?))
+    }) else {
         return;
     };
     if !foundation {
