@@ -20,6 +20,8 @@ pub struct ServerConfig {
     pub refresh_token_ttl: Duration,
     /// The largest JSON request body.
     pub max_body_bytes: usize,
+    /// Rooms, chat and presence ([`crate::social::SocialConfig`]).
+    pub social: crate::social::SocialConfig,
 }
 
 impl Default for ServerConfig {
@@ -32,6 +34,7 @@ impl Default for ServerConfig {
             access_token_ttl: Duration::from_secs(15 * 60),
             refresh_token_ttl: Duration::from_secs(30 * 24 * 60 * 60),
             max_body_bytes: 64 * 1024,
+            social: crate::social::SocialConfig::default(),
         }
     }
 }
