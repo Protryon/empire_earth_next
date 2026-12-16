@@ -373,20 +373,44 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
     }
 }
 
-pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let (cp, (ignore_others, pop_cap, active)) = Cp::with_inputs(owner, player, |_, p| {
-        let f = &p.computer().expect("computer player").fields;
-        (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
-    });
-    if ignore_others {
-        let Some(refs) = crate::units::player::refs_of(owner, player) else { return 0 };
-        return refs.base_population_limit(owner);
-    }
-    if pop_cap == 0 && !active {
-        work_out_population(&cp);
-        return cp.read_fields(|f| f.mPopulationCap) as i32;
-    }
-    pop_cap as i32
+/// Scripts address their computer seat directly. Ordinary player calls
+/// honor the live kind tag even during installation and teardown.
+pub(crate) enum PopulationSeat {
+    Player(u64),
+    Computer(crate::ai::CpHandle),
+}
+
+pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
+    let (player, dispatch) = match seat {
+        PopulationSeat::Player(player) => (player, true),
+        PopulationSeat::Computer(cp) => (cp.0, false),
+    };
+    use std::ops::ControlFlow::{Break, Continue};
+    let decision = super::Owner::Player(player)
+        .read_for(owner, |world, p| {
+            let base = || crate::units::player_econ::base_population_limit(world, p);
+            if dispatch && !p.is_computer() {
+                return Break(base());
+            }
+            let f = &p.computer().expect("computer player").fields;
+            if f.mIgnoreOthers {
+                return Break(base());
+            }
+            if f.mPopulationCap != 0 || f.mActive {
+                return Break(f.mPopulationCap);
+            }
+            Continue(context_in(world, p).expect("registered computer player"))
+        })
+        .expect("live player");
+    let mut ctx = match decision {
+        Break(limit) => return limit,
+        Continue(ctx) => ctx,
+    };
+    // WorkOutPopulation can record a capture and enter the economy.
+    ctx.capture = ctx.session.shared.recording.active();
+    let cp = Cp { owner, ctx };
+    work_out_population(&cp);
+    cp.read_fields(|f| f.mPopulationCap)
 }
 
 pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
@@ -545,12 +569,12 @@ pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
     pk::own_unit_taken(owner, player, unit, swapped);
-    if unit != 0 && !swapped {
-        cp.notify(crate::ai::units_bind::taken_notice(cp.cp_handle(), unit));
-    }
     let trace = cp.trace_on();
-    if trace && !swapped {
-        crate::ai::next_game::trace::ee_ai_trace_unit_lost(owner, cp.cp_handle(), unit);
+    if unit != 0 && !swapped {
+        let notice = crate::ai::units_bind::TakenNotice { player: cp.cp_handle(), unit, trace };
+        if let Some(line) = cp.notify(notice) {
+            line.write();
+        }
     }
     if trace && !swapped && cp.has_next_state() {
         crate::ai::next_game::trace_death_in(owner, cp.cp_handle(), unit);

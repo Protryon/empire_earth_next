@@ -1482,8 +1482,9 @@ fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
     v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
     let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
     v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
-    v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
-    v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
+    v.population = crate::cp::player_world::total_population(owner, me.0, true, false) as i32;
+    v.population_cap =
+        crate::cp::player_game::population_limit_in(owner, crate::cp::player_game::PopulationSeat::Computer(me));
 
     // the resource centres
     let limit = g.mining_limit();
@@ -2310,7 +2311,20 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
     strategy_step(session, me, id, &view, scripts);
-    trace::stats(scripts.owner, session, me, time);
+    if trace_on(session) {
+        // Strategy callbacks may replace any seat. Resolve the roster anew
+        // and release it before the losses line and population capture.
+        let report = me
+            .read_for(scripts.owner, |world, (player, _)| trace::Activity::sample(world, player, session, time))
+            .flatten();
+        if let Some(report) = report {
+            let previous = scope(session, "cp");
+            report.write_losses(session, me);
+            let population = crate::cp::player_world::total_population(scripts.owner, me.0, true, true);
+            report.write(session, me, population);
+            scope(session, previous);
+        }
+    }
     scope(session, saved);
 }
 

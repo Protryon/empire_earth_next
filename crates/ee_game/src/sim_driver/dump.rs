@@ -359,21 +359,10 @@ pub fn dump_state(path: &str) {
         ld(i64::from(physics.mTickRandom)),
         physics.mTicksToProcess as i32
     ));
-    // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
-    for (l, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"]) {
-        let ids = owner
-            .inspect(std::panic::Location::caller(), |world| ee_sim::app::active_ffi::active_record_ids_in(world, l));
-        let mut s = format!("{name} {}:", ids.len());
-        for id in ids {
-            s.push_str(&format!(" {id}"));
-        }
-        s.push('\n');
-        o.push(&s);
-    }
-    dump_players(&mut o, owner);
-    // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
-    // SAFETY: the simulation thread's dump, the world live
-    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(owner)));
+    let roster = gc::records::PublishedWorld::capture();
+    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
+    let players = owner.inspect(std::panic::Location::caller(), |world| roster_dump(world, &slots));
+    o.push(&players);
     o.push(&ee_sim::astar::pm::dump_text(owner, ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
@@ -384,11 +373,23 @@ pub fn dump_state(path: &str) {
     dump_regions(&mut o, owner);
 }
 
-fn dump_players(o: &mut Out, owner: &crate::sim_world::WorldCell) {
-    let roster = gc::records::PublishedWorld::capture();
-    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
-    let text = owner.inspect(std::panic::Location::caller(), |world| player_dump(world, &slots));
-    o.push(&text);
+/// Sample active queues, player chains and AI synchronization data from
+/// the same generation. File writes occur after the read ends.
+fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for (list, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"])
+    {
+        let ids = ee_sim::app::active_ffi::active_record_ids_in(world, list);
+        write!(text, "{name} {}:", ids.len()).unwrap();
+        for id in ids {
+            write!(text, " {id}").unwrap();
+        }
+        text.push('\n');
+    }
+    text.push_str(&player_dump(world, slots));
+    text.push_str(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(world)));
+    text
 }
 
 /// Keep the published order for both sections. During loading the saved
@@ -680,6 +681,8 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
         assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
+        let snapshot = roster_dump(&world, &[0, first, 0, last]);
+        assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
     }
 
     #[test]

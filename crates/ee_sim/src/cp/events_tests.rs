@@ -5,6 +5,21 @@ use super::fields::EeCpFields;
 use super::place_host::{PlaceHost, Tile};
 use super::placement_tests::Fake;
 
+impl Fake {
+    fn human_seats(&self) -> Vec<u64> {
+        self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()
+    }
+    fn policy(&self, deathmatch: bool) -> PopulationPolicy {
+        PopulationPolicy::resolve(
+            &self.rec,
+            100,
+            deathmatch,
+            || self.wonder_teams.iter().any(|&won| won),
+            || self.human_seats(),
+        )
+    }
+}
+
 impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
@@ -12,21 +27,14 @@ impl PlayerHost for Fake {
     fn behavior_float(&mut self, _i: i32) -> f32 {
         1.0
     }
-    fn base_population_limit(&mut self) -> i32 {
-        100
-    }
-    fn is_deathmatch(&mut self) -> bool {
-        false
+    fn population_policy(&mut self) -> PopulationPolicy {
+        self.policy(false)
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cheats & cheat != 0
     }
-    fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy {
-        roster.resolve(
-            &self.rec,
-            |_| self.wonder_teams.iter().any(|&won| won),
-            || self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect(),
-        )
+    fn human_players(&mut self) -> Vec<u64> {
+        self.human_seats()
     }
     fn player_population(&mut self, player: u64) -> i32 {
         self.players[(player - 0x500) as usize].1
@@ -83,15 +91,14 @@ fn path_region_ignores_holes_and_prefers_the_lowest_id_on_ties() {
 #[test]
 fn population_exemption_differs_from_an_empty_roster() {
     let mut h = Fake::default();
-    let population = |deathmatch| HumanRoster::Population { player: 2, deathmatch };
-    assert_eq!(h.human_players(population(false)), PopulationPolicy::Humans(vec![]));
-    assert_eq!(h.human_players(population(true)), PopulationPolicy::OwnLimit);
+    assert_eq!(h.policy(false), PopulationPolicy::Humans { own: 100, players: vec![] });
+    assert_eq!(h.policy(true), PopulationPolicy::OwnLimit(100));
     h.wonder_teams = vec![true];
     h.players = vec![(false, 0), (true, 1)];
-    assert_eq!(h.human_players(population(false)), PopulationPolicy::OwnLimit);
+    assert_eq!(h.policy(false), PopulationPolicy::OwnLimit(100));
     h.rec.mIgnoreOthers = true;
-    assert_eq!(h.human_players(population(false)), PopulationPolicy::KeepCap);
-    assert_eq!(h.human_players(HumanRoster::Retirement), PopulationPolicy::Humans(vec![0x501]));
+    assert_eq!(h.policy(false), PopulationPolicy::KeepCap);
+    assert_eq!(h.human_players(), vec![0x501]);
 }
 
 #[test]
