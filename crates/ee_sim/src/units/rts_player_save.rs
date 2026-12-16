@@ -8,6 +8,8 @@
 //! units added whatever the units' reads returned; the observer flag read only after a clean unit loop.
 
 #![allow(non_snake_case)]
+use super::dop_records::RecordUpdate;
+use super::player::PlayerQuery;
 use super::player_objects::EeRtsUnitBucket;
 use super::player_save::SavedUnit;
 #[cfg(not(test))]
@@ -104,7 +106,6 @@ enum UnitPlan {
 
 impl UnitPlan {
     fn select(world: &crate::World, ty: u32, complex: bool) -> Self {
-        use super::player::PlayerQuery;
         let slot = super::player_upgrades::SlotAt(ty as usize).read(world, 0);
         if super::player_save::class_fits(slot.details, complex) {
             Self::Class(slot.handle)
@@ -144,7 +145,8 @@ enum LoadAction {
     Done(i32),
 }
 
-struct RosterLoad {
+struct RosterLoad<'a, S> {
+    stream: &'a mut S,
     version: Option<(u32, u32)>,
     buckets: u32,
     remaining: u32,
@@ -154,10 +156,13 @@ struct RosterLoad {
     result: i32,
 }
 
-impl RosterLoad {
+impl<S: PlayerRecordIo> RecordUpdate for &mut RosterLoad<'_, S> {
+    type Output = LoadAction;
+
     /// Consume consecutive scalar data in the current borrow. Only nested
     /// unit operations and pending registration need a callback boundary.
-    fn advance(&mut self, world: &mut crate::World, player: u64, stream: &mut impl PlayerRecordIo) -> LoadAction {
+    fn apply(self, world: &mut crate::World, player: u64) -> LoadAction {
+        let stream = &mut *self.stream;
         if let Some((major, minor)) = self.version.take() {
             let result = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
             if result != OK {
@@ -237,23 +242,21 @@ enum Link {
     Previous { unit: u64, remaining: u32 },
 }
 
-#[derive(Default)]
-struct RosterSave {
+struct RosterSave<'a, S> {
+    stream: &'a mut S,
     observer: Option<bool>,
     next_bucket: usize,
     link: Option<Link>,
 }
 
-impl RosterSave {
+impl<S: PlayerRecordIo> PlayerQuery for &mut RosterSave<'_, S> {
+    type Output = Result<Option<SavedUnit>, i32>;
+
     /// Write the header once, then as many bucket counts as possible before
     /// the next nested transfer. The observer bit is the value from the header,
     /// even if a unit transfer changes the player.
-    fn advance(
-        &mut self,
-        world: &crate::World,
-        player: u64,
-        h: &mut impl PlayerRecordIo,
-    ) -> Result<Option<SavedUnit>, i32> {
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let h = &mut *self.stream;
         if self.observer.is_none() {
             let pl = world.player_by_handle(player).expect("saving player");
             let result = save_header(h, pl);
@@ -396,6 +399,7 @@ pub(super) fn ee_units_rts_player_load(
 
 fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo, version: (u32, u32)) -> i32 {
     let mut roster = RosterLoad {
+        stream,
         version: Some(version),
         buckets: BUCKETS,
         remaining: 0,
@@ -405,14 +409,14 @@ fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecor
         result: OK,
     };
     loop {
-        match owner.update(|world| roster.advance(world, player, stream)) {
+        match (&mut roster).commit_in(owner, player) {
             LoadAction::Unit(plan) => {
-                let (unit, result) = stream.load_unit(owner, player, plan);
+                let (unit, result) = roster.stream.load_unit(owner, player, plan);
                 roster.loaded = Some((plan, unit));
                 roster.result = result;
             }
-            LoadAction::Repair(unit) => stream.repair_stand_in(owner, unit),
-            LoadAction::AddPending => stream.add_pending(owner, player),
+            LoadAction::Repair(unit) => roster.stream.repair_stand_in(owner, unit),
+            LoadAction::AddPending => roster.stream.add_pending(owner, player),
             LoadAction::Done(result) => return result,
         }
     }
@@ -428,14 +432,15 @@ pub(super) fn ee_units_rts_player_save(
 }
 
 fn save_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo) -> i32 {
-    let mut roster = RosterSave::default();
+    let source = super::player::refs_of(owner, player).expect("saving player");
+    let mut roster = RosterSave { stream, observer: None, next_bucket: 0, link: None };
     loop {
-        let unit = match owner.inspect(|world| roster.advance(world, player, stream)) {
+        let unit = match source.read(&mut roster) {
             Ok(Some(unit)) => unit,
             Ok(None) => return OK,
             Err(result) => return result,
         };
-        let result = stream.save_unit(owner, player, unit);
+        let result = roster.stream.save_unit(owner, player, unit);
         if result != OK {
             return result;
         }

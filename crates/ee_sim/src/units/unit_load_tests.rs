@@ -102,18 +102,6 @@ impl Loader for File {
         self.sections.push("map");
         0
     }
-    fn contact_x(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
-    fn contact_y(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
-    fn contact_z(&mut self) -> i32 {
-        self.data.pop_front();
-        0
-    }
     fn projectile_start(&mut self) -> i32 {
         0
     }
@@ -154,8 +142,8 @@ impl Writer for File {
     fn scale(&mut self) -> f32 {
         0.
     }
-    fn contact(&mut self, _: usize) -> f32 {
-        0.
+    fn contact(&mut self, axis: usize) -> f32 {
+        [1.25, -2.5, 3.75][axis]
     }
     fn collision_tile(&mut self) -> (i64, i64) {
         (0, 0)
@@ -266,6 +254,7 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
         mNumAttackers: 3,
         mPowerRegenTimer: 600,
         mIsCloakable: true,
+        mInitialContactLocation: ee_base::math::types::Ge3DPoint { x: 1.25, y: -2.5, z: 3.75 },
         mInitialContactHeading: 1.5,
         mExperience: 12,
         mIsFoundation: true,
@@ -537,4 +526,23 @@ fn load_depth_edits_only_the_requested_blocks_in_the_supplied_arena() {
         assert_eq!(after.unit.mResourceAmount, if depth >= 1 { 300 } else { amount });
         assert_eq!(after.complex.mHeight, if depth == 2 { 1.25 } else { height });
     }
+}
+
+#[test]
+fn truncated_contact_keeps_unread_coordinates_in_the_target_arena() {
+    use ee_base::math::types::Ge3DPoint;
+
+    let mut file = saved(&NOW);
+    let floats: Vec<_> = file.data.iter().map(|&(_, bits, _)| bits).collect();
+    let contact = [1.25_f32, -2.5, 3.75].map(f32::to_bits);
+    let start = floats.windows(3).position(|values| values == contact).expect("saved contact");
+    file.data.truncate(start + 1);
+
+    let mut world = crate::World::new();
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mInitialContactLocation = Ge3DPoint { x: 9., y: 8., z: 7. };
+    let (id, handle) = world.units_mut().insert(unit, false);
+    assert_ne!(load_with(&mut file, &mut world, handle, 2, &NOW), 0);
+    let location = world.units().get(id).unwrap().complex.mInitialContactLocation;
+    assert_eq!(location, Ge3DPoint { x: 1.25, y: 8., z: 7. });
 }
