@@ -50,8 +50,10 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: u64) {
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
     let action = start_action(owner, clone);
-    if rec::with_unit_class_in(owner, helper, |world, class| crate::units::script::class_action(world, class, action))
-        .unwrap_or(0)
+    if rec::with_unit_and_class_in(owner, helper, |world, _, class| {
+        class.map_or(0, |class| crate::units::script::class_action(world, class, action))
+    })
+    .unwrap_or(0)
         == 0
     {
         return;
