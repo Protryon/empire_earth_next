@@ -25,7 +25,14 @@ const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i32 = 0x13;
 
-fn media(areas: &ee_sim::tech::area_records::AreaRecords, player: P, what: Media, id: i32, load: bool) {
+fn media(
+    owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+    areas: &ee_sim::tech::area_records::AreaRecords,
+    player: P,
+    what: Media,
+    id: i32,
+    load: bool,
+) {
     let id = id as i64;
     let op = match what {
         Media::Button => {
@@ -66,8 +73,7 @@ fn media(areas: &ee_sim::tech::area_records::AreaRecords, player: P, what: Media
         }
         Media::Epoch => {
             // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
-            // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as i32, load);
+            ee_sim::units::player_kind::epoch_media(owner, player as u64, id, load);
             return;
         }
         Media::Sleep => {
@@ -148,10 +154,13 @@ impl TechGame for Game {
     fn update_interface(&self, tree: TechTreeId, changed: bool) {
         ee_gamecpp_tech_update_interface(tree.to_raw() as *mut c_void, changed)
     }
-    fn on_researched(&self, tree: TechTreeId, id: i32) {
-        let player = tree_player(tree.to_raw() as P);
+    fn on_researched(&self, owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32) {
+        let player = match owner {
+            Some(owner) => owner.inspect(|world| ee_sim::tech::tree_objects::tree_owner_in(world, tree) as P),
+            None => tree_player(tree.to_raw() as P),
+        };
         if player != 0 {
-            ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, id);
+            ee_sim::units::player_kind::epoch_reached(owner, player as u64, id);
             ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
         }
     }
@@ -180,8 +189,16 @@ impl TechGame for Game {
     fn verify_failed(&self, line: i32) {
         verify_failed(line.into());
     }
-    fn media(&self, areas: &ee_sim::tech::area_records::AreaRecords, player: P, kind: Media, id: i32, load: bool) {
-        media(areas, player, kind, id, load)
+    fn media(
+        &self,
+        owner: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
+        areas: &ee_sim::tech::area_records::AreaRecords,
+        player: P,
+        kind: Media,
+        id: i32,
+        load: bool,
+    ) {
+        media(owner, areas, player, kind, id, load)
     }
 }
 

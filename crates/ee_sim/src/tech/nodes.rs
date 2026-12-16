@@ -196,7 +196,7 @@ pub enum EpochChange {
 pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn update_interface(&self, tree: TechTreeId, changed: bool);
-    fn on_researched(&self, tree: TechTreeId, id: i32);
+    fn on_researched(&self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32);
     fn count_research(&self, tree: TechTreeId);
     fn count_epoch(&self, tree: TechTreeId);
     fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32);
@@ -204,7 +204,15 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn is_local(&self, tree: TechTreeId) -> bool;
     fn show_epoch_name(&self, tree: TechTreeId, id: i32);
     fn verify_failed(&self, line: i32);
-    fn media(&self, areas: &crate::tech::area_records::AreaRecords, player: usize, kind: Media, id: i32, load: bool);
+    fn media(
+        &self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        areas: &crate::tech::area_records::AreaRecords,
+        player: usize,
+        kind: Media,
+        id: i32,
+        load: bool,
+    );
 }
 
 pub trait TechFile {
@@ -1761,7 +1769,7 @@ impl TechHost for TreeWalk<'_> {
         self.game.update_interface(self.t.0, changed)
     }
     fn on_researched(&mut self, id: i32) {
-        self.game.on_researched(self.t.0, id)
+        self.game.on_researched(self.owner, self.t.0, id)
     }
     fn count_research(&mut self) {
         self.game.count_research(self.t.0)
@@ -1792,7 +1800,7 @@ impl TechHost for TreeWalk<'_> {
         id: i32,
         load: bool,
     ) {
-        self.game.media(areas, player, kind, id, load)
+        self.game.media(self.owner, areas, player, kind, id, load)
     }
 }
 /// Save streams need the tree's own records and a file, never gameplay callbacks.

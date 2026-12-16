@@ -12,12 +12,12 @@ use crate::screens::editor_groups::*;
 use crate::screens::editor_instructions_ffi;
 use crate::screens::editor_map::*;
 use crate::screens::editor_map_ffi::*;
+use crate::screens::editor_players_ffi;
 use crate::screens::editor_terrain::*;
 use crate::screens::editor_terrain_ffi::*;
 use crate::screens::editor_tscreen_ffi::*;
 use crate::screens::editor_unit::UnitTab;
 use crate::screens::editor_unit_ffi::*;
-use crate::screens::{editor_players::Players, editor_players_ffi};
 
 enum TabObj {
     Map(Arc<MapTab>),
@@ -25,7 +25,7 @@ enum TabObj {
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
     Units(Arc<UnitTab>),
-    Players(Arc<Players>),
+    Players(Arc<editor_players_ffi::Tab>),
     Triggers(Arc<TriggerPages>),
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn unit_tab(g: usize) -> Option<Arc<UnitTab>> {
 }
 
 /// Return a shared tab without retaining the registry lock across a callback.
-pub(crate) fn players_tab(g: usize) -> Option<Arc<Players>> {
+pub(crate) fn players_tab(g: usize) -> Option<Arc<editor_players_ffi::Tab>> {
     let group = get_group(g)?;
     match group.obj.get()? {
         TabObj::Players(t) => Some(t.clone()),
@@ -227,7 +227,9 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
             tab.call(what, 0, x, y);
         }
         TabObj::Players(tab) => {
-            let h = &mut editor_players_ffi::Host;
+            let mut host = tab.host;
+            let h = &mut host;
+            let tab = &tab.players;
             match slot {
                 EE_SCREENS_SEFM_GROUP_LEAVE => tab.leave(h),
                 EE_SCREENS_SEFM_GROUP_LOAD => tab.load(h),

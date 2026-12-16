@@ -173,7 +173,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             let player =
                 self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
-            crate::units::player_kind::unit_goal_done(player, unit);
+            crate::units::player_kind::unit_goal_done(self.owner, player, unit);
         }
     }
     pub(super) fn deselect(&mut self) {

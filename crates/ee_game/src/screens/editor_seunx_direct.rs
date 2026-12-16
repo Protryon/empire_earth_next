@@ -221,14 +221,6 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
         x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
             crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
         }
-        EE_SCREENS_SEPX_SET_CITIZENS => {
-            let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
-            ee_sim::cp::player_game::ee_cp_pl_set_citizen_percentage(ai, i[3] as f32 * 0.01f32);
-        }
-        EE_SCREENS_SEPX_AI_SET => {
-            let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
-            ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
-        }
         // the branch's AI choice (the player tab's engine box): the options slot is the id less one
         EE_SCREENS_SEPX_OPTIONS_ENGINE | EE_SCREENS_SEPX_SET_OPTIONS_ENGINE => {
             return Some(crate::gamecpp::global_objects::with_world_options(|options| {

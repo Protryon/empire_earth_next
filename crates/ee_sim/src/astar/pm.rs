@@ -66,7 +66,7 @@ pub trait PathHost:
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
-    fn unit_stranded(&mut self, unit: u64);
+    fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
 }
 /// `EEPathManagerNode`: a search in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -714,7 +714,7 @@ impl PathManager {
             self.update_auto_paths(host);
         }
         if !self.paths.is_empty() {
-            self.update_paths(host);
+            self.update_paths(host, owner);
         }
         if self.updating_regions {
             self.update_regions(host, owner);
@@ -806,7 +806,7 @@ impl PathManager {
     }
 
     /// `UpdatePaths`: the tile searches in turn until 32 steps are spent, then the record's prunes.
-    fn update_paths(&mut self, host: &mut dyn PathHost) {
+    fn update_paths(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         let time = host.clock().time;
         self.update_queue(host, Queue::Tile);
         let (history, regions) = self.record.due(time);
@@ -822,7 +822,7 @@ impl PathManager {
                 let unit = host.world_unit(id as u32);
                 if unit != 0 {
                     self.cancel_paths(host, unit, true);
-                    self.during_callback(|| host.unit_stranded(unit));
+                    self.during_callback(|| host.unit_stranded(owner, unit));
                 }
             }
         }
@@ -1741,18 +1741,18 @@ impl PathHost for PathServices {
         })
     }
 
-    fn unit_stranded(&mut self, unit: u64) {
+    fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         #[cfg(not(test))]
         {
-            let player = read_world(|w| {
+            let player = owner.inspect(|w| {
                 crate::world::UnitView::from_world_handle(w, unit)
                     .and_then(|u| u.player_in(w))
                     .map_or(0, |p| p.handle())
             });
-            crate::units::player_kind::unit_stranded(player, unit);
+            crate::units::player_kind::unit_stranded(owner, player, unit);
         }
         #[cfg(test)]
-        let _ = unit;
+        let _ = (owner, unit);
     }
 }
 /// The simulation owns the queues. A running call takes them out of this

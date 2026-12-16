@@ -151,6 +151,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
     }
     fn resource_taken(&mut self) {
         unit_taken(
+            self.scene.owner(),
             self.scene.owner().inspect(|world| {
                 world
                     .units()

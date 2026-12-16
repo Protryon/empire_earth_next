@@ -2,7 +2,13 @@
 
 use crate::screens::editor_players::{Players, SeplHost};
 
-pub(crate) struct Host;
+#[derive(Clone, Copy)]
+pub(crate) struct Host(&'static crate::sim_world::WorldCell);
+
+pub(crate) struct Tab {
+    pub players: Players,
+    pub host: Host,
+}
 
 use crate::screens::editor_seplx::CivHost;
 
@@ -118,11 +124,38 @@ impl SeplHost for Host {
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        use crate::screens::editor_players::{
+            EE_SCREENS_SEPL_OP_PLAYER_GET, EE_SCREENS_SEPL_OP_PLAYER_SET, EE_SCREENS_SEPL_PV_AI,
+            EE_SCREENS_SEPL_PV_CITIZENS,
+        };
+        // Only the Players tab writes these values. Finish the owner's read before
+        // activating a computer player, then read back via the usual editor path.
+        let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET
+            && (i[1] == EE_SCREENS_SEPL_PV_CITIZENS || (i[1] == EE_SCREENS_SEPL_PV_AI && i[2] == 0))
+        {
+            let cp = self
+                .0
+                .inspect(std::panic::Location::caller(), |world| {
+                    let id = ee_sim::ids::PlayerId::from_index(i[0] as usize)?;
+                    Some(world.player(id)?.objects.mComputerPlayer.raw() as u64)
+                })
+                .expect("editor computer player");
+            if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
+                ee_sim::cp::player_game::set_citizen_percentage_in(self.0, cp, i[3] as f32 * 0.01);
+            } else {
+                ee_sim::cp::player_game::set_active_in(self.0, cp, i[3] != 0);
+            }
+            EE_SCREENS_SEPL_OP_PLAYER_GET
+        } else {
+            op
+        };
         crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
     }
 }
 
-pub(crate) fn create(form: usize, index: &mut u32) -> std::sync::Arc<Players> {
+pub(crate) fn create(form: usize, index: &mut u32) -> std::sync::Arc<Tab> {
     let (model, owner, _) = crate::screens::editor_form_ffi::building_tab(form);
-    std::sync::Arc::new(Players::new(&mut Host, index, model, owner))
+    let mut host = Host(owner);
+    let players = Players::new(&mut host, index, model, owner);
+    std::sync::Arc::new(Tab { players, host })
 }

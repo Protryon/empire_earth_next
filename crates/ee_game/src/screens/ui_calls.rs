@@ -160,7 +160,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
                     c.player_register_towns(p);
                     c.player_assign_towns(p);
                 }
-                EE_SCREENS_UG_PLAYER_CENTRES => c.player_refresh_resource_centres(p),
                 _ => return None,
             }
             0

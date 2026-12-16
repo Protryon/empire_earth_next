@@ -9,12 +9,12 @@ pub use ee_sim::units::player_body::NewKind;
 #[cfg(not(test))]
 mod game {
     use super::{NewKind, P};
-    use ee_sim::units::player::{with_player, with_player_mut};
+    use ee_sim::units::player::{with_player_in, with_player_mut_in};
     use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
-    pub fn new(kind: NewKind, name: P, id: u32) -> P {
+    pub fn new(owner: &dyn ee_sim::world::game_hooks::GameWorld, kind: NewKind, name: P, id: u32) -> P {
         let mut player = Box::new(Player::new());
         // RTSPlayer::Reset starts with empty lists, zero counters and no lobby slot.
         player.rts.mSlot = 0xff;
@@ -32,24 +32,26 @@ mod game {
             player.rts.mPlayerID = id;
             player.rts.mSaveVisMap = id != 0;
         }
-        ee_sim::units::player_body::game::construct(player, kind, name != 0, crate::tech_tree::host::Game) as P
+        ee_sim::units::player_body::game::construct(owner, player, kind, name != 0, crate::tech_tree::host::Game) as P
     }
 
     /// `EEPlayer::Delete`: tears down computer-player state (if any), runs the destructor body, detaches from
     /// `World`, releases owned member resources and drops the `Box<Player>`.
-    pub fn delete(p: P) {
+    pub fn delete(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P) {
         if p == 0 {
             return;
         }
         let pu = p as u64;
-        let Some(computer) = with_player(pu, Player::is_computer) else {
+        let Some(computer) = owner.inspect(|w| with_player_in(w, pu, Player::is_computer)) else {
             return;
         };
         if computer {
-            ee_sim::cp::player_game::ee_cp_pl_destroy(pu);
+            ee_sim::cp::player_game::destroy_in(owner, pu);
         }
-        with_player_mut(pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain).expect("registered player");
-        let Some(mut pl) = ee_sim::units::player_body::game::destroy(pu) else {
+        owner
+            .update(|w| with_player_mut_in(w, pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain))
+            .expect("registered player");
+        let Some(mut pl) = ee_sim::units::player_body::game::destroy(owner, pu) else {
             return;
         };
         pl.events.shutdown();
@@ -62,10 +64,10 @@ pub use game::{delete, new};
 
 /// The tests run no C++: a call is a bug of the test.
 #[cfg(test)]
-pub fn new(kind: NewKind, _: P, _: u32) -> P {
+pub fn new(_: &dyn ee_sim::world::game_hooks::GameWorld, kind: NewKind, _: P, _: u32) -> P {
     panic!("no players in the tests ({kind:?})")
 }
 #[cfg(test)]
-pub fn delete(_: P) {
+pub fn delete(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) {
     panic!("no players in the tests")
 }

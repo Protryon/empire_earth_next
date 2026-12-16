@@ -290,7 +290,7 @@ mod tests {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {
             unreachable!()
         }
-        fn on_researched(&self, _: TechTreeId, _: i32) {
+        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, _: TechTreeId, _: i32) {
             unreachable!()
         }
         fn count_research(&self, _: TechTreeId) {
@@ -316,6 +316,7 @@ mod tests {
         }
         fn media(
             &self,
+            _: Option<&dyn crate::world::game_hooks::GameWorld>,
             _: &crate::tech::area_records::AreaRecords,
             _: usize,
             _: crate::tech::node_media::Media,

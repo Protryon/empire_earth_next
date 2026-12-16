@@ -12,7 +12,8 @@ use crate::screens::editor_players::{Players, SeplHost};
 pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn SeplHost) -> T) -> T {
     #[cfg(not(test))]
     if let Some(tab) = crate::screens::editor_groups_ffi::players_tab(group) {
-        return run(&tab, &mut crate::screens::editor_players_ffi::Host);
+        let mut host = tab.host;
+        return run(&tab.players, &mut host);
     }
     #[cfg(test)]
     let _ = (group, run);

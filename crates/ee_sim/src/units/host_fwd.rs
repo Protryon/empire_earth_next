@@ -450,9 +450,21 @@ impl ModelSource {
     }
 }
 /// Mutate only after the influence lookup releases the World and table view.
+pub(super) fn update_influence_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    change: crate::cp::influence::InfluenceChange,
+) {
+    apply_influence(owner.inspect(|world| change.prepare_in(world, unit)));
+}
+
 pub(super) fn update_influence(unit: u64, change: crate::cp::influence::InfluenceChange) {
+    apply_influence(change.prepare(unit));
+}
+
+fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
     use crate::world::unit_arrays::mut_at;
-    if let Some((table, movement)) = change.prepare(unit) {
+    if let Some((table, movement)) = prepared {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
         movement.apply(unsafe { mut_at(table) });
     }

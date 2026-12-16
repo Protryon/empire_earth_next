@@ -808,7 +808,6 @@ shims! {
     fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
     fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;
     fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
-    fn player_refresh_resource_centres(player: u32) = ui14a_direct::player_refresh_resource_centres;
     fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
