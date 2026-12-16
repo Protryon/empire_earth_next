@@ -114,9 +114,9 @@ pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, un
 }
 
 /// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
-fn sight(unit: u64, x: i64, y: i64, on: bool) {
-    if is_complex(unit) {
-        crate::units::sight_host::ee_units_sight(unit, x as u32, y as u32, u8::from(on));
+fn sight(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i64, y: i64, on: bool) {
+    if owner.inspect(|w| is_complex_in(w, unit)) {
+        crate::units::sight_host::ee_units_sight(owner, unit, x as u32, y as u32, on);
     }
 }
 
@@ -127,7 +127,7 @@ fn sight_here_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, on
     }) else {
         return;
     };
-    crate::units::sight_host::ee_units_sight(unit, x, y, u8::from(on));
+    crate::units::sight_host::ee_units_sight(owner, unit, x, y, on);
 }
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
@@ -291,11 +291,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
-        sight(unit, x, y, true);
+        sight(self.world_owner(), unit, x, y, true);
     }
     fn sight_off(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
-        sight(unit, x, y, false);
+        sight(self.world_owner(), unit, x, y, false);
     }
     fn kill_part(&mut self, part: u64, killed: bool) {
         if mark_dying_for(self.world_owner(), part) {

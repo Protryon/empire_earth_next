@@ -74,100 +74,120 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
 pub(crate) mod game {
     use super::*;
     use crate::units::{rec, unit_geom};
-    #[derive(Default)]
-    struct Game {
-        records: crate::units::eu_more::Game,
+    struct Game<'a> {
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
         history: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
     }
 
-    impl GtHost for Game {
+    impl GtHost for Game<'_> {
         fn load(&mut self, unit: u64) -> (i32, u32) {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(|world, u| {
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, u| {
                 self.history = Some(world.unit_diagnostics.gather_spot.get_or_init(Default::default).clone());
                 u.map(|u| (u.unit.mResourceAmount, u.unit.mResourceType)).unwrap_or_default()
             })
         }
         fn resource_type(&mut self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.unit.mResourceType).unwrap_or_default()
+            rec::with_unit_in(self.owner, unit, |u| u.unit.mResourceType).unwrap_or_default()
         }
         fn clear_load(&mut self, unit: u64) {
-            use crate::units::eu_more::UnitRecords;
-            self.records.records(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
+            self.owner.update(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
         }
         fn free_spot(&mut self, unit: u64, tree: u64) -> bool {
             crate::units::uu_note::gather_spot(
                 self.history.as_deref().expect("tree load precedes the search"),
-                |spot| crate::units::uu_ffi::find_resource_spot(unit, tree, spot),
+                |spot| crate::units::uu_ffi::find_resource_spot_in(self.owner, unit, tree, spot),
             )
         }
         fn animal(&mut self, resource: u64) -> bool {
-            rec::with_unit_class(resource, |_, cls| cls.fields.mFamily == 0x11).unwrap_or(false)
+            rec::with_unit_and_class_in(self.owner, resource, |_, _, cls| cls.is_some_and(|c| c.fields.mFamily == 0x11))
+                .unwrap_or(false)
         }
         fn set_gathered(&mut self, unit: u64, resource: u64) {
             crate::units::cu_misc::set_gathered_resource(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 unit,
                 resource,
             );
         }
         fn tile(&mut self, unit: u64) -> [i32; 2] {
-            rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+            rec::with_unit_in(self.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
         }
         fn forest_id(&mut self, [x, y]: [i32; 2]) -> u16 {
-            let Some(cm) = crate::astar::world_view::cm() else { return 0 };
-            let forest = cm.area_at(crate::astar::cm_queries::CmArea::Forest, x, y);
-            if forest == 0 {
-                return 0;
-            }
-            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-                .inspect(|w| crate::astar::objects::inspect_forest_in(w, forest, |f| f.id))
-                .unwrap_or(0)
+            self.owner.inspect(|w| {
+                let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
+                let forest = cm.area_at_in(
+                    w,
+                    crate::astar::cm_queries::CmArea::Forest,
+                    crate::astar::continent_grid::EePoint { x, y },
+                );
+                if forest == 0 {
+                    return 0;
+                }
+                crate::astar::objects::inspect_forest_in(w, forest, |f| f.id).unwrap_or(0)
+            })
         }
         fn forest_size(&mut self, id: u16) -> u32 {
-            let Some(cm) = crate::astar::world_view::cm() else { return 0 };
-            let forest = cm.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
-                .get(usize::from(id))
-                .copied()
-                .unwrap_or(0);
-            if forest == 0 {
-                0
-            } else {
-                crate::astar::cm_io::area_tile_count(forest) as u32
-            }
+            self.owner.inspect(|w| {
+                let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
+                let forest = cm.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
+                    .get(usize::from(id))
+                    .copied()
+                    .unwrap_or(0);
+                if forest == 0 {
+                    0
+                } else {
+                    crate::astar::cm_io::area_tile_count_in(w, forest) as u32
+                }
+            })
         }
         fn sight(&mut self, unit: u64) -> f32 {
-            unit_geom::with_unit(unit, |u| u.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight()))
-                .unwrap_or_default()
+            unit_geom::geometry_for(self.owner, unit, |_, u| {
+                Some(u.stats().map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight()))
+            })
+            .unwrap_or_default()
         }
         fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
-            crate::units::uu_ffi::units_in_radius(center[0], center[1], radius)
+            crate::units::uu_ffi::units_in_radius_in(self.owner, center, radius)
         }
         fn player(&mut self, unit: u64) -> u64 {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_link(|world, u| rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)))
+                .inspect_link_for(self.owner, |world, u| rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)))
         }
         fn accepts_wood(&mut self, unit: u64) -> bool {
-            if !crate::units::uc_is::is_drop_site(rec::unit_class_handle(unit)) {
+            if !rec::with_unit_and_class_in(self.owner, unit, |_, _, cls| cls.is_some_and(|c| c.fields.is_drop_site()))
+                .unwrap_or(false)
+            {
                 return false;
             }
             let kind = self.resource_type(unit);
             kind == RESOURCE_WOOD || u64::from(kind) == crate::units::goal_view::RESOURCE_ANY
         }
         fn snapshot_units(&mut self, [x, y]: [i32; 2]) -> Vec<u64> {
-            rec::MapSource::Active(0)
-                .read(|_, map| map.tile(x.into(), y.into()).map(crate::world::Tile::unit_snapshot))
-                .flatten()
+            self.owner
+                .inspect(|world| {
+                    world.map().and_then(|map| map.tile(x.into(), y.into())).map(crate::world::Tile::unit_snapshot)
+                })
                 .unwrap_or_default()
         }
         fn can_gather(&mut self, unit: u64, tree: u64, [x, y]: [i32; 2]) -> bool {
-            crate::units::eu_body::game::run_can_gather((unit, tree), (x.into(), y.into()), (false, false))
+            crate::units::eu_body::game::run_can_gather_in(
+                self.owner,
+                (unit, tree),
+                (x.into(), y.into()),
+                (false, false),
+            )
         }
         fn has_gather_point(&mut self, unit: u64, tree: u64) -> bool {
-            crate::units::ucn_noted::ee_units_ucn_has_gather_point(rec::unit_class_handle(unit), unit, tree)
+            crate::units::ucn_noted::ee_units_ucn_has_gather_point(
+                Some(self.owner),
+                self.owner.inspect(|w| rec::unit_class_handle_in(w, unit)),
+                unit,
+                tree,
+            )
         }
     }
-    pub fn ee_units_gather_next_tree(unit: u64, resource: u64) -> u64 {
-        gather_next_tree(&mut Game::default(), unit, resource)
+    pub fn ee_units_gather_next_tree(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> u64 {
+        gather_next_tree(&mut Game { owner, history: None }, unit, resource)
     }
 }
 

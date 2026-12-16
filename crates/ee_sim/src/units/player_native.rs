@@ -283,7 +283,7 @@ impl Areas for OwnedPlayerAreas<'_> {
             .inspect(|w| crate::astar::cm_host::contains_in(w, town, crate::astar::continent_grid::EePoint { x, y }))
     }
     fn area_tile(&mut self, unit: u64) -> (i32, i32) {
-        let (x, y) = super::unit_calls::game::area_tile(unit, true, 1);
+        let (x, y) = super::unit_calls::game::area_tile(self.owner, unit, true, 1);
         (x as i32, y as i32)
     }
     fn assignment_tile(&self, unit: u64) -> (i32, i32) {
@@ -372,7 +372,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);
     }
     fn kill(&mut self, point: u64) {
-        super::unit_calls::game::kill(point, true, false, false);
+        super::unit_calls::game::kill_for(Some(self.owner), point, true, false, false);
     }
     fn queue_kill(&mut self, point: u64) {
         let _ = self.owner.update(|w| {

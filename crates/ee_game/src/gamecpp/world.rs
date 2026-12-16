@@ -250,7 +250,7 @@ fn drop_queued(lists: Lists<'_>) {
 fn load_unit_media(owner: &crate::sim_world::WorldCell, pl: P, button_player_of_unit: bool) {
     let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
-        ee_sim::units::unit_calls::game::load_media(u as u64, super::is_foundation(u));
+        ee_sim::units::unit_calls::game::load_media(Some(owner), u as u64, super::is_foundation(u));
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
             let buttons = super::records::read_unit_in(owner, super::records::UnitKey::Handle(u), |world, unit| {
@@ -428,7 +428,7 @@ pub fn ee_gamecpp_world_sight_all(owner: &crate::sim_world::WorldCell, w: *mut c
         )
         .unwrap_or_default();
     while u != 0 {
-        ee_sim::units::unit_calls::game::sight_here(u as u64, on);
+        ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on);
         u = tile_next(u);
     }
     ee_sim::units::player_body::refresh_terrain_visibility(

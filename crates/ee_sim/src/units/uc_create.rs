@@ -200,7 +200,9 @@ impl CreationEvent {
                     buttons,
                 );
             }
-            Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::load_media(unit, foundation),
+            Self::UnitMedia { unit, foundation } => {
+                crate::units::unit_calls::game::load_media(records.session_owner(), unit, foundation)
+            }
             Self::Runways { unit, player, foundation } => {
                 if let Some(id) = uc_host_fwd::player_id(player) {
                     crate::units::cls_level_host::ee_units_lv_create_runways(

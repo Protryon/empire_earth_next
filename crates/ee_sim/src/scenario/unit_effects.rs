@@ -233,7 +233,7 @@ mod live {
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
             super::kill_and_remove(self.scene.owner(), self.scene.saved_unit(id as i32, |_, unit| unit), |unit| {
-                crate::units::unit_calls::game::kill(unit, kill, false, false)
+                crate::units::unit_calls::game::kill_for(Some(self.scene.owner()), unit, kill, false, false)
             });
         }
         fn convert_unit(&mut self, id: u32, player: i32) {
@@ -310,9 +310,9 @@ mod live {
         fn explore(&mut self, id: u32) {
             stance_group(self, id);
             let state = self.ctx.run_state_mut().expect("effect run");
-            clear_group_goal(state);
+            clear_group_goal(self.scene.owner(), state);
             state.mGroupGoal = crate::units::goal_calls::explore(true);
-            plan_group::<G>(state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
+            plan_group::<G>(self.scene.owner(), state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
         fn set_lock(&mut self, id: u32, locked: bool) {
             self.scene.owner().update(|world| {
@@ -351,8 +351,8 @@ mod live {
             stance_group(self, id);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = crate::units::goal_calls::patrol(true, patrol.to_raw(), target);
-            clear_group_goal(state);
-            plan_group::<G>(state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
+            clear_group_goal(self.scene.owner(), state);
+            plan_group::<G>(self.scene.owner(), state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         }
         fn change_behavior(&mut self, id: u32, index: usize) {
             if self.ctx.run_mut().is_none() {

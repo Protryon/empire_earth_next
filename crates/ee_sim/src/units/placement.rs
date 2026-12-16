@@ -350,7 +350,7 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
         return;
     };
     if let Some(class) = region {
-        game::region_membership(owner,class, unit, true);
+        game::region_membership(owner, class, unit, true);
         super::host_fwd::update_influence_in(owner, unit, crate::cp::influence::InfluenceChange::Place);
     }
     // Publish chain and store membership before either contact callback.

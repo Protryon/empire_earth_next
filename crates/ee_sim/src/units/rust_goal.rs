@@ -2433,7 +2433,7 @@ impl GatherHost for OpHost<'_> {
     fn accessible(&mut self, unit: u64, resource: u64) -> bool {
         // EEGatherAccessible (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_accessible(unit, resource);
+        return crate::units::gather_spot::game_accessible(self.owner, unit, resource);
         #[cfg(test)]
         {
             self.op(GoalOp::Accessible, unit, resource) != 0

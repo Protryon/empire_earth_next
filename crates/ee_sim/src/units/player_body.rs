@@ -1492,7 +1492,7 @@ pub mod game {
                     crate::units::ag::plan(&mut crate::units::ag_host::AgGame(None), group);
                 }
                 fn kill_stranded(&mut self, unit: u64) {
-                    vc::game::kill(unit, false, false, false);
+                    vc::game::kill_for(Some(self.world_owner()),unit, false, false, false);
                 }
                 fn kill_unit(&mut self, player: u64, unit: u64) {
                     let _ = self.world_owner().update(|w| {
@@ -1513,7 +1513,7 @@ pub mod game {
                     FloatField::LineOfSight.live_in(self.world_owner(),unit)
                 }
                 fn complex_sight_off(&mut self, unit: u64) {
-                    vc::game::sight_here(self.complex_of(unit), false);
+                    let complex=self.complex_of(unit);vc::game::sight_here_in(self.world_owner(),complex,false);
                 }
                 fn set_sight(&mut self, unit: u64, value: f32) {
                     self.world_owner().update(|w| {
@@ -1526,7 +1526,7 @@ pub mod game {
                     });
                 }
                 fn sight_on(&mut self, unit: u64) {
-                    vc::game::sight_here(unit, true);
+                    vc::game::sight_here_in(self.world_owner(),unit,true);
                 }
                 fn is_local(&mut self, player: u64) -> bool {
                     crate::units::player::local_player(player) == Some(player)

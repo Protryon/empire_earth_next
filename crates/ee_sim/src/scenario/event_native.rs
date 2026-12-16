@@ -85,11 +85,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         );
     }
     fn sight(&mut self, unit: u64, on: bool) {
-        if on {
-            crate::units::unit_calls::shims::sight_on_here(unit as usize)
-        } else {
-            crate::units::unit_calls::shims::sight_off_here(unit as usize)
-        }
+        crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on);
     }
     fn set_flight(&mut self, unit: u64, value: i32) {
         self.scene.edit_complex(unit, |u| {
