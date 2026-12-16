@@ -377,24 +377,14 @@ pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -
     options.mResources == 4 && !options.mIsScenarioGame
 }
 
-pub fn add_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, resource: (i32, i32)) {
-    let (index, amount) = resource;
-    let cp = Cp::in_world(owner, player);
-    pk::own_add_resource(owner, player, index, amount);
-    if cp.trace_on() {
-        crate::ai::next_game::trace::ee_ai_trace_income(cp.session(), cp.ctx.player_id as u32, index, amount);
+/// The caller has already credited the stock and the game log. Both AI
+/// counters are local to this player and require no placement context.
+pub(crate) fn record_income(player: &crate::world::Player, index: i32, amount: i32) {
+    let session = player.ai_session();
+    if crate::ai::personality::trace_on(session) {
+        crate::ai::next_game::trace::ee_ai_trace_income(session, player.raw_id(), index, amount);
     }
-    crate::ai::next_game::next_income_in(owner, cp.cp_handle(), index - ops::RESOURCE_FOOD, amount);
-}
-
-/// `TakeResource`: positive amounts only.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
-    if amount > 0 {
-        pk::own_take_resource(owner, player, index, amount);
-    }
+    crate::ai::next_game::next_income_in(player, index - ops::RESOURCE_FOOD, amount);
 }
 
 /// `WorkOutPopulation` with its CPEV scope.
