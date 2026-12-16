@@ -15,7 +15,7 @@ fn a_modifier_lives_until_its_last_reference() {
     assert_eq!(Arc::strong_count(&m), 1);
     // null is no modifier
     assert!(lookup(0).is_none());
-    assert!(TileModifier::resolve(&crate::World::new(), ptr::null()).is_none());
+    assert!(TileModifier::resolve(&crate::astar::cm_passes::Fixture, &crate::World::new(), ptr::null()).is_none());
     assert_eq!(handle_of(None), 0);
     assert_eq!(handle_of(Some(&m)), handle(&m));
 }
@@ -71,7 +71,7 @@ fn the_machine_types_modifiers_and_their_goals() {
 
 #[test]
 fn the_flat_costs() {
-    let query = |kind| TileModifier { modifier: new(kind), map: 0 };
+    let query = |kind| TileModifier { owner: &crate::astar::cm_passes::Fixture, modifier: new(kind), map: 0 };
     let a = query(Kind::Attackable { unit: 0, target: 0, range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
@@ -165,8 +165,9 @@ fn tile_query_keeps_the_modifier_alive_only_in_its_own_world() {
     let m = new(Kind::WallsDoNotBlock);
     let handle = ptr_of(&m);
     let other = crate::World::new();
-    assert!(TileModifier::resolve(&other, handle).is_none());
-    let query = world_view::read_world(|w| TileModifier::resolve(w, handle)).unwrap();
+    assert!(TileModifier::resolve(&crate::astar::cm_passes::Fixture, &other, handle).is_none());
+    let query =
+        world_view::read_world(|w| TileModifier::resolve(&crate::astar::cm_passes::Fixture, w, handle)).unwrap();
     drop(m);
     assert_eq!(query.cost(0, 0, 1, 1, 0, 0), 14);
     assert!(lookup(handle as u64).is_some());
@@ -233,7 +234,10 @@ fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let shaper = new_storm_shaper(AStarRect::default(), AStarRect::default(), 3, true, false);
     let (weather, query) = world_view::read_world(|w| {
         assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
-        (w.shared.environment.clone(), TileModifier::resolve(w, ptr_of(&shaper)).unwrap())
+        (
+            w.shared.environment.clone(),
+            TileModifier::resolve(&crate::astar::cm_passes::Fixture, w, ptr_of(&shaper)).unwrap(),
+        )
     });
     let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
     assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());

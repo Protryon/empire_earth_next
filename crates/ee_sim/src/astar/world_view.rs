@@ -15,7 +15,7 @@
 
 use crate::astar::area_goals::{EeAStarBlocker, EeAStarContinentInfo, EeAStarPathAreaInfo};
 use crate::astar::cm::EeAStarCmRecord;
-use crate::astar::ffi::EeAStarViewCallbacks;
+use crate::astar::ffi::{CView, EeAStarViewCallbacks};
 use crate::astar::modifier_obj;
 use crate::astar::modifiers::{Skip, Unit};
 use crate::astar::search_note;
@@ -30,16 +30,14 @@ use crate::units::unit_calls::game::is_passable_by_in as passable_by;
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
-pub(crate) fn view_path_area_at(x: i32, y: i32) -> u64 {
-    view_area_at(crate::astar::cm_queries::CmArea::PathArea, x, y)
+pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
+    view_area_at(world, crate::astar::cm_queries::CmArea::Hill, x, y)
 }
 
-pub(crate) fn view_hill_at(x: i32, y: i32) -> u64 {
-    view_area_at(crate::astar::cm_queries::CmArea::Hill, x, y)
-}
-
-fn view_area_at(kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
-    cm().map_or(0, |r| r.area_at(kind, x as i32, y as i32))
+fn view_area_at(world: &crate::World, kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
+    RegisteredManager::in_world(world)
+        .record()
+        .map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::EePoint { x, y }))
 }
 
 #[cfg(test)]
@@ -350,8 +348,10 @@ impl EeAStarWorldView {
         }
         published_map(world)
     }
+}
+impl CView<'_> {
     fn tile_facts(&self, x: i32, y: i32) -> Option<TileFacts> {
-        read_world(|world| TileFacts::at(self.map_in(world)?, x, y))
+        self.owner.inspect(|world| TileFacts::at(self.map_in(world)?, x, y))
     }
 }
 
@@ -386,9 +386,10 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     crate::scenario::world_views::unit_id_in(w, handle)
 }
 
-/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
-pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-    crate::scenario::world_views::read_unit(handle, f)
+impl CView<'_> {
+    fn unit<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
+        self.owner.inspect(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(read))
+    }
 }
 
 /// `IsFoundation()` (the complex unit's member; a plain unit is none).
@@ -420,8 +421,8 @@ fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> TileUnit {
 }
 
 /// The tile's units' facts in the list's order (a node without a unit skipped).
-fn tile_units(v: &EeAStarWorldView, x: i32, y: i32) -> Vec<TileUnit> {
-    read_world(|world| {
+fn tile_units(v: &CView<'_>, x: i32, y: i32) -> Vec<TileUnit> {
+    v.owner.inspect(|world| {
         let Some(tile) = tile_in(world, v, x, y) else { return Vec::new() };
         tile.units_in(world).flatten().map(|u| tile_unit(world, &u)).collect()
     })
@@ -446,7 +447,7 @@ fn mover(world: &crate::World, u: &UnitView<'_>) -> Mover {
 }
 
 /// The complex units of the tile's units (`theNode->mUnit->mComplexUnit`, none skipped), in order.
-fn tile_movers<'w>(world: &'w crate::World, v: &EeAStarWorldView, x: i32, y: i32) -> impl Iterator<Item = Mover> + 'w {
+fn tile_movers<'w>(world: &'w crate::World, v: &CView<'_>, x: i32, y: i32) -> impl Iterator<Item = Mover> + 'w {
     tile_in(world, v, x, y)
         .into_iter()
         .flat_map(move |tl| tl.units_in(world))
@@ -486,15 +487,16 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 }
 
 /// The manager's inline `GetContinentID(x, y)`.
-fn continent_id(x: i32, y: i32) -> u16 {
-    with_manager(|world, manager| {
+fn continent_id(v: &CView<'_>, x: i32, y: i32) -> u16 {
+    v.owner.inspect(|world| {
+        let manager = RegisteredManager::in_world(world);
         manager.record().map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
     })
 }
 
 /// The continent manager's tile flag is independent of the search's map flag.
-pub fn ee_astar_tile_flag(x: i32, y: i32) -> i32 {
-    read_world(|world| TileFacts::at(published_map(world)?, x, y)).map_or(0, |tile| tile.ai)
+pub fn ee_astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
+    published_map(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
 fn path_area_info_in(world: &crate::World, h: u64) -> EeAStarPathAreaInfo {
@@ -510,17 +512,17 @@ fn path_area_info_in(world: &crate::World, h: u64) -> EeAStarPathAreaInfo {
 
 // ---- the callbacks
 
-fn has_tile(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
+fn has_tile(v: &CView<'_>, x: i32, y: i32) -> bool {
     note_bool(v, Q_HAS_TILE, x, y, v.tile_facts(x, y).is_some(), 0, 0)
 }
 
-fn terrain(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
+fn terrain(v: &CView<'_>, x: i32, y: i32) -> i32 {
     let a = v.tile_facts(x, y).map_or(0, |tile| tile.terrain);
     note(v, Q_TERRAIN, x, y, a, 0, 0)
 }
 
-fn is_edge(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
-    let a = read_world(|world| {
+fn is_edge(v: &CView<'_>, x: i32, y: i32) -> bool {
+    let a = v.owner.inspect(|world| {
         v.map_in(world).is_some_and(|m| {
             let r = &m.rts;
             let (a, b, c): (i32, i32, i32) = (r.mL195608, r.mL19560C, r.mL195610);
@@ -530,62 +532,68 @@ fn is_edge(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
     note_bool(v, Q_EDGE, x, y, a, 0, 0)
 }
 
-fn has_units(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
+fn has_units(v: &CView<'_>, x: i32, y: i32) -> bool {
     let a = v.tile_facts(x, y).is_some_and(|tile| tile.occupied);
     note_bool(v, Q_HAS_UNITS, x, y, a, 0, 0)
 }
 
-fn ai_value(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
+fn ai_value(v: &CView<'_>, x: i32, y: i32) -> i32 {
     let a = v.tile_facts(x, y).map_or(0, |tile| tile.ai);
     note(v, Q_AI_VALUE, x, y, a, 0, 0)
 }
 
-fn height_level_cb(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
+fn height_level_cb(v: &CView<'_>, x: i32, y: i32) -> i32 {
     let a = v.tile_facts(x, y).map_or(0, |tile| height_level(tile.height, tile.step));
     note(v, Q_HEIGHT_LEVEL, x, y, a, 0, 0)
 }
 
-fn continent_id_cb(v: &EeAStarWorldView, x: i32, y: i32) -> u16 {
-    note(v, Q_CONTINENT_ID, x, y, i32::from(continent_id(x, y)), 0, 0) as u16
+fn continent_id_cb(v: &CView<'_>, x: i32, y: i32) -> u16 {
+    note(v, Q_CONTINENT_ID, x, y, i32::from(continent_id(v, x, y)), 0, 0) as u16
 }
 
-fn continent_at(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarContinentInfo {
-    let info = with_manager(|world, manager| {
-        let r = manager.record()?;
-        let c = r.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
-        world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
-    })
-    .unwrap_or_default();
+fn continent_at(v: &CView<'_>, x: i32, y: i32) -> EeAStarContinentInfo {
+    let info = v
+        .owner
+        .inspect(|world| {
+            let manager = RegisteredManager::in_world(world);
+            let r = manager.record()?;
+            let c = r.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+            world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
+        })
+        .unwrap_or_default();
     note(v, Q_CONTINENT_AT, x, y, i32::from(info.id), i32::from(info.category), 0);
     info
 }
 
-fn tile_flag_cb(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
-    note(v, Q_TILE_FLAG, x, y, ee_astar_tile_flag(x, y), 0, 0)
+fn tile_flag_cb(v: &CView<'_>, x: i32, y: i32) -> i32 {
+    note(v, Q_TILE_FLAG, x, y, v.owner.inspect(|w| ee_astar_tile_flag(w, x, y)), 0, 0)
 }
 
-fn tile_value(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
-    let a = match cm() {
+fn tile_value(v: &CView<'_>, x: i32, y: i32) -> i32 {
+    let a = v.owner.inspect(|w| match RegisteredManager::in_world(w).record() {
         Some(r) if r.tile_values.is_some() => {
             let at = (r.width as i32).wrapping_mul(x).wrapping_add(y);
             // the manager's value grid, as the C++ indexed it
             r.tile_values.as_ref().and_then(|g| g.get(at as usize)).map_or(0, |&v| v as i32)
         }
-        _ => ee_astar_tile_flag(x, y),
-    };
+        _ => ee_astar_tile_flag(w, x, y),
+    });
     note(v, Q_TILE_VALUE, x, y, a, 0, 0)
 }
 
-fn path_area_at(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarPathAreaInfo {
-    let h = view_path_area_at(x, y);
-    let info = read_world(|world| path_area_info_in(world, h));
+fn path_area_at(v: &CView<'_>, x: i32, y: i32) -> EeAStarPathAreaInfo {
+    let info = v.owner.inspect(|world| {
+        let h = view_area_at(world, crate::astar::cm_queries::CmArea::PathArea, x, y);
+        path_area_info_in(world, h)
+    });
     note(v, Q_PATH_AREA_AT, x, y, i32::from(info.found), i32::from(info.id), i32::from(info.continent_id));
     note(v, Q_PATH_AREA_AT, x, y, info.kind, 0, 0);
     info
 }
 
-fn path_area(v: &EeAStarWorldView, id: u16) -> EeAStarPathAreaInfo {
-    let info = with_manager(|world, manager| {
+fn path_area(v: &CView<'_>, id: u16) -> EeAStarPathAreaInfo {
+    let info = v.owner.inspect(|world| {
+        let manager = RegisteredManager::in_world(world);
         let h = manager
             .record()
             .and_then(|r| {
@@ -598,17 +606,12 @@ fn path_area(v: &EeAStarWorldView, id: u16) -> EeAStarPathAreaInfo {
     EeAStarPathAreaInfo { found: true, ..info }
 }
 
-fn stored_path_area_id(
-    v: &EeAStarWorldView,
-    storage: Option<&crate::astar::flood::EeAStarFlood>,
-    x: i32,
-    y: i32,
-) -> u16 {
+fn stored_path_area_id(v: &CView<'_>, storage: Option<&crate::astar::flood::EeAStarFlood>, x: i32, y: i32) -> u16 {
     let a = storage.map_or(0, |s| s.id_at(x, y));
     note(v, Q_STORED_PATH_AREA_ID, x, y, a as i32, 0, 0) as u16
 }
 
-fn choke_tile(v: &EeAStarWorldView, index: i32) -> Option<u32> {
+fn choke_tile(v: &CView<'_>, index: i32) -> Option<u32> {
     let s = v.choke.as_ref().and_then(|grids| grids.choke_tile(index));
     match s {
         Some(s) => note_bool(v, Q_CHOKE_TILE, index, 0, true, s as i32, 0).then_some(s),
@@ -619,21 +622,21 @@ fn choke_tile(v: &EeAStarWorldView, index: i32) -> Option<u32> {
     }
 }
 
-fn resource_kind_cb(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
-    note(v, Q_RESOURCE_KIND, x, y, read_world(|world| tile_resource_kind_in(world, tile_in(world, v, x, y))), 0, 0)
+fn resource_kind_cb(v: &CView<'_>, x: i32, y: i32) -> i32 {
+    note(v, Q_RESOURCE_KIND, x, y, v.owner.inspect(|world| tile_resource_kind_in(world, tile_in(world, v, x, y))), 0, 0)
 }
 
-fn has_blocker(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
+fn has_blocker(v: &CView<'_>, x: i32, y: i32) -> bool {
     let a = tile_units(v, x, y).iter().any(TileUnit::blocks_area);
     note_bool(v, Q_HAS_BLOCKER, x, y, a, 0, 0)
 }
 
-fn first_blocker_id(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
+fn first_blocker_id(v: &CView<'_>, x: i32, y: i32) -> i32 {
     let a = tile_units(v, x, y).iter().find(|u| u.blocks_area()).map_or(-1, |u| u.id as i32);
     note(v, Q_FIRST_BLOCKER_ID, x, y, a, 0, 0)
 }
 
-fn first_blocker(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarBlocker {
+fn first_blocker(v: &CView<'_>, x: i32, y: i32) -> EeAStarBlocker {
     let b = tile_units(v, x, y).iter().find(|u| u.blocks_area()).map_or(
         EeAStarBlocker { found: false, unit_id: -1, player_id: 0, is_gate: false, is_wall: false },
         |u| EeAStarBlocker {
@@ -649,12 +652,12 @@ fn first_blocker(v: &EeAStarWorldView, x: i32, y: i32) -> EeAStarBlocker {
     b
 }
 
-fn first_obstacle_id(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
+fn first_obstacle_id(v: &CView<'_>, x: i32, y: i32) -> i32 {
     let a = tile_units(v, x, y).iter().find(|u| u.is_obstacle()).map_or(-1, |u| u.id as i32);
     note(v, Q_FIRST_OBSTACLE_ID, x, y, a, 0, 0)
 }
 
-fn own_wall_first(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> bool {
+fn own_wall_first(v: &CView<'_>, x: i32, y: i32, player_id: i32) -> bool {
     for u in tile_units(v, x, y) {
         if u.is_wall && u.hit_points > 0 && u.category != CATEGORY_GATE && u.player_id == player_id && !u.foundation {
             return note_bool(v, Q_OWN_WALL_FIRST, x, y, true, player_id, 0);
@@ -666,7 +669,7 @@ fn own_wall_first(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> bool 
     note_bool(v, Q_OWN_WALL_FIRST, x, y, false, player_id, 0)
 }
 
-fn area_gate_owner(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> i32 {
+fn area_gate_owner(v: &CView<'_>, x: i32, y: i32, player_id: i32) -> i32 {
     for u in tile_units(v, x, y) {
         if !(u.hit_points > 0) && u.category != CATEGORY_RESOURCE {
             continue;
@@ -681,7 +684,7 @@ fn area_gate_owner(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> i32 
     note(v, Q_AREA_GATE_OWNER, x, y, -1, player_id, 0)
 }
 
-fn sector_gate_owner(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> i32 {
+fn sector_gate_owner(v: &CView<'_>, x: i32, y: i32, player_id: i32) -> i32 {
     for u in tile_units(v, x, y) {
         if (u.category == CATEGORY_GATE && u.hit_points > 0 && u.player_id == player_id) || u.blocks_area() {
             return note(v, Q_SECTOR_GATE_OWNER, x, y, u.id as i32, player_id, 0);
@@ -690,14 +693,14 @@ fn sector_gate_owner(v: &EeAStarWorldView, x: i32, y: i32, player_id: i32) -> i3
     note(v, Q_SECTOR_GATE_OWNER, x, y, -1, player_id, 0)
 }
 
-fn live_dock(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
+fn live_dock(v: &CView<'_>, x: i32, y: i32) -> bool {
     let a = tile_units(v, x, y)
         .iter()
         .any(|u| (u.unit_type == TYPE_DOCK || u.unit_type == TYPE_NAVY_YARD) && u.hit_points > 0 && !u.foundation);
     note_bool(v, Q_LIVE_DOCK, x, y, a, 0, 0)
 }
 
-fn live_space_dock(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
+fn live_space_dock(v: &CView<'_>, x: i32, y: i32) -> bool {
     let a = tile_units(v, x, y).iter().any(|u| {
         (u.unit_type == TYPE_SPACE_DOCK
             || u.unit_type == TYPE_SPACE_TURRET
@@ -708,8 +711,8 @@ fn live_space_dock(v: &EeAStarWorldView, x: i32, y: i32) -> bool {
     note_bool(v, Q_LIVE_SPACE_DOCK, x, y, a, 0, 0)
 }
 
-fn can_move_on(v: &EeAStarWorldView, walker: Unit, terrain: i32) -> bool {
-    let (a, id) = read_world(|world| {
+fn can_move_on(v: &CView<'_>, walker: Unit, terrain: i32) -> bool {
+    let (a, id) = v.owner.inspect(|world| {
         UnitView::from_world_handle(world, walker as u64)
             .map_or((false, 0), |w| (can_move_on_terrain(world, &w, terrain), w.id() as i32))
     });
@@ -717,8 +720,8 @@ fn can_move_on(v: &EeAStarWorldView, walker: Unit, terrain: i32) -> bool {
 }
 
 /// Read the ordered occupants and their classes from one map generation.
-fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
-    let a = read_world(|world| {
+fn are_passable(v: &CView<'_>, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
+    let a = v.owner.inspect(|world| {
         let Some(tile) = v.map_in(world).and_then(|m| m.tile(i64::from(x), i64::from(y))) else {
             return true;
         };
@@ -737,12 +740,12 @@ fn are_passable(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, skip: Skip) 
         // `ArePassableExcept` is a modifier's read: not noted
         return a;
     }
-    let id = read_unit(walker as u64, |u| u.rts.mUnitID as i32).unwrap_or(0);
+    let id = v.unit(walker as u64, |u| u.rts.mUnitID as i32).unwrap_or(0);
     note_bool(v, Q_ARE_PASSABLE, x, y, a, id, 0)
 }
 
-fn crowd_cost(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32) -> i32 {
-    let (cost, id) = read_world(|world| {
+fn crowd_cost(v: &CView<'_>, walker: Unit, x: i32, y: i32) -> i32 {
+    let (cost, id) = v.owner.inspect(|world| {
         let (group, small, id) = UnitView::from_world_handle(world, walker as u64)
             .map_or((0, false, 0), |w| (w.active_group_handle(), walker_sphere(world, &w) < FULL, w.id() as i32));
         let cost = tile_movers(world, v, x, y)
@@ -752,16 +755,16 @@ fn crowd_cost(v: &EeAStarWorldView, walker: Unit, x: i32, y: i32) -> i32 {
     note(v, Q_CROWD_COST, x, y, cost, id, 0)
 }
 
-fn is_wide(v: &EeAStarWorldView, walker: Unit) -> bool {
-    let (wide, id) = read_world(|world| {
+fn is_wide(v: &CView<'_>, walker: Unit) -> bool {
+    let (wide, id) = v.owner.inspect(|world| {
         UnitView::from_world_handle(world, walker as u64)
             .map_or((false, 0), |w| (walker_sphere(world, &w) >= FULL, w.id() as i32))
     });
     note_bool(v, Q_IS_WIDE, 0, 0, wide, id, 0)
 }
 
-fn formation_rank(v: &EeAStarWorldView, walker: Unit) -> i32 {
-    let (rank, id) = read_unit(walker as u64, |u| (u.complex.mFormationRank, u.rts.mUnitID as i32)).unwrap_or_default();
+fn formation_rank(v: &CView<'_>, walker: Unit) -> i32 {
+    let (rank, id) = v.unit(walker as u64, |u| (u.complex.mFormationRank, u.rts.mUnitID as i32)).unwrap_or_default();
     note(v, Q_FORMATION_RANK, 0, 0, rank, id, 0)
 }
 
@@ -769,16 +772,17 @@ fn terrain_mask_bit14(w: &UnitView<'_>) -> bool {
     w.stats().is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0)
 }
 
-fn ignores_formation(v: &EeAStarWorldView, walker: Unit) -> bool {
-    let (a, id) = read_world(|world| {
+fn ignores_formation(v: &CView<'_>, walker: Unit) -> bool {
+    let (a, id) = v.owner.inspect(|world| {
         UnitView::from_world_handle(world, walker as u64)
             .map_or((false, 0), |w| (terrain_mask_bit14(&w), w.id() as i32))
     });
     note_bool(v, Q_IGNORES_FORMATION, 0, 0, a, id, 0)
 }
 
-fn rank_probe_blocked(v: &EeAStarWorldView, walker: Unit, continent: u16, x: i32, y: i32) -> bool {
-    let (a, id) = with_manager(|world, manager| {
+fn rank_probe_blocked(v: &CView<'_>, walker: Unit, continent: u16, x: i32, y: i32) -> bool {
+    let (a, id) = v.owner.inspect(|world| {
+        let manager = RegisteredManager::in_world(world);
         let unit = UnitView::from_world_handle(world, walker as u64);
         let blocked = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some_and(|tile| {
             tile.ai_value() != 0
@@ -793,9 +797,9 @@ fn rank_probe_blocked(v: &EeAStarWorldView, walker: Unit, continent: u16, x: i32
     note_bool(v, Q_RANK_PROBE, x, y, a, id, i32::from(continent))
 }
 
-fn can_enter(v: &EeAStarWorldView, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-    let query = read_world(|world| {
-        let m = modifier_obj::TileModifier::resolve(world, modifier)?;
+fn can_enter(v: &CView<'_>, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
+    let query = v.owner.inspect(|world| {
+        let m = modifier_obj::TileModifier::resolve(v.owner, world, modifier)?;
         let tile = tile_in(world, v, x, y).map_or(0, |tl| tl.handle());
         Some((m, tile))
     });
@@ -804,17 +808,8 @@ fn can_enter(v: &EeAStarWorldView, modifier: *mut c_void, x: i32, y: i32, at_goa
 }
 
 #[allow(clippy::too_many_arguments)]
-fn modifier_cost(
-    v: &EeAStarWorldView,
-    modifier: *mut c_void,
-    fx: i32,
-    fy: i32,
-    x: i32,
-    y: i32,
-    px: i32,
-    py: i32,
-) -> i32 {
-    let query = read_world(|world| modifier_obj::TileModifier::resolve(world, modifier));
+fn modifier_cost(v: &CView<'_>, modifier: *mut c_void, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    let query = v.owner.inspect(|world| modifier_obj::TileModifier::resolve(v.owner, world, modifier));
     let cost = query.map_or(0, |m| m.cost(fx, fy, x, y, px, py));
     note(v, Q_MODIFIER_COST, x, y, cost, fx, fy);
     note(v, Q_MODIFIER_COST, x, y, cost, px, py)
@@ -822,8 +817,8 @@ fn modifier_cost(
 
 // the modifiers' own reads (not noted)
 
-fn step_blocker(v: &EeAStarWorldView, walker: Unit, sea: bool, x: i32, y: i32) -> bool {
-    read_world(|world| {
+fn step_blocker(v: &CView<'_>, walker: Unit, sea: bool, x: i32, y: i32) -> bool {
+    v.owner.inspect(|world| {
         let Some(w) = UnitView::from_world_handle(world, walker as u64) else { return false };
         let group = w.active_group_handle();
         let category = w.class_in(world).map_or(0, |c| c.category());
@@ -837,8 +832,8 @@ fn step_blocker(v: &EeAStarWorldView, walker: Unit, sea: bool, x: i32, y: i32) -
     })
 }
 
-fn unit_region_state(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
-    read_world(|world| {
+fn unit_region_state(v: &CView<'_>, x: i32, y: i32) -> i32 {
+    v.owner.inspect(|world| {
         let Some(m) = v.map_in(world) else { return -1 };
         let Some(regions) = m.unit_regions_ref() else { return -1 };
         let size = regions.size();
@@ -853,40 +848,41 @@ fn unit_region_state(v: &EeAStarWorldView, x: i32, y: i32) -> i32 {
     })
 }
 
-fn epoch(_v: &EeAStarWorldView, walker: Unit) -> i32 {
-    read_world(|world| {
-        let u = world.units().get_by_handle(walker as u64)?;
-        let player = world.player(u.rts.mPlayer?)?;
-        Some(world.tech().tree_fields(player.objects.mTechnologies?).mCurrentEpoch as i32)
-    })
-    .unwrap_or(0)
+fn epoch(v: &CView<'_>, walker: Unit) -> i32 {
+    v.owner
+        .inspect(|world| {
+            let u = world.units().get_by_handle(walker as u64)?;
+            let player = world.player(u.rts.mPlayer?)?;
+            Some(world.tech().tree_fields(player.objects.mTechnologies?).mCurrentEpoch as i32)
+        })
+        .unwrap_or(0)
 }
 
-fn is_alone(_v: &EeAStarWorldView, walker: Unit) -> bool {
-    read_world(|world| {
+fn is_alone(v: &CView<'_>, walker: Unit) -> bool {
+    v.owner.inspect(|world| {
         let Some(w) = UnitView::from_world_handle(world, walker as u64) else { return true };
         let g = w.active_group_handle();
         g == 0 || world.groups().get_raw(g).is_none_or(|g| g.units.len() <= 1)
     })
 }
 
-fn water_state(_v: &EeAStarWorldView, walker: Unit) -> i32 {
-    read_unit(walker as u64, |u| u.complex.mWaterState).unwrap_or_default()
+fn water_state(v: &CView<'_>, walker: Unit) -> i32 {
+    v.unit(walker as u64, |u| u.complex.mWaterState).unwrap_or_default()
 }
 
-fn is_sea_going(_v: &EeAStarWorldView, walker: Unit) -> bool {
-    read_world(|world| {
+fn is_sea_going(v: &CView<'_>, walker: Unit) -> bool {
+    v.owner.inspect(|world| {
         UnitView::from_world_handle(world, walker as u64)
             .and_then(|w| w.class_in(world))
             .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
     })
 }
 
-fn has_hill(_v: &EeAStarWorldView, x: i32, y: i32) -> bool {
-    view_hill_at(x, y) != 0
+fn has_hill(v: &CView<'_>, x: i32, y: i32) -> bool {
+    v.owner.inspect(|w| view_hill_at(w, x, y) != 0)
 }
 
-fn random_at_most(v: &EeAStarWorldView, chance: f32) -> bool {
+fn random_at_most(v: &CView<'_>, chance: f32) -> bool {
     v.storm_random.as_ref().expect("only a storm shaper draws").generate() <= chance
 }
 

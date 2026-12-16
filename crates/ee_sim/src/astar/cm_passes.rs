@@ -141,13 +141,14 @@ impl Pass<'_> {
 }
 
 /// A fill and its view (`EEAIAStarView` of the pass's map).
-struct Fill {
+struct Fill<'a> {
+    session: RegionOwner<'a>,
     f: Box<EeAStarFlood>,
     cb: EeAStarViewCallbacks,
 }
 
-impl Fill {
-    fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass<'_>) -> Fill {
+impl<'a> Fill<'a> {
+    fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass<'a>) -> Self {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
         let cb = world_view_callbacks(EeAStarWorldView {
             map: p.handle,
@@ -155,7 +156,7 @@ impl Fill {
             notes: crate::astar::search_note::Notes::new(p.recording.clone()),
             ..Default::default()
         });
-        Fill { f, cb }
+        Fill { f, cb, session: p.session }
     }
     fn state_ref(&self) -> &EeAStarFloodState {
         self.f.state()
@@ -173,7 +174,7 @@ impl Fill {
         self.f.set_check_corners(on)
     }
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
-        self.f.run((x, y), (gx, gy), &self.cb)
+        self.f.run((x, y), (gx, gy), &self.cb, self.session.0)
     }
     fn collect(&mut self, id: u32) -> Vec<EePoint> {
         self.f.collect(id);
@@ -448,8 +449,8 @@ impl Cm {
 // ---- the path areas, forests and region ids
 
 /// A path area fill's areas (`EEAIAStarPathAreaGoal`'s maps) and, in a kind pass, the map's path areas by tile.
-struct PathAreaFill {
-    fill: Fill,
+struct PathAreaFill<'a> {
+    fill: Fill<'a>,
     path_areas: BTreeMap<u16, (u64, u16)>,
     forests: BTreeMap<u16, (u64, u16)>,
     /// `x * size + y`

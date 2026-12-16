@@ -624,6 +624,7 @@ mod game {
 #[cfg(not(test))]
 #[allow(clippy::too_many_arguments)]
 pub fn cgq_compute_damage(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     form: i32,
     unit: u64,
     target: u64,
@@ -635,7 +636,7 @@ pub fn cgq_compute_damage(
     out_amount: &mut i32,
 ) -> bool {
     compute_damage(
-        &mut game::Game::default(),
+        &mut game::Game::for_owner(Some(owner)),
         form,
         unit,
         target,

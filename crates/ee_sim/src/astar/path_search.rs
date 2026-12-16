@@ -463,7 +463,7 @@ impl PathSearch {
                 m: &mut self.m,
                 goal: &self.goal,
                 bounded_modifier: self.bounded_modifier.as_ref(),
-                view: CView(cb),
+                view: CView { callbacks: cb, owner: world.session() },
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
@@ -990,7 +990,7 @@ pub fn path_search_info(search: u64, storage: bool) -> EeAStarPathSearchInfo {
 mod tests {
     use super::*;
     use crate::astar::flood::test_view;
-    use crate::astar::world_view::EeAStarWorldView;
+
     use std::ffi::c_void;
 
     /// The fake host: the unit's facts, the references and modifier calls it saw.
@@ -1003,16 +1003,16 @@ mod tests {
         views: i64,
     }
 
-    fn can_move_on(_: &EeAStarWorldView, _: *mut c_void, terrain: i32) -> bool {
+    fn can_move_on(_: &CView<'_>, _: *mut c_void, terrain: i32) -> bool {
         terrain == 0
     }
-    fn are_passable(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: crate::astar::modifiers::Skip) -> bool {
+    fn are_passable(_: &CView<'_>, _: *mut c_void, _: i32, _: i32, _: crate::astar::modifiers::Skip) -> bool {
         true
     }
-    fn crowd_cost(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32) -> i32 {
+    fn crowd_cost(_: &CView<'_>, _: *mut c_void, _: i32, _: i32) -> i32 {
         0
     }
-    fn is_wide(_: &EeAStarWorldView, _: *mut c_void) -> bool {
+    fn is_wide(_: &CView<'_>, _: *mut c_void) -> bool {
         false
     }
 

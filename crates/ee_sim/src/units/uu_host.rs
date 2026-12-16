@@ -215,7 +215,7 @@ impl<T: PlacementSource> UuHost for T {
         crate::astar::cm_unit::connected_for_unit(unit, a, b)
     }
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
-        crate::astar::world_view::ee_astar_tile_flag(x, y)
+        self.manager(|w, _| crate::astar::world_view::ee_astar_tile_flag(w, x, y))
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.manager(|_, m| m.record().is_some_and(|r| r.adjacent(row as usize, column as usize)))

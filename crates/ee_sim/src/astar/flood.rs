@@ -245,7 +245,13 @@ impl EeAStarFlood {
     }
 
     /// `Run()` from `start` towards `goal` (the flood goals' goal tile: the map's size), with the capture's record.
-    pub fn run(&mut self, start: (i32, i32), goal: (i32, i32), cb: &EeAStarViewCallbacks) {
+    pub fn run(
+        &mut self,
+        start: (i32, i32),
+        goal: (i32, i32),
+        cb: &EeAStarViewCallbacks,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) {
         self.start = start;
         self.goal = goal;
         let mut cap = CaptureRun::begin(&cb.view.notes);
@@ -284,7 +290,7 @@ impl EeAStarFlood {
                 state: &mut self.state,
                 serials: &mut self.serials,
                 stale: &mut self.stale,
-                view: CView(cb),
+                view: CView { callbacks: cb, owner },
             };
             if fresh {
                 machine::start(&mut self.st, &mut host);
@@ -675,68 +681,77 @@ pub(crate) mod test_view {
     use crate::astar::world_view::EeAStarWorldView;
     use std::ffi::c_void;
 
-    pub(crate) fn no_i(_: &EeAStarWorldView, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_i(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_b(_: &EeAStarWorldView, _: i32, _: i32) -> bool {
+    pub(crate) fn no_b(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_u16(_: &EeAStarWorldView, _: i32, _: i32) -> u16 {
+    pub(crate) fn no_u16(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> u16 {
         unreachable!()
     }
-    pub(crate) fn no_choke(_: &EeAStarWorldView, _: i32) -> Option<u32> {
+    pub(crate) fn no_choke(_: &crate::astar::ffi::CView<'_>, _: i32) -> Option<u32> {
         unreachable!()
     }
-    pub(crate) fn no_ui(_: &EeAStarWorldView, _: Unit) -> i32 {
+    pub(crate) fn no_ui(_: &crate::astar::ffi::CView<'_>, _: Unit) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_ub(_: &EeAStarWorldView, _: Unit) -> bool {
+    pub(crate) fn no_ub(_: &crate::astar::ffi::CView<'_>, _: Unit) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_ut(_: &EeAStarWorldView, _: Unit, _: i32) -> bool {
+    pub(crate) fn no_ut(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_uxy(_: &EeAStarWorldView, _: Unit, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_uxy(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_pass(_: &EeAStarWorldView, _: Unit, _: i32, _: i32, _: Skip) -> bool {
+    pub(crate) fn no_pass(_: &crate::astar::ffi::CView<'_>, _: Unit, _: i32, _: i32, _: Skip) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_step(_: &EeAStarWorldView, _: Unit, _: bool, _: i32, _: i32) -> bool {
+    pub(crate) fn no_step(_: &crate::astar::ffi::CView<'_>, _: Unit, _: bool, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_rand(_: &EeAStarWorldView, _: f32) -> bool {
+    pub(crate) fn no_rand(_: &crate::astar::ffi::CView<'_>, _: f32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_probe(_: &EeAStarWorldView, _: Unit, _: u16, _: i32, _: i32) -> bool {
+    pub(crate) fn no_probe(_: &crate::astar::ffi::CView<'_>, _: Unit, _: u16, _: i32, _: i32) -> bool {
         unreachable!()
     }
-    pub(crate) fn no_enter(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: bool) -> bool {
+    pub(crate) fn no_enter(_: &crate::astar::ffi::CView<'_>, _: *mut c_void, _: i32, _: i32, _: bool) -> bool {
         unreachable!()
     }
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn no_cost(_: &EeAStarWorldView, _: *mut c_void, _: i32, _: i32, _: i32, _: i32, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_cost(
+        _: &crate::astar::ffi::CView<'_>,
+        _: *mut c_void,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+    ) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_cont(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarContinentInfo {
+    pub(crate) fn no_cont(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarContinentInfo {
         unreachable!()
     }
-    pub(crate) fn no_area_at(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarPathAreaInfo {
+    pub(crate) fn no_area_at(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarPathAreaInfo {
         unreachable!()
     }
-    pub(crate) fn no_area(_: &EeAStarWorldView, _: u16) -> EeAStarPathAreaInfo {
+    pub(crate) fn no_area(_: &crate::astar::ffi::CView<'_>, _: u16) -> EeAStarPathAreaInfo {
         unreachable!()
     }
-    pub(crate) fn no_stored(_: &EeAStarWorldView, _: Option<&super::EeAStarFlood>, _: i32, _: i32) -> u16 {
+    pub(crate) fn no_stored(_: &crate::astar::ffi::CView<'_>, _: Option<&super::EeAStarFlood>, _: i32, _: i32) -> u16 {
         unreachable!()
     }
-    pub(crate) fn no_blocker(_: &EeAStarWorldView, _: i32, _: i32) -> EeAStarBlocker {
+    pub(crate) fn no_blocker(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32) -> EeAStarBlocker {
         unreachable!()
     }
-    pub(crate) fn no_owner(_: &EeAStarWorldView, _: i32, _: i32, _: i32) -> i32 {
+    pub(crate) fn no_owner(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    pub(crate) fn no_wall(_: &EeAStarWorldView, _: i32, _: i32, _: i32) -> bool {
+    pub(crate) fn no_wall(_: &crate::astar::ffi::CView<'_>, _: i32, _: i32, _: i32) -> bool {
         unreachable!()
     }
 
@@ -804,7 +819,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), cb);
+                f.run((x, y), (n, n), cb, &crate::astar::cm_passes::Fixture);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();

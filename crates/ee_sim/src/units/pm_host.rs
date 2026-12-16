@@ -516,6 +516,7 @@ impl PmHost for Game<'_> {
         .unwrap_or_default();
         let form = crate::combat::DAMAGE_TRAMPLE;
         let hit = crate::combat::cg_query::cgq_compute_damage(
+            self.owner,
             form,
             obj,
             other,

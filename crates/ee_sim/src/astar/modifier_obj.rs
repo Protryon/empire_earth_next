@@ -244,16 +244,21 @@ pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) 
 
 /// One tile query owns its modifier and snapshots the current map handle alongside the
 /// tile. Neither the registry nor the World remains borrowed across modifier callbacks.
-pub(super) struct TileModifier {
+pub(super) struct TileModifier<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     modifier: Modifier,
     map: u64,
 }
 
-impl TileModifier {
-    pub(super) fn resolve(world: &crate::World, handle: *const c_void) -> Option<Self> {
+impl<'a> TileModifier<'a> {
+    pub(super) fn resolve(
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+        world: &crate::World,
+        handle: *const c_void,
+    ) -> Option<Self> {
         let modifier = lookup_in(world, handle as u64)?;
         let map = world.map().map_or(0, |map| map.as_handle());
-        Some(Self { modifier, map })
+        Some(Self { owner, modifier, map })
     }
 
     fn with_view<R>(&self, f: impl FnOnce(&mut CView<'_>) -> R) -> R {
@@ -262,7 +267,7 @@ impl TileModifier {
             storm_random: self.modifier.storm_random.clone(),
             ..Default::default()
         });
-        f(&mut CView(&cb))
+        f(&mut CView { callbacks: &cb, owner: self.owner })
     }
 }
 
@@ -320,7 +325,7 @@ impl EeAStarModifier {
     }
 }
 
-impl TileModifier {
+impl TileModifier<'_> {
     /// The tile modifier's `GetCost` (slot +0x04).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
