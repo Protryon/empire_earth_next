@@ -66,7 +66,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn delete_herd(&mut self, herd: u64);
     fn release_held_unit(&mut self, unit: u64);
     fn set_viewed(&mut self, player: u64, unit: u64);
-    fn next_complex(&mut self, player: u64, previous: u64) -> u64;
+    fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64;
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
@@ -209,17 +209,29 @@ impl LocalSelection {
     }
 }
 
+/// Capture the active selection once alongside the first complex unit.
+/// Re-read the successor after every replacement.
+#[derive(Default)]
+pub struct SwapWalk {
+    pub(super) previous: u64,
+    pub(super) active: u64,
+}
+
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
 /// (old, new) pair (both there) moves out of the selection and the hot-key groups (the new unit in when it is of
 /// the old one's player), the interface is told for the local player, an unbuilt wall becomes a construction site
 /// and a wonder is replaced.
 pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)]) {
-    let group = h.player_selection(p).active as G;
-    let mut u = h.next_complex(p, 0);
-    while u != 0 {
-        h.replace_complex(u, swaps);
-        u = h.next_complex(p, u);
+    let mut walk = SwapWalk::default();
+    loop {
+        let unit = h.next_complex(p, &mut walk);
+        if unit == 0 {
+            break;
+        }
+        h.replace_complex(unit, swaps);
+        walk.previous = unit;
     }
+    let group = walk.active as G;
     h.replace_air_traffic(p, swaps);
     for &(old, new) in swaps {
         if old == 0 || new == 0 {
@@ -283,14 +295,12 @@ fn swap_player_lists(world: &mut crate::World, player: u64, old: u64, new: u64) 
 /// `UnselectAllUnits()`: no viewed unit, the selection emptied.
 pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
     sel::update_selection(h, p, 0, true);
-    let g = h.player_selection(p).active as G;
-    go::clear(h, g);
+    go::clear_active_selection(h, p);
 }
 
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
-    let g = h.player_group(p, index as i64) as G;
-    go::clear_saved_button(h, g, index + 1);
+    go::clear_saved_button(h, p, index);
 }
 
 /// Retain the original catalog across a media call. Resolve each effect
@@ -844,12 +854,10 @@ impl PlayerRepair {
         let version = self.version;
         let mut result = blink_result.unwrap_or(self.air_traffic);
         if result == OK {
-            let g = h.player_selection(p).active as G;
-            go::repair_pointers(h, g);
+            go::repair_pointers(h, go::GroupSource::Active(p));
         }
-        for i in 0..20 {
-            let g = h.player_group(p, i) as G;
-            go::repair_pointers(h, g);
+        for index in 0..20 {
+            go::repair_pointers(h, go::GroupSource::Saved { player: p, index });
         }
         let mut walk = ListWalk::Live(0);
         while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
@@ -1822,8 +1830,13 @@ pub mod game {
                 fn set_viewed(&mut self, player: u64, unit: u64) {
                     self.set_viewed_unit(player, unit);
                 }
-                fn next_complex(&mut self, player: u64, previous: u64) -> u64 {
-                    self.inspect(|world,_|next_complex_unit(world, player, previous))
+                fn next_complex(&mut self, player: u64, walk: &mut SwapWalk) -> u64 {
+                    self.inspect(|world, records| {
+                        if walk.previous == 0 {
+                            walk.active = records.selection_pair(player).active;
+                        }
+                        next_complex_unit(world, player, walk.previous)
+                    })
                 }
                 fn swap_player_lists(&mut self,player:u64,old:u64,new:u64) {
                     if self.update_world(|world|swap_player_lists(world,player,old,new)) {

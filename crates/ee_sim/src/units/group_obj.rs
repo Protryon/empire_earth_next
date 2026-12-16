@@ -253,6 +253,25 @@ pub struct SelectionPair {
     pub selected: u64,
 }
 
+/// Resolve the slot at the start of its edit, after any preceding
+/// group releases or selection notifications have run.
+#[derive(Clone, Copy)]
+pub enum GroupSource {
+    Known(G),
+    Active(u64),
+    Saved { player: u64, index: i64 },
+}
+
+impl GroupSource {
+    pub(super) fn resolve(self, records: &impl GroupRecords) -> G {
+        match self {
+            Self::Known(group) => group,
+            Self::Active(player) => records.selection_pair(player).active as G,
+            Self::Saved { player, index } => records.saved_group_at(player, index) as G,
+        }
+    }
+}
+
 impl PlayerGroupSlots {
     fn in_order(self) -> impl Iterator<Item = u64> {
         [self.active, self.selected].into_iter().chain(self.hot_keys)
@@ -531,6 +550,23 @@ pub trait GroupHost {
     type Records: GroupRecords;
     fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
     fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
+    /// Drop each active link before releasing the member list. Only the
+    /// final reference to a group can invoke its destructor.
+    fn unlink_active(&mut self, group: G, count: usize) -> Option<u64>
+    where
+        Self: Sized,
+    {
+        let mut indices = 0..count;
+        loop {
+            match self.update_world(|world| unlink_active_in(world, group, &mut indices)) {
+                Ok(next) => return next,
+                Err((unit, clear)) => {
+                    destroy(self, clear);
+                    self.change_membership(unit, Membership::Clear);
+                }
+            }
+        }
+    }
     fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
         self.update_world(|world| {
             let plan = source.prepare(world, world, group)?;
@@ -611,15 +647,11 @@ pub trait GroupHost {
             (player == records.current_selection().map_or(0, |(player, _)| player)).then(|| world.shared.clone())
         })
     }
-    /// the player's `mGroups[index]` (0 past them)
-    fn player_group(&mut self, player: u64, index: i64) -> u64 {
-        self.inspect(|_, records| records.saved_group_at(player, index))
+    fn resolve_group(&self, world: &World, source: GroupSource) -> G {
+        source.resolve(world)
     }
     /// Empty the list.
     fn player_groups_clear(&mut self, player: u64, list: GroupList);
-    fn player_selection(&mut self, player: u64) -> SelectionPair {
-        self.inspect(|_, records| records.selection_pair(player))
-    }
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
     fn publish_finished(&mut self, group: G);
@@ -1040,6 +1072,32 @@ impl PlayerMutation for ClearMembers {
     }
 }
 
+/// Stop before clearing a link that triggered group destruction. The
+/// destructor still observes that link, and can replace later members.
+pub(super) fn unlink_active_in(
+    world: &mut World,
+    group: G,
+    indices: &mut std::ops::Range<usize>,
+) -> Result<Option<u64>, (u64, ClearGroup)> {
+    for index in indices {
+        let unit = unit_at(world, group, index);
+        let old = crate::world::UnitView::from_world_handle(world, unit)
+            .filter(|view| view.is_complex())
+            .map_or(0, |view| view.active_group_handle());
+        if old != 0 {
+            if let Some(clear) = ReleaseGroup(old as G).apply_in(world) {
+                return Err((unit, clear));
+            }
+        }
+        super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
+    }
+    Ok(first_active_release(world, group))
+}
+
+pub(super) fn first_active_release(world: &mut World, group: G) -> Option<u64> {
+    ClearMembers { group, selection: false, released: false }.apply_in(world)
+}
+
 /// The initial group count belongs to the command. Only the active group
 /// uses that count. Releasing each unit can change the remaining list.
 pub(crate) struct ClearGroup {
@@ -1070,17 +1128,7 @@ impl ClearGroup {
         let Self { group, kind, unlink, mut next } = self;
         let selection = kind == GroupKind::Selected;
         if unlink > 0 {
-            for i in 0..unlink {
-                let (unit, old) = h.inspect(|world, records| {
-                    let unit = unit_at(world, group, i);
-                    (unit, records.snapshot(unit).active_group)
-                });
-                if old != 0 {
-                    dereference(h, old as G);
-                }
-                h.change_membership(unit, Membership::Clear);
-            }
-            next = apply_group_mutation(h, ClearMembers { group, selection, released: false });
+            next = h.unlink_active(group, unlink);
         }
         while let Some(unit) = next {
             h.dereference_unit(unit);
@@ -1094,23 +1142,30 @@ impl ClearGroup {
 
 /// Unlink active members before releasing their references. A saved button
 /// is posted after the group has finished clearing.
-fn clear_with_notice(h: &mut impl GroupHost, g: G, button: Option<i32>) {
+fn clear_with_notice(h: &mut impl GroupHost, source: GroupSource, button: Option<i32>) -> G {
     let (clear, notice) = h.update_world(|world| {
+        let g = h.resolve_group(world, source);
         let notice = button.map(|button| (world.shared.clone(), button));
         (ClearGroup::begin(world, g), notice)
     });
+    let group = clear.group;
     clear.finish(h);
     if let Some((owner, index)) = notice {
         h.post_saved_group(&owner, index);
     }
+    group
 }
 
 pub fn clear<H: GroupHost>(h: &mut H, g: G) {
-    clear_with_notice(h, g, None);
+    clear_with_notice(h, GroupSource::Known(g), None);
 }
 
-pub(super) fn clear_saved_button<H: GroupHost>(h: &mut H, g: G, button: i32) {
-    clear_with_notice(h, g, Some(button));
+pub(super) fn clear_active_selection(h: &mut impl GroupHost, player: u64) -> G {
+    clear_with_notice(h, GroupSource::Active(player), None)
+}
+
+pub(super) fn clear_saved_button(h: &mut impl GroupHost, player: u64, index: i32) {
+    clear_with_notice(h, GroupSource::Saved { player, index: i64::from(index) }, Some(index + 1));
 }
 
 pub struct RemoveMember {
@@ -1882,15 +1937,6 @@ pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: G, file: &mut F) ->
     result
 }
 
-struct TakeMemberIds(G);
-
-impl PlayerMutation for TakeMemberIds {
-    type Output = Vec<u64>;
-    fn apply_in(self, world: &mut World) -> Self::Output {
-        std::mem::take(&mut live_group(world, self.0).units)
-    }
-}
-
 fn saved_formation_kind(world: &World, formation: u64) -> u32 {
     if formation == 0 {
         KEEP_FORMATION
@@ -1922,8 +1968,12 @@ pub(super) fn save<F: SaveIo + ?Sized>(world: &World, records: &impl GroupRecord
 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
 /// dropped); a selection then its saved group from its index (-1: none) and its outlines. 0.
-pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
-    for id in apply_group_mutation(h, TakeMemberIds(g)) {
+pub(super) fn repair_pointers(h: &mut impl GroupHost, source: GroupSource) -> i32 {
+    let (g, ids) = h.update_world(|world| {
+        let group = h.resolve_group(world, source);
+        (group, std::mem::take(&mut live_group(world, group).units))
+    });
+    for id in ids {
         h.add_from(g, MemberSource::Restore(id as u32)).finish(h, g);
     }
     h.refresh_outlines(g, SelectionRefresh::Restore);
@@ -3244,11 +3294,9 @@ pub fn release_others<H: GroupHost>(h: &mut H, player: u64) {
 
 /// `Reset`'s and `Clear`'s: the active selection and the 20 hot-key groups emptied.
 pub fn clear_selections<H: GroupHost>(h: &mut H, player: u64) {
-    let active = h.player_selection(player).active;
-    clear(h, active as G);
-    for i in 0..20 {
-        let g = h.player_group(player, i);
-        clear(h, g as G);
+    clear_active_selection(h, player);
+    for index in 0..20 {
+        clear_with_notice(h, GroupSource::Saved { player, index }, None);
     }
 }
 

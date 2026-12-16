@@ -182,6 +182,17 @@ impl GroupHost for World {
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         f(&mut self.arena.borrow_mut())
     }
+    fn unlink_active(&mut self, group: G, count: usize) -> Option<u64> {
+        for index in 0..count {
+            let unit = self.inspect(|world, _| unit_at(world, group, index));
+            let old = self.snapshot(unit).active_group;
+            if old != 0 {
+                dereference(self, old as G);
+            }
+            self.change_membership(unit, Membership::Clear);
+        }
+        self.update_world(|world| first_active_release(world, group))
+    }
     fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
         let plan = self.inspect(|world, records| source.prepare(world, records, group))?;
         if let Some(unit) = plan.1.hold() {
@@ -296,6 +307,9 @@ impl GroupHost for World {
         if let Some(group) = self.reverse_on_notice.take() {
             self.update_world(|world| world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.reverse());
         }
+    }
+    fn resolve_group(&self, _: &crate::World, source: GroupSource) -> G {
+        source.resolve(self)
     }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
@@ -632,7 +646,8 @@ fn a_selection_saves_and_repairs_as_the_original() {
         assert_eq!(w.update_world(|world| load(world, l, &mut f)), 0);
         assert_eq!(w.inspect(|world, _| units(world, l)), vec![11, 12], "ids until RepairPointers");
         assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)) as usize, 1);
-        repair_pointers(&mut w, l);
+        w.selections[0] = raw_of(l);
+        repair_pointers(&mut w, GroupSource::Active(PLAYER));
         assert_eq!(w.inspect(|world, _| units(world, l)), vec![a, b]);
         // the adds forgot the saved group (AddIfAbsent): the repair reads index 0, as the original did
         assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)), hot as usize as u64);
@@ -643,7 +658,7 @@ fn a_selection_saves_and_repairs_as_the_original() {
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
         w.update_world(|world| load(world, e2, &mut f2));
-        repair_pointers(&mut w, e2);
+        repair_pointers(&mut w, GroupSource::Known(e2));
         assert_eq!(w.inspect(|world, _| saved_group_of(world, e2 as usize as u64)), 0);
         for x in [g, l, e, e2, hot, hot2] {
             dereference(&mut w, x);
@@ -1368,7 +1383,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body set_viewed {:#x} 0 0", unit));
         self.viewed = unit;
     }
-    fn next_complex(&mut self, _player: u64, previous: u64) -> u64 {
+    fn next_complex(&mut self, player: u64, walk: &mut super::player_body::SwapWalk) -> u64 {
+        let previous = walk.previous;
+        if previous == 0 {
+            walk.active = self.selection_pair(player).active;
+        }
         self.log.push(format!("body next_complex {:#x} 0 0", previous));
         let i = if previous == 0 {
             0
@@ -1968,6 +1987,33 @@ fn member_addition_retains_the_unit_in_the_groups_world() {
     assert_eq!(selection.type_counts.get(&17), Some(&1));
     assert!(selection.needs_sort);
     assert_eq!(world.units().holders(id), Some(count + 1));
+}
+
+#[test]
+fn unlinking_active_members_stops_at_the_last_group_reference() {
+    use crate::world::{group::Group, unit::Unit};
+    let mut world = crate::World::new();
+    let group = world.groups_mut().alloc(Group { kind: GroupKind::Active, references: 2, ..Default::default() });
+    let other = world.groups_mut().alloc(Group { kind: GroupKind::Saved, references: 1, ..Default::default() });
+    let mut add_link = |link| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.complex.mActiveGroup = Some(link);
+        world.units_mut().insert(unit, true)
+    };
+    let (first_id, first) = add_link(group);
+    let (second_id, second) = add_link(other);
+    world.groups_mut().get_mut(group).unwrap().units = vec![first, second];
+    let mut indices = 0..2;
+    let g = group.to_raw() as G;
+    let (pending, _clear) = unlink_active_in(&mut world, g, &mut indices).unwrap_err();
+    assert_eq!(pending, second);
+    assert_eq!(indices.len(), 0);
+    assert_eq!(world.groups().get(group).unwrap().references, 1);
+    assert_eq!(world.groups().get(other).unwrap().references, 0);
+    assert_eq!(world.units().get(first_id).unwrap().complex.mActiveGroup, None);
+    assert_eq!(world.units().get(second_id).unwrap().complex.mActiveGroup, Some(other));
+    assert_eq!(units(&world, g), [first, second]);
 }
 
 #[test]
