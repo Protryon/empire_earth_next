@@ -2272,17 +2272,20 @@ glue (`rast.rs`, `ro_models.rs`, `ro_views.rs`, `ro_lists.rs`, `render_to.rs`, `
     (`with_dx7`, `with_base`); GE reads through accessors instead of the integer-coded `ee_ge_rast_get`;
     a texture's stages set through one borrow with typed `StageSetting`s;
   - `GfxCmd` (`gfxops_direct.rs`) and `RvCmd` (`ro_views.rs`) inlined at their callers;
+  - the windowed present (`raster::show_scene`) copies through GX's typed `copy_surface`, not `surface_blt`;
   - the render objects' bodies lost their `ee_gamecpp_*` prefixes (`raster_table`, `release_scene`,
     `terrain_render_scene`, `fill_render_lists`, `render_to`, ...).
 - Counts (the docs/idiomatic.md scan over the 12 files, `14dd6eec2c` -> lane tip before the merges): `unsafe {`
   92 -> 94, `unsafe fn` 27 -> 25, raw pointers 154 -> 93, `fn ee_` 29 -> 0, lines 9553 -> 7720. Census:
   `ee_render` unsafe 626 -> 618, raw-pointer fns 452 -> 430; `ee_game` `unsafe {` 50 -> 52 (one blanket block per
   dispatcher split into one per raw call, each with its SAFETY note), C-named fns 530 -> 505.
-- Checks (after merging `origin/idiomatic-render` with r4-gx and r4-gfx): both builds link; `rust_build.py gate`
-  PASS; oracle seed 2 PASS (106 digests, 4 without a golden); `core` against `20261216-040544-A-base`: 0% but the
-  known strip (row 814, 0.0202%) and `stone-volcano` 1.45% (the rising volcano's known run-to-run difference at
-  PT 1240). A first `core` run under five lanes' load lost frames (`stone`: GX read-back timed out; then
-  `stone-volcano-later` captured the PT 1240 picture); the rerun matched.
+- Checks (after merging `origin/idiomatic-render` with r4-gx, r4-gfx, r4-ge, r4-geval and r4-gx round 2):
+  both builds link; `rust_build.py gate` PASS; oracle seed 2 PASS (106 digests, 4 without a golden);
+  `gates.sh` GATES PASS (tour; ai-game PT 10239, units [5, 30, 29], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3122/3129); `core` against `20261216-040544-A-base` (run `20261216-095028-B4`): 0% on every shot
+  but four with the known strip (row 814, 0.0202%). Earlier `core` runs under five lanes' load lost frames
+  (`stone`: GX read-back timed out; `stone-volcano-later` captured the PT 1240 picture; `stone-volcano` 1.45%,
+  the rising volcano's known run-to-run difference); the final run matched.
 - Remaining: `scrobj_replay.rs` (58 blocks: the replay of r4-gx's screen and surface objects, which change with
   them); `gRasterizer`'s two-pointer record (`GeRasterizerCxx`, made by `ge/startup.rs`); `EeGeRasterizer::activate`
   over a raw self; the render target's surfaces as reference-counted addresses (`begin_scene` is `unsafe`);
