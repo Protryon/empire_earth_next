@@ -1349,14 +1349,14 @@ pub trait UcHost {
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64;
+    ) -> Option<(u64, crate::units::audio::UnitAudio)>;
     #[cfg(test)]
     fn finish_animation(
         &mut self,
         unit: u64,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
-    ) -> u64 {
+    ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
             1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
@@ -1367,15 +1367,10 @@ pub trait UcHost {
                 UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction },
             );
         }
-        sound
+        (sound != 0).then(|| (sound, self.unit_audio(unit)))
     }
+    #[cfg(test)]
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
-        #[cfg(not(test))]
-        {
-            use crate::units::cu_records::RecordQuery;
-            crate::units::audio::PlaybackSource.live_in(self.action_owner(), unit)
-        }
-        #[cfg(test)]
         panic!("unexpected playback source for {unit}")
     }
     fn sample_id(&self, catalog: &crate::units::audio::Sounds, sound: u64) -> u32 {
@@ -2180,9 +2175,9 @@ pub(crate) mod game {
             unit: u64,
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
-        ) -> u64 {
+        ) -> Option<(u64, crate::units::audio::UnitAudio)> {
             if input.paused && !matches!(output.sound, 1 | 2) {
-                return 0;
+                return None;
             }
             self.records.records(|world| {
                 let sound = if matches!(output.sound, 1 | 2) {
@@ -2199,7 +2194,7 @@ pub(crate) mod game {
                     UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
                         .apply_in(world, unit);
                 }
-                sound
+                (sound != 0).then(|| (sound, crate::units::audio::UnitAudio::read(world, unit)))
             })
         }
         fn goal_type(&mut self, goal: u64) -> u8 {

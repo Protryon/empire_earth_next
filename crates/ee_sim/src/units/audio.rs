@@ -442,18 +442,6 @@ impl UnitAudio {
     }
 }
 
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) struct PlaybackSource;
-
-#[cfg(not(test))]
-impl crate::units::cu_records::RecordQuery for PlaybackSource {
-    type Value = UnitAudio;
-    fn resolve(self, world: &crate::World, unit: u64) -> UnitAudio {
-        UnitAudio::read(world, unit)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

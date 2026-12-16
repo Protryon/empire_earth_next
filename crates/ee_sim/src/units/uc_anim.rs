@@ -284,12 +284,8 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         }
         h.update_horse_breath((class, unit), i.state);
     }
-    let sound = h.finish_animation(unit, &i, &o);
     let steps = o.steps;
-    if sound == 0 {
-        return steps;
-    }
-    let audio = h.unit_audio(unit);
+    let Some((sound, audio)) = h.finish_animation(unit, &i, &o) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAnimation.apply(h.action_owner(), unit);
