@@ -88,16 +88,9 @@ pub fn raster_clear_view(rasterizer: usize, screen: u32) {
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
     rs(rasterizer, screen).dx7().clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
 }
-/// `ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(mDX7, inSurface, inScreen)`.
+/// `BeginScene(inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
-    // SAFETY: the live DX7 rasterizer and target
-    unsafe {
-        ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(
-            crate::gamecpp::rast::objects_of(rasterizer as *mut c_void).1,
-            surface as *mut c_void,
-            screen,
-        ) as i32
-    }
+    rs(rasterizer, screen).begin_scene(surface as *mut c_void)
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {

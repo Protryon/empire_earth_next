@@ -9,7 +9,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
-use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_video_memory, EeDx7Rasterizer};
+use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
     ee_ge_rast_get, ee_ge_rast_set, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
@@ -95,10 +95,7 @@ enum RastCmd<'a> {
     ReadScreen(Rast, &'a mut dyn FnMut(&EeGeRastScreen)),
     SetScreenState(Rast, EeGeRastState, isize),
     GetVal(Rast, EeGeRastVal),
-    ShowScene(Rast),
     Activate(Rast),
-    Deactivate(Rast),
-    VideoMemory(Rast, &'a mut u32),
     SetScreenId(Rast, u32),
     TexStage(usize, TexStage, u32),
     TexMipBias(usize, f32),
@@ -117,10 +114,7 @@ fn exec(cmd: RastCmd<'_>) -> isize {
                 0
             }
             RastCmd::GetVal(r, val) => ee_ge_rast_get(r.ge, val),
-            RastCmd::ShowScene(r) => EeDx7Rasterizer::show_scene(r.dx7, r.screen) as isize,
             RastCmd::Activate(r) => ee_render::ge::rastobj::EeGeRasterizer::activate(r.ge) as isize,
-            RastCmd::Deactivate(r) => ee_dx7r_deactivate(r.dx7) as isize,
-            RastCmd::VideoMemory(r, out) => ee_dx7r_video_memory(r.dx7, r.screen, true, out) as isize,
             RastCmd::SetScreenId(r, id) => {
                 ee_ge_rast_set(r.ge, EeGeRastVal::ScreenId, id as isize);
                 0
@@ -190,15 +184,23 @@ impl Rast {
     }
     /// `ShowScene`.
     pub(crate) fn show_scene(self) -> i32 {
-        exec(RastCmd::ShowScene(self)) as i32
+        let mut result = 0;
+        self.update_dx7(|d| result = d.show_scene(self.screen));
+        result
+    }
+    /// `BeginScene(target)`: `target` is the render target's `GESurface*`.
+    pub(crate) fn begin_scene(self, target: *mut c_void) -> i32 {
+        let mut result = 0;
+        self.update_dx7(|d| result = d.begin_scene(target, self.screen));
+        result
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
         exec(RastCmd::Activate(self)) as i64
     }
     /// `Deactivate`.
-    pub(crate) fn deactivate(self) -> i32 {
-        exec(RastCmd::Deactivate(self)) as i32
+    pub(crate) fn deactivate(self) {
+        self.update_dx7(EeDx7Rasterizer::deactivate);
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
@@ -234,11 +236,9 @@ impl Rast {
     pub(crate) fn render_target(self) -> *mut c_void {
         self.read_screen(|state| state.render_target)
     }
-    /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
-    pub(crate) fn total_video_memory(self) -> (i32, u32) {
-        let mut bytes: u32 = 0;
-        let r = exec(RastCmd::VideoMemory(self, &mut bytes)) as i32;
-        (r, bytes)
+    /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.
+    pub(crate) fn total_video_memory(self) -> Option<u32> {
+        self.dx7().total_video_memory(self.screen).ok()
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
@@ -254,7 +254,7 @@ impl Rast {
     }
     /// `GetCanModulateTextureAlpha` (the card flags' first).
     pub(crate) fn can_modulate_alpha(self) -> bool {
-        self.dx7().card_flags(self.screen).0
+        self.dx7().can_modulate_texture_alpha(self.screen)
     }
     /// `SetViewport(viewport)`.
     pub(crate) fn set_viewport(self, viewport: &GeViewport) {

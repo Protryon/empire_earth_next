@@ -210,11 +210,9 @@ pub fn ee_gamecpp_enumerate_display_devices() {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let (r, mut memory) = on_screen.total_video_memory();
-            let known = r == 0;
-            if memory < VIDEO_MEMORY_MINIMUM {
-                memory = VIDEO_MEMORY_MINIMUM;
-            }
+            let memory = on_screen.total_video_memory();
+            let known = memory.is_some();
+            let memory = memory.unwrap_or(0).max(VIDEO_MEMORY_MINIMUM);
             for (k, mode) in modes {
                 if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
                     && mode_fits(&mode, known.then_some(memory))

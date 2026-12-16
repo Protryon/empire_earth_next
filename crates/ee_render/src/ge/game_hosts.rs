@@ -152,17 +152,6 @@ pub unsafe fn ee_ge_game_rast_new(owner: *mut c_void, name: *const c_void) -> *m
 }
 
 #[cfg(not(test))]
-unsafe fn noop_dx7r_host(
-    _: *mut c_void,
-    _: crate::dx7::rastobj::EeDx7RastOp,
-    _: *mut c_void,
-    _: isize,
-    _: isize,
-) -> isize {
-    0
-}
-
-#[cfg(not(test))]
 unsafe fn dx7_window_error(error: *const std::ffi::c_char) {
     let msg = if error.is_null() { "" } else { std::ffi::CStr::from_ptr(error).to_str().unwrap_or("") };
     let mut line = Vec::with_capacity(16 + msg.len() + 1);
@@ -258,7 +247,7 @@ pub unsafe fn ee_ge_game_dx7r_new(
     tnl: bool,
 ) -> *mut crate::dx7::rastobj::EeDx7Rasterizer {
     crate::dx7::surfobj::set_game_obj_host(dx7_game_obj_host);
-    crate::dx7::rastobj::ee_dx7r_new(noop_dx7r_host, owner, base, tnl)
+    crate::dx7::rastobj::EeDx7Rasterizer::create(owner as usize, base, tnl)
 }
 
 #[cfg(test)]
