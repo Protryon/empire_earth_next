@@ -85,19 +85,21 @@ pub(crate) mod game {
             })
         }
 
+        fn aim_in(&self, w: &crate::World, moving: bool) -> Option<Aim> {
+            let target = self.target_in(w);
+            let target = if moving {
+                UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w))
+            } else {
+                target
+            };
+            let class = UnitView::from_world_handle(w, self.unit)?.class_in(w)?.handle();
+            Some(Aim::read(w, (class, self.unit), w.units().get_by_handle(self.unit)?, AimAt::Target(target)))
+        }
+
         fn faces_target(&self, moving: bool, tolerance: bool) -> bool {
-            let aim = self.actor().inspect_target_for(self.owner, |source| {
-                let w = source.world;
-                let target = self.target_in(w);
-                let target = if moving {
-                    UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w))
-                } else {
-                    target
-                };
-                let class = source.view()?.class_in(w)?.handle();
-                Some(Aim::read(w, (class, self.unit), source.unit()?, AimAt::Target(target)))
-            });
-            aim.is_some_and(|aim| aim.faces(tolerance))
+            self.actor()
+                .inspect_target_for(self.owner, |source| self.aim_in(source.world, moving))
+                .is_some_and(|aim| aim.faces(tolerance))
         }
     }
 
@@ -256,13 +258,15 @@ pub(crate) mod game {
                 }
             });
         }
-        fn faces(&mut self) -> bool {
-            self.faces_target(false, false)
-        }
-        fn animation(&mut self) -> i32 {
-            self.actor().inspect_target_for(self.owner, |source| {
-                source.view().map_or(0, |u| u.complex_fields().mAnimation as i32)
-            })
+        fn stop_for_turn(&mut self) -> Option<i32> {
+            let (aim, animation) = UnitStep::for_owner(self.owner, self.unit, |step| {
+                let animation = step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
+                    u.complex.mCurrentPhysicsAction = 1;
+                    u.complex.mAnimation as i32
+                });
+                (self.aim_in(step.world, false), animation)
+            });
+            (!aim.is_some_and(|a| a.faces(false))).then_some(animation)
         }
         fn set_animation(&mut self, index: i32) {
             crate::units::cu_body::set_animation(
@@ -284,10 +288,13 @@ pub(crate) mod game {
                 (0, 0),
             );
         }
-        fn shot_frames(&mut self, source: goals::ShotSource) -> (i32, i32) {
-            let (set, model) = self.actor().inspect_target_for(self.owner, |source_unit| {
-                let w = source_unit.world;
-                let u = source_unit.unit();
+        fn stop_for_shot(&mut self, source: goals::ShotSource) -> (i32, i32) {
+            let (set, model) = UnitStep::for_owner(self.owner, self.unit, |step| {
+                let w = step.world;
+                if let Some(u) = step.key.and_then(|id| w.units_mut().get_mut(id)) {
+                    u.complex.mCurrentPhysicsAction = 1;
+                }
+                let u = w.units().get_by_handle(step.handle);
                 let set = match source {
                     goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
                     goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
@@ -300,18 +307,19 @@ pub(crate) mod game {
             let sound = model.assets.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
             (set, sound)
         }
-        fn frame(&mut self) -> i32 {
-            self.actor().inspect_target_for(self.owner, |source| {
-                source.view().map_or(0, |u| u.model_frame_in(source.world) as i32)
-            })
-        }
-        fn fire_shot(&mut self) {
-            if let Some(class) = self
-                .actor()
-                .inspect_target_for(self.owner, |source| Some(source.view()?.class_in(source.world)?.handle()))
-            {
+        fn fire_on_frame(&mut self, sound: i32) -> i32 {
+            // Animation callbacks may replace the class or reset the frame.
+            let (frame, class) = self.actor().inspect_target_for(self.owner, |source| {
+                let view = source.view();
+                let frame = view.as_ref().map_or(0, |u| u.model_frame_in(source.world) as i32);
+                let class =
+                    if frame == sound { view.and_then(|u| u.class_in(source.world)).map(|c| c.handle()) } else { None };
+                (frame, class)
+            });
+            if let Some(class) = class {
                 ucn_noted::ee_units_ucn_fire_shot(self.owner, class, self.unit);
             }
+            frame
         }
         fn reload_timer(&mut self, time: i32) {
             crate::units::cu_world::refresh_reload_timer(

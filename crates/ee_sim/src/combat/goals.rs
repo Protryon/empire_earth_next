@@ -464,14 +464,13 @@ pub(super) enum ShotSource {
 }
 pub(super) trait Actions {
     fn physics_action(&mut self, arg: i32);
-    fn faces(&mut self) -> bool;
-    fn animation(&mut self) -> i32;
+    /// Stop and return the current animation only when turning is needed.
+    fn stop_for_turn(&mut self) -> Option<i32>;
     fn set_animation(&mut self, arg: i32);
     fn drop_path(&mut self);
     fn retarget_gate(&mut self);
-    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
-    fn frame(&mut self) -> i32;
-    fn fire_shot(&mut self);
+    fn stop_for_shot(&mut self, source: ShotSource) -> (i32, i32);
+    fn fire_on_frame(&mut self, sound: i32) -> i32;
     fn reload_timer(&mut self, arg: i32);
     fn search_timer(&mut self, arg: i32);
     fn path_attempts(&mut self, arg: i32);
@@ -503,11 +502,10 @@ impl<H: Actions> Plan<'_, H> {
         self.log(Step::SetAnimation, set, 0);
     }
     fn face(&mut self) {
-        self.stop();
-        let faces = self.host.faces();
-        self.log(Step::Faces, 0, faces.into());
-        if !faces {
-            let animation = self.host.animation();
+        let turn = self.host.stop_for_turn();
+        self.log(Step::PhysicsAction, 1, 0);
+        self.log(Step::Faces, 0, turn.is_none().into());
+        if let Some(animation) = turn {
             self.log(Step::Animation, 0, animation);
             if animation != TURNING_ANIMATION {
                 self.set_animation(TURNING_ANIMATION);
@@ -516,7 +514,8 @@ impl<H: Actions> Plan<'_, H> {
         self.drop_path();
     }
     fn fire(&mut self, source: ShotSource) {
-        let (set, sound) = self.host.shot_frames(source);
+        let (set, sound) = self.host.stop_for_shot(source);
+        self.log(Step::PhysicsAction, 1, 0);
         match source {
             ShotSource::Unit => self.log(Step::AttackFrameSet, 0, set),
             ShotSource::Ground { over_walls: true } => {
@@ -526,10 +525,9 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.log(Step::SoundFrame, set, sound);
         self.set_animation(set);
-        let frame = self.host.frame();
+        let frame = self.host.fire_on_frame(sound);
         self.log(Step::Frame, 0, frame);
         if sound == frame {
-            self.host.fire_shot();
             self.log(Step::FireShot, 0, 0);
         } else {
             let reload = self.rec.reload_time;
@@ -552,7 +550,6 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
         }
         (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => p.face(),
         (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => {
-            p.stop();
             p.fire(ShotSource::Unit);
         }
         (CombatGoal::AttackGround, A_FACE_LOCATION) => {
@@ -560,7 +557,6 @@ pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl A
             p.drop_path();
         }
         (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
-            p.stop();
             p.fire(ShotSource::Ground { over_walls: p.rec.fire_over_walls != 0 });
         }
         _ => {}
