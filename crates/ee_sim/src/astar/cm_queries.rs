@@ -290,6 +290,23 @@ impl EeAStarCmRecord {
         result
     }
 
+    /// Draw only after snapshotting the candidates. A random stream observer
+    /// may remove the chosen area, so capture its identity in the live table.
+    fn draw_region(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        random: &ee_base::random::RandomStream,
+        q: Query,
+        candidates: impl FnOnce(&crate::World, &Self) -> Vec<u64>,
+    ) -> u64 {
+        let list = owner.inspect(|world| candidates(world, self));
+        let result = cm_query::random_of(&list, || random.generate());
+        if q.on() {
+            owner.inspect(|world| q.area_in(world, result));
+        }
+        result
+    }
+
     /// `GetRandomArea(kind, random, continent)`.
     pub fn random_area(
         &self,
@@ -301,11 +318,9 @@ impl EeAStarCmRecord {
         let q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
-        let result = cm_query::random_area(owner, self, kind, continent, random);
-        if q.on() {
-            owner.inspect(|world| q.area_in(world, result));
-        }
-        result
+        self.draw_region(owner, random, q, |world, manager| {
+            cm_query::matching_areas_in(world, manager, kind, continent)
+        })
     }
 
     /// `GetRandomContinent(kind, random)`.
@@ -317,11 +332,9 @@ impl EeAStarCmRecord {
     ) -> u64 {
         let q = Query::new(self, cap::Kind::RandomContinent);
         q.i(kind as i64);
-        let result = cm_query::random_continent(owner, self, kind as u8, random);
-        if q.on() {
-            owner.inspect(|world| q.area_in(world, result));
-        }
-        result
+        self.draw_region(owner, random, q, |world, manager| {
+            cm_query::matching_continents_in(world, manager, kind as u8)
+        })
     }
 
     /// `AddArea(area)`: the serial table gets the area under its serial.
@@ -341,6 +354,34 @@ impl EeAStarCmRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_region_handles_survive_a_draw_that_deletes_the_source() {
+        use std::sync::Arc;
+        let cell = Arc::new(crate::world::game_hooks::TestOwner::default());
+        let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
+        let (handle, random) = owner.update(|world| {
+            let mut land = Box::<objects::EeAStarContinentObj>::default();
+            land.rec.category = 1;
+            land.base.area.area_type = 3;
+            let handle = objects::publish_in(world, objects::AreaPayload::Continent(land));
+            (handle, world.shared.random.clone())
+        });
+        let mut manager = EeAStarCmRecord::new();
+        manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+        manager.tables_mut().add_area(1, handle);
+        assert_eq!(manager.random_area(owner, 3, 0, &random), handle);
+        let other = cell.clone();
+        random.set_trace(Some(Arc::new(move |_, _| {
+            objects::free_object(other.as_ref(), handle);
+        })));
+        assert_eq!(manager.random_continent(owner, 1, &random), handle);
+        random.set_trace(None);
+        let before = random.seed();
+        assert_eq!(manager.random_continent(owner, 1, &random), 0);
+        assert_eq!(manager.random_area(owner, 3, 0, &random), 0);
+        assert_eq!(random.seed(), before);
+    }
 
     #[test]
     fn same_continent_uses_the_supplied_unit_table_and_grid() {

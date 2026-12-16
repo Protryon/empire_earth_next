@@ -203,26 +203,13 @@ pub(crate) fn explore_continent_point_in(
             let area = manager.continent_at_in(world, EePoint { x, y });
             return (area != 0).then(|| Selection::Ready(ContinentSample::read(world, area)));
         }
-        let mut candidates = Vec::new();
-        for &c in manager.tables().tables[EeAStarCmTable::Continents as usize].iter().rev() {
-            let Some(continent) = world.areas().continent(c) else {
-                continue;
-            };
-            if continent.rec.category != super::cm_query::CATEGORY_MAP_EDGE {
-                candidates.push(c);
-            }
-        }
+        let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
         Some(Selection::Choose(candidates, world.shared.random.clone()))
     });
     let sample = match selection? {
         Selection::Ready(sample) => sample,
         Selection::Choose(candidates, random) => {
-            if candidates.is_empty() {
-                return None;
-            }
-            let limit = candidates.len() as i32;
-            let k = ee_base::random::float_to_long(random.generate() * limit as f32).min(limit - 1);
-            let area = candidates.get(k as usize).copied().unwrap_or(0);
+            let area = super::cm_query::random_of(&candidates, || random.generate());
             if area == 0 {
                 return None;
             }
@@ -234,6 +221,7 @@ pub(crate) fn explore_continent_point_in(
 }
 
 struct HullSample<'a> {
+    has_map: bool,
     session: RegionOwner<'a>,
     area: u64,
     random: &'a ee_base::random::RandomStream,
@@ -259,7 +247,7 @@ impl AreaBounds for HullSample<'_> {
 }
 impl AreaHost for HullSample<'_> {
     fn has_map(&mut self) -> bool {
-        self.session.inspect(|w| w.map().is_some())
+        self.has_map
     }
     fn base_point(&mut self) -> EeHerdPoint {
         let set = self.session.inspect(|w| tile_set(w, self.area));
@@ -273,16 +261,16 @@ impl AreaHost for HullSample<'_> {
 pub fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
     use super::objects::AreaKind;
     let session = RegionOwner(owner);
-    let (random, kind, set) = session.inspect(|w| {
+    let (random, kind, set, has_map) = session.inspect(|w| {
         let kind = w.areas().area_kind_of(area).or_else(|| w.towns().contains(area).then_some(AreaKind::Town));
         let set = match kind {
             Some(AreaKind::Herd | AreaKind::Town) => None,
             _ => tile_set(w, area),
         };
-        (w.shared.random.clone(), kind, set)
+        (w.shared.random.clone(), kind, set, w.map().is_some())
     });
     if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) {
-        return crate::cp::herd::random_area_point(&mut HullSample { session, area, random: &random });
+        return crate::cp::herd::random_area_point(&mut HullSample { has_map, session, area, random: &random });
     }
     let first = area_random_point(set, || random.generate());
     if kind == Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) {
