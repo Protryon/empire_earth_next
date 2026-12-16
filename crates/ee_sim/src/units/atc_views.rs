@@ -258,7 +258,10 @@ mod tests {
         });
         host_add_airport(&Fixture, p, airport);
         assert_eq!(holders(), Some(2));
-        delete(&Fixture, player, 0);
+        let mut traffic = RetireTraffic::new(player);
+        while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {
+            airport.release(&Fixture);
+        }
         crate::world::game_hooks::with_world_mut(|world| {
             let owner = world.take_player_by_addr(player as usize).unwrap();
             assert_eq!(owner.objects.mAirTraffic[0], None);
