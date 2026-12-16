@@ -326,7 +326,7 @@ impl Shot<'_> {
         move_unit(self.unit, Movement::Hide);
     }
     pub(super) fn step_physics(&self) {
-        crate::units::pm::step_of_class(self.class, self.unit);
+        crate::units::pm::step_of_class_in(self.world_owner(), self.class, self.unit);
     }
     pub(super) fn orbitals(&self) {
         crate::units::uc_rest::update_orbitals(&mut uc_body::game::Game::default(), self.unit);

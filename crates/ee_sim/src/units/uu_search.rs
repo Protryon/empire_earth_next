@@ -756,11 +756,6 @@ pub mod game {
         })
     }
 
-    /// `EEGetPursuerOf`
-    pub fn ee_units_sr_pursuer_of(unit: u64) -> u64 {
-        pursuer_of_in(&crate::astar::world_view::RegisteredWorld, unit)
-    }
-
     /// `EEFindNewTarget(screen, goal, unit, (x, y), radius, skip_kind, ignore_argument)` (units round 19: its C++
     /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]

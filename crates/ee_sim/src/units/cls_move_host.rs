@@ -11,19 +11,18 @@ use crate::units::cls_move::{self as mv, MoveHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
 use crate::units::uu_ffi;
-use crate::units::uu_host::Game;
+
 use crate::units::uu_tiles::Tile;
 
 use crate::units::{goal_obj, rec, waypoints};
 /// A unit's tile (`GetTileX()`, `GetTileY()`).
-fn tile_of(unit: u64) -> (i32, i32) {
-    rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| (u.rts.mTileX, u.rts.mTileY))
-        .unwrap_or((0, 0))
+fn tile_of(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, i32) {
+    rec::with_unit_in(owner, unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0))
 }
 
 /// A unit's player's id (`mPlayer->GetPlayerID()`).
-fn player_of(unit: u64) -> i64 {
-    rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, u, _| {
+fn player_of(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
+    rec::with_unit_and_class_in(owner, unit, |w, u, _| {
         u.rts.mPlayer.and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
     })
     .flatten()
@@ -34,10 +33,10 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
 
-impl MoveHost for ClsGame {
+impl MoveHost for ClsGame<'_> {
     fn flee_sight(&mut self, unit: u64) -> (Option<f32>, std::sync::Arc<crate::world::game_hooks::SharedWorld>) {
         use super::uu::PlacementReader;
-        super::uu_cases::read_records(|records| {
+        super::uu_cases::read_records_in(self.owner, |records| {
             let sight = (records.placed(unit, None).0.player_id != 0).then(|| {
                 let u = crate::world::UnitView::from_world_handle(records.0, unit).expect("a live unit");
                 crate::units::unit_geom::line_of_sight(&u)
@@ -46,13 +45,13 @@ impl MoveHost for ClsGame {
         })
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        self.0.unit(obj)
+        self.queries.unit(obj)
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
+        self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
     }
     fn melee_sphere(&mut self, obj: u64) -> Option<f32> {
-        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |_, u, cls| {
+        rec::with_unit_and_class_in(self.owner, obj, |_, u, cls| {
             let fields = &cls?.fields;
             (fields.mIsMelee && u.complex.mVelocity > 0.0).then_some(fields.mInnerCollisionSphere)
         })
@@ -62,56 +61,53 @@ impl MoveHost for ClsGame {
         if obj == 0 {
             return None;
         }
-        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, obj, |step| {
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
             let u = step.world.units_mut().get_mut(step.key?)?;
             Some(f(mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }))
         })
     }
     fn unit_class_fields(&mut self, obj: u64) -> EeUnitsUnitClassFields {
-        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, obj, |_, _, cls| cls.map(|c| c.fields))
-            .flatten()
-            .unwrap_or_default()
+        rec::with_unit_and_class_in(self.owner, obj, |_, _, cls| cls.map(|c| c.fields)).flatten().unwrap_or_default()
     }
     fn unit_tile(&mut self, obj: u64) -> Tile {
-        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, obj, |u| [u.rts.mTileX, u.rts.mTileY])
-            .unwrap_or([0, 0])
+        rec::with_unit_in(self.owner, obj, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or([0, 0])
     }
     fn position(&mut self, obj: u64) -> Ge3DPoint {
-        point(self.0.position(obj))
+        point(self.queries.position(obj))
     }
     fn location(&mut self, unit: u64) -> GeTransformation {
-        self.0.location(unit)
+        self.queries.location(unit)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.0.map();
-        self.0.map_tile(map, x, y)
+        let map = self.queries.map();
+        self.queries.map_tile(map, x, y)
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.0.tile_height(tile)
+        self.queries.tile_height(tile)
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
         let mut out = Vec::new();
         if tile != 0 {
-            self.0.tile_units(tile, &mut out);
+            self.queries.tile_units(tile, &mut out);
         }
         out
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
         let tile = crate::terrain::ground::closest_tile([p.x, p.y, p.z]).0;
-        (tile != 0).then(|| self.0.tile_height(tile))
+        (tile != 0).then(|| self.queries.tile_height(tile))
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        self.0.passable_by(obj, by)
+        self.queries.passable_by(obj, by)
     }
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool {
-        uu_ffi::ee_units_uu_can_stand_on(tile[0], tile[1], unit) != 0
+        uu_ffi::can_stand_on_in(self.owner, tile, unit)
     }
     fn tile_top_above(&mut self, x: i32, y: i32) -> bool {
-        uu_ffi::tile_top_above(x, y, 0.0, true).0
+        uu_ffi::tile_top_above_in(self.owner, [x, y], 0.0, true).0
     }
     fn unit_tiles(&mut self, unit: u64, margin: f32) -> Vec<Tile> {
         // `EEGetUnitTiles` (53) on an empty vector, noted as its entry point notes it
-        crate::units::uu_ffi::unit_tiles(unit, margin)
+        crate::units::uu_ffi::unit_tiles_in(self.owner, unit, margin)
     }
     fn tile_line(
         &mut self,
@@ -121,7 +117,7 @@ impl MoveHost for ClsGame {
         ends: bool,
         thin: bool,
     ) -> Vec<Tile> {
-        self.0.tile_line(capture, from, to, ends, thin)
+        self.queries.tile_line(capture, from, to, ends, thin)
     }
     fn move_in_direction(
         &mut self,
@@ -137,18 +133,18 @@ impl MoveHost for ClsGame {
         uu_ffi::ee_units_uu_turn_away(shared, direction, i32::from(spread))
     }
     fn pursuer_of(&mut self, unit: u64) -> u64 {
-        crate::units::uu_search::game::ee_units_sr_pursuer_of(unit)
+        crate::units::uu_search::game::pursuer_of_in(self.owner, unit)
     }
     fn direction_to(&mut self, recording: &crate::app::capture::Recording, from: u64, to: u64) -> i32 {
         // `EEGetDirectionTo` of the two units' tiles (its UUNT note)
-        let (a, b) = super::uu_cases::read_records(|reader| {
+        let (a, b) = super::uu_cases::read_records_in(self.owner, |reader| {
             let tile = |unit| rec::unit_in(reader.0, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             (tile(from), tile(to))
         });
         uu_ffi::tile_direction(Some(recording), a, b)
     }
     fn path_stride(&mut self, unit: u64) -> mv::PathStride {
-        rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, unit, |w, u, class| {
+        rec::with_unit_and_class_in(self.owner, unit, |w, u, class| {
             let rates = crate::units::pm_flight::rates_in(w, u);
             mv::PathStride::new(rates.linear.max, rates.angular.max, class.map_or(0.0, |c| c.fields.mCruiseAltitude))
         })
@@ -158,16 +154,14 @@ impl MoveHost for ClsGame {
         random.generate_int(1, 2)
     }
     fn goal(&mut self, unit: u64) -> u64 {
-        crate::units::cls_host::current_goal(unit)
+        crate::units::cls_host::current_goal(self.owner, unit)
     }
     fn active_goal(&mut self, unit: u64) -> u64 {
-        rec::with_unit_in(&crate::astar::world_view::RegisteredWorld, unit, |u| {
-            u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)
-        })
-        .unwrap_or_default()
+        rec::with_unit_in(self.owner, unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw))
+            .unwrap_or_default()
     }
     fn blocking_unit(&mut self, unit: u64) -> (u64, crate::units::uu_line::CombatCapture) {
-        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |w, u| {
             (
                 w.units().handle_of_opt(u.and_then(|u| u.complex.mBlockingUnit)),
                 crate::units::uu_line::CombatCapture::new(&w.shared.recording),
@@ -176,7 +170,7 @@ impl MoveHost for ClsGame {
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
         crate::units::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_link(|w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mLastAttacker)))
+            .inspect_link_for(self.owner, |w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mLastAttacker)))
     }
     fn clear_last_attacker(&mut self, unit: u64) {
         let attacker = self.last_attacker(unit);
@@ -186,11 +180,12 @@ impl MoveHost for ClsGame {
         self.edit_cx(unit, |cx| cx.mLastAttacker = None);
     }
     fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
-        goal_obj::goal_base(goal).unwrap_or_default()
+        self.owner.inspect(|w| goal_obj::goal_base_in(w, goal)).unwrap_or_default()
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
-        crate::units::goal_calls::ee_units_goal_point(
+        crate::units::goal_calls::goal_point_in(
+            self.owner,
             crate::units::rust_goal::GoalAction::Location,
             goal,
             0,
@@ -201,7 +196,8 @@ impl MoveHost for ClsGame {
     }
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint {
         let mut p = [from.x, from.y, from.z];
-        crate::units::goal_calls::ee_units_goal_point(
+        crate::units::goal_calls::goal_point_in(
+            self.owner,
             crate::units::rust_goal::GoalAction::Destination,
             goal,
             unit,
@@ -211,20 +207,19 @@ impl MoveHost for ClsGame {
         point(p)
     }
     fn sidestep_count(&mut self, goal: u64) -> u32 {
-        crate::combat::goal_attack::ee_combat_attack_of(goal).sidestep as u32
+        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).sidestep as u32
     }
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
-        change.apply(attack);
+        self.owner.update(|w| change.apply_in(w, attack));
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        let target = crate::combat::goal_attack::attack_of(goal).target;
-        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-            .inspect(|w| rec::complex_handle_in(w, target))
+        let target = crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).target;
+        self.owner.inspect(|w| rec::complex_handle_in(w, target))
     }
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
         // The blocker callback may have changed the unit. The movement
         // decision still uses the original goal generation.
-        crate::units::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
             if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 mv::Motion { tile: [u.rts.mTileX, u.rts.mTileY], record: &u.unit, cx: &mut u.complex }
                     .stop_for_collision();
@@ -247,7 +242,7 @@ impl MoveHost for ClsGame {
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
         use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
         let range = crate::combat::cg_query::cgq_hit_distance_squared(unit, target, -10000.0, -10000.0);
-        let (publication, (x, y), wall) = super::uu_cases::read_records(|view| {
+        let (publication, (x, y), wall) = super::uu_cases::read_records_in(self.owner, |view| {
             let world = view.0;
             let tile = rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             let wall = rec::unit_in(world, target)
@@ -304,7 +299,7 @@ impl MoveHost for ClsGame {
     }
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
-        let from = tile_of(unit);
+        let from = tile_of(self.owner, unit);
         let map = crate::units::rec::MapSource::Active(0).read(|_, m| m.as_handle()).unwrap_or(0);
         // SAFETY: as above
         let (_, path) = {
@@ -331,7 +326,7 @@ impl MoveHost for ClsGame {
         crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
-        crate::units::uai_fwd_view::action_changed(class, unit);
+        crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit);
     }
     fn update_water_state(&mut self, unit: u64) {
         crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), unit, true);
@@ -342,14 +337,14 @@ impl MoveHost for ClsGame {
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
         use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
         use crate::units::step::UnitStep;
-        let owner = &crate::astar::world_view::RegisteredWorld;
+        let owner = self.owner;
         let (origin, mv::PathOptions { revs, graph, arg8 }) =
             UnitStep::for_owner(owner, unit, |step| step.begin_path_request(goal, location));
         let (from, modifier) = match origin {
             mv::PathOrigin::Ready(tile) => (tile, None),
             mv::PathOrigin::CheckAvoidance(player) => {
                 let modifier = crate::cp::player_game::ee_cp_pl_avoids_enemies(player, unit)
-                    .then(|| new_enemy_avoidance(player_of(unit) as u32));
+                    .then(|| new_enemy_avoidance(player_of(self.owner, unit) as u32));
                 let tile = UnitStep::for_owner(owner, unit, |step| step.finish_path_request(goal));
                 (tile, modifier)
             }
@@ -367,49 +362,80 @@ impl MoveHost for ClsGame {
         drop(modifier);
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool) {
-        let goal =
-            crate::units::goal_calls::ee_units_goal_new_location(true, to[0], to[1], 0., true, false, 0., false, 0);
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, keep, 0);
+        let goal = crate::units::goal_calls::goal_new_location_in(
+            self.owner,
+            true,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [to[0], to[1], 0.],
+                forced_move: true,
+                ..Default::default()
+            },
+        );
+        crate::units::goals::unit_set_goal_in(
+            self.owner,
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+            keep,
+        );
     }
 }
 
-fn game() -> ClsGame {
-    ClsGame(Game)
-}
-
 /// `EEUnitClass::FindPath(unit)`.
-pub fn ee_units_mv_find_path(class: u64, unit: u64) {
-    mv::find_path(&mut game(), class, unit);
+pub fn ee_units_mv_find_path(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    mv::find_path(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::NextWaypoint(unit)`.
-pub fn ee_units_mv_next_waypoint(class: u64, unit: u64) {
-    mv::next_waypoint(&mut game(), class, unit);
+pub fn ee_units_mv_next_waypoint(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    mv::next_waypoint(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::AddWaypointAt(unit, x, y, z, snap)`.
-pub fn ee_units_mv_add_waypoint_at(unit: u64, x: f32, y: f32, z: f32, snap: u8) {
-    mv::add_waypoint_at(&mut game(), unit, x, y, z, snap != 0);
+pub fn ee_units_mv_add_waypoint_at_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+    snap: u8,
+) {
+    mv::add_waypoint_at(&mut ClsGame::new(owner), unit, x, y, z, snap != 0);
 }
 
 /// `EEUnitClass::PathToward(unit, from, to, snap)` (the points' x, y, z).
 #[allow(clippy::too_many_arguments)] // the two points' coordinates
-pub fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32, snap: u8) {
+pub fn ee_units_mv_path_toward_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    fx: f32,
+    fy: f32,
+    fz: f32,
+    tx: f32,
+    ty: f32,
+    tz: f32,
+    snap: u8,
+) {
     let (from, to) = (Ge3DPoint { x: fx, y: fy, z: fz }, Ge3DPoint { x: tx, y: ty, z: tz });
-    mv::path_toward(&mut game(), unit, from, to, snap != 0);
+    mv::path_toward(&mut ClsGame::new(owner), unit, from, to, snap != 0);
 }
 
 /// `EEUnitClass::PathToGoal(unit)`.
-pub fn ee_units_mv_path_to_goal(class: u64, unit: u64) {
-    mv::path_to_goal(&mut game(), class, unit);
+pub fn ee_units_mv_path_to_goal(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    mv::path_to_goal(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::Flee(unit)`.
-pub fn ee_units_mv_flee(class: u64, unit: u64) {
-    mv::flee(&mut game(), class, unit);
+pub fn ee_units_mv_flee(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    mv::flee(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::FleeAttacker(unit)`.
-pub fn ee_units_mv_flee_attacker(class: u64, unit: u64) {
-    mv::flee_attacker(&mut game(), class, unit);
+pub fn ee_units_mv_flee_attacker(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    mv::flee_attacker(&mut ClsGame::new(owner), class, unit);
+}
+
+/// Ground and terrain callbacks still enter without a session.
+#[allow(clippy::too_many_arguments)]
+pub fn ee_units_mv_path_toward(unit: u64, fx: f32, fy: f32, fz: f32, tx: f32, ty: f32, tz: f32, snap: u8) {
+    ee_units_mv_path_toward_in(&crate::astar::world_view::RegisteredWorld, unit, fx, fy, fz, tx, ty, tz, snap);
 }

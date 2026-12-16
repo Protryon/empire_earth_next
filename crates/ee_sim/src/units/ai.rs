@@ -544,7 +544,7 @@ pub mod game {
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
             let class = class.unwrap_or_else(|| self.current_class());
-            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.unit, trigger as u32))
+            i64::from(crate::units::cls_host::ee_units_cls_condition(self.owner, class, self.unit, trigger as u32))
         }
         fn note(&mut self, note: AiNote) {
             self.owner.update(|w| UnitStep::for_tick(w, self.unit).note_ai(note));

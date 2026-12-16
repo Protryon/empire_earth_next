@@ -167,7 +167,7 @@ pub(crate) mod game {
                         class: self.class,
                     },
                 ),
-                _ => crate::units::cls_host::ee_units_cls_base_condition(self.class, self.unit, self.event),
+                _ => crate::units::cls_host::ee_units_cls_base_condition(self.owner, self.class, self.unit, self.event),
             }
         }
         fn can_reach_tile(&mut self) -> bool {
