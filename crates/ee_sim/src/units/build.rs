@@ -377,7 +377,7 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
     }
     let first = outermost(target, host);
     b.target = Held::Object(first);
-    host.reference(first, false);
+    host.reference(first);
     take_target(&mut b, first, host);
     let p = position(first, host);
     b.set_location(p[0], p[1]);
@@ -399,7 +399,7 @@ pub(super) fn release(b: Build, host: &mut dyn BuildHost) {
         if b.worker_counted && host.build_unit(t).builders > 0 {
             host.builders_add(t, -1);
         }
-        host.dereference(t, false);
+        host.dereference(t);
     }
 }
 
@@ -632,9 +632,9 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn BuildHost) {
     if complex == 0 || complex != old {
         return;
     }
-    host.dereference(complex, false);
+    host.dereference(complex);
     if host.friendly(b.player, new) {
-        host.reference(new, false);
+        host.reference(new);
         b.target = Held::Object(new);
     } else {
         b.target = Held::None;
@@ -1077,7 +1077,7 @@ pub fn repair(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i3
         let t = host.find_unit(b.target.saved_id(), false);
         b.target = Held::of(t);
         if t != 0 {
-            host.reference(t, false);
+            host.reference(t);
             b.player = host.build_unit_basic(t).player;
             take_target(&mut b, t, host);
             result = if b.technology != TECH_NONE { 0 } else { 3 };
@@ -1260,10 +1260,10 @@ pub(crate) mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, _g: bool) {
+        fn reference(&mut self, o: u64) {
             *self.refs.entry(o).or_default() += 1;
         }
-        fn dereference(&mut self, o: u64, _g: bool) {
+        fn dereference(&mut self, o: u64) {
             *self.refs.entry(o).or_default() -= 1;
         }
         fn unit_id(&mut self, u: u64) -> u32 {

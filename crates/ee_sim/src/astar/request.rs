@@ -286,9 +286,9 @@ pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
 /// The goal host's reach test (EEUGRust.cpp's `PATH_REACHABLE`): unit `unit`'s player's request from `from` to `to`
 /// with the unit class's terrain flags (`RequestPath(player, from, to, flags, 1, 10, NULL, 1)`); whether its path's
 /// last tile is in `to`'s sub sector, or in a neighbour whose links to it are blocked for the flags. The request is
-/// released (not cancelled), as the C++ did.
+/// released before the exploration goal falls back to comparing path areas.
 #[cfg(not(test))]
-pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (flags, player) = owner.inspect(|world| {
         let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
@@ -309,7 +309,7 @@ pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i
                     && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
         });
         release_in(w, path);
-        reachable
+        reachable || crate::units::explore::same_area(w, from, to)
     })
 }
 

@@ -603,10 +603,6 @@ pub(super) struct Caster {
 
 #[cfg(not(test))]
 impl Caster {
-    pub fn read(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, technology: i32) -> Option<Self> {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, handle| Self::read_in(world, handle, technology))?
-    }
     pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
         let owner = world.player_handle(source.rts.mPlayer?);

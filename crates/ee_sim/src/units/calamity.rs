@@ -79,7 +79,6 @@ fn put(host: &dyn CalamityHost, goal: u64, state: Cast) {
 /// class record's kind are distinct in the original data.
 #[derive(Clone, Copy, Default)]
 pub struct CastClass {
-    pub handle: u64,
     pub index: i64,
     pub calamity: i64,
     pub target: i64,
@@ -109,7 +108,7 @@ pub trait CalamityHost: GoalHost {
     /// `SetPower(GetPower() - cost)`
     fn spend_power(&mut self, unit: u64, cost: i32);
     /// the class's `EECalamityClass::CanCastAt(unit, location, x, y, true, NULL) == 0`
-    fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool;
+    fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool;
     /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
     fn faces_target(&mut self, unit: u64, target: u64) -> bool;
     fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool;
@@ -133,10 +132,10 @@ pub trait CalamityHost: GoalHost {
 /// `EEUGCastCalamity(source, target, x, y, technology, arg)`: both units referenced.
 pub fn create(goal: u64, source: u64, target: u64, x: i32, y: i32, technology: i32, host: &mut dyn CalamityHost) {
     if source != 0 {
-        host.reference(source, false);
+        host.reference(source);
     }
     if target != 0 {
-        host.reference(target, false);
+        host.reference(target);
     }
     put(host, goal, Cast { source: Held::of(source), target: Held::of(target), x, y, technology });
 }
@@ -156,10 +155,10 @@ pub fn destroy(goal: u64, host: &mut dyn CalamityHost) {
 
 pub(super) fn release(c: Cast, host: &mut dyn CalamityHost) {
     if let Held::Object(s) = c.source {
-        host.dereference(s, false);
+        host.dereference(s);
     }
     if let Held::Object(t) = c.target {
-        host.dereference(t, false);
+        host.dereference(t);
     }
 }
 
@@ -174,12 +173,12 @@ pub fn fields(goal: u64) -> (i32, i32, i32, u64) {
 pub fn set_owner(goal: u64, source: u64, host: &mut dyn CalamityHost) {
     let mut c = state(host, goal);
     if let Held::Object(s) = c.source {
-        host.dereference(s, false);
+        host.dereference(s);
     }
     c.source = Held::of(source);
     put(host, goal, c);
     if source != 0 {
-        host.reference(source, false);
+        host.reference(source);
     }
 }
 
@@ -190,10 +189,10 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn CalamityHost) 
     if host.complex_unit(t) != old {
         return;
     }
-    host.dereference(t, false);
+    host.dereference(t);
     c.target = Held::of(new);
     put(host, goal, c);
-    host.reference(new, false);
+    host.reference(new);
 }
 
 /// `GetGoalLocation`: the target unit's position, else the tile's location.
@@ -274,7 +273,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
 
 /// Whether the unit can cast the calamity at the tile now.
 fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
-    host.calamity_class(unit, c.technology).is_some_and(|class| host.can_cast_at(class.handle, unit, c.x, c.y))
+    host.can_cast_at(unit, c.technology, [c.x, c.y])
 }
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
@@ -448,14 +447,14 @@ pub fn repair(goal: u64, host: &mut dyn CalamityHost) -> i32 {
         let unit = host.find_unit(source, true);
         c.source = Held::of(unit);
         if unit != 0 {
-            host.reference(unit, false);
+            host.reference(unit);
             result = 0;
             let target = c.target.saved_id();
             if target != u32::MAX {
                 let t = host.find_unit(target, false);
                 c.target = Held::of(t);
                 if t != 0 {
-                    host.reference(t, false);
+                    host.reference(t);
                 }
             } else {
                 c.target = Held::None;
@@ -598,10 +597,10 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, _g: bool) {
+        fn reference(&mut self, o: u64) {
             self.log.push(format!("ref {o:x}"));
         }
-        fn dereference(&mut self, o: u64, _g: bool) {
+        fn dereference(&mut self, o: u64) {
             self.log.push(format!("deref {o:x}"));
         }
         fn unit_id(&mut self, u: u64) -> u32 {
@@ -696,7 +695,6 @@ mod tests {
         fn calamity_class(&mut self, _u: u64, t: i32) -> Option<CastClass> {
             self.log.push(format!("class {t}"));
             (self.class.0 != 0).then_some(CastClass {
-                handle: self.class.0,
                 index: self.class.1,
                 calamity: self.class.2,
                 target: self.info.0,
@@ -718,8 +716,8 @@ mod tests {
         fn spend_power(&mut self, u: u64, c: i32) {
             self.log.push(format!("power {u:x} -{c}"));
         }
-        fn can_cast_at(&mut self, _c: u64, _u: u64, x: i32, _y: i32) -> bool {
-            x > 0
+        fn can_cast_at(&mut self, unit: u64, technology: i32, [x, _]: [i32; 2]) -> bool {
+            self.calamity_class(unit, technology).is_some() && x > 0
         }
         fn faces_target(&mut self, _u: u64, t: u64) -> bool {
             self.log.push(format!("faces {t:x}"));

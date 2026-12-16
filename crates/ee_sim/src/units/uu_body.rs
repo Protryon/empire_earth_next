@@ -1424,7 +1424,12 @@ pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) ->
 }
 
 fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
-    match h.target_search(unit, tile, scale) {
+    let plan = h.target_search(unit, tile, scale);
+    search_prepared(h, unit, plan)
+}
+
+fn search_prepared<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, plan: Option<TargetSearch>) -> u64 {
+    match plan {
         Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
         Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
         None => 0,
@@ -1963,9 +1968,16 @@ pub mod game {
 
     pub(crate) struct Search<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-    impl TargetSearchHost for Search<'_> {
-        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+    impl Search<'_> {
+        pub(crate) fn exploration_target(&mut self, unit: u64) -> u64 {
+            let plan = self.prepare(unit, None, 1., true);
+            search_prepared(self, unit, plan)
+        }
+        fn prepare(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> Option<TargetSearch> {
             self.0.inspect(|world| {
+                if require_other && world.units().len() <= 1 {
+                    return None;
+                }
                 let u = crate::units::rec::unit_in(world, unit)?;
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
@@ -1977,6 +1989,11 @@ pub mod game {
                     influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
                 })
             })
+        }
+    }
+    impl TargetSearchHost for Search<'_> {
+        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
+            self.prepare(unit, tile, scale, false)
         }
         fn search_regions(
             &mut self,

@@ -252,10 +252,10 @@ pub trait GoalHost {
         panic!("unexpected target check {attacker} {target}")
     }
     fn reference(&mut self, unit: u64) {
-        self.unit_host().reference(unit, false);
+        self.unit_host().reference(unit);
     }
     fn dereference(&mut self, unit: u64) {
-        self.unit_host().dereference(unit, false);
+        self.unit_host().dereference(unit);
     }
     fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
         self.unit_host().find_unit(id, complex)
