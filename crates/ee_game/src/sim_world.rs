@@ -142,6 +142,7 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     gate: RwGate,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
     #[cfg(not(test))]
@@ -198,6 +199,7 @@ impl WorldCell {
         let shared = world.lock().shared();
         Self {
             gate: RwGate::new(),
+            farms: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -220,6 +222,7 @@ impl WorldCell {
         let shared = access.shared();
         Self {
             gate: RwGate::new(),
+            farms: Default::default(),
             session: OnceLock::new(),
             world: Some(WorldStore::new(access)),
             shared: Some(shared),
@@ -522,7 +525,7 @@ impl WorldCell {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
         self.world.lock().write(caller, |world| {
             let out = f(world);
@@ -532,11 +535,59 @@ impl WorldCell {
     }
 
     #[cfg(test)]
-    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+    fn update_locked<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         self.check_access(caller);
         match &self.world {
             Some(world) => world.lock().write(caller, f),
             None => ee_sim::world::game_hooks::with_world_mut_at(caller, f),
+        }
+    }
+}
+
+struct PendingOutputs {
+    outputs: Vec<ee_sim::world::outputs::Output>,
+    transport: Option<crate::gamecpp::session_objs::FarmTransport>,
+}
+
+impl WorldCell {
+    /// Capture the target of each replant while the producing update is
+    /// current. Dispatch after unlock so callbacks can enter the same world,
+    /// before advancing to the next operation (e.g. another building part).
+    pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
+        let mut pending = None;
+        let result = self.update_locked(caller, |world| {
+            let result = f(world);
+            if let Some(outputs) = world.take_outputs() {
+                pending = Some(self.capture_outputs(outputs));
+            }
+            result
+        });
+        if let Some(batch) = pending {
+            self.dispatch_outputs(batch);
+        }
+        result
+    }
+
+    fn capture_outputs(&self, outputs: Vec<ee_sim::world::outputs::Output>) -> PendingOutputs {
+        use ee_sim::world::outputs::Output;
+        let transport =
+            if outputs.iter().any(|o| matches!(o, Output::Replant { .. })) { self.farms.capture() } else { None };
+        PendingOutputs { outputs, transport }
+    }
+
+    fn dispatch_outputs(&self, batch: PendingOutputs) {
+        use ee_sim::world::outputs::Output;
+        for output in batch.outputs {
+            match output {
+                Output::Replant { unit_id } => {
+                    if let Some(sender) = &batch.transport {
+                        sender.replant(unit_id);
+                    }
+                }
+                Output::Flush => crate::physics::flush_with_camera(&self.shared().camera),
+                Output::GroupMarker(marker) => crate::gamecpp::message::group_marker(marker),
+                Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
+            }
         }
     }
 }
@@ -599,6 +650,14 @@ mod tests {
             let prev = self.0;
             TEST_ENFORCE_OVERRIDE.with(|c| c.set(prev));
         }
+    }
+
+    #[test]
+    fn a_disconnected_replant_cannot_escape_into_the_next_update() {
+        let cell = WorldCell::isolated();
+        let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
+        owner.update(|world| world.request_replant(17));
+        owner.update(|world| assert!(world.take_outputs().is_none()));
     }
 
     #[test]

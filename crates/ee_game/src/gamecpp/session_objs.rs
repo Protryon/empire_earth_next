@@ -14,7 +14,6 @@ use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::safe::OwnedSection;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
-use ee_sim::world::farm_orders::FarmOrders;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::{Arc, Weak};
 
@@ -73,13 +72,14 @@ enum Role {
 
 // Keep the exact client/server generation. Numeric ee_net slots can be
 // recycled when a client is replaced by a migrated server.
-enum FarmTransport {
+#[derive(Clone)]
+pub(crate) enum FarmTransport {
     Server(Weak<ee_net::net::server::Server<ee_net::net::ffi_server::SvFfiHost>>),
     Client(Weak<ee_net::net::client::Client<ee_net::net::ffi_client::ClFfiHost>>),
 }
 
-impl FarmOrders for FarmTransport {
-    fn replant(&self, unit_id: u32) {
+impl FarmTransport {
+    pub(crate) fn replant(&self, unit_id: u32) {
         // Both transports consume the record, even on rejection. Allocate
         // only once the owning transport has been retained for the call.
         let message = || {
@@ -103,21 +103,39 @@ impl FarmOrders for FarmTransport {
     }
 }
 
-fn publish(id: P, transport: FarmTransport) {
-    let owner: Arc<dyn FarmOrders> = Arc::new(transport);
+/// Each game cell owns its route, independently of the process-wide network
+/// slot table. Only Session holds a strong registration. Dropping a retired
+/// client cannot unregister a replacement server.
+#[derive(Default)]
+pub(crate) struct FarmRoute(Mutex<Weak<FarmTransport>>);
+
+impl FarmRoute {
+    fn publish(&self, transport: &Arc<FarmTransport>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(transport);
+    }
+
+    /// Bind the outputs to this generation before releasing the world.
+    /// Clone only the weak network handles so in-flight work cannot keep
+    /// the registration alive or switch to a replacement after migration.
+    pub(crate) fn capture(&self) -> Option<FarmTransport> {
+        let transport = self.0.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
+        Some((*transport).clone())
+    }
+}
+
+fn publish(owner: &crate::sim_world::WorldCell, id: P, transport: FarmTransport) {
+    let transport = Arc::new(transport);
     let mut table = sessions();
     let session = table.live.get_mut(&id).expect("new session");
     assert!(!session.closing);
-    let shared = session.world.upgrade().expect("publishing a live game");
-    session.farms = Some(owner.clone());
+    session.farms = Some(transport.clone());
     super::globals::set!(gCommunications, core::ptr::without_provenance_mut::<c_void>(id));
-    shared.farms.register(&owner);
+    owner.farms.publish(&transport);
 }
 
 fn detach(id: P) {
-    let registration = sessions().live.get_mut(&id).and_then(|s| Some((s.farms.take()?, s.world.upgrade()?)));
-    if let Some((owner, world)) = registration {
-        world.farms.unregister(&owner);
+    if let Some(session) = sessions().live.get_mut(&id) {
+        session.farms = None;
     }
 }
 
@@ -129,7 +147,7 @@ pub(crate) fn clear_communications() {
 struct Session {
     world: Weak<SharedWorld>,
     random: Arc<ee_base::random::RandomStream>,
-    farms: Option<Arc<dyn FarmOrders>>,
+    farms: Option<Arc<FarmTransport>>,
     net: Net,
     role: Role,
     closing: bool,
@@ -148,8 +166,12 @@ fn sessions() -> MutexGuard<'static, Sessions> {
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn create_session(comms: usize, role: Role) -> (P, Arc<ee_sim::app::capture::Recording>) {
-    let shared = crate::sim_world::shared();
+fn create_session(
+    owner: &crate::sim_world::WorldCell,
+    comms: usize,
+    role: Role,
+) -> (P, Arc<ee_sim::app::capture::Recording>) {
+    let shared = owner.shared();
     (sessions().insert(comms, role, &shared), shared.recording.clone())
 }
 
@@ -314,7 +336,9 @@ fn client_drop(c: P) {
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
-    let (id, recording) = create_session(comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
+    let owner = crate::sim_world::cell();
+    let (id, recording) =
+        create_session(owner, comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
         (
             p.mMaxPTsPerSecond as u32,
@@ -356,7 +380,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
     );
     sessions().live.get_mut(&id).expect("new session").net.server = server;
     server_init(id);
-    publish(id, FarmTransport::Server(ee_net::net::ffi_server::downgrade(server)));
+    publish(owner, id, FarmTransport::Server(ee_net::net::ffi_server::downgrade(server)));
 }
 
 /// Allocates and constructs an `EEClient` (`new EEClient`).
@@ -365,7 +389,8 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new() {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
-    let (id, recording) = create_session(comms, Role::Client(client_record()));
+    let owner = crate::sim_world::cell();
+    let (id, recording) = create_session(owner, comms, Role::Client(client_record()));
     let client = ee_net::net::ffi_client::ee_net_cl_new(
         id,
         client_game_host,
@@ -376,7 +401,7 @@ pub fn client_new() {
     );
     sessions().live.get_mut(&id).expect("new session").net.client = client;
     client_init(id);
-    publish(id, FarmTransport::Client(ee_net::net::ffi_client::downgrade(client)));
+    publish(owner, id, FarmTransport::Client(ee_net::net::ffi_client::downgrade(client)));
 }
 
 fn begin_close(id: P) -> Option<(Net, bool)> {
@@ -774,8 +799,12 @@ mod tests {
 
     #[test]
     fn communications_callbacks_start_with_only_the_comms_handle() {
-        let (server, _) = create_session(41, Role::Server(Box::new(server_record()), LoadingReplies::default()));
-        let (client, _) = create_session(43, Role::Client(client_record()));
+        let (server, _) = create_session(
+            crate::sim_world::cell(),
+            41,
+            Role::Server(Box::new(server_record()), LoadingReplies::default()),
+        );
+        let (client, _) = create_session(crate::sim_world::cell(), 43, Role::Client(client_record()));
         for (id, expected) in [(server, 41), (client, 43)] {
             let net = handles(id);
             assert_eq!(net.comms, expected);
@@ -812,6 +841,25 @@ mod tests {
     }
 
     #[test]
+    fn replants_bind_to_one_generation_and_do_not_keep_it_registered() {
+        let route = FarmRoute::default();
+        assert!(route.capture().is_none());
+        let client = Arc::new(FarmTransport::Client(Weak::new()));
+        route.publish(&client);
+        let first = route.capture().unwrap();
+        let server = Arc::new(FarmTransport::Server(Weak::new()));
+        route.publish(&server);
+        drop(client);
+        let next = route.capture().unwrap();
+        drop(server);
+        assert!(route.capture().is_none());
+        assert!(matches!(first, FarmTransport::Client(_)));
+        assert!(matches!(next, FarmTransport::Server(_)));
+        first.replant(17);
+        next.replant(42);
+    }
+
+    #[test]
     fn an_in_flight_message_keeps_its_world_across_transport_replacement() {
         let first = Arc::new(SharedWorld::default());
         let weak = Arc::downgrade(&first);
@@ -835,13 +883,13 @@ mod tests {
 
     #[test]
     fn closing_sessions_stay_visible_during_callbacks_and_cannot_close_twice() {
-        let (first, _) = create_session(42, Role::Client(client_record()));
+        let (first, _) = create_session(crate::sim_world::cell(), 42, Role::Client(client_record()));
         assert_eq!(begin_close(first).map(|(net, _)| net.comms), Some(42));
         assert!(begin_close(first).is_none());
         std::thread::spawn(move || with_client_tail(first, |t| t.mHasLeftGame = true)).join().unwrap();
         assert!(with_client_tail(first, |t| t.mHasLeftGame));
         sessions().live.remove(&first);
-        let (next, _) = create_session(42, Role::Client(client_record()));
+        let (next, _) = create_session(crate::sim_world::cell(), 42, Role::Client(client_record()));
         assert_ne!(first, next);
         assert!(begin_close(first).is_none());
         assert_eq!(handles(first).comms, 0);

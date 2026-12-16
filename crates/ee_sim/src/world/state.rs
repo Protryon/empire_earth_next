@@ -40,6 +40,7 @@ pub struct World {
     pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
+    pub(super) outputs: Vec<super::outputs::Output>,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -209,6 +210,7 @@ impl World {
             unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
             upgrade_locks: std::sync::Arc::new(crate::units::upgrade_media::UpgradeLocks::new(media_retry)),
             executing_local_selection: false,
+            outputs: Vec::new(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
@@ -284,6 +286,7 @@ impl World {
 
     /// Resets all world state between games.
     pub fn clear(&mut self) {
+        self.outputs.clear();
         for slot in &mut self.players {
             *slot = None;
         }
