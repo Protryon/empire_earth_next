@@ -36,10 +36,14 @@ use super::{cptr, pa, position, ptr, set_position, P};
 use ee_sim::tech::area_records::AreaRecords;
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
-fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, unit: P) {
-    // SAFETY: the calamity's live helper (the world's manager's, by address)
-    let helper = super::records::at_head_mut::<ee_sim::tech::contagion_store::EeContagionHelper>(helper, 0);
-    helper.add_unit(&mut crate::gamecpp::calamity_io::GameContagion(owner), unit as u64, true);
+fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, id: i32, unit: P) {
+    ee_sim::tech::contagion_store::with_helper(owner, id, |helper| {
+        helper.expect("active contagion").add_unit(
+            &mut crate::gamecpp::calamity_io::GameContagion(owner),
+            unit as u64,
+            true,
+        );
+    });
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -491,7 +495,7 @@ fn apply_effect(run: &Run<'_>) {
     affected_tiles(run, !leprosy);
     let units = ee_sim::units::uu_ffi::units_in_radius_in(run.owner, [at.x, at.y], klass(kl).mRadiusTiles as f32);
     *host_scratch(host) = units.clone();
-    let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
+    let helper = cal(c).mIntPlaceHolder1;
     for &u in units.iter().rev() {
         let u = u as P;
         let member = ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
@@ -1260,17 +1264,18 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            let helper = super::calamity_objects::contagion_helper(call.index as i32);
-            capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
-            if helper != 0 {
-                crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
-                    r.owner,
-                    r.recording,
-                    r.random,
-                    helper as *mut c_void,
-                    call.x,
-                );
-            }
+            ee_sim::tech::contagion_store::with_helper(r.owner, call.index as i32, |helper| {
+                capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
+                if let Some(helper) = helper {
+                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
+                        r.owner,
+                        r.recording,
+                        r.random,
+                        helper,
+                        call.x,
+                    );
+                }
+            });
         }
         C::Sound => {
             let sound = ch(host).sounds[(call.index != 0) as usize];
@@ -1392,14 +1397,17 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             super::calamity_objects::calamity_stop_sound(c, call.index != 0);
         }
         C::DestroyHelper => {
-            let done = super::calamity_objects::contagion_rust()
-                .destroy(&mut crate::gamecpp::calamity_io::GameContagion(r.owner), call.index as i32);
+            let done = ee_sim::tech::contagion_store::destroy(
+                r.owner,
+                &mut crate::gamecpp::calamity_io::GameContagion(r.owner),
+                call.index as i32,
+            );
             crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
         }
         C::StartHelper => {
             let functor = klass(kl).mFunctor as P;
             let id = super::calamity_objects::contagion_create(r.owner, functor, c, 0);
-            out.ok = super::calamity_objects::contagion_helper(id) != 0;
+            out.ok = r.owner.inspect(std::panic::Location::caller(), |world| world.contagions.helper(id).is_some());
             out.value = id as i32;
         }
         C::StartSound => {

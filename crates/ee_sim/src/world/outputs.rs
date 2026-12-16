@@ -50,7 +50,7 @@ pub enum Output {
     Replant {
         unit_id: u32,
     },
-    SwapCameraAndContagion(UnitSwap),
+    SwapCamera(UnitSwap),
     SwapEffects(UnitSwap),
     RefreshGroup,
     WonderStarted {
@@ -165,11 +165,12 @@ impl crate::World {
             old: self.units().id_of_handle(old).expect("held original unit"),
             new: self.units().id_of_handle(new).expect("held replacement unit"),
         };
-        self.outputs.push(Output::SwapCameraAndContagion(pair));
+        self.outputs.push(Output::SwapCamera(pair));
         pair
     }
 
     pub(crate) fn finish_unit_swap(&mut self, pair: UnitSwap, manager: Option<crate::ids::ScenarioManagerId>) {
+        self.swap_contagions(pair);
         if let Some(manager) = manager {
             let old = self.units().get(pair.old).expect("held original unit").rts.mUnitID;
             let new = self.units().get(pair.new).expect("held replacement unit").rts.mUnitID;
@@ -254,7 +255,7 @@ mod tests {
         let ids =
             |world: &crate::World, id| world.scenario().element(id).unwrap().as_object().unwrap().mUnits.items.clone();
         let pair = world.begin_unit_swap(old, new);
-        assert_eq!(world.take_outputs().unwrap(), [Output::SwapCameraAndContagion(pair)]);
+        assert_eq!(world.take_outputs().unwrap(), [Output::SwapCamera(pair)]);
         assert_eq!(ids(&world, first), [0xff00_0012, 3, 0xff00_0012]);
 
         // The preceding operation can change the replacement's saved ID.

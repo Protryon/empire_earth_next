@@ -261,18 +261,13 @@ impl ContagionWorld for GameContagion<'_> {
         }
     }
 
-    fn mark(&mut self, unit: u64, calamity: u64, on: bool) {
-        let cx = self.unit(unit).complex as P;
-        if cx != 0 {
-            let class = super::records::cal_links(calamity as P).mClass as P;
-            let flags = super::records::kl_mut(class).mClassFlags;
-            let bits = &mut super::records::cx(cx).mCalamityFlags;
-            if on {
-                *bits |= flags;
-            } else {
-                *bits &= !flags;
-            }
-        }
+    fn class_flags(&mut self, calamity: u64) -> u32 {
+        let class = super::records::cal_links(calamity as P).mClass as P;
+        super::records::kl_mut(class).mClassFlags
+    }
+
+    fn mark(&mut self, unit: u64, flags: u32, on: bool) {
+        self.0.update(|world| mark(world.units_mut(), unit, flags, on));
     }
 
     fn infect(&mut self, functor: u64, unit: u64, calamity: u64) {
