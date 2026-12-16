@@ -518,7 +518,7 @@ impl PmHost for Game<'_> {
         );
         if hit {
             let player = with_unit(self.owner, obj, |u| u.player().map_or(0, |p| p.id()));
-            run_take_hit((other, obj), amount as i64, player, 1);
+            run_take_hit(self.owner, (other, obj), amount as i64, player, 1);
         }
     }
     fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {

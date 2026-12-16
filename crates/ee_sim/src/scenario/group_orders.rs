@@ -173,7 +173,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             },
             |worker| {
                 let Some((unit, [x, y])) = target_tile(self.scene, target) else { return false };
-                crate::units::eu_body::game::run_can_gather((worker, unit), (i64::from(x), i64::from(y)), (true, false))
+                crate::units::eu_body::game::run_can_gather_in(
+                    self.scene.owner(),
+                    (worker, unit),
+                    (i64::from(x), i64::from(y)),
+                    (true, false),
+                )
             },
         )
     }

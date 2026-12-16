@@ -63,7 +63,7 @@ impl CzHost for Game<'_> {
     }
     fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
         // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
-        crate::units::eu_body::game::run_can_gather((u, target), (x as i64, y as i64), (false, false))
+        crate::units::eu_body::game::run_can_gather_in(self.0, (u, target), (x as i64, y as i64), (false, false))
     }
     fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
         // SAFETY: two live units

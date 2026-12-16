@@ -200,7 +200,7 @@ impl BaseDestruction {
         finish_destruction(h, self.id);
     }
 
-    pub(super) fn retire(self, lifecycle: &mut Game) {
+    pub(super) fn retire(self, #[cfg(test)] lifecycle: &mut Game, #[cfg(not(test))] lifecycle: &mut OwnedGame<'_>) {
         #[cfg(not(test))]
         self.finish(lifecycle);
         #[cfg(test)]
@@ -362,29 +362,31 @@ pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64
 }
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.
 /// Publish the allocation before the EE constructors, which look it up again.
-pub(super) fn allocate_unit(complex: bool) -> u64 {
+pub(super) fn allocate_unit(#[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld, complex: bool) -> u64 {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
     unit.rts.mUnitID = u32::MAX;
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
     // Bare simulation tests allocate the same arena storage without live resets.
-    let (_, handle) = publish(&mut Game, unit, complex, !cfg!(test));
+    #[cfg(not(test))]
+    let mut records = Game::for_owner(owner);
+    #[cfg(test)]
+    let mut records = Game;
+    let (_, handle) = publish(&mut records, unit, complex, !cfg!(test));
     #[cfg(not(test))]
     if complex {
-        finish_complex(&mut Game, handle);
+        finish_complex(&mut records, handle);
     }
     handle
 }
 
+#[cfg(test)]
 impl Game {
     /// Keep the original generation visible through the last FreeNode callback.
     /// Headless tests skip the game callback but use the same validity check,
     /// store cleanup and arena retirement.
     pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
-        #[cfg(not(test))]
-        destroy(self, id);
-        #[cfg(test)]
         finish_destruction(self, id);
     }
 }
@@ -460,7 +462,7 @@ pub mod game {
             crate::units::eu_body::game::move_to_in(self.owner, unit, (i64::from(x), i64::from(y)), false)
         }
         fn free_node(&mut self, unit: u64) {
-            crate::units::unit_calls::game::free_node(unit)
+            crate::units::unit_calls::game::free_node(self.owner, unit)
         }
         fn retire(&mut self, id: crate::ids::UnitId) {
             self.retire_unit(id)
@@ -484,38 +486,10 @@ pub mod game {
             fwd::add_unit_ref_in(self.owner, unit);
         }
     }
-    impl Lifecycle for Game {
-        fn reset_complex(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).reset_complex(unit)
-        }
-        fn move_to(&mut self, unit: u64, tile: (i32, i32)) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).move_to(unit, tile)
-        }
-        fn free_node(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).free_node(unit)
-        }
-        fn retire(&mut self, id: crate::ids::UnitId) {
-            self.retire_unit(id)
-        }
-        fn removed(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).removed(unit)
-        }
-        fn media(&mut self, unit: u64, load: bool, background: bool) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).media(unit, load, background)
-        }
-        fn invalidate(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).invalidate(unit)
-        }
-        fn release(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).release(unit)
-        }
-        fn reference(&mut self, unit: u64) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).reference(unit)
-        }
-    }
     impl Forest for OwnedGame<'_> {
         fn kind(&self, unit: u64) -> u32 {
-            fwd::unit_type(unit) as u32
+            rec::with_unit_and_class_in(self.owner, unit, |_, _, c| c.map_or(0, |c| c.fields.mUnitType))
+                .unwrap_or_default()
         }
         fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
             let forest = host_fwd::cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit);
@@ -544,29 +518,17 @@ pub mod game {
             });
         }
     }
-    impl Forest for Game {
-        fn kind(&self, unit: u64) -> u32 {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).kind(unit)
-        }
-        fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).due_forest(unit)
-        }
-        fn citizen(&self, by: u64) -> bool {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).citizen(by)
-        }
-        fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).regrow(site, radius, count);
-        }
-        fn renew(&mut self, forest: u64, next: u32) {
-            Self::for_owner(&crate::astar::world_view::RegisteredWorld).renew(forest, next);
-        }
+    pub fn new_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        allocate_unit(owner, false)
     }
-    pub fn new_unit() -> u64 {
-        allocate_unit(false)
-    }
-    pub fn create_unit(class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
-        let unit = new_unit();
-        init_at(&mut Game, unit, class, (x, y), player);
+    pub fn create_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        [x, y]: [i32; 2],
+        player: u64,
+    ) -> u64 {
+        let unit = new_unit(owner);
+        init_at(&mut Game::for_owner(owner), unit, class, (x, y), player);
         unit
     }
 }

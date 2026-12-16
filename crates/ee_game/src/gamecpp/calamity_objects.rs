@@ -1031,6 +1031,7 @@ pub fn functor_infect(fu: P, u: P, c: P) {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
                 let mode = functor(fu).mMode as i64;
                 crate::gamecpp::gameops_direct::un_take_hit(
+                    None,
                     u,
                     &[pa(caster(c)), damage as i64, cal(c).mPlayerNumber as i64, mode],
                     &[],
@@ -1190,6 +1191,7 @@ pub fn functor_apply(fu: P, u: P, elapsed: f32, c: P) {
         contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, hit.damage as i64);
         let mode = functor(fu).mMode as i64;
         crate::gamecpp::gameops_direct::un_take_hit(
+            None,
             u,
             &[pa(caster(c)), hit.damage as i64, cal(c).mPlayerNumber as i64, mode],
             &[],

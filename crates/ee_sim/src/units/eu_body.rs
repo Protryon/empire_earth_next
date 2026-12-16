@@ -395,16 +395,9 @@ pub mod game {
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
     }
-    pub(crate) fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        kill_in(&crate::astar::world_view::RegisteredWorld, unit, killed, keep_research, other)
-    }
     pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64) {
         super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount)
     }
-    pub(crate) fn deplete_resource(unit: u64, amount: i64) {
-        deplete_resource_in(&crate::astar::world_view::RegisteredWorld, unit, amount)
-    }
-
     pub(crate) fn run_can_gather_in(
         owner: &dyn GameWorld,
         units: (u64, u64),
@@ -455,23 +448,10 @@ pub mod game {
         nearest_footprint_tile(source, target, size)
     }
 
-    fn nearest_tile(unit: u64, other: u64) -> (f32, i64, i64) {
-        (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld)
-            .inspect(|world| nearest_tile_in(world, (unit, other)))
-    }
-
-    /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.
     pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
-        let (_, x, y) = nearest_tile(unit, other);
+        let (_, x, y) = (&crate::astar::world_view::RegisteredWorld as &dyn GameWorld)
+            .inspect(|world| nearest_tile_in(world, (unit, other)));
         (x as i32, y as i32)
-    }
-
-    /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.
-    pub fn ee_units_eu_nearest_footprint_tile(unit: u64, other: u64, out_x: &mut i32, out_y: &mut i32) -> f32 {
-        let (d, x, y) = nearest_tile(unit, other);
-        *out_x = x as i32;
-        *out_y = y as i32;
-        d
     }
 }
 

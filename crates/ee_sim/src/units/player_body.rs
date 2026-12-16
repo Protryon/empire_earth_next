@@ -1385,7 +1385,7 @@ pub mod game {
                     assets.object_media(media as usize, false);
                 }
                 fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
-                    player_units::repair_pointers(player, version);
+                    player_units::repair_pointers(self.world_owner(),player, version);
                 }
                 fn make_saved_towns(&mut self, player: u64) -> bool {
                     crate::units::town_save::repair(self.world_owner(), player, false)

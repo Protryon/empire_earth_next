@@ -922,14 +922,14 @@ impl GhostInit {
 
     /// Constructors reenter the world. Only the saved values survive the borrow.
     #[cfg(not(test))]
-    pub(super) fn create(&self) -> u64 {
+    pub(super) fn create(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         use super::{eu_more, u12a_small};
         if self.record.is_complex {
-            let unit = u12a_small::game::create_unit();
-            eu_more::init_complex(&mut eu_more::game::Game, unit, self.class, self.player);
+            let unit = u12a_small::game::create_unit(owner);
+            eu_more::init_complex(&mut eu_more::game::Game::for_owner(owner), unit, self.class, self.player);
             unit
         } else {
-            eu_more::game::create_unit(self.class, [-10000; 2], self.player)
+            eu_more::game::create_unit(owner, self.class, [-10000; 2], self.player)
         }
     }
 }
@@ -966,18 +966,20 @@ fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) ->
 }
 
 #[cfg(not(test))]
-pub(super) fn restore_goal_target(id: u32, complex: bool) -> u64 {
-    let Some(request) =
-        super::player_units::UnitQuery::WorldId(id).read(|world, live| saved_goal_target(world, id, live, complex))
-    else {
-        return 0;
-    };
+pub(super) fn restore_goal_target(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    id: u32,
+    complex: bool,
+) -> u64 {
+    let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+    let request =
+        owner.inspect(|world| saved_goal_target(world, id, super::uu_cases::world_unit_in(world, id), complex));
     // A constructor may reenter. Only the owned request leaves the read.
     let handle = match request {
         GhostRequest::Ready(ghost) => ghost,
         GhostRequest::Create(init) => {
-            let unit = init.create();
-            init.record.commit(unit)
+            let unit = init.create(owner);
+            init.record.commit_in(owner, unit)
         }
     };
     if complex {

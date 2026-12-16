@@ -8,7 +8,11 @@ use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Change, Field, Link, Query};
-use crate::units::eu_more::{BaseDestruction, Game as UnitLifecycle, UnitRecords};
+#[cfg(test)]
+use crate::units::eu_more::Game as UnitLifecycle;
+#[cfg(not(test))]
+use crate::units::eu_more::OwnedGame as UnitLifecycle;
+use crate::units::eu_more::{BaseDestruction, UnitRecords};
 #[cfg(test)]
 use crate::units::rec;
 
@@ -32,7 +36,10 @@ pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending
     if !pending.free(unit, true) {
         return;
     }
+    #[cfg(test)]
     destroy_complex(h, &mut UnitLifecycle, id, unit);
+    #[cfg(not(test))]
+    destroy_complex(&mut crate::units::eu_more::Game::for_owner(h.world_owner()), id, unit);
 }
 
 /// Changing the placed model can destroy a collision entry. Do this outside
@@ -101,11 +108,16 @@ impl ModelPlacement {
     }
 }
 
-fn destroy_complex<H: CuHost + ?Sized>(_h: &mut H, lifecycle: &mut UnitLifecycle, id: crate::ids::UnitId, unit: u64) {
+fn destroy_complex(
+    #[cfg(test)] _h: &mut (impl CuHost + ?Sized),
+    lifecycle: &mut UnitLifecycle,
+    id: crate::ids::UnitId,
+    unit: u64,
+) {
     // FreeNode runs again at the start of the complex destructor, before
     // releasing the affecting list and then the unit's own effects.
     #[cfg(not(test))]
-    crate::units::unit_calls::game::free_node(unit);
+    crate::units::unit_calls::game::free_node(lifecycle.owner, unit);
     let mut effects = [UnitEffectList::Affecting, UnitEffectList::Generated].into_iter();
     let mut placement = None;
     let queues = loop {
@@ -372,14 +384,13 @@ impl ReleaseOrder {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::cu_body::game::Game;
 
-    pub fn release_pool() {
+    pub fn release_pool(owner: &dyn crate::world::game_hooks::GameWorld) {
         let mut order = ReleaseOrder::default();
-        let mut lifecycle = UnitLifecycle;
+        let mut lifecycle = crate::units::eu_more::Game::for_owner(owner);
         while let Some(release) = lifecycle.records(|world| order.next(world.units_mut())) {
             match release {
-                Release::Complex(id, unit) => destroy_complex(&mut Game::default(), &mut lifecycle, id, unit),
+                Release::Complex(id, unit) => destroy_complex(&mut lifecycle, id, unit),
                 Release::Base(base) => base.retire(&mut lifecycle),
             }
         }

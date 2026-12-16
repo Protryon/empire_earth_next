@@ -400,7 +400,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn deplete_mine(&mut self, mine: u64) {
         self.note(60, 0, 0);
-        crate::units::eu_body::game::deplete_resource(mine, 1);
+        crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1);
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         self.note(55, i64::from(resource), i64::from(amount));

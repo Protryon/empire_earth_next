@@ -1074,12 +1074,14 @@ pub trait UcHost {
     }
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
+        let owner = self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        #[cfg(not(test))]
         match placement {
             crate::units::uc_create::Placement::Tile(tile) => {
-                crate::units::eu_more::game::create_unit(class, tile, player)
+                crate::units::eu_more::game::create_unit(owner, class, tile, player)
             }
             crate::units::uc_create::Placement::Complex { matrix, queues } => {
-                crate::units::u12a_small::game::cu_create_init(class, &matrix, player, queues)
+                crate::units::u12a_small::game::cu_create_init(owner, class, &matrix, player, queues)
             }
         }
         #[cfg(test)]

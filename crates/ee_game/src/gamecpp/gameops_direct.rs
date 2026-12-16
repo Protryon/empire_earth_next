@@ -46,7 +46,7 @@ mod stubs {
         unreachable!("UnKill: no C++ in the tests")
     }
 
-    pub(crate) fn un_take_hit(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn un_take_hit(_: Option<&crate::sim_world::WorldCell>, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnTakeHit: no C++ in the tests")
     }
 
@@ -677,12 +677,13 @@ mod imp {
 
     /// `UnTakeHit`.
     #[allow(unused_variables)]
-    pub(crate) fn un_take_hit(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn un_take_hit(owner: Option<&crate::sim_world::WorldCell>, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
                 ee_units_eu_take_hit(
+                    owner.map(|o| o as &dyn ee_sim::world::game_hooks::GameWorld),
                     v(p),
                     core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
                     l(a[1]) as i64,

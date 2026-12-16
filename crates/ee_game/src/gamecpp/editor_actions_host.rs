@@ -142,7 +142,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let u = sep_unit(owner, iv(0));
-                ee_sim::units::eu_body::game::move_to(u as u64, (-10000, -10000), true);
+                ee_sim::units::eu_body::game::move_to_in(cell, u as u64, (-10000, -10000), true);
             }
             0
         }
@@ -345,7 +345,7 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
             #[cfg(not(test))]
-            ee_sim::units::eu_body::game::move_to(p as usize as u64, (iv(0) as i64, iv(1) as i64), true);
+            ee_sim::units::eu_body::game::move_to_in(cell, p as usize as u64, (iv(0) as i64, iv(1) as i64), true);
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {

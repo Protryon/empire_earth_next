@@ -1561,7 +1561,7 @@ fn ee_gamecpp_startup_delete_database(
     ee_data::tables::ee_data_world_clear();
     cell.update(std::panic::Location::caller(), ee_sim::World::unload_technology_database);
     super::entry::delete_resource();
-    crate::gamecpp::sim_calls::cu_release_pool();
+    crate::gamecpp::sim_calls::cu_release_pool(cell);
 }
 
 /// Keep the original path bytes, including non-UTF8 game asset names.
