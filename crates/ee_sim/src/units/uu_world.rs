@@ -925,16 +925,14 @@ pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: 
         if h.editor_transport_takes(player, unit_type) {
             edges = true;
         } else {
-            let terrain = h.tile_terrain(tile);
-            result = class.terrain(terrain);
-            if result {
-                if !class.builds_on_elevation() && !h.is_tile_flat(x, y) {
-                    result = false;
-                } else {
-                    let mut units = Vec::new();
-                    result = !crate::units::uu::tile_units_standing(h, player, unit_type, tile, false, 2, &mut units);
+            result = h.search_terrain(|reader| {
+                if !class.terrain(reader.surface(tile)) || (!class.builds_on_elevation() && !reader.flat_site([x, y])) {
+                    return false;
                 }
-            }
+                let occupants = reader.tile_occupants(tile);
+                let check = super::uu::StandingCheck { player, unit_type, ignore_owner: false };
+                !super::uu::collect_standing(reader, &check, &occupants, 2, &mut Vec::new())
+            });
             if class.tile_size() <= 1 && result {
                 if c.land_building != 0 {
                     edges = true;

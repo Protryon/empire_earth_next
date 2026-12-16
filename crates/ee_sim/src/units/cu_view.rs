@@ -419,11 +419,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
-        rec::TileSource::Unit(unit)
-            .read(self.world_owner(), |tile| {
-                crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
-            })
-            .flatten()
+        let tile = rec::TileSource::Unit(unit).sample(self.world_owner())?;
+        crate::units::cu_misc::water_or_space(tile.terrain).then_some(tile.ai)
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)
