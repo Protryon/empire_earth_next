@@ -43,6 +43,15 @@ impl SaveView for Rec {
     }
 }
 impl Records for Rec {
+    fn land_building(&self, _: u64) -> bool {
+        unreachable!()
+    }
+    fn wonder(&self, _: u64) -> bool {
+        unreachable!()
+    }
+    fn foundation(&self, _: u64) -> bool {
+        unreachable!()
+    }
     fn snapshot_units(&self, _: u64) -> Vec<u64> {
         unreachable!()
     }
@@ -97,10 +106,6 @@ impl DmHost for Rec {
     fn read_coordinate(&mut self) -> (i64, i32) {
         (5, 3)
     }
-    fn link(&mut self, t: u64, d: u64, add: bool) {
-        assert!(add);
-        self.log.push(Link(t, d))
-    }
     fn dispose(&mut self, d: u64) {
         clear(self, d, |_| ());
         self.log.push(Dispose(d))
@@ -130,9 +135,19 @@ impl ImageRecord for Rec {
     fn media(&mut self, u: u64, load: bool) {
         self.log.push(Media(u, load))
     }
-    fn resolve_unit(&self, id: u32) -> u64 {
+    fn restore_source(&mut self, image: u64, id: u32) -> u64 {
         assert_eq!(id, self.image.unit as u32);
+        self.update(image, Links { unit: Some(self.unit), ..Default::default() });
         self.unit
+    }
+    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image) {
+        let player = self.player_at(i64::from(index));
+        self.update(image, Links { player: Some(player), ..Default::default() });
+        let linked = source_found && player != 0;
+        if linked && !self.image.complex {
+            self.log.push(Link(self.image.tile, image));
+        }
+        (linked, self.image)
     }
     fn write_flag(&mut self, flag: bool) -> i64 {
         self.log.push(Flag(flag));
