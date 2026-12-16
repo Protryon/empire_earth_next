@@ -143,7 +143,6 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     assert_eq!(heal_of_for(host.session(), goal).target, parent);
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
     assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), parent);
-    assert_eq!(host.unit_id(part), 91);
     assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, part)), [-2, 7]);
     host.session().update(|w| {
         w.units_mut().remove(key).unwrap();
@@ -153,7 +152,6 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     set_goal_kind_for(host.session(), goal, saved);
     assert_eq!(repair(&mut host, goal), 3);
     assert_eq!(heal_of_for(host.session(), goal).target, 0);
-    assert_eq!(host.unit_id(0), 0);
 }
 
 #[test]

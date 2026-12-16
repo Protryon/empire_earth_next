@@ -204,7 +204,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
 #[test]
 fn suits_an_enemy_target() {
     let goal = 0x7005;
-    let mut w = world();
+    let w = world();
     let one = PlayerId::new(1).unwrap();
     let two = PlayerId::new(2).unwrap();
     let shooter = ClassId::new(0);
@@ -231,29 +231,43 @@ fn suits_an_enemy_target() {
         (add(one, shooter), add(two, victim))
     });
     put(w.session(), goal, EeCombatAttackGoal { attacker, target, ..Default::default() });
-    assert!(suits(&mut w, goal, attacker), "enemy is identified by saved player ID");
+    let suits = || read_goal(w.session(), goal, |record| record.suits(attacker));
+    assert!(suits(), "enemy is identified by saved player ID");
     w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
-    assert!(!suits(&mut w, goal, attacker), "same player");
+    assert!(!suits(), "same player");
     w.session().update(|world| {
         world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(one);
         world.player_mut(one).unwrap().saved.mEnemies[3] = 0;
     });
-    assert!(!suits(&mut w, goal, attacker), "not at war");
+    assert!(!suits(), "not at war");
     w.session().update(|world| {
         world.player_mut(one).unwrap().saved.mEnemies[3] = 1;
         world.class_mut(shooter).unwrap().fields.mAmmoType = 0;
         world.class_mut(victim).unwrap().fields.mFamily = 0;
     });
-    assert!(!suits(&mut w, goal, attacker), "missing damage row");
+    assert!(!suits(), "missing damage row");
     w.session().update(|world| {
         world.unit_classes_mut().damage =
             crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
     });
-    assert!(suits(&mut w, goal, attacker));
+    assert!(suits());
     w.session().update(|world| world.class_mut(victim).unwrap().fields.mIsFlare = true);
-    assert!(!suits(&mut w, goal, attacker), "flare");
+    assert!(!suits(), "flare");
     goal_drop(&w.session, goal);
-    assert!(!suits(&mut w, goal, attacker), "no target");
+    assert!(!suits(), "no target");
+}
+
+#[test]
+fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
+    let mut w = world();
+    let goal = 0x70ff;
+    for (handle, expected) in [(0, NO_ID), (0xdead, 0)] {
+        put(w.session(), goal, EeCombatAttackGoal { attacker: handle, target: handle, ..Default::default() });
+        assert_eq!(checksum(&mut w, goal), 0);
+        w.file.fields.clear();
+        assert_eq!(save(&mut w, goal, false, true), 0);
+        assert_eq!(&w.file.fields[..2], &[Field::U32(expected), Field::U32(expected)]);
+    }
 }
 
 #[test]
