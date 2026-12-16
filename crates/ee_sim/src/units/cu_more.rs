@@ -107,7 +107,11 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, current_frame
 /// `PlaceOnGround(point)`: on the ground at the point, yawed as it was and pitched and rolled with the terrain when
 /// its class does.
 #[cfg(not(test))]
-pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) {
+pub(crate) fn place_on_ground<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: impl Into<super::step::StepUnit>,
+    point: [f32; 3],
+) {
     super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.settle_on_ground(Some(point)));
 }
 

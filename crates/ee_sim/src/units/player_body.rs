@@ -379,8 +379,6 @@ pub struct PatrolTarget {
 /// The nearest-town search reads geometry and records its outline checks
 /// without leaving the borrow. Release it before creating the active group.
 fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<PatrolTarget> {
-    use super::cu_records::RecordQuery;
-    use crate::astar::area_ops::GeometryCapture;
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
     let &unit = lists[PlayerList::Repatrol].get(index)?;
     let units = world.units();
@@ -388,6 +386,18 @@ fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<Pa
     if member.complex.mIsDisabled {
         return None;
     }
+    let (_, point) = nearest_patrol(world, unit)?;
+    let patrol = units.get_by_handle(point)?.complex.mPatrolGroup?.to_raw();
+    Some(PatrolTarget { unit, point, patrol })
+}
+
+/// Scenario patrols use the town route, while restoring existing orders
+/// uses the nearest point's own patrol group.
+pub(crate) fn nearest_patrol(world: &crate::World, unit: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
+    use super::cu_records::RecordQuery;
+    use crate::astar::area_ops::GeometryCapture;
+    let units = world.units();
+    let member = units.get_by_handle(unit)?;
     let town = super::cu_world::NearestTown(GeometryCapture::TopLevel).resolve(world, unit);
     if town == 0 {
         return None;
@@ -395,8 +405,7 @@ fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<Pa
     let id = world.towns().get(town)?.town.mPatrolGroup?;
     let route = world.patrol_groups().get(id)?;
     let point = route.closest(units, [member.rts.mTileX, member.rts.mTileY]);
-    let patrol = units.get_by_handle(point)?.complex.mPatrolGroup?.to_raw();
-    Some(PatrolTarget { unit, point, patrol })
+    Some((id, point))
 }
 
 /// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
@@ -2345,6 +2354,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     world.set_player(pid, owner);
     let player = world.player_handle(pid);
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(pid);
+    assert_eq!(nearest_patrol(&world, member), Some((route, point)));
     assert_eq!(
         repatrol_target(&world, player, 0),
         Some(PatrolTarget { unit: member, point, patrol: point_route.to_raw() })
@@ -2355,6 +2365,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     world.patrol_groups_mut().remove_raw(route.to_raw()).unwrap();
     let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     assert_ne!(route, replacement);
+    assert_eq!(nearest_patrol(&world, member), None);
     assert_eq!(repatrol_target(&world, player, 0), None);
 }
 

@@ -1660,6 +1660,7 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
 
 #[derive(Clone, Copy)]
 enum ActionRecipient {
+    Saved(u32),
     Order { id: u32, linked: bool },
     Actor(u64),
 }
@@ -1667,6 +1668,7 @@ enum ActionRecipient {
 impl super::unit_queries::UnitAddress for ActionRecipient {
     fn handle(self, world: &crate::World) -> u64 {
         match self {
+            Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
             Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
             Self::Actor(unit) => unit,
         }
@@ -1694,6 +1696,7 @@ pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld
 pub(super) enum CommandChange {
     PrepareMove { unit: u64 },
     Start { unit: u64, action: i32 },
+    Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
     Camouflage { unit: u64, command: super::cu_misc::CamouflageCommand },
 }
@@ -1707,6 +1710,7 @@ impl CommandChange {
         use std::ops::ControlFlow;
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
+            Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::PrepareMove { unit } | Self::Start { unit, .. } | Self::Camouflage { unit, .. } => {
                 StepUnit::Handle(unit)
             }
@@ -1742,6 +1746,11 @@ impl CommandChange {
                         // changes the registration during the minimap callback.
                         recipient = Some(ActionRecipient::Actor(unit));
                         let action = super::location::ACTION_PREPARE_TO_MOVE as i32;
+                        install = Some(action);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::Saved { id, action }) => {
+                        recipient = Some(ActionRecipient::Saved(id));
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -1790,6 +1799,11 @@ impl CommandChange {
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(crate) fn start_saved_action(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, action: i32) {
+    CommandChange::Saved { id, action }.run(owner);
 }
 
 /// `StartAction(action)`: a dying unit (not a land building) refuses any non-dying action; else the camouflage
