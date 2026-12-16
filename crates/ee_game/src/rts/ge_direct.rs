@@ -361,7 +361,7 @@ pub fn mouse_refresh_xy() {
 /// The pointer thread draws in logical coordinates relative to winit's
 /// current client area. It does not need to update a shared GE window cache.
 pub fn client_origin() -> Ge2DPoint {
-    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition(core::ptr::null_mut());
+    let (x, y) = ee_base::plat_winit::GameWindow::current().map_or((0, 0), ee_base::plat_winit::GameWindow::position);
     Ge2DPoint { x: x as f32, y: y as f32 }
 }
 
@@ -377,9 +377,8 @@ struct MouseOwner {
 }
 
 pub(crate) fn mouse_new() {
-    use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
     use ee_base::ts::{EeTsSection, PlatHost};
-    let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
+    let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
     let mut owner = Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
         render: EeTsSection::new(&PlatHost),

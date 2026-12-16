@@ -662,7 +662,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_A_TRANSFORM => {
-            let pt = ee_base::records::Ge3DPoint { x: f[3], y: f[4], z: f[5] };
+            let pt = ee_base::math::types::Ge3DPoint { x: f[3], y: f[4], z: f[5] };
             let out = screen.live?.rts().get().mTransformation.apply_point(pt);
             f[0] = out.x;
             f[1] = out.y;
