@@ -272,3 +272,30 @@ other two uses of each are in the owner and store implementations.
 The connected owner also has one `commit_at` to detach ordered output.
 Neither the view nor the standalone driver is a borrowed simulation
 phase. Keep both visible until the driver can supply all required data.
+
+### Checking changes to shared traits
+
+The Round 117 order conversion removed a direct read site. It also raised
+`UnitQueries::inspect_target_for` callers by 35. The new callers still
+need to borrow the world. Track the method receiving that work alongside
+the one being removed. For shared traits the probe marks the declaration
+so it sees calls through a generic bound. Only the production library is
+compiled. Use the probe from the revision whose declarations it describes.
+
+| Production sites | Round 116 | Round 117 | Round 118 |
+| --- | ---: | ---: | ---: |
+| Direct inspect / update | 17 / 15 | 16 / 15 | 16 / 15 |
+| UnitStep::for_owner | 262 | 261 | 263 |
+| UnitQueries::inspect_target_for | 96 | 131 | 123 |
+| UnitQuery::read_for | 11 | 7 | 3 |
+| AgHost::read_plan | 21 | 14 | 3 |
+| GroupHost::inspect / update_world | 68 / 52 | 62 / 52 | 61 / 52 |
+| UnitRecords::records | 80 | 80 | 80 |
+| Utility read_records_in | 84 | 84 | 73 |
+| RecordQuery::live_in / RecordUpdate::commit_in | 45 / 46 | 45 / 49 | 45 / 49 |
+
+For example, a formation now carries its recording with the slots and
+members. Ranking a nearby unit emits its angle to that recording without
+asking the owner for another read. In contrast, the combat store read
+moved to `Stored`. Removing that forwarding function alone saved no
+acquisition. Preserve these distinctions in the handoff.

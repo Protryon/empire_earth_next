@@ -206,3 +206,38 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.doppelganger(did_a).unwrap().complex.mModel.is_null()));
     assert_eq!((&owner_b as &dyn GameWorld).inspect(|w| w.doppelganger(did_b).unwrap().complex.mModel.raw()), 202);
 }
+
+#[test]
+fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_media() {
+    use crate::units::dm_body::Records;
+    use crate::units::dm_dop::Links;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (index, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let viewer = player.as_handle();
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mUnitID = 0x0100_0001;
+    let (key, unit) = world.units_mut().insert(source, true);
+    player.buckets[1].first = unit as usize;
+    player.buckets[1].count = 1;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let target = world.register_doppelganger(Default::default());
+    Links { unit: Some(0x0100_0001), player: Some(1), tile: Some(tile) }.apply(&mut world, target.to_raw());
+    let count = world.units().holders(key).unwrap();
+    let (model, restored) = RestoreImage.apply(&mut world, target.to_raw());
+    assert_eq!(model, None);
+    assert!(restored.linked && !restored.complex);
+    assert_eq!(restored.media.unit, unit);
+    assert_eq!(world.image(target.to_raw()).player, viewer);
+    assert_eq!(world.units().holders(key), Some(count + 1));
+    assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
+}

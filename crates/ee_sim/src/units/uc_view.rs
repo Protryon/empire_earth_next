@@ -20,6 +20,13 @@ impl ClassEffect {
         Self { catalog: world.shared.graphic_effects.clone(), handle }
     }
 
+    pub(super) fn trail(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> Option<Self> {
+        (crate::units::unit_queries::UnitQueries { class, unit: 0 }).inspect_target_for(owner, |target| {
+            let ctx = target.dispatch()?;
+            Some(Self::new(ctx.world, ctx.class.links.mTrailEffect.raw() as u64))
+        })
+    }
+
     pub(super) fn ripple(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> Option<Self> {
         (crate::units::unit_queries::UnitQueries { class, unit: 0 }).inspect_target_for(owner, |target| {
             let ctx = target.dispatch()?;

@@ -11,6 +11,37 @@ impl EeUnitsComplexDopFields {
     }
 }
 
+/// A retain only increments the holder count. Resolve both saved links and
+/// the tile together, then deliver media after releasing the world.
+struct RestoreImage;
+impl RecordUpdate for RestoreImage {
+    type Output = (Option<u32>, super::dm_dop::RestoredImage);
+    fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
+        use super::dm_body::Records;
+        let saved = TakeImage.apply(world, d);
+        let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world).unwrap_or_default();
+        super::dm_dop::Links { unit: Some(unit), ..Default::default() }.apply(world, d);
+        if unit != 0 {
+            let _ = super::step::UnitStep::for_tick(world, unit).retain();
+        }
+        let player = world.player_at(i64::from(saved.player));
+        super::dm_dop::Links { player: Some(player), ..Default::default() }.apply(world, d);
+        let image = world.image(d);
+        let linked = unit != 0 && player != 0;
+        if linked && !image.complex && image.tile != 0 {
+            if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
+                if let Some(tile) =
+                    map.array_index_of_handle(image.tile).and_then(|i| map.tile_by_array_index_mut(i as usize))
+                {
+                    tile.add_doppelganger(id);
+                }
+            }
+        }
+        let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
+        (saved.model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
+    }
+}
+
 struct ResetReleased;
 impl RecordUpdate for ResetReleased {
     type Output = (super::dm_dop::ImageMedia, bool);
@@ -112,9 +143,8 @@ pub(crate) mod game {
         assets: &crate::world::game_hooks::SharedWorld,
     ) -> Option<ModelRepair> {
         let mut host = Game::for_owner(owner);
-        let saved = TakeImage.commit_in(owner, dop);
-        let index = saved.model;
-        let repaired = dm_dop::repair_pointers(&mut host, dop, saved) == 0;
+        let (index, restored) = RestoreImage.commit_in(owner, dop);
+        let repaired = dm_dop::repair_pointers(&mut host, dop, restored) == 0;
         let index = index?;
         if repaired {
             let model = GraphicObjectHandle::from_media_index(&assets.data(), index);

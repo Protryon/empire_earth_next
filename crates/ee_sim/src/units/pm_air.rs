@@ -38,8 +38,8 @@ pub(crate) fn displayed_dive(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, cap: f32) ->
 
 /// `EEPMAirplane::ComputeRoll` (`EEPMSeaAnimal`'s the same body): the bank for the turn rate up to the class's
 /// maximum roll, none below 10% of the stats' top turn rate.
-pub(crate) fn bank_for_turn(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let mut ratio = v / h.stats(u.obj).max_angular_velocity;
+pub(crate) fn bank_for_turn(v: f32, angular_max: f32, max_roll: f32) -> f32 {
+    let mut ratio = v / angular_max;
     if v < 0.0 {
         ratio = ratio + 0.100_000_024;
         if ratio > 0.0 {
@@ -51,7 +51,7 @@ pub(crate) fn bank_for_turn(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32
             ratio = 0.0;
         }
     }
-    (ratio * 1.111_111_2) * h.class(u.obj).max_roll
+    (ratio * 1.111_111_2) * max_roll
 }
 
 /// `EEPMHelicopter::ComputePitch`: the pitch scaled by the share of top speed (0 when the class does not pitch).
@@ -67,25 +67,11 @@ pub(crate) fn heli_compute_pitch(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
 
 /// `EEPMHelicopter::ComputeRoll`: as the airplane's over the unit's (its group's) top turn rate, 0 when the class
 /// does not roll.
-pub(crate) fn heli_compute_roll(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let sample = h.motion(u.obj);
+pub(crate) fn heli_compute_roll(sample: MotionSample, v: f32) -> f32 {
     if !sample.rolls {
-        return 0.0;
+        return 0.;
     }
-    let ratio = if v < 0.0 {
-        let mut r = v / sample.angular.max + 0.100_000_024;
-        if r > 0.0 {
-            r = 0.0;
-        }
-        r
-    } else {
-        let mut r = v / sample.angular.max - 0.100_000_024;
-        if r < 0.0 {
-            r = 0.0;
-        }
-        r
-    };
-    (ratio * 1.111_111_2) * sample.max_roll
+    bank_for_turn(v, sample.angular.max, sample.max_roll)
 }
 
 /// `EEPMHelicopter::ClipStep`: a move onto a tile the unit cannot enter or an edge tile undone

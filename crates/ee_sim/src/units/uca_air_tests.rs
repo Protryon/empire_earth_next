@@ -86,12 +86,10 @@ impl UcHost for Flight {
 }
 
 impl UcaRust for Flight {
-    fn spin_input(&mut self, _: u64, _: u64) -> (Option<i32>, GeOrientation) {
-        (Some(1), GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 })
-    }
-    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
-        assert_eq!((model, unit, yaw), (1, 2, 0.5));
-        0.75
+    fn spin_on_death(&mut self, _class: u64, unit: u64, animal: bool) {
+        let spin = GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 };
+        let motion = crate::units::pm::MotionSample { max_roll: 0.75, ..Default::default() };
+        self.edit_unit(unit, death_spin(spin, Some(crate::units::pm::Kind::Airplane), animal, 0.5, motion));
     }
     fn flight_order(&mut self, _: (u64, u64), retained: Option<u64>) -> FlightOrder {
         FlightOrder {
@@ -245,20 +243,23 @@ impl UcaRust for Flight {
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
         self.events.push(Ground(unit, target, flag));
     }
-    fn pursuit(&mut self, _: u64, _: u64) -> (f32, bool) {
-        unreachable!()
+    fn attack_profile(&mut self, _unit: u64, _enemy: u64) -> AttackProfile {
+        AttackProfile::default()
     }
     fn hit_distance_squared(&mut self, _: u64, _: u64) -> f32 {
         unreachable!()
     }
-    fn bomb_range(&mut self, _: u64, _: u64) -> (f32, bool, u32) {
-        (0., false, 0)
-    }
     fn drop_path(&mut self, _: u64) {
         self.events.push(DropPath);
     }
-    fn ground_under(&mut self, _: u64) -> f32 {
-        0.
+    fn install_return(&mut self, _class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+        self.drop_path(unit);
+        let points = return_points(t, 0., self.cruise);
+        for p in points {
+            self.add_waypoint_at(unit, p, true);
+        }
+        self.edit_unit(unit, UnitEdit::Orientation(t.orientation()));
+        points[1]
     }
     fn path_toward(&mut self, _: u64, _: [f32; 3], to: [f32; 3], snap: bool) {
         self.events.push(Path(to, snap));
@@ -367,6 +368,34 @@ fn the_death_roll_copies_the_yaw_into_the_roll() {
         h.base.edits.as_slice(),
         [(_, 2, UnitEdit::DeathSpin { roll: Some(0.75), velocity: GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 } })]
     ));
+}
+
+#[test]
+fn death_roll_uses_group_turn_speed_only_for_helicopters() {
+    use crate::units::pm::{Kind, MotionSample, Rates};
+    let spin = GeOrientation { yaw: -0.5, ..Default::default() };
+    let sample = MotionSample {
+        rolls: true,
+        max_roll: 1.,
+        angular: Rates { max: 2., ..Default::default() },
+        ..Default::default()
+    };
+    let roll = |model, animal| {
+        let UnitEdit::DeathSpin { roll, .. } = death_spin(spin, Some(model), animal, 0.5, sample) else {
+            unreachable!()
+        };
+        roll
+    };
+    assert!((roll(Kind::Airplane, false).unwrap() + 1.).abs() < 1e-5);
+    assert!((roll(Kind::Helicopter, true).unwrap() + 1. / 6.).abs() < 1e-5);
+    assert_eq!(roll(Kind::Helicopter, false), None);
+}
+
+#[test]
+fn return_waypoints_use_the_same_ground_and_keep_the_original_height_rule() {
+    let t = GeTransformation::IDENTITY;
+    assert_eq!(return_points(t, 3., 4.), [[0., 3., 3.], [0., 7., 3.]]);
+    assert_eq!(return_points(t, 4., 4.), [[0., 3., 4.], [0., 7., 7.]]);
 }
 
 #[test]

@@ -1658,35 +1658,43 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
     !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
 }
 
+#[derive(Clone, Copy)]
 enum ActionRecipient {
-    Live { id: u32, linked: bool },
     Saved(u32),
+    Order { id: u32, linked: bool },
+    Actor(u64),
+}
+
+impl super::unit_queries::UnitAddress for ActionRecipient {
+    fn handle(self, world: &crate::World) -> u64 {
+        match self {
+            Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
+            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            Self::Actor(unit) => unit,
+        }
+    }
 }
 
 impl ActionRecipient {
-    fn change(&self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
-        let (id, linked) = match *self {
-            Self::Live { id, linked } => (id, linked),
-            Self::Saved(id) => {
-                use super::unit_queries::{SavedComplex, UnitAddress};
-                // Scenario changes dispatch even if the part has disappeared.
-                return Some(super::uck_kinds::ActionChange::for_unit(world, SavedComplex(id).handle(world)));
-            }
-        };
-        let handle = super::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
-        if handle == 0 {
-            return None;
+    fn change(self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
+        use super::unit_queries::UnitAddress;
+        let handle = self.handle(world);
+        match self {
+            Self::Order { .. } if handle == 0 => None,
+            Self::Order { linked: true, .. } => Some(super::uck_kinds::ActionChange::for_part(world, handle)),
+            _ => Some(super::uck_kinds::ActionChange::for_unit(world, handle)),
         }
-        Some(if linked {
-            super::uck_kinds::ActionChange::for_part(world, handle)
-        } else {
-            super::uck_kinds::ActionChange::for_unit(world, handle)
-        })
     }
 }
 
 #[cfg(not(test))]
+pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    CommandChange::PrepareMove { unit }.run(owner);
+}
+
+#[cfg(not(test))]
 pub(super) enum CommandChange {
+    PrepareMove { unit: u64 },
     Start { unit: u64, action: i32 },
     Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
@@ -1703,7 +1711,9 @@ impl CommandChange {
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
             Self::Saved { id, .. } => StepUnit::SavedComplex(id),
-            Self::Start { unit, .. } | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
+            Self::PrepareMove { unit } | Self::Start { unit, .. } | Self::Camouflage { unit, .. } => {
+                StepUnit::Handle(unit)
+            }
         };
         let mut request = Some(self);
         let mut recipient = None;
@@ -1717,7 +1727,7 @@ impl CommandChange {
                             return ControlFlow::Break(None);
                         }
                         let linked = matches!(request, OrderAction::Linked(_));
-                        recipient = Some(ActionRecipient::Live { id, linked });
+                        recipient = Some(ActionRecipient::Order { id, linked });
                         let action = request.resolve(|| {
                             let stats =
                                 step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
@@ -1728,6 +1738,14 @@ impl CommandChange {
                         if linked {
                             actor = super::rec::complex_handle_in(step.world, actor);
                         }
+                        install = Some(action);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::PrepareMove { unit }) => {
+                        // A waypoint notifies the original actor even if camouflage
+                        // changes the registration during the minimap callback.
+                        recipient = Some(ActionRecipient::Actor(unit));
+                        let action = super::location::ACTION_PREPARE_TO_MOVE as i32;
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -1765,7 +1783,7 @@ impl CommandChange {
                 if let Some(action) = install {
                     step.install_command(action);
                 }
-                ControlFlow::Break(recipient.as_ref().and_then(|r| r.change(step.world)))
+                ControlFlow::Break(recipient.and_then(|r| r.change(step.world)))
             });
             match result {
                 ControlFlow::Continue((actor, dot)) => {

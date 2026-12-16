@@ -30,7 +30,8 @@ impl Rec {
     }
     fn repair(&mut self, d: u64) -> i64 {
         let image = self.image(d);
-        repair_pointers(self, d, SavedImage { unit: image.unit as u32, player: image.player as i32, model: None })
+        let (linked, image, media) = self.restore_links(d, image.unit as u32, image.player as i32);
+        repair_pointers(self, d, RestoredImage { linked, complex: image.complex, media })
     }
 }
 impl SaveView for Rec {
@@ -102,10 +103,6 @@ impl DmHost for Rec {
     }
 }
 impl ImageRecord for Rec {
-    fn bind_source(&mut self, image: u64, links: Links) -> (bool, ImageMedia) {
-        let linked = self.update(image, links);
-        (linked.complex.is_some(), ImageMedia { unit: linked.unit, model: None })
-    }
     fn update(&mut self, d: u64, links: Links) -> LinkedImage {
         assert_eq!(d, D);
         self.log.push(Change(links));
@@ -120,24 +117,23 @@ impl ImageRecord for Rec {
         }
         LinkedImage { unit: self.image.unit, complex: self.image.complex.then(Default::default) }
     }
-    fn reference(&mut self, u: u64) {
-        self.log.push(Reference(u))
-    }
     fn release(&mut self, u: u64) {
         self.log.push(Release(u))
     }
     fn media(&mut self, media: ImageMedia, load: bool) {
         self.log.push(Media(media.unit, load))
     }
-    fn restore_source(&mut self, image: u64, id: u32) -> u64 {
+}
+impl Rec {
+    fn restore_links(&mut self, image: u64, id: u32, index: i32) -> (bool, Image, ImageMedia) {
         assert_eq!(id, self.image.unit as u32);
         self.update(image, Links { unit: Some(self.unit), ..Default::default() });
-        self.unit
-    }
-    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image, ImageMedia) {
+        if self.unit != 0 {
+            self.log.push(Reference(self.unit));
+        }
         let player = self.player_at(i64::from(index));
         self.update(image, Links { player: Some(player), ..Default::default() });
-        let linked = source_found && player != 0;
+        let linked = self.unit != 0 && player != 0;
         if linked && !self.image.complex {
             self.log.push(Link(self.image.tile, image));
         }
@@ -163,21 +159,7 @@ fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
     assert_eq!(r.log, [Change(RESET)]);
 }
 #[test]
-fn initialize_sets_player_unit_media_reference_tile_in_order() {
-    let mut r = Rec::default();
-    assert!(!initialize(&mut r, D, 0x200, 0x300, 0x400));
-    assert_eq!(
-        r.log,
-        [
-            Change(Links { player: Some(0x300), unit: Some(0x200), tile: None }),
-            Media(0x200, true),
-            Reference(0x200),
-            Change(Links { tile: Some(0x400), ..Default::default() })
-        ]
-    );
-}
-#[test]
-fn copy_keeps_target_kind_but_rechecks_source_after_reference() {
+fn copy_retains_source_once_and_preserves_target_kind() {
     use crate::units::dop_records::{NewImage, RecordUpdate};
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
@@ -186,16 +168,16 @@ fn copy_keeps_target_kind_but_rechecks_source_after_reference() {
     world.install_map(map);
     let target = NewImage::Saved(true).apply(&mut world, 0).id;
     let other = NewImage::Saved(false).apply(&mut world, 0).id;
-    Links { unit: Some(0x200), ..Default::default() }.apply(&mut world, other);
-    let (complex, unit) = BeginCopy { other, player: 0x300 }.apply(&mut world, target);
-    assert!(complex);
-    assert_eq!(unit, 0x200);
-    assert_eq!(world.image(target).player, 0x300);
-    Links { unit: Some(0x400), tile: Some(tile), player: None }.apply(&mut world, other);
-    let (complex, media) = CopyLinks(other).apply(&mut world, target);
-    assert!(complex);
-    assert_eq!(media.unit, 0x400);
-    assert_eq!(world.image(target).tile, tile);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let before = world.units().holders(id).unwrap();
+    Links { unit: Some(unit), tile: Some(tile), player: None }.apply(&mut world, other);
+    assert!(CopyImage { other, player: 0x300 }.apply(&mut world, target).is_none());
+    let image = world.image(target);
+    assert_eq!((image.player, image.unit, image.tile), (0x300, unit, tile));
+    assert_eq!(world.units().holders(id), Some(before + 1));
+    let media = CopyImage { other: target, player: 0x500 }.apply(&mut world, other).unwrap();
+    assert_eq!(media.unit, unit);
+    assert_eq!(world.units().holders(id), Some(before + 2));
 }
 
 #[test]
