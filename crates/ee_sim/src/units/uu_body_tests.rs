@@ -15,7 +15,7 @@ struct Mock {
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
-    assigned: Vec<(u64, u64, bool)>,
+    assigned: Vec<(u64, u64, Option<u64>)>,
     attack_goal: u64,
     target: u64,
     replacements: Vec<(u64, [u64; 2])>,
@@ -203,6 +203,23 @@ impl TileHost for Mock {
     }
 }
 impl SiteData for Mock {
+    fn target_site(&self, unit: u64) -> TargetSite {
+        let site = self.placement(unit);
+        if site.previous == 0 && site.next == 0 {
+            TargetSite::Single(site.tile)
+        } else {
+            TargetSite::Linked(site.next)
+        }
+    }
+    fn tech_available(&self, _player: u64, _technology: i64) -> bool {
+        false
+    }
+    fn attack_goal(&self, _unit: u64) -> u64 {
+        self.attack_goal
+    }
+    fn attack_target(&self, _goal: u64) -> u64 {
+        self.target
+    }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         let player = self.players[&index];
         (player, self.purchases(player), self.unit_class(unit))
@@ -295,12 +312,10 @@ impl UbHost for Mock {
     fn action_changed(&mut self, class: u64, unit: u64) {
         self.changed.push((class, unit));
     }
-    fn assign_farm(&mut self, worker: u64, farm: u64, gather: bool) {
-        self.assigned.push((worker, farm, gather));
+    fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>) {
+        self.assigned.push((worker, farm, repair_owner));
     }
-    fn attack_target(&self, _goal: u64) -> u64 {
-        self.target
-    }
+
     fn replace_goal_target(&mut self, goal: u64, targets: [u64; 2]) {
         self.replacements.push((goal, targets));
     }
@@ -321,27 +336,15 @@ impl UbHost for Mock {
         );
         self.searches.push((unit, selected, tile, radius));
     }
-    fn target_site(&self, unit: u64) -> TargetSite {
-        let site = self.placement(unit);
-        if site.previous == 0 && site.next == 0 {
-            TargetSite::Single(site.tile)
-        } else {
-            TargetSite::Linked(site.next)
-        }
-    }
-    fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
+
+    fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
         !self.excluded.contains(&part)
-    }
-    fn attack_goal(&self, _unit: u64) -> u64 {
-        self.attack_goal
     }
 
     fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
         self.cast
     }
-    fn tech_available(&self, _player: u64, _technology: i64) -> bool {
-        false
-    }
+
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
         (self.class_summary(class).technology, self.producers.clone())
     }
@@ -1098,4 +1101,39 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
         copy,
         Creation { class: world.class(id).unwrap().as_handle(), tile: [12, 17], player: 3, foundation: true }
     );
+}
+
+#[test]
+fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
+    let mut h = Mock::default().place(60, |p| p.player = PLAYER).with_health(60, |v| {
+        v.built = true;
+        v.maximum = 8;
+        v.current = 7;
+    });
+    work_farm(&mut h, 60, UNIT);
+    h.vitals.get_mut(&60).unwrap().current = 8;
+    work_farm(&mut h, 60, UNIT);
+    assert_eq!(h.assigned, [(UNIT, 60, Some(PLAYER)), (UNIT, 60, None)]);
+    assert_eq!(h.actions, [(UNIT, ACTION_MOVE_TO_REPAIR_SITE), (UNIT, ACTION_MOVE_TO_RESOURCE)]);
+}
+
+#[test]
+fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
+    use crate::combat::goal_attack::EeCombatAttackGoal;
+    use crate::world::{goal::GoalKind, Unit};
+    let mut world = crate::World::new();
+    let (attacker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
+    world
+        .goals_mut()
+        .set_kind_state(id.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }));
+    world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
+    world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
+    assert_eq!(world.attack_goal(unit), id.to_raw());
+    assert_eq!(world.attack_target(id.to_raw()), complex);
+    world.goals_mut().remove(id);
+    assert_eq!(world.attack_goal(unit), 0);
+    assert_eq!(world.attack_target(id.to_raw()), 0);
 }
