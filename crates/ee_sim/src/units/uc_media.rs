@@ -58,7 +58,7 @@ pub(super) fn class_media(owner: &dyn crate::world::game_hooks::GameWorld, sourc
         match asset {
             Asset::Sound(sound) => shared.sounds.load_media(sound.raw(), load),
             Asset::Model(model) => shared.object_media(model.raw(), load),
-            Asset::Button(button) => button.load_media(load),
+            Asset::Button(button) => button.load_media(&shared.data(), load),
         };
     })
 }
@@ -202,6 +202,7 @@ impl ClassMedia {
                 Some((button, calamity))
             }
         }
+        let data = shared.data();
         research_assets(
             &research,
             commands,
@@ -212,14 +213,14 @@ impl ClassMedia {
             || human,
             |asset| match asset {
                 ResearchAsset::Button(button) => {
-                    button.load_media(load);
+                    button.load_media(&data, load);
                 }
                 ResearchAsset::Calamity(id) => {
                     calamity_media(owner, shared, player, id, load);
                 }
             },
             |command| {
-                ButtonHandle::from_index(command).load_media(load);
+                ButtonHandle::from_index(&data, command).load_media(&data, load);
             },
         )
     }

@@ -28,7 +28,7 @@ pub(crate) fn player_pointer(tree: P) -> P {
 
 /// Read the complete entry before borrowing the database. As in the original,
 /// the class count supplies the status, even if a later class read fails.
-fn read_record(f: Pf) -> (DatabaseEntry, i64) {
+fn read_record(data: &ee_data::tables::SimulationData, f: Pf) -> (DatabaseEntry, i64) {
     let mut bytes = [0; std::mem::size_of::<EeTechTreeRecord>()];
     f.read_chars(&mut bytes);
     let record = EeTechTreeRecord::from_db_bytes(&bytes);
@@ -39,7 +39,7 @@ fn read_record(f: Pf) -> (DatabaseEntry, i64) {
     for class in classes.iter_mut() {
         f.read_ulong(class);
     }
-    let button = ButtonHandle::from_index(record.mButton);
+    let button = ButtonHandle::from_index(data, record.mButton);
     (DatabaseEntry { record, classes, button }, result)
 }
 
@@ -50,7 +50,8 @@ pub(super) fn load_epoch(cell: &crate::sim_world::WorldCell, tree: TechTreeId, i
     let epoch = cell.update(Location::caller(), |w| w.tech_mut().prepare_epoch(tree, index));
     let mut node_count = 0;
     file.read_ulong(&mut node_count);
-    let (entry, mut result) = read_record(file);
+    let data = cell.shared().data();
+    let (entry, mut result) = read_record(&data, file);
     let epoch_id = entry.record.mID;
     cell.update(Location::caller(), |w| w.tech_mut().load_database_epoch(epoch, entry));
     for _ in 0..node_count {
@@ -58,7 +59,7 @@ pub(super) fn load_epoch(cell: &crate::sim_world::WorldCell, tree: TechTreeId, i
             break;
         }
         let node = cell.update(Location::caller(), |w| w.tech_mut().prepare_node(epoch));
-        let (entry, status) = read_record(file);
+        let (entry, status) = read_record(&data, file);
         result = status as i32 as i64;
         let valid = result == TB_OK && entry.record.mID >= TB_FIRST_NODE_ID;
         cell.update(Location::caller(), |w| {
