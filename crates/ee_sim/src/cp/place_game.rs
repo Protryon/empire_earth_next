@@ -510,14 +510,13 @@ impl PlaceHost for Game<'_> {
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
         let records = &self.ctx.session.shared.areas;
-        let effect = self.read_unit(unit, |_, u| pw::morale_effect(u, records)).flatten()?;
-        records.mark_dirty(effect.raw());
-        records.recount_in(self.owner, effect);
-        Some((
-            records.level_in(self.owner, effect.raw()),
-            records.max_level(effect.raw()),
-            records.radius_for(self.owner, effect.raw()),
-        ))
+        self.read_unit(unit, |world, u| {
+            let effect = pw::morale_effect(u, records)?;
+            records.mark_dirty(effect.raw());
+            records.recount_in(world, effect);
+            Some((records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect)))
+        })
+        .flatten()
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
         self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| {
