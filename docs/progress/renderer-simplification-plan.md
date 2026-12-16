@@ -2076,4 +2076,3 @@ Scope: the non-effect part of `ee_render/src/gfx/` and its ee_game callers. Base
   the farm terrain callbacks in `ffi_mesh.rs` (sim agent's callers), `raster_direct.rs`'s thread-local state (needs a
   renderer-owned context through `DrawList`), the gobj layout reads in `rfil.rs`/`units_lists.rs`, and the ground
   shadows' scene still reading map entries by address.
-||||||| 14dd6eec2c
