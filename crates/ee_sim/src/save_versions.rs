@@ -13,8 +13,8 @@ pub fn EESaveHasLiveState(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 254
 }
 
-/// port (decision D6): from 0.255 a save's strings are UTF-8; an older save's are Windows-1252 and are converted as
-/// they load (USetLegacyTextLoad around the load: EEPSaveGameHeader::Load, EEGameStateLoader::LoadGame)
+/// From 0.255, text uses UTF-8. Older saves decode the header body and
+/// every chunk as Windows-1252 using the version from the save header.
 pub fn EESaveTextIsUtf8(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 255
 }
