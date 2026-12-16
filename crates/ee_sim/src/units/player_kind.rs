@@ -366,12 +366,6 @@ pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, p
     super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
 }
 
-/// `UnitGoalDone(unit)`.
-#[cfg(not(test))]
-pub fn unit_goal_done(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    super::player_rest::game::finish_goal_in(owner, p, unit);
-}
-
 #[cfg(not(test))]
 pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     if is_computer(owner, p) {

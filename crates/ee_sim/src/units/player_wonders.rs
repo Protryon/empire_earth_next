@@ -3,9 +3,8 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
-use crate::units::player::{PlayerBacking, PlayerQuery, WonderFactors};
-use crate::units::player_upgrades::{UpgradeAt, UpgradeLink};
-use crate::units::player_views::{InSet, PlayerAt, Players};
+use crate::units::player::{PlayerBacking, PlayerQuery};
+use crate::units::player_views::{PlayerAt, Players};
 use crate::world::game_hooks::GameWorld;
 
 #[derive(Clone, Copy)]
@@ -122,27 +121,6 @@ impl Change {
     }
 }
 
-struct HitPoints {
-    set: i32,
-    next: usize,
-}
-
-impl PlayerQuery for &mut HitPoints {
-    type Output = Option<(u64, i64, f32)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        while let Some(kind) = UpgradeAt(self.next).read(world, player) {
-            let slot = self.next;
-            self.next += 1;
-            if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
-                let (factor, bonus) = WonderFactors(ty).read(world, player);
-                let (up, kind) = UpgradeLink(slot).read(world, player);
-                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
-            }
-        }
-        None
-    }
-}
-
 #[derive(Default)]
 struct Enemies {
     own_id: Option<u32>,
@@ -191,19 +169,13 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 assert!(loading, "live reference changes require a game host");
                 let Some((power, kind)) = owner.update(|world| change.apply(world, *player)) else { return };
                 if power.kind == 2 {
-                    let mut scan = HitPoints { set: power.set, next: 0 };
-                    while let Some((up, ty, amount)) = self.h.live().read(&mut scan) {
-                        #[cfg(not(test))]
-                        crate::units::uu_body::upgrade_hit_points(
-                            owner,
-                            up,
-                            ty,
-                            if add { amount } else { -amount },
-                            *player,
-                        );
-                        #[cfg(test)]
-                        {
-                            let _ = (up, ty);
+                    let scan = crate::units::uu_body::WonderHealth { set: power.set, next: 0 };
+                    #[cfg(not(test))]
+                    scan.apply(owner, *player, add);
+                    #[cfg(test)]
+                    {
+                        let mut scan = scan;
+                        while let Some((_, _, amount)) = self.h.live().read(&mut scan) {
                             self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
                         }
                     }

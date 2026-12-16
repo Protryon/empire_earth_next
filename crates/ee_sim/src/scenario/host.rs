@@ -252,7 +252,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        self.scene.current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
+        self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -260,7 +260,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        self.scene.current_lists(|lists| {
+        self.scene.records(|records| {
+            let lists = records.current_lists();
             let r = lists.trigger(index as usize)?;
             Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
         })

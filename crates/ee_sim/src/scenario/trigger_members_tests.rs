@@ -118,7 +118,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
             1
         }
     }
-    let t = store::new_element(owner, ScenarioElementKind::Triggers);
+    let t = owner.update(|world| world.scenario_mut().new_element(ScenarioElementKind::Triggers));
     crate::scenario::world_views::write_world(|world| {
         let s = world.scenario_mut();
         s.trigger_mut(t).mFields.mIsInCinematic = true;
@@ -132,7 +132,7 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });
     assert!(evaluate(owner, &mut Reader(t), t, 10., false).is_empty());
-    store::remove_element(owner, t);
+    owner.update(|world| world.scenario_mut().remove_element(t));
 }
 
 #[test]

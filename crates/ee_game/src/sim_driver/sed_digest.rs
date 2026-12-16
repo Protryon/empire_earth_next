@@ -161,7 +161,15 @@ fn with_effect_fields<R>(
     f: impl FnOnce(&mut EeScenarioEffectFields) -> R,
 ) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(e as u64).expect("live effect id");
-    ee_sim::scenario::store::with_effect_mut(owner, id, |ef| f(&mut ef.mFields)).expect("live effect")
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world
+                .scenario_mut()
+                .element_mut(id)
+                .and_then(|element| element.as_effect_mut())
+                .map(|ef| f(&mut ef.mFields))
+        })
+        .expect("live effect")
 }
 
 fn with_condition_fields<R>(
@@ -170,7 +178,15 @@ fn with_condition_fields<R>(
     f: impl FnOnce(&mut EeScenarioConditionFields) -> R,
 ) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(c as u64).expect("live condition id");
-    ee_sim::scenario::store::with_condition_mut(owner, id, |cond| f(&mut cond.mFields)).expect("live condition")
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world
+                .scenario_mut()
+                .element_mut(id)
+                .and_then(|element| element.as_condition_mut())
+                .map(|cond| f(&mut cond.mFields))
+        })
+        .expect("live condition")
 }
 
 fn with_object_fields<R>(
@@ -179,7 +195,15 @@ fn with_object_fields<R>(
     f: impl FnOnce(&mut ee_sim::scenario::fields::EeScenarioObjectFields) -> R,
 ) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(o as u64).expect("live object id");
-    ee_sim::scenario::store::with_object_mut(owner, id, |obj| f(&mut obj.mFields)).expect("live object")
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world
+                .scenario_mut()
+                .element_mut(id)
+                .and_then(|element| element.as_object_mut())
+                .map(|obj| f(&mut obj.mFields))
+        })
+        .expect("live object")
 }
 
 fn with_manager_fields<R>(
@@ -188,7 +212,11 @@ fn with_manager_fields<R>(
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
     let mid = ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager id");
-    ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| f(&mut mgr.fields)).expect("live manager")
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().manager_mut(mid).map(|mgr| f(&mut mgr.fields))
+        })
+        .expect("live manager")
 }
 
 /// `gWorld.mGameOptions`.
@@ -205,7 +233,8 @@ fn effect_objects(owner: &crate::sim_world::WorldCell, e: usize) -> Vec<u32> {
 /// and the name lists the screens show.
 pub fn scenario_list_state(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>) {
     let m = x::sm();
-    ee_sim::scenario::store::current_lists(owner, |lists| {
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let lists = ee_sim::scenario::store::ScenarioLists::current(world);
         for i in 0..lists.list(ScenarioElementKind::Triggers).len() {
             let trigger = lists.trigger(i).expect("live trigger");
             let name = trigger.mName.bytes_vec();
@@ -279,7 +308,11 @@ pub fn scenario_list_state(owner: &crate::sim_world::WorldCell, out: &mut Vec<St
     }
     for (i, &a) in sm_list(owner, ScenarioElementKind::Areas).iter().enumerate() {
         let id = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
-            .and_then(|aid| ee_sim::scenario::store::with_area(owner, aid, |ar| ar.mFields.mID))
+            .and_then(|aid| {
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(aid).and_then(|element| element.as_area()).map(|ar| ar.mFields.mID)
+                })
+            })
             .expect("live area");
         out.push(format!("  area {i} {} id {}", ht(owner, O::AreaName, a, 0), num(id)));
     }
@@ -610,9 +643,11 @@ pub fn area_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>) {
     for (i, &a) in sm_list(owner, ScenarioElementKind::Areas).iter().enumerate() {
         let area_rect = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
             .and_then(|id| {
-                ee_sim::scenario::store::with_area(owner, id, |ar| {
-                    let r = ar.mFields.mRect;
-                    [r.mLeft, r.mTop, r.mRight, r.mBottom]
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().element(id).and_then(|element| element.as_area()).map(|ar| {
+                        let r = ar.mFields.mRect;
+                        [r.mLeft, r.mTop, r.mRight, r.mBottom]
+                    })
                 })
             })
             .unwrap_or([0.0; 4]);
@@ -1803,7 +1838,7 @@ fn sub_selection(k: u32) -> (i32, bool) {
 pub fn trigger_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>) {
     let (selection, has) = sub_selection(0); // kSETriggerScreenTrigger
     out.push(format!("  trigger selection={selection} has={}", has as i32));
-    ee_sim::scenario::store::current_lists(owner, |lists| {
+    owner.inspect(std::panic::Location::caller(),|world|{let lists=ee_sim::scenario::store::ScenarioLists::current(world);
         let index = selection as u32 as usize;
         let Some(trigger) = lists.trigger(index) else {
             out.push("  trigger none".into());

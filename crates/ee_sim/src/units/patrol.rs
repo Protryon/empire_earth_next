@@ -379,10 +379,9 @@ pub fn repair(goal: u64, host: &mut dyn PatrolHost) -> i32 {
     let point = p.target.saved_id();
     let mut result = 0;
     if point != u32::MAX {
-        let unit = host.find_unit(point, true);
+        let unit = host.retain_saved_unit(point, super::ffi::UnitLookup::Live);
         p.target = Held::of(unit);
         if unit != 0 {
-            host.reference(unit);
             let group = p.group.saved_id();
             if group != u32::MAX {
                 let g = host.retain_saved_route(unit, group);
@@ -554,8 +553,12 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, _c: bool) -> u64 {
-            u64::from(id)
+        fn retain_saved_unit(&mut self, id: u32, _: crate::units::ffi::UnitLookup) -> u64 {
+            let unit = u64::from(id);
+            if unit != 0 {
+                self.reference(unit);
+            }
+            unit
         }
         fn write_u32(&mut self, v: u32) -> i32 {
             self.file.push(v);

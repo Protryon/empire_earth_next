@@ -84,7 +84,7 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     Some(match op {
         ScenarioRead::Object(index) => entry::evaluate_indexed::<G>(scene, index as u32, false).map_or(-1, i64::from),
         ScenarioRead::Condition(index) => scene
-            .current_lists(|lists| lists.condition_test(index as u32 as usize))
+            .records(|records| records.current_lists().condition_test(index as u32 as usize))
             .map_or(-1, |(id, test)| i64::from(entry::evaluate_condition::<G>(scene, id, &test, difficulty))),
         _ => return None,
     })

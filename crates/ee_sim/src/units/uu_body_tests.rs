@@ -684,12 +684,22 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
-    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    upgrade_hit_points(&owner, upgrade, 3, 0.5, player);
-    let world = owner.0.into_inner().unwrap();
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, player).is_none());
     let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
+
+    // A notification on the preceding pending entry resumes at index four.
+    // Re-resolve the tail after the notification, without walking live links again.
+    let post = HealthUpgrade {
+        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: head, pending: Some(4) },
+        ui: world.shared.clone(),
+    };
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    post.apply(&owner);
+    let world = owner.0.into_inner().unwrap();
+    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    assert_eq!([first, second, pending].map(hp), [24, 2, 10]);
 }
 
 #[test]

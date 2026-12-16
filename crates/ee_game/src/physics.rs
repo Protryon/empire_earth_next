@@ -803,7 +803,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
             put(file, &line);
         }
     }
-    let pm_dump = ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::OutOfSynch);
+    let pm_dump = frame.owner.update(std::panic::Location::caller(), ee_sim::astar::pm::dump_out_of_synch).into_text();
     if !pm_dump.is_empty() {
         put(file, &pm_dump);
     }
@@ -814,8 +814,8 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         frame
             .owner
-            .inspect(std::panic::Location::caller(), |world| world.contagions.clone())
-            .dump(&mut crate::gamecpp::calamity_io::contagion(frame.owner), file as u64);
+            .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
@@ -1029,7 +1029,10 @@ fn with_scenario<R>(
     view: WorldView<'_>,
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
-    ee_sim::scenario::store::with_manager_mut(owner, scenario_id(view), |mgr| f(&mut mgr.fields))
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().manager_mut(scenario_id(view)).map(|mgr| f(&mut mgr.fields))
+        })
         .expect("live scenario manager")
 }
 

@@ -104,7 +104,7 @@ impl EventEffects for Fake {
     fn model(&mut self, _index: u32) -> Option<NonZeroUsize> {
         None
     }
-    fn swap_graphic(&mut self, _unit: u64, _old: u64, _model: NonZeroUsize) {}
+    fn swap_graphic(&mut self, _progress: AnimationProgress, _old: u64, _model: NonZeroUsize) {}
     fn obsolete(&mut self, _target: TreeTarget<i32>) {}
     fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
@@ -234,8 +234,9 @@ impl EventRoster for Fake {
     fn group_starts_with(&self, target: GroupClass, _index: usize) -> bool {
         self.group_first != 0 && self.group_class == target.class
     }
-    fn media_loaded(&self, upgrade: StatsHandle) -> bool {
-        self.upgrade_slot == Some(upgrade) && self.upgrade.mMediaCount != 0
+    fn model_progress(&self, unit: u64, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress> {
+        (self.unit_state(unit).class == class && self.upgrade_slot == Some(upgrade) && self.upgrade.mMediaCount != 0)
+            .then_some(AnimationProgress { unit, state: 0, frame: 0 })
     }
 }
 impl EventEdits for Fake {
@@ -628,6 +629,28 @@ fn event_targets_sample_current_units_between_capture_steps() {
 }
 
 #[test]
+fn model_progress_comes_from_the_same_class_and_loaded_upgrade() {
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(3);
+    let class = world.unit_classes_mut().insert(class_id, crate::world::UnitClass::new());
+    let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
+    upgrade.fields.mMediaCount = 1;
+    let upgrade = StatsHandle::from_u64(world.register_upgrade(upgrade)).unwrap();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit.mUnitClass = Some(class_id);
+    u.complex.mAnimation = 4;
+    u.physical_model.frame = 35;
+    let (key, unit) = world.units_mut().insert(u, true);
+    assert!(world.model_progress(unit, 0, upgrade).is_none());
+    let first = world.model_progress(unit, class, upgrade).unwrap();
+    world.units_mut().get_mut(key).unwrap().physical_model.frame = 36;
+    assert_eq!((first.unit, first.state, first.frame), (unit, 4, 35));
+    assert_eq!(world.model_progress(unit, class, upgrade).unwrap().frame, 36);
+    world.upgrade_mut(upgrade.raw_u64()).unwrap().fields.mMediaCount = 0;
+    assert!(world.model_progress(unit, class, upgrade).is_none());
+}
+
+#[test]
 fn model_walk_refreshes_live_links_and_media_after_each_swap() {
     let mut records = Fake::new();
     records.group_class = CLASS;
@@ -638,9 +661,9 @@ fn model_walk_refreshes_live_links_and_media_after_each_swap() {
     records.units.insert(40, (10, true, 30));
     let mut walk = RosterWalk::Linked { player: PLAYER, previous: None };
     let upgrade = UPGRADE.unwrap();
-    assert_eq!(walk.next_model(&records, CLASS, upgrade), Some(21));
+    assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(21));
     records.units.get_mut(&20).unwrap().2 = 40;
-    assert_eq!(walk.next_model(&records, CLASS, upgrade), Some(41));
+    assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(41));
     records.upgrade.mMediaCount = 0;
     assert_eq!(walk.next_model(&records, CLASS, upgrade), None);
 }

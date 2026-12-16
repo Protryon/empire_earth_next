@@ -340,7 +340,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{aivar, lists::ScenarioElementKind, store};
+    use crate::scenario::{aivar, lists::ScenarioElementKind, store::ScenarioStore};
 
     #[test]
     fn borrowed_grant_preserves_the_obsolete_walk_and_media_capture_bytes() {
@@ -534,34 +534,26 @@ mod tests {
 
     #[test]
     fn deferred_ai_effect_overrides_only_its_own_player_choice() {
-        let owner = crate::scenario::world_views::fixture_scene(None).owner();
-        let manager = store::new_manager(owner);
-        let source = store::new_element(owner, ScenarioElementKind::Effects);
-        store::with_effect_mut(owner, source, |e| {
-            e.mFields.mPlayer = 4;
-            e.mFields.mIntValue1 = 39;
-        });
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 7)
-        });
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 9)
-        });
-        store::with_manager_mut(owner, manager, |m| m.fields.mB234 = true);
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 10)
-        });
-        assert_eq!(store::with_effect(owner, source, |e| e.mFields.mPlayer), Some(4));
-        store::remove_element(owner, source);
-        let pending =
-            store::with_manager(owner, manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let source = store.new_element(ScenarioElementKind::Effects);
+        let e = store.element_mut(source).unwrap().as_effect_mut().unwrap();
+        e.mFields.mPlayer = 4;
+        e.mFields.mIntValue1 = 39;
+        queue_for_player(&mut store, manager, Some(source), 7);
+        queue_for_player(&mut store, manager, Some(source), 9);
+        store.manager_mut(manager).unwrap().fields.mB234 = true;
+        queue_for_player(&mut store, manager, Some(source), 10);
+        assert_eq!(store.element(source).unwrap().as_effect().unwrap().mFields.mPlayer, 4);
+        store.remove_element(source);
+        let pending = store.manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).to_vec();
         assert_eq!(pending.len(), 2);
         for (id, choice) in pending.into_iter().zip([7, 9]) {
             assert_eq!(
-                store::with_effect(owner, id, |e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
+                store.element(id).and_then(|e| e.as_effect()).map(|e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
                 Some((choice, 39))
             );
         }
-        store::remove_manager(owner, manager);
+        store.remove_manager(manager);
     }
 }

@@ -331,7 +331,11 @@ fn the_object_fields_by_kind() {
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_STATE), Some(7));
     }
-    let record = ee_sim::scenario::store::with_object(owner, oid, |o| o.mFields).unwrap();
+    let record = owner
+        .inspect(std::panic::Location::caller(), |world| {
+            world.scenario().element(oid).and_then(|element| element.as_object()).map(|o| o.mFields)
+        })
+        .unwrap();
     assert!(record.mIsDynamic);
     assert_eq!(record.mOwner, u32::MAX, "a none selection is all ones");
     assert_eq!(record.mState, 7);

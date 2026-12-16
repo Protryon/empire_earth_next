@@ -3,7 +3,6 @@ use super::editor_form::{SharedEditorModel, EE_SCREENS_SEFM_GROUP_ENTER, EE_SCRE
 use super::editor_instructions::{Instructions, LOCALIZATION};
 pub(crate) use super::editor_selt_ffi::{export_localization, import_localization};
 use super::startup_files::{directory, file_names, native};
-use ee_sim::scenario::store::{with_manager, with_manager_mut};
 
 const SOURCES: [(&[u8], &[u8]); 3] =
     [(b"data\\Scenarios\\", b".jpg"), (b"data\\Movies\\", b".mpg"), (b"data\\Sounds\\", b".mp3")];
@@ -39,13 +38,14 @@ pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorMode
         return;
     };
     if slot == EE_SCREENS_SEFM_GROUP_LOAD {
-        let Some((names, texts, file)) = with_manager(owner, mid, |mgr| {
+        let Some((names, texts, file)) = owner.inspect(std::panic::Location::caller(), |world| {
+            let mgr = world.scenario().manager(mid)?;
             let m = &mgr.media_strings;
-            (
+            Some((
                 [m.mMapFile.bytes_vec(), m.mMovieFile.bytes_vec(), m.mSoundFile.bytes_vec()],
                 [m.mInstructions.bytes_vec(), m.mAftermath.bytes_vec(), m.mHints.bytes_vec(), m.mHistory.bytes_vec()],
                 mgr.data.mExportFileName.bytes_vec(),
-            )
+            ))
         }) else {
             return;
         };
@@ -62,7 +62,8 @@ pub(super) fn call(owner: &crate::sim_world::WorldCell, model: &SharedEditorMode
     } else {
         // Leaving the tab also stores the current edits.
         let draft = model.lock().instructions.clone();
-        with_manager_mut(owner, mid, |mgr| {
+        owner.update(std::panic::Location::caller(), |world| {
+            let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
             let m = &mut mgr.media_strings;
             for (value, media) in [&mut m.mMapFile, &mut m.mMovieFile, &mut m.mSoundFile].into_iter().zip(&draft.files)
             {

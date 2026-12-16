@@ -371,11 +371,14 @@ pub(crate) fn scenario_text(
     let which = if l == 0 && description { EE_SCREENS_SEFMX_SM_TRIGGER_TEXT } else { EE_SCREENS_SEFMX_SM_NAME + l };
     let raw = mk(x, which, [0; 3], [0, index, 0, 0], [0.0; 4]) as u64;
     let id = ee_sim::ids::ScenarioElementId::from_raw(raw)?;
-    if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
-        ee_sim::scenario::store::with_trigger(owner, id, |t| t.mText.bytes_vec())
-    } else {
-        Some(ee_sim::scenario::store::element_name_bytes(owner, id))
-    }
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let element = world.scenario().element(id);
+        if which == EE_SCREENS_SEFMX_SM_TRIGGER_TEXT {
+            Some(element?.as_trigger()?.mText.bytes_vec())
+        } else {
+            Some(element.map(|e| e.name().bytes_vec()).unwrap_or_default())
+        }
+    })
 }
 
 #[cfg(test)]
@@ -618,7 +621,11 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
             if let Some(mid) = current_manager() {
-                ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| mgr.fields.mIsMovingCamera = false);
+                owner.update(std::panic::Location::caller(), |world| {
+                    if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
+                        mgr.fields.mIsMovingCamera = false;
+                    }
+                });
             }
         }
         EE_SCREENS_SEFMX_CLEAR_RENDER => crate::rts::render_objects::post_clear(),
@@ -659,7 +666,6 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
 #[cfg(not(test))]
 fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use ee_sim::scenario::lists::ScenarioElementKind;
-    use ee_sim::scenario::store;
     const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
     const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
     const EXISTS_FIRST: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_CONDITIONS as u32;
@@ -685,7 +691,8 @@ fn scenario(owner: &crate::sim_world::WorldCell, op: u32, i: &mut [i32; 4]) -> O
     ) {
         return None;
     }
-    store::current_lists(owner, |lists| {
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let lists = ee_sim::scenario::store::ScenarioLists::current(world);
         let index = i[1] as u32 as usize;
         let at = |l: u32| lists.list(ScenarioElementKind::from_slot(l)).get(index).copied();
         let k = i[2] as u32 as usize;

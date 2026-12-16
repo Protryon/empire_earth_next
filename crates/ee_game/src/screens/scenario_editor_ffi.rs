@@ -7,7 +7,14 @@ impl SeHost for Editor {
     fn call(&mut self, op: u32, a: u32, _b: u32) -> u32 {
         use crate::screens::editor_tabsx as tabsx;
         let form = self.0;
-        if let Some(r) = tabsx::se(&mut crate::screens::editor_sefmx::cpp, &mut tabsx::sex, form, op, a) {
+        let owner = crate::screens::editor_form_ffi::editor_owner(form);
+        if let Some(r) = tabsx::se(
+            &mut crate::screens::editor_sefmx::cpp,
+            &mut |op, p, i, f| tabsx::sex(owner, op, p, i, f),
+            form,
+            op,
+            a,
+        ) {
             return r;
         }
         // (once EESEEvents.cpp's ee_screenscpp_se)

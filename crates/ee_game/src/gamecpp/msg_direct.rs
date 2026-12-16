@@ -206,8 +206,10 @@ pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::Game
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| {
-                mgr.data.mLastChatText.assign_bytes(text);
+            owner.update(|world| {
+                if let Some(mgr) = world.scenario_mut().manager_mut(mid) {
+                    mgr.data.mLastChatText.assign_bytes(text);
+                }
             });
         }
     }

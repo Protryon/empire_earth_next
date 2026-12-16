@@ -44,27 +44,27 @@ pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
 
 pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64, u64), target_type: i32) {
     let player = super::tech_cases::research_building(owner, worker, building);
-    owner.update(|world| super::player_rest::media_check(world, player, target_type, true));
-    super::cu_body::game::complete_building(owner, building, true, true);
-    // A wall callback can change the current player or building. Re-read
-    // both after it returns. Otherwise plan the sound in the same pass.
-    enum Next {
-        SpaceWall,
-        Refresh,
-        Done,
+    super::cu_body::game::complete_researched(owner, (player, building), target_type);
+    // Wall creation can change the player and class. Audio can run the
+    // output sink, so refresh only after playback has returned.
+    #[derive(Clone, Copy)]
+    enum Phase {
+        Start,
+        AfterWall,
+        AfterAudio,
     }
-    let mut check_wall = true;
-    loop {
-        let next = UnitStep::for_owner(owner, building, |step| {
-            let world = step.world;
-            if check_wall
-                && crate::world::UnitView::from_world_handle(world, building)
-                    .and_then(|u| u.class_in(world))
-                    .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-                && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
-            {
-                return Next::SpaceWall;
-            }
+    let mut phase = Phase::Start;
+    while let Some(next) = UnitStep::for_owner(owner, building, |step| {
+        let world = step.world;
+        if matches!(phase, Phase::Start)
+            && crate::world::UnitView::from_world_handle(world, building)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
+            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
+        {
+            return Some(Phase::AfterWall);
+        }
+        if !matches!(phase, Phase::AfterAudio) {
             let current = crate::world::WorldView::from_world(world)
                 .and_then(|view| view.current_player())
                 .map_or(0, |p| p.handle());
@@ -72,21 +72,17 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64,
                 let cue = super::audio::UnitCue::Creation.resolve(world, building);
                 if cue.handle != 0 {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
-                    return Next::Refresh;
+                    return Some(Phase::AfterAudio);
                 }
             }
-            world.refresh_group();
-            Next::Done
-        });
-        match next {
-            Next::SpaceWall => {
-                super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
-                check_wall = false;
-            }
-            // Let the audio sink finish before issuing the refresh.
-            Next::Refresh => return owner.update(|world| world.refresh_group()),
-            Next::Done => return,
         }
+        world.refresh_group();
+        None
+    }) {
+        if matches!(next, Phase::AfterWall) {
+            super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
+        }
+        phase = next;
     }
 }
 

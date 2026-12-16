@@ -89,13 +89,6 @@ impl UpgradeBudget {
         })
     }
 
-    pub fn snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
-        if player == 0 {
-            return None;
-        }
-        owner.inspect(|w| Self::snapshot_in(w, player))
-    }
-
     pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
         ee_tech_civ_can_afford_all(&self.tables, &self.purchased, upgrades, self.available, allow_custom)
     }

@@ -92,9 +92,13 @@ pub(super) fn cast_member(
     index: usize,
     mode: MemberTarget,
 ) -> bool {
-    let id = super::store::current_lists_in(world, |lists| {
-        lists.object(object as usize).expect("live object").mUnits.items.get(index).copied()
-    });
+    let id = super::store::ScenarioLists::current(world)
+        .object(object as usize)
+        .expect("live object")
+        .mUnits
+        .items
+        .get(index)
+        .copied();
     let Some(id) = id else {
         return false;
     };

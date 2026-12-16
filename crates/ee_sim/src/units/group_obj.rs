@@ -2023,14 +2023,16 @@ pub(super) fn selection_outlines(world: &World, records: &impl GroupRecords, g: 
 
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
 pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
+    h.inspect(|world, records| continent_in(world, records, g))
+}
+
+pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: G) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    h.inspect(|world, records| {
-        if let Some(group) = world.groups().get_raw(raw_of(g)) {
-            for &unit in &group.units {
-                *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
-            }
+    if let Some(group) = world.groups().get_raw(raw_of(g)) {
+        for &unit in &group.units {
+            *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
         }
-    });
+    }
     let mut best: Option<(u16, u32)> = None;
     for (&k, &n) in &counts {
         if best.is_none_or(|(_, b)| n > b) {

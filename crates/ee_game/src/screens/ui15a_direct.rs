@@ -1100,7 +1100,11 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
 
 pub(crate) fn cinematic_ending() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
-        .and_then(|mid| ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| mgr.fields.mIsEndingCinematic))
+        .and_then(|mid| {
+            ui15_owner().inspect(std::panic::Location::caller(), |world| {
+                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
+            })
+        })
         .unwrap_or(false)
 }
 
@@ -1315,8 +1319,8 @@ pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64) {
 pub(crate) fn mf_has_instructions() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
-            ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| {
-                !mgr.media_strings.mInstructions.bytes_vec().is_empty()
+            ui15_owner().inspect(std::panic::Location::caller(), |world| {
+                world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
             })
         })
         .unwrap_or(false)
@@ -1833,8 +1837,8 @@ pub(crate) fn uh_intro_media_copy() {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64) else {
         return;
     };
-    let media = ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| {
-        mgr.media_strings.as_array().map(|s| s.bytes().to_vec())
+    let media = ui15_owner().inspect(std::panic::Location::caller(), |world| {
+        world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
     });
     if let Some(media) = media {
         copy_intro_media(media);
