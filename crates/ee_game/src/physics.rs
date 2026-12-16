@@ -1233,7 +1233,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
             crate::cp_engine::ais(),
         );
-        if let Some(turn) = tick.prepare(scripts, || {
+        if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
             let start = std::time::Instant::now();
             move || start.elapsed().as_micros() as i64
         }) {

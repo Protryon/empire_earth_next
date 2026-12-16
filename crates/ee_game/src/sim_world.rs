@@ -131,6 +131,8 @@ impl RwGate {
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
+    #[cfg(not(test))]
+    pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     gate: RwGate,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -188,6 +190,8 @@ impl WorldCell {
         let shared = world.shared();
         Self {
             gate: RwGate::new(),
+            #[cfg(not(test))]
+            llm: Default::default(),
             farms: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
@@ -568,6 +572,14 @@ impl WorldCell {
         use ee_sim::world::outputs::Output;
         for output in batch.outputs {
             match output {
+                #[cfg(not(test))]
+                Output::Llm { request, accepted } => {
+                    accepted.set(self.llm.dispatch(request)).expect("one LLM dispatch per request");
+                }
+                #[cfg(test)]
+                Output::Llm { accepted, .. } => {
+                    accepted.set(false).unwrap();
+                }
                 #[cfg(not(test))]
                 Output::Effect { request, reply } => {
                     use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};

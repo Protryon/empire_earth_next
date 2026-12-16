@@ -120,9 +120,13 @@ impl Tick {
     pub fn prepare<T: FnOnce() -> i64>(
         self,
         scripts: ScriptInputs<'_>,
+        response: Option<crate::ai::llm::LlmResponse>,
         start_profile: impl FnOnce() -> T,
     ) -> Option<Turn<'_, T>> {
         let Self { time, session } = self;
+        if let Some(response) = response {
+            session.llm.complete(response);
+        }
         let mut scan = crate::ai::units_bind::MicroScan::new(scripts.owner);
         let mut pending = None;
         let (player, seat) = loop {
