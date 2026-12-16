@@ -387,10 +387,10 @@ impl Areas for OwnedPlayerAreas<'_> {
         });
     }
     fn retain(&mut self, group: u64) {
-        patrol_group::reference(group);
+        patrol_group::reference(self.owner, group);
     }
     fn release(&mut self, group: u64) {
-        patrol_group::game_dereference(group);
+        patrol_group::game_dereference(self.owner, group);
     }
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
         self.query(NextPatrol(previous))

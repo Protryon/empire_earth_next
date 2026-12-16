@@ -254,20 +254,20 @@ impl PlayerArchive for PlayerFile<'_> {
         player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
-        let (g, result) = patrol_group::game_load(self.file.major, self.file.minor, self.file.file as u64);
+        let (g, result) = patrol_group::game_load(self.owner, self.file.major, self.file.minor, self.file.file as u64);
         finish_patrol(
             result,
             || {
                 player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Add(g));
             },
-            || patrol_group::game_dereference(g),
+            || patrol_group::game_dereference(self.owner, g),
         )
     }
     fn patrols(&mut self) -> Vec<PatrolSave> {
         self.owner.inspect(|w| SavedPatrols.read(w, self.player))
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
-        patrol_group::game_save(patrol, self.file.major, self.file.minor, self.file.file as u64)
+        patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
     }
     fn construction_count(&mut self) -> u32 {
         self.list_count(PlayerList::Sites)

@@ -526,8 +526,8 @@ pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, p
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
-pub fn kill_unit(player: impl Into<Roster>, unit: u64, force: bool) {
-    crate::units::player_native::PlayerEdit::Kill { player: player.into(), unit, force }.apply();
+pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
+    owner.update(|w| crate::units::player_native::PlayerEdit::Kill { player: player.into(), unit, force }.apply_in(w));
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
@@ -686,11 +686,6 @@ impl Roster {
     pub fn handles_in(self, world: &crate::World, complex: bool) -> Vec<u64> {
         use super::player::PlayerQuery;
         UnitList { source: self, complex }.query_in(world, 0)
-    }
-
-    pub fn handles(self, complex: bool) -> Vec<u64> {
-        use super::player::PlayerQuery;
-        UnitList { source: self, complex }.query(0)
     }
 }
 

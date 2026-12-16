@@ -114,9 +114,9 @@ pub(crate) mod game {
         let pairs: Vec<(i64, i64)> = points.iter().map(|&(x, y)| (x as i64, y as i64)).collect();
         game_set_points(owner, f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, player);
     }
-    pub(crate) fn drop_patrol(f: &mut EeTownFields) {
+    pub(crate) fn drop_patrol(owner: &dyn crate::world::game_hooks::GameWorld, f: &mut EeTownFields) {
         if let Some(g) = f.mPatrolGroup.take() {
-            game_dereference(g.to_raw());
+            game_dereference(owner, g.to_raw());
         }
     }
     /// `IsTownUnit`: a town's building (`town_unit_kind`) whose area tile is on the map and on a land continent.
@@ -156,12 +156,12 @@ pub(crate) mod game {
     }
 
     /// `FindPatrolGroup` (0xac116): an own path point's group on a hull vertex, referenced.
-    pub(crate) fn find_patrol(town: u64, f: &mut EeTownFields) {
+    pub(crate) fn find_patrol(owner: &dyn crate::world::game_hooks::GameWorld, town: u64, f: &mut EeTownFields) {
         if f.mPatrolGroup.is_some() {
             return;
         }
         let player = f.mPlayer.raw() as u64;
-        f.mPatrolGroup = reference_matching(|w| patrol_in(w, town, player));
+        f.mPatrolGroup = reference_matching(owner, |w| patrol_in(w, town, player));
     }
 }
 

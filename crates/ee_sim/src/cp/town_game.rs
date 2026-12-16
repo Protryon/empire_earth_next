@@ -132,7 +132,7 @@ impl TownHost for Game<'_> {
         result
     }
     fn find_patrol(&mut self, f: &mut EeTownFields) {
-        town_world::find_patrol(self.town, f)
+        town_world::find_patrol(self.owner, self.town, f)
     }
     fn new_patrol(&mut self, f: &mut EeTownFields) {
         town_world::new_patrol_in(self.owner, f)
@@ -141,7 +141,7 @@ impl TownHost for Game<'_> {
         town_world::set_patrol(self.owner, f, points)
     }
     fn drop_patrol(&mut self, f: &mut EeTownFields) {
-        town_world::drop_patrol(f)
+        town_world::drop_patrol(self.owner, f)
     }
     fn flags(&self) -> (bool, bool) {
         self.transition

@@ -614,7 +614,7 @@ pub(crate) mod game {
             crate::units::patrol_group::game_add_point(self.0, group, x, y, player)
         }
         fn pg_dereference(&mut self, group: u64) {
-            crate::units::patrol_group::game_dereference(group)
+            crate::units::patrol_group::game_dereference(self.0, group)
         }
         fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
             let mut pieces = Vec::new();

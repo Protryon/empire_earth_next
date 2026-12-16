@@ -274,7 +274,7 @@ impl<T: PlacementSource> UuHost for T {
         crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
-        crate::units::player_units::Roster::Slot(index as usize).handles(false)
+        self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
         RecordRead::scope(|t| {

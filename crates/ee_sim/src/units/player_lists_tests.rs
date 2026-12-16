@@ -225,9 +225,9 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         id
     });
     assert_eq!(first_town_patrol(owner, player), None);
-    crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 0]);
+    crate::units::patrol_group::set_group_points(owner, patrol.to_raw(), &[9, 0]);
     assert_eq!(first_town_patrol(owner, player), None);
-    crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 2]);
+    crate::units::patrol_group::set_group_points(owner, patrol.to_raw(), &[9, 2]);
     assert_eq!(first_town_patrol(owner, player), Some(patrol));
     owner.update(|world| {
         world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();

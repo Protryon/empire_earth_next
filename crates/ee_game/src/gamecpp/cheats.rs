@@ -54,11 +54,11 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
 }
 
 /// `RTSPlayer::KillUnit(unit, false)`.
-fn player_kill_unit(pl: P, u: P) {
+fn player_kill_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, u: P) {
     #[cfg(not(test))]
-    ee_sim::units::player_units::kill_unit(pl as u64, u as u64, false);
+    ee_sim::units::player_units::kill_unit(owner, pl as u64, u as u64, false);
     #[cfg(test)]
-    let _ = (pl, u);
+    let _ = (owner, pl, u);
 }
 
 /// `gCommunications->GetIsMultiplayerSession()`.
@@ -81,7 +81,7 @@ fn c_line(line: &[u8]) -> CString {
 
 /// `RevealMap`'s kill: every unit of the player (resource units emptied first); not `all`: the local player's
 /// viewed unit and its active group's units are spared.
-fn kill(pl: P, all: bool) {
+fn kill(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, all: bool) {
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     each_unit(pl, |u| {
         let cx = crate::gamecpp::records::complex_of(u);
@@ -98,7 +98,7 @@ fn kill(pl: P, all: bool) {
             }
             crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
             if class_of(u).mCategory == CATEGORY_RESOURCE {
-                player_kill_unit(crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize, u);
+                player_kill_unit(owner, crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize, u);
             }
         }
     });
@@ -136,7 +136,7 @@ fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
 fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction, player: u32) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
-        CheatAction::Kill { all } => kill(pl, all),
+        CheatAction::Kill { all } => kill(owner, pl, all),
         CheatAction::Explore => ee_sim::units::tile_sight_host::explore_unseen_in(owner, pl as u64),
         CheatAction::MakeVisible => {
             // the message that makes the whole world visible, from the local player only

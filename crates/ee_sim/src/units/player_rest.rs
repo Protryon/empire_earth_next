@@ -1217,10 +1217,10 @@ pub mod game {
                 .expect("live player for mLists")
         }
         fn pg_reference(&mut self, group: u64) {
-            reference(group)
+            reference(self.0, group)
         }
         fn pg_dereference(&mut self, group: u64) {
-            game_dereference(group)
+            game_dereference(self.0, group)
         }
         fn unit_player(&mut self, u: u64) -> u64 {
             self.0.inspect(|w| rec::unit_in(w, u).map_or(0, |unit| rec::player_handle_in(w, unit.rts.mPlayer)))
