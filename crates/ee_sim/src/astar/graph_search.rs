@@ -6,7 +6,7 @@
 //!
 //! GraphWorld supplies live sub-sector facts to the search. Hooks record events in the original order.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::modifier_obj::{self, Kind};
@@ -26,8 +26,8 @@ const TOOK_NEAREST: usize = 5;
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarGraphGoalRec {
     /// `mStartTile`, `mGoalTile`
-    pub start: EePoint,
-    pub goal: EePoint,
+    pub start: TilePoint,
+    pub goal: TilePoint,
     pub player_id: i32,
     /// `mRevLimit`, `mMaxRevs` (-1: none)
     pub rev_limit: i32,
@@ -36,9 +36,9 @@ pub struct EeAStarGraphGoalRec {
     pub start_sector: i32,
     /// `mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`
     pub flags: [bool; 6],
-    pub point38: EePoint,
+    pub point38: TilePoint,
     /// the goal sub sector's sector center (`Prepare`)
-    pub point40: EePoint,
+    pub point40: TilePoint,
     /// Referenced unit handle, or zero.
     pub unit: u64,
     /// `mFrom`, `mTo` (`EEAIPathSubSector*`)
@@ -53,16 +53,16 @@ pub struct EeAStarGraphGoalRec {
 impl EeAStarGraphGoalRec {
     pub(crate) fn new() -> EeAStarGraphGoalRec {
         EeAStarGraphGoalRec {
-            start: EePoint::default(),
-            goal: EePoint::default(),
+            start: TilePoint::default(),
+            goal: TilePoint::default(),
             player_id: 0,
             rev_limit: -1,
             max_revs: -1,
             goal_sector: 0,
             start_sector: 0,
             flags: [false; 6],
-            point38: EePoint::default(),
-            point40: EePoint::default(),
+            point38: TilePoint::default(),
+            point40: TilePoint::default(),
             unit: 0,
             from: 0,
             to: 0,
@@ -87,7 +87,7 @@ pub struct SubSector {
 pub struct GraphEnd {
     pub tile: (i32, i32),
     pub handle: Obj,
-    pub center: EePoint,
+    pub center: TilePoint,
     pub id: i32,
 }
 
@@ -346,8 +346,8 @@ impl GraphSearch {
     fn goal_reset(&mut self, world: &mut dyn GraphWorld) {
         {
             let g = self.goal_mut();
-            g.start = EePoint::default();
-            g.goal = EePoint::default();
+            g.start = TilePoint::default();
+            g.goal = TilePoint::default();
             g.max_revs = -1;
             g.rev_limit = -1;
             g.goal_sector = 0;
@@ -404,7 +404,7 @@ impl GraphSearch {
                 }
             }
             let center = world.sector(to).center;
-            self.goal.point40 = EePoint { x: center.0, y: center.1 };
+            self.goal.point40 = TilePoint { x: center.0, y: center.1 };
         }
         {
             let mut hooks = Hooks {
@@ -560,16 +560,16 @@ impl GraphSearch {
         self.m.found = s.found;
         {
             let g = self.goal_mut();
-            g.start = EePoint { x: s.goal[0], y: s.goal[1] };
-            g.goal = EePoint { x: s.goal[2], y: s.goal[3] };
+            g.start = TilePoint { x: s.goal[0], y: s.goal[1] };
+            g.goal = TilePoint { x: s.goal[2], y: s.goal[3] };
             g.player_id = s.goal[8];
             g.rev_limit = s.goal[9];
             g.max_revs = s.goal[10];
             g.goal_sector = s.goal[11];
             g.start_sector = s.goal[12];
             g.flags = s.flags;
-            g.point38 = EePoint { x: s.goal[4], y: s.goal[5] };
-            g.point40 = EePoint { x: s.goal[6], y: s.goal[7] };
+            g.point38 = TilePoint { x: s.goal[4], y: s.goal[5] };
+            g.point40 = TilePoint { x: s.goal[6], y: s.goal[7] };
         }
         self.set_unit(world, unit);
         if let Some(planner) = modifier {
@@ -830,7 +830,7 @@ mod tests {
             self.session().inspect(|_| {
                 tiles.map(|(x, _)| {
                     let id = x.clamp(1, self.n as i32);
-                    GraphEnd { tile: (id, 0), handle: id as Obj, id, center: EePoint { x: id * 10, y: 0 } }
+                    GraphEnd { tile: (id, 0), handle: id as Obj, id, center: TilePoint { x: id * 10, y: 0 } }
                 })
             })
         }
@@ -928,15 +928,15 @@ mod tests {
             let g = s.goal_mut();
             g.from = 1;
             g.to = 5;
-            g.start = EePoint { x: 10, y: 0 };
-            g.goal = EePoint { x: 50, y: 0 };
+            g.start = TilePoint { x: 10, y: 0 };
+            g.goal = TilePoint { x: 50, y: 0 };
             g.start_sector = 5;
             g.goal_sector = 1;
         }
         s.m.tile_x = 50;
         s.m.sector = 5;
         s.run(&mut row);
-        assert_eq!(s.goal().point40, EePoint { x: 50, y: 0 });
+        assert_eq!(s.goal().point40, TilePoint { x: 50, y: 0 });
         assert!(s.goal().path_flags[1]);
         let path = s.path();
         assert_eq!(path, vec![5, 4, 3, 2, 1]);

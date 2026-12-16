@@ -1428,7 +1428,7 @@ shims! {
     fn sc_mouse_entity_present() -> bool = es_direct::sc_mouse_entity_present;
     fn sc_mouse_entity_value() -> i64 = ui15a_direct::sc_mouse_entity_value;
     fn sc_mouse_entity_normalized() -> i64 = ui15a_direct::sc_mouse_entity_normalized;
-    fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::ffi::ee_ge_um_cos;
+    fn sc_cam_cos(angle: f32) -> f32 = ee_base::math::um::um_cos;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_protocol() = ui15a_direct::sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;

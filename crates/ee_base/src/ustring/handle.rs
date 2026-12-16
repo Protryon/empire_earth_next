@@ -91,7 +91,7 @@ impl UString {
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.bytes())
     }
-    /// `operator[]`: the byte at `index`, 0 outside the length.
+    /// The byte at `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         self.read(|r| r.at(index))
     }
@@ -104,31 +104,31 @@ impl UString {
         self.read(Record::bytes_to_save)
     }
 
-    /// `operator=(const UString&)` (an unallocated source changes nothing).
+    /// Copies `source` (the original's assignment); an unallocated source changes nothing.
     pub fn assign(&mut self, source: &UString) {
         if let Some(src) = source.rec() {
             self.rec_mut().assign_from(src);
         }
     }
-    /// `operator=(const char*)`: the bytes up to the first NUL.
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         self.rec_mut().assign_bytes(source);
     }
-    /// `operator=(const char*)` from a Rust `&str`.
+    /// Replaces the text with `source`.
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
     }
-    /// `operator+=(const UString&)`, truncated to the room left (an unallocated source changes nothing).
+    /// Appends `source`, truncated to the room left; an unallocated source changes nothing.
     pub fn append(&mut self, source: &UString) {
         if let Some(src) = source.rec() {
             self.rec_mut().append_from(src);
         }
     }
-    /// `operator+=(const char*)`, truncated to the room left.
+    /// Appends the bytes of `source`, truncated to the room left.
     pub fn append_bytes(&mut self, source: &[u8]) {
         self.rec_mut().append_bytes(source);
     }
-    /// `operator+=(const char*)` from a Rust `&str`, truncated to the room left.
+    /// Appends `source`, truncated to the room left.
     pub fn append_str(&mut self, source: &str) {
         self.append_bytes(source.as_bytes());
     }
@@ -165,11 +165,11 @@ impl UString {
     pub fn indexed_substring(&self, first: u32, last: u32) -> UString {
         UString(Some(Box::new(self.read(|r| r.indexed_substring(first, last)))))
     }
-    /// `operator+(const UString&, const UString&)`.
+    /// A new string: this one followed by `right`.
     pub fn concat(&self, right: &UString) -> UString {
         UString(Some(Box::new(self.read(|l| right.read(|r| l.concat(r))))))
     }
-    /// `operator+(const UString&, const char*)`.
+    /// A new string: this one followed by the bytes of `right`.
     pub fn concat_bytes(&self, right: &[u8]) -> UString {
         UString(Some(Box::new(self.read(|l| l.concat_bytes(right)))))
     }
@@ -288,7 +288,7 @@ impl UWideString {
     pub fn as_str_lossy(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(self.bytes())
     }
-    /// `operator[]`: the first byte of character `index`, 0 outside the length.
+    /// The first byte of character `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         self.read(|r| r.at(index))
     }
@@ -325,17 +325,17 @@ impl UWideString {
         self.read(|r| separators.read(|s| r.tokenize(s)))
     }
 
-    /// `operator=(const UWideString&)` (an unallocated source changes nothing).
+    /// Copies `source` (the original's assignment); an unallocated source changes nothing.
     pub fn assign(&mut self, source: &UWideString) {
         if let Some(src) = source.rec() {
             self.rec_mut().assign_from(src);
         }
     }
-    /// `operator=(const char*)`: the bytes up to the first NUL.
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         self.rec_mut().assign_bytes(source);
     }
-    /// `operator=(const char*)` from a Rust `&str`.
+    /// Replaces the text with `source`.
     pub fn assign_str(&mut self, source: &str) {
         self.assign_bytes(source.as_bytes());
     }
@@ -348,11 +348,11 @@ impl UWideString {
     pub fn copy_bytes(&mut self, source: &[u8], count: u32) {
         self.rec_mut().copy_bytes(source, count);
     }
-    /// `operator+=`.
+    /// Appends the bytes of `source`.
     pub fn append_bytes(&mut self, source: &[u8]) {
         self.rec_mut().append_bytes(source);
     }
-    /// `operator+=` from a Rust `&str`.
+    /// Appends `source`.
     pub fn append_str(&mut self, source: &str) {
         self.append_bytes(source.as_bytes());
     }

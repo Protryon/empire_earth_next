@@ -3,7 +3,7 @@
 //! the inputs, then the outputs, in the C++'s word order) around the manager's call (27, 28). The results are Rust
 //! lists; the C++ callers left (the storm, the classic_lua wall planner) take them through `ee_path_find_path`.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::path_splice::EePathPoint;
 
 /// A bounded tile search's window (`EEAIAStarBounds`: top, left, bottom, right).
@@ -26,7 +26,7 @@ impl Words {
     pub fn tile(&mut self, x: i32, y: i32) -> &mut Self {
         self.i(x).i(y)
     }
-    pub fn tiles(&mut self, t: &[EePoint]) -> &mut Self {
+    pub fn tiles(&mut self, t: &[TilePoint]) -> &mut Self {
         self.i(t.len() as i32);
         for p in t {
             self.tile(p.x, p.y);
@@ -101,7 +101,7 @@ mod game {
         revs: i32,
         modifier: u64,
         visited: bool,
-    ) -> (Vec<EePoint>, Vec<EePoint>) {
+    ) -> (Vec<TilePoint>, Vec<TilePoint>) {
         with_path_host(owner, |host| {
             bounded(host, 3, |host, mut capture| {
                 if let Some(record) = capture.as_deref_mut() {
@@ -110,8 +110,8 @@ mod game {
                         &find_path_inputs(unit_id(owner, unit), from, to, b, kind, revs, modifier != 0, visited),
                     );
                 }
-                let mut path: Vec<EePoint> = Vec::new();
-                let mut seen: Vec<EePoint> = Vec::new();
+                let mut path: Vec<TilePoint> = Vec::new();
+                let mut seen: Vec<TilePoint> = Vec::new();
                 let window = [b.bottom, b.left, b.right, b.top];
                 crate::astar::pm_bounded::find_path(
                     host,
@@ -155,7 +155,7 @@ mod game {
         kind: i32,
         revs: i32,
         modifier: u64,
-    ) -> Vec<EePoint> {
+    ) -> Vec<TilePoint> {
         // SAFETY: the caller's contract
         find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false).0
     }
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn the_outputs_words() {
         let mut w = Words(Vec::new());
-        w.tiles(&[EePoint { x: 1, y: -2 }]).points(&[EePathPoint { x: 1.5, y: 0.0, z: -0.25 }]);
+        w.tiles(&[TilePoint { x: 1, y: -2 }]).points(&[EePathPoint { x: 1.5, y: 0.0, z: -0.25 }]);
         assert_eq!(w.0, vec![1, 1, (-2i32) as u32, 1, 1.5f32.to_bits(), 0, (-0.25f32).to_bits()]);
     }
 }

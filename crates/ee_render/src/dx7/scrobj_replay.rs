@@ -522,6 +522,15 @@ fn dereference(h: H) {
     }
 }
 
+/// The window options as the golden driver's trace prints them: the original's platform window style bits.
+fn style_bits(o: ee_base::plat_winit::WindowOptions) -> u32 {
+    u32::from(o.resizable)
+        | u32::from(o.fullscreen) << 1
+        | u32::from(o.hidden) << 2
+        | u32::from(o.borderless) << 4
+        | u32::from(o.topmost) << 5
+}
+
 /// `DX7Screen::CreateAWindow` (the platform window under `SIM_MODE` 0, a 1920 x 1080 display).
 fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> (i32, *mut Window) {
     let p = screen::window_params(false, style, width as i32, height as i32, 1920, 1080, x, y);
@@ -536,7 +545,7 @@ fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u3
             if p.create_at { p.y } else { 0 },
             p.width,
             p.height,
-            p.flags,
+            style_bits(p.options),
             i32::from(p.create_at)
         ));
         w(|w| w.next_plat = next);

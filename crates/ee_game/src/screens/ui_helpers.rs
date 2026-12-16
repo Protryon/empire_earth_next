@@ -2,7 +2,7 @@
 //! "<string id>::text" reference and `EETranslateString`, the scenario's briefing (`EEDisplayScenarioIntro`) and the
 //! F9 screen shots (`EEPostF9Key`), over one-statement shims.
 
-use ee_base::lle_enums::ISModifierState;
+use ee_base::lle_enums::ModifierState;
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimText};
 use crate::screens::ui_ids::EEFormID;
@@ -102,7 +102,7 @@ impl WorldInput {
 /// A shortcut is offered only while a world form is active.
 /// A saved game load suppresses F9. A screenshot consumes just the keyboard pass.
 pub(crate) fn screenshot_shortcut(c: &mut impl Cpp) -> bool {
-    if c.loading_saved_game() || !c.key_just_pressed(ee_base::lle_enums::ISKeyCode::kKeyF9 as u32) {
+    if c.loading_saved_game() || !c.key_just_pressed(ee_base::lle_enums::KeyCode::F9 as u32) {
         return false;
     }
     post_f9(c);
@@ -114,11 +114,11 @@ pub(crate) fn screenshot_shortcut(c: &mut impl Cpp) -> bool {
 pub(crate) fn post_f9<C: Cpp + ?Sized>(c: &mut C) {
     let modifiers = c.mm_modifiers();
     let in_game = c.uh_in_game_form();
-    if in_game && modifiers == ISModifierState::kModifierAlt as u32 {
+    if in_game && modifiers == ModifierState::Alt as u32 {
         c.uh_post_screen_shot(0x1000, false);
-    } else if in_game && modifiers == ISModifierState::kModifierControl as u32 {
+    } else if in_game && modifiers == ModifierState::Control as u32 {
         c.uh_post_screen_shot(0x400, false);
-    } else if in_game && modifiers == ISModifierState::kModifierShift as u32 {
+    } else if in_game && modifiers == ModifierState::Shift as u32 {
         c.uh_post_screen_shot(-1, false);
     } else {
         c.uh_post_screen_shot(-1, true);

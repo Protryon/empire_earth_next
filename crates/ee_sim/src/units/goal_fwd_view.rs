@@ -422,7 +422,7 @@ pub(crate) fn goal_fwd(
                 crate::astar::world_view::RegisteredManager::in_world(w)
                     .record()
                     .expect("live continent manager")
-                    .continent_at_in(w, crate::astar::continent_grid::EePoint { x, y }) as i64
+                    .continent_at_in(w, crate::astar::continent_grid::TilePoint { x, y }) as i64
             }),
             GoalOp::TileVisible => {
                 i64::from(world_owner.inspect(|world| crate::units::tile_sight::VisibleTile(b).for_owner(world, a)))

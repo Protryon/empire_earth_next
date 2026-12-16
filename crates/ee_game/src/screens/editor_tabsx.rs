@@ -111,7 +111,7 @@ fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> usize 
 /// The first integer draw from a fresh generator seeded with the current clock.
 pub(crate) fn map_seed(seed: u32) -> i32 {
     let mut random =
-        ee_base::random::EeURandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        ee_base::random::LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     random.generate_int(0, 1_000_000)
 }
 

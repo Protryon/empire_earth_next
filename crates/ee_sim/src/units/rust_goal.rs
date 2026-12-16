@@ -593,7 +593,7 @@ pub(super) enum GoalUpdate {
         state: crate::units::explore::Explore,
         reset_attempts: bool,
     },
-    ExploreTile(crate::astar::continent_grid::EePoint),
+    ExploreTile(crate::astar::continent_grid::TilePoint),
 }
 
 impl GoalUpdate {
@@ -1242,7 +1242,7 @@ impl ExploreHost for OpHost<'_> {
             let area = r.area_at_in(
                 world,
                 crate::astar::cm_queries::CmArea::PathArea,
-                crate::astar::continent_grid::EePoint { x, y },
+                crate::astar::continent_grid::TilePoint { x, y },
             );
             if area == 0 {
                 return None;

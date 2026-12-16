@@ -1012,8 +1012,8 @@ pub fn sound_unload_media(sound: P) -> i32 {
 
 /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator; `URandomIntegers()`: seed 1, reseeded by the
 /// music table's load).
-fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::EeURandom> {
-    static RANDOM: std::sync::Mutex<ee_base::random::EeURandom> = std::sync::Mutex::new(ee_base::random::EeURandom {
+fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::LcgRandom> {
+    static RANDOM: std::sync::Mutex<ee_base::random::LcgRandom> = std::sync::Mutex::new(ee_base::random::LcgRandom {
         seed: 1,
         multiplier: 0x343fd,
         modulus: 0x8000_0000,

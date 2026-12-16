@@ -220,7 +220,7 @@ impl crate::units::player::PlayerQuery for NearestTown {
     fn read(self, world: &crate::World, player: u64) -> u64 {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let (x, y) = self.point;
-        let point = ee_base::sparse::EePoint { x, y };
+        let point = ee_base::sparse::TilePoint { x, y };
         closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
             crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
         })
@@ -1279,7 +1279,7 @@ pub mod game {
             crate::astar::world_view::RegisteredManager::in_world(self.0)
                 .record()
                 .expect("the continent manager's record is registered")
-                .continent_id_at_in(self.0, ee_base::sparse::EePoint { x, y })
+                .continent_id_at_in(self.0, ee_base::sparse::TilePoint { x, y })
         }
         fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
             use crate::units::player::PlayerQuery;

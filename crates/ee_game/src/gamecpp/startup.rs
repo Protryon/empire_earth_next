@@ -24,7 +24,7 @@ use super::P;
 /// `keseOK`.
 const KESE_OK: i64 = 0;
 /// float.h `_PC_53`: the FPU's 53-bit precision.
-const PRECISION_53: u32 = ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32;
+const PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 /// `kPixelFormatZPrefer16` (Empire Earth.cpp static_asserts it).
 const PIXEL_FORMAT_Z_PREFER_16: i64 = 12;
 /// The start-up's game view (in 1600 x 1200 layout units; .rdata 0x442090..0x4420a8) and the water ripple.

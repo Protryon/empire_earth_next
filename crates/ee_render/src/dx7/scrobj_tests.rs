@@ -446,7 +446,7 @@ impl scrobj::WindowCalls for WindowLog {
         (800, 600)
     }
     fn create(&mut self, p: &crate::dx7::screen::WindowParams) -> *mut c_void {
-        self.log.push(format!("create at={} {}x{} flags={}", p.create_at, p.width, p.height, p.flags));
+        self.log.push(format!("create at={} {}x{} {:?}", p.create_at, p.width, p.height, p.options));
         if self.refuse {
             core::ptr::null_mut()
         } else {
@@ -471,11 +471,11 @@ fn a_window_is_created_then_shown_and_wrapped() {
     let mut window = core::ptr::null_mut();
     assert_eq!(scrobj::create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0, &mut window), 0);
     assert_eq!(window as usize, 9);
-    assert_eq!(calls.log, ["display", "create at=true 640x480 flags=48", "shown", "new 7 640x480 0"]);
+    assert_eq!(calls.log, ["display", "create at=true 640x480 WindowOptions { resizable: false, fullscreen: false, hidden: false, borderless: true, topmost: true }", "shown", "new 7 640x480 0"]);
     // the probe window (style 2) and a refused one
     let mut calls = WindowLog { refuse: true, ..Default::default() };
     let mut window = core::ptr::null_mut();
     assert_eq!(scrobj::create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2, &mut window), 1);
     assert!(window.is_null());
-    assert_eq!(calls.log, ["display", "create at=false 16x16 flags=20", "failed"]);
+    assert_eq!(calls.log, ["display", "create at=false 16x16 WindowOptions { resizable: false, fullscreen: false, hidden: true, borderless: true, topmost: false }", "failed"]);
 }

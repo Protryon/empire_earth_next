@@ -1379,7 +1379,7 @@ fn report_statistics(frame: PhysicsFrame<'_>) {
                 let now = time();
                 report.last = Some(now);
                 // the first call also draws the period
-                let mut rng = ee_base::random::EeURandom {
+                let mut rng = ee_base::random::LcgRandom {
                     seed: time(),
                     multiplier: 0x343fd,
                     modulus: 0x8000_0000,
@@ -1589,7 +1589,7 @@ fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
     let second = crate::rts::physics::random(handle);
     let third = physics.shared.random.generate();
     physics.shared.random.set_trace(None);
-    let mut expected = ee_base::random::EeURandom::default();
+    let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(first.to_bits(), expected.generate().to_bits());
     let first_seed = expected.seed;
     assert_eq!(second.to_bits(), expected.generate().to_bits());
@@ -1607,7 +1607,7 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     a.members.mLists.load_save.push(17);
     assert!(b.members.mLists.load_save.is_empty());
     let mut expected =
-        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        ee_base::random::LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     assert_eq!(a.shared.random.seed(), expected.seed);
     assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
     assert_eq!(a.shared.random.seed(), expected.seed);

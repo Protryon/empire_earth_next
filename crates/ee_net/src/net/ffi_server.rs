@@ -1,6 +1,6 @@
 //! Safe handle-table API of `NESynchronousServer` whole in Rust (`server.rs`).
 
-use ee_base::lle_enums::ESError;
+use ee_base::lle_enums::ErrorCode;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
@@ -720,14 +720,14 @@ pub fn sv_tune_server(s: EeNetServer) -> bool {
 }
 pub fn sv_xfer_file_to_client(s: EeNetServer, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
     let Some(srv) = sv(s) else {
-        return ESError::kErrorNotFound as i32;
+        return ErrorCode::NotFound as i32;
     };
     let mut x = 0;
     if !srv.xfer_file_to_client(spec, user_data, slot, &mut x) {
-        return ESError::kErrorNotFound as i32;
+        return ErrorCode::NotFound as i32;
     }
     *id = x;
-    ESError::kErrorOK as i32
+    ErrorCode::Ok as i32
 }
 pub fn sv_queue_lengths(s: EeNetServer) -> (u32, u32) {
     sv(s).map_or((0, 0), |srv| {

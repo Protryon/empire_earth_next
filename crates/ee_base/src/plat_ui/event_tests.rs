@@ -1,41 +1,4 @@
 use super::*;
-use std::mem::{offset_of, size_of};
-
-const GOLDEN: &str = include_str!("golden_window.txt");
-
-#[test]
-fn plat_event_layout_matches_the_c_header() {
-    let offset = |name: &str| -> usize {
-        GOLDEN
-            .lines()
-            .filter_map(|l| l.strip_prefix("pl ").or_else(|| l.strip_prefix("ol ")))
-            .find_map(|l| l.strip_prefix(name).map(|r| r.trim().parse().unwrap()))
-            .unwrap_or_else(|| panic!("no {name}"))
-    };
-    assert_eq!(size_of::<InputEvent>(), offset("sizeof_PlatInputEvent "));
-    assert_eq!(offset_of!(InputEvent, event_type), offset("mType "));
-    assert_eq!(offset_of!(InputEvent, time), offset("mTime "));
-    assert_eq!(offset_of!(InputEvent, window), offset("mWindow "));
-    let data = offset_of!(InputEvent, data);
-    assert_eq!(data + offset_of!(KeyData, scan_code), offset("mKey.mScanCode "));
-    assert_eq!(data + offset_of!(KeyData, virtual_key), offset("mKey.mVirtualKey "));
-    assert_eq!(data + offset_of!(KeyData, modifiers), offset("mKey.mModifiers "));
-    assert_eq!(data + offset_of!(KeyData, repeat), offset("mKey.mRepeat "));
-    assert_eq!(data + offset_of!(MouseData, x), offset("mMouse.mX "));
-    assert_eq!(data + offset_of!(MouseData, y), offset("mMouse.mY "));
-    assert_eq!(data + offset_of!(MouseData, delta_x), offset("mMouse.mDeltaX "));
-    assert_eq!(data + offset_of!(MouseData, delta_y), offset("mMouse.mDeltaY "));
-    assert_eq!(data + offset_of!(MouseData, button), offset("mMouse.mButton "));
-    assert_eq!(data + offset_of!(MouseData, clicks), offset("mMouse.mClicks "));
-    assert_eq!(data + offset_of!(MouseData, wheel), offset("mMouse.mWheel "));
-    assert_eq!(data + offset_of!(MouseData, modifiers), offset("mMouse.mModifiers "));
-    assert_eq!(data + offset_of!(TextData, text), offset("mText.mText "));
-    assert_eq!(data + offset_of!(TextData, cursor), offset("mText.mCursor "));
-    assert_eq!(data + offset_of!(TextData, length), offset("mText.mLength "));
-    assert_eq!(data + offset_of!(SizeData, width), offset("mSize.mWidth "));
-    assert_eq!(data + offset_of!(SizeData, height), offset("mSize.mHeight "));
-}
-
 #[test]
 fn event_tags_match_the_game_and_lobby_protocol() {
     let tags = [
@@ -64,11 +27,10 @@ fn event_tags_match_the_game_and_lobby_protocol() {
 }
 
 #[test]
-fn empty_event_has_no_tag_time_or_window() {
+fn empty_event_has_no_tag_or_time() {
     let event = InputEvent::zeroed();
     assert_eq!(event.event_type, PLAT_EVENT_NONE);
     assert_eq!(event.time, 0);
-    assert!(event.window.is_null());
 }
 
 #[test]

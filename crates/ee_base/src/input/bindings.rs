@@ -68,15 +68,13 @@ impl Bindings {
     }
 
     fn fetch_mouse(&mut self, mut lookup: impl FnMut(u32) -> Option<Entity>) {
-        use crate::lle_enums::ISMouseEntity as M;
+        use crate::lle_enums::MouseEntity as M;
         if self.slots[UiKey::LeftMouse as usize].is_some() {
             return;
         }
-        for (slot, entity) in [
-            (UiKey::LeftMouse, M::kMouseLeftButton),
-            (UiKey::RightMouse, M::kMouseRightButton),
-            (UiKey::MouseWheel, M::kMouseZAxis),
-        ] {
+        for (slot, entity) in
+            [(UiKey::LeftMouse, M::LeftButton), (UiKey::RightMouse, M::RightButton), (UiKey::MouseWheel, M::ZAxis)]
+        {
             self.slots[slot as usize] = lookup(entity as u32);
         }
     }
@@ -104,7 +102,7 @@ pub fn fetch_tab_key() {
     write().slots[UiKey::Tab as usize] = Entity::key(ScanCode(0x0f)).ok().flatten();
 }
 
-const SHIFT: ScanCode = ScanCode(crate::lle_enums::ISKeyCode::kKeyShift as u32);
+const SHIFT: ScanCode = ScanCode(crate::lle_enums::KeyCode::Shift as u32);
 
 pub fn fetch_shift_key() {
     write().slots[UiKey::Shift as usize] = Entity::key(SHIFT).ok().flatten();

@@ -418,7 +418,7 @@ mod ffi {
     pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
     pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
 
-    use ee_base::plat_winit::{self as plat, GameWindow, WindowOptions};
+    use ee_base::plat_winit::{self as plat, GameWindow};
 
     struct PlatWindowCalls<'a> {
         title: &'a str,
@@ -433,7 +433,7 @@ mod ffi {
         }
         fn create(&mut self, p: &WindowParams) -> H {
             let position = p.create_at.then_some((p.x, p.y));
-            match GameWindow::create(self.title, position, (p.width, p.height), WindowOptions::from_flags(p.flags)) {
+            match GameWindow::create(self.title, position, (p.width, p.height), p.options) {
                 Ok(window) => core::ptr::without_provenance_mut(window.to_raw()),
                 Err(error) => {
                     self.last_error = error.to_string();

@@ -113,7 +113,7 @@ impl Measurements {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint};
+    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint};
 
     #[test]
     fn continents_use_shore_only_when_both_shores_exist() {
@@ -136,10 +136,10 @@ mod tests {
             objects::with_area_in(&mut world, h, |rec, tiles| {
                 rec.area_type = CONTINENT;
                 tiles.set.create(&[
-                    EePoint { x, y: 0 },
-                    EePoint { x, y: 3 },
-                    EePoint { x: x + 2, y: 0 },
-                    EePoint { x: x + 2, y: 3 },
+                    TilePoint { x, y: 0 },
+                    TilePoint { x, y: 3 },
+                    TilePoint { x: x + 2, y: 0 },
+                    TilePoint { x: x + 2, y: 3 },
                 ]);
                 rec.update_hull(&tiles.set, 1);
             })

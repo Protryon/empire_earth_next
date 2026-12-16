@@ -506,7 +506,7 @@ mod game {
                     r.area_at_in(
                         w,
                         crate::astar::cm_queries::CmArea::PathArea,
-                        crate::astar::continent_grid::EePoint { x, y },
+                        crate::astar::continent_grid::TilePoint { x, y },
                     )
                 })
             })

@@ -365,7 +365,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, flags: 0 };
     w.nearby = vec![u[3], 0];
     h.update(&mut w, &spread, 10.0, &random);
-    let mut expected = ee_base::random::EeURandom { seed: 42, ..Default::default() };
+    let mut expected = ee_base::random::LcgRandom { seed: 42, ..Default::default() };
     expected.generate();
     assert_eq!(random.seed(), expected.seed);
     assert_eq!(h.units, vec![u[0], u[3]]);

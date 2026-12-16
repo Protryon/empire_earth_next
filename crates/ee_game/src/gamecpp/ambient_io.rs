@@ -21,7 +21,7 @@ use ee_audio::sound::managerobj::{
 };
 use ee_audio::sound::objects::ee_sound_node_dereference;
 use ee_base::fs::{CppFile, FsFile};
-use ee_base::random::EeURandom;
+use ee_base::random::LcgRandom;
 
 use super::P;
 
@@ -319,7 +319,7 @@ fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u
         if class.fields.mResourceType == RESOURCE_WOOD {
             c.mNumTrees += 1;
             if c.mForestType == 0 {
-                let point = ee_sim::astar::continent_grid::EePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+                let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
                 let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
                 if forest != 0 {
                     c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
@@ -340,12 +340,12 @@ fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u
 struct AmbientHead {
     fields: EeAppAmbientFields,
     mAnalyzer: EeAppAmbientCounts,
-    mRandom: EeURandom,
+    mRandom: LcgRandom,
     mSounds: [P; 3],
 }
 
 /// The manager's `mRandom`.
-fn random(m: P) -> *mut EeURandom {
+fn random(m: P) -> *mut LcgRandom {
     &mut head(m).mRandom
 }
 
@@ -360,7 +360,7 @@ pub(crate) fn init_game() {
     let m = head(game_ptr());
     ambient::clear(&mut m.mAnalyzer);
     m.mAnalyzer.mForestType = 0;
-    m.mRandom = EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+    m.mRandom = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     m.mSounds = [0; 3];
     m.fields = EeAppAmbientFields::default();
 }

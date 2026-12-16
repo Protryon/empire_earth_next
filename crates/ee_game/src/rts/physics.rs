@@ -1057,7 +1057,7 @@ mod tests {
     #[test]
     fn random_range_draws_once() {
         let stream = ee_base::random::RandomStream::default();
-        let mut expected = ee_base::random::EeURandom::default();
+        let mut expected = ee_base::random::LcgRandom::default();
         assert_eq!(stream.generate_int(3, 9), 3, "the initial draw rounds to the minimum");
         assert_eq!(stream.seed(), expected.next_in_series());
     }

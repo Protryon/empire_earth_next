@@ -106,7 +106,7 @@ impl EeCpPlaceCtx {
 }
 
 use super::{place_world as pw, Owner};
-use crate::astar::{cm_queries::CmArea, continent_grid::EePoint, world_view::RegisteredManager};
+use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::RegisteredManager};
 
 struct Game<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
@@ -124,7 +124,7 @@ impl<'a> Game<'a> {
         })
     }
     fn area_at_tile(&self, kind: CmArea, [x, y]: Tile) -> u64 {
-        self.manager(|world, r| r.area_at_in(world, kind, EePoint { x, y }))
+        self.manager(|world, r| r.area_at_in(world, kind, TilePoint { x, y }))
     }
     fn ctx(&self) -> &EeCpPlaceCtx {
         self.ctx
@@ -420,7 +420,7 @@ impl PlaceHost for Game<'_> {
         self.continent_from_id(id)
     }
     fn continent_at(&mut self, t: Tile) -> u64 {
-        self.manager(|w, r| r.continent_at_in(w, EePoint { x: t[0], y: t[1] }))
+        self.manager(|w, r| r.continent_at_in(w, TilePoint { x: t[0], y: t[1] }))
     }
     fn continent_id(&mut self, continent: u64) -> u16 {
         self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
@@ -457,16 +457,16 @@ impl PlaceHost for Game<'_> {
         self.owner.inspect(|w| crate::astar::cm_queries::are_connected(w, a, b, flags))
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
-        self.manager(|w, r| r.region_id_in(w, EePoint { x: t[0], y: t[1] }, 2))
+        self.manager(|w, r| r.region_id_in(w, TilePoint { x: t[0], y: t[1] }, 2))
     }
     fn unit_continent(&mut self, unit: u64) -> u16 {
         self.manager(|w, r| {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
-            r.region_id_in(w, EePoint { x, y }, 2)
+            r.region_id_in(w, TilePoint { x, y }, 2)
         })
     }
     fn continent_id_at(&mut self, t: Tile) -> u16 {
-        self.manager(|w, r| r.continent_id_at_in(w, EePoint { x: t[0], y: t[1] }))
+        self.manager(|w, r| r.continent_id_at_in(w, TilePoint { x: t[0], y: t[1] }))
     }
     fn choke_at(&mut self, t: Tile) -> bool {
         self.area_at_tile(CmArea::ChokePoint, t) != 0
@@ -674,7 +674,7 @@ impl PlayerHost for Game<'_> {
         self.owner
             .inspect(|w| {
                 let r = RegisteredManager::in_world(w).record()?;
-                let area = r.area_at_in(w, CmArea::PathArea, EePoint { x: t[0], y: t[1] });
+                let area = r.area_at_in(w, CmArea::PathArea, TilePoint { x: t[0], y: t[1] });
                 crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)
             })
             .unwrap_or(0)
@@ -682,7 +682,7 @@ impl PlayerHost for Game<'_> {
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
         self.manager(|w, r| {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
-            r.continent_at_in(w, EePoint { x, y })
+            r.continent_at_in(w, TilePoint { x, y })
         })
     }
     fn center_create(&mut self, unit: u64) -> u64 {

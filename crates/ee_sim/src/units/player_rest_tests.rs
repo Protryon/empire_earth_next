@@ -840,7 +840,7 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     for (x, continent) in [(2, 5), (4, 7)] {
         let town = world.towns_mut().alloc_town(owner.as_handle()).1;
         let record = world.towns_mut().get_mut(town).unwrap();
-        record.area.tiles.set.insert(ee_base::sparse::EePoint { x, y: 1 });
+        record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
         slots.push(town);
     }
