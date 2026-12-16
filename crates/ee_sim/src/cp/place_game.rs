@@ -703,7 +703,7 @@ impl PlayerHost for Game<'_> {
         .expect("registered player")
     }
     fn player_population(&mut self, player: u64) -> i32 {
-        super::player_world::total_population(player, true, true) as i32
+        super::player_world::total_population(self.owner, player, true, true) as i32
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
         self.owner

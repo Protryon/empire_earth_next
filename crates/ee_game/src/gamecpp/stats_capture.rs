@@ -41,11 +41,14 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep(shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_capture_statistics_sweep(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     if !shared.recording.active() || super::records::g_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world(), &shared.random);
+    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world(), &shared.random);
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
@@ -85,13 +88,16 @@ pub fn ee_gamecpp_capture_statistics_sweep(shared: &ee_sim::world::game_hooks::S
             continue;
         }
         r.u32(1);
-        ee_sim::units::player::with_player(p as u64, |pl| {
-            for k in 2..7 {
-                r.i32(pl.saved.mResourceCaps[k]);
-            }
-            statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
-        })
-        .expect("statistics capture player");
+        owner
+            .inspect(|w| {
+                ee_sim::units::player::with_player_in(w, p as u64, |pl| {
+                    for k in 2..7 {
+                        r.i32(pl.saved.mResourceCaps[k]);
+                    }
+                    statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
+                })
+            })
+            .expect("statistics capture player");
     }
     r.u32(shared.random.seed());
     r.commit();

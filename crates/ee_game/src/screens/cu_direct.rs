@@ -161,7 +161,10 @@ pub(crate) fn cu_bounds_reset() {
 }
 /// `ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, bounds)`.
 pub(crate) fn cu_group_bounds() {
-    let group = crate::gamecpp::message::selected_group(crate::screens::es_direct::current_player() as _) as usize;
+    let group = crate::gamecpp::message::selected_group(
+        crate::gamecpp::records::user_interface().owner,
+        crate::screens::es_direct::current_player() as _,
+    ) as usize;
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
     // SAFETY: the current player's live selected group

@@ -724,7 +724,7 @@ pub mod game {
             )
         }
         fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
-            crate::units::tech_cases::due_research(unit)
+            crate::units::tech_cases::due_research(self.records.owner, unit)
         }
     }
 

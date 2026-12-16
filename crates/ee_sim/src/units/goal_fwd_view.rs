@@ -297,7 +297,8 @@ pub(crate) fn goal_fwd(
             }
             // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a
             GoalOp::CanAffordRepair => {
-                let Some(refs) = crate::units::player::refs_of(cu_fwd_view::owner_in(world_owner, a)) else {
+                let Some(refs) = crate::units::player::refs_of(world_owner, cu_fwd_view::owner_in(world_owner, a))
+                else {
                     return Some(0);
                 };
                 i64::from(refs.economy(|e| e.can_repair((b, a), io.i[0] as u32)))
@@ -321,7 +322,7 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(world_owner, a, b)),
             GoalOp::NoticeForeignUnit => {
-                crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner_in(world_owner, a), b);
+                crate::units::uai_fwd_view::notice_foreign(world_owner, cu_fwd_view::owner_in(world_owner, a), b);
                 0
             }
             GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live_in(world_owner, a),

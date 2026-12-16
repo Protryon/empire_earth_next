@@ -225,6 +225,7 @@ pub(crate) fn saved_group(pl: P, i: i64) -> P {
 /// The game samples its own clock and editor state for message and end-game writes.
 /// The player can still be staged, so use the statistics record it owns.
 pub(crate) fn with_statistics(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     pl: P,
     write: impl FnOnce(&mut ee_sim::units::player_stats::EeUnitsPlayerStats, u32, u32),
 ) {
@@ -240,20 +241,25 @@ pub(crate) fn with_statistics(
     } else {
         0
     };
-    ee_sim::units::player::with_player_mut(pl as u64, |player| {
-        write(&mut player.stats_store, time, flags);
+    owner.update(|world| {
+        ee_sim::units::player::with_player_mut_in(world, pl as u64, |player| {
+            write(&mut player.stats_store, time, flags);
+        })
     });
 }
 
 /// Message replay tests run without a live simulation player.
-pub(crate) fn player_refs(player: P) -> Option<ee_sim::units::player::EeUnitsPlayerRefs> {
+pub(crate) fn player_refs(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+) -> Option<ee_sim::units::player::EeUnitsPlayerRefs<'_>> {
     #[cfg(not(test))]
     {
-        ee_sim::units::player::refs_of(player as u64)
+        ee_sim::units::player::refs_of(owner, player as u64)
     }
     #[cfg(test)]
     {
-        let _ = player;
+        let _ = (owner, player);
         None
     }
 }
@@ -265,7 +271,7 @@ pub(crate) fn refund_technology(
     unit_type: i32,
     fraction: f32,
 ) {
-    if let Some(refs) = player_refs(pl) {
+    if let Some(refs) = player_refs(owner, pl) {
         refs.economy(|e| e.refund(owner, technology as u64, unit_type, fraction));
     }
 }

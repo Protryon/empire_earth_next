@@ -64,7 +64,7 @@ impl GameOverHost for Game<'_> {
     fn set_result(&mut self, player: u64, result: i64) {
         if let Some(p) = self.player(player) {
             ee_sim::units::player_rest::set_game_result(
-                &mut ee_sim::units::player_rest::game::Game,
+                &mut ee_sim::units::player_rest::game::Game(self.owner),
                 p.handle(),
                 result as i32,
             );
@@ -82,7 +82,7 @@ impl GameOverHost for Game<'_> {
         }) else {
             return true;
         };
-        let Some(refs) = player::refs_of(p.handle()) else { return false };
+        let Some(refs) = player::refs_of(self.owner, p.handle()) else { return false };
         refs.base_can_afford(self.owner, citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {

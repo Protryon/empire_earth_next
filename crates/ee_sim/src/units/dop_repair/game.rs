@@ -161,7 +161,7 @@ impl Repair<'_> {
         .flatten();
         let (hp, built) = self.read(|u| (u.unit.mHitPoints, u.complex.mIsBuilt));
         if let Some(loading) = wonder_timer(self.version, kind, hp, built) {
-            let refs = crate::units::player::refs_of(self.player()).expect("a player host");
+            let refs = crate::units::player::refs_of(self.owner, self.player()).expect("a player host");
             crate::units::player::with_ref(&refs, |p| p.add_wonder(self.owner, self.unit, loading));
         }
     }

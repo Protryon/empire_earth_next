@@ -1233,8 +1233,9 @@ pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
     let pl = es_direct::current_player() as *const c_void;
-    let refs = ee_sim::units::player::ee_units_player_refs(pl);
-    i64::from(refs.population_limit(rec.owner.or(rec.scope.owner).expect("population query requires world")))
+    let owner = rec.owner.or(rec.scope.owner).expect("population query requires world");
+    let refs = ee_sim::units::player::ee_units_player_refs(owner, pl);
+    i64::from(refs.population_limit(owner))
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {
@@ -1333,7 +1334,8 @@ pub(crate) fn md_tile_seen(call: &FormCallHead) -> bool {
 
 pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
     let pl = es_direct::current_player();
-    let sg = crate::gamecpp::message::selected_group(pl);
+    let sg =
+        crate::gamecpp::message::selected_group(call.owner.or(call.scope.owner).expect("live conversion owner"), pl);
     let grp = sg;
     let u = crate::gamecpp::message::group_unit(grp, unit as u32 as i32) as *mut c_void;
     let picked_cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked));
@@ -1385,7 +1387,11 @@ pub(crate) fn md_preview(call: &FormCallHead) {
 
 /// Latest value of the local player’s statistics series 5.
 pub(crate) fn group_conversions() -> i32 {
-    crate::gamecpp::world_stats::player_last(es_direct::current_player(), 5) as i32
+    crate::gamecpp::world_stats::player_last(
+        crate::gamecpp::records::user_interface().owner,
+        es_direct::current_player(),
+        5,
+    ) as i32
 }
 
 use super::main_form_fields::{with_group, StatusFields};

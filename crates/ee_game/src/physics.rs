@@ -254,7 +254,9 @@ mod answers {
             }
             // unit->mTileNode->mNext
             O::UnitNext => gc::records::unit_tile_next(p) as i64,
-            O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
+            O::PlayerSavedGroupLast => {
+                i64::from(gc::world_stats::player_last(crate::sim_world::cell(), p, a[0] as u32 as usize))
+            }
             // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
             O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
             // ((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)
@@ -474,9 +476,13 @@ fn wind_yaw<'a>() -> &'a mut f32 {
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
-fn set_game_result(player: P, result: i32) {
+fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
     // SAFETY: a live player of the world, on the physics thread
-    ee_sim::units::player_rest::set_game_result(&mut ee_sim::units::player_rest::game::Game, player as u64, result);
+    ee_sim::units::player_rest::set_game_result(
+        &mut ee_sim::units::player_rest::game::Game(owner),
+        player as u64,
+        result,
+    );
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
@@ -797,7 +803,7 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
                 victory,
                 i as u32,
             );
-            set_game_result(frame.player_at(i), if victory { 1 } else { 2 });
+            set_game_result(frame.owner, frame.player_at(i), if victory { 1 } else { 2 });
         }
     }
     if campaign_name_length() > 0 && options().mCampaignChecksum > 0 && frame.current_result() == 1 {

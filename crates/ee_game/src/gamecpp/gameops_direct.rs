@@ -186,7 +186,7 @@ mod stubs {
         unreachable!("CxSetOrientation: no C++ in the tests")
     }
 
-    pub(crate) fn cx_play_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_play_effect(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxPlayEffect: no C++ in the tests")
     }
 
@@ -1068,13 +1068,13 @@ mod imp {
 
     /// `CxPlayEffect`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_play_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn cx_play_effect(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
                 ee_sim::units::cu_misc::play_effect(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                     p as u64,
                     l(a[0]) as i64,
                 );

@@ -234,7 +234,9 @@ pub(crate) fn aem_for_each(owner: Option<&WorldCell>, records: &AreaRecords, pas
     let players = super::civ_direct::aec_num_players();
     for i in 1..players {
         let player = super::civ_direct::aec_player(i);
-        let Some(first) = ee_sim::units::player::with_player(player as u64, |p| p.objects.mFirstUnit.raw()) else {
+        let Some(first) = world_owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player::with_player_in(world, player as u64, |p| p.objects.mFirstUnit.raw())
+        }) else {
             continue;
         };
         let mut step = read_unit_in(world_owner, UnitKey::Handle(first), |world, unit| {

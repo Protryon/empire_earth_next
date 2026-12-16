@@ -203,7 +203,9 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
         EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
             ee_sim::units::player_rest::load_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game,
+                &mut ee_sim::units::player_rest::game::Game(
+                    owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                ),
                 player as u64,
             );
         }

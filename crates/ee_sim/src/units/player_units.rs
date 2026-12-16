@@ -138,7 +138,7 @@ impl super::player::PlayerQuery for LostUnit {
     }
 }
 #[cfg(not(test))]
-impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
+impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         super::player_kind::unit_placed(owner, self.player as u64, unit);
     }
@@ -194,7 +194,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
     }
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let player = owner.inspect(|world| Roster::OwnerOf(unit).resolve(world));
-        if let Some(refs) = super::player::refs_of(player) {
+        if let Some(refs) = super::player::refs_of(owner, player) {
             super::player::with_ref(&refs, |p| p.add_wonder(owner, unit, false));
         }
     }
@@ -597,7 +597,7 @@ fn visit_pending(
 pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, keep_id: bool, release: bool) {
     visit_pending(owner, player, PendingPass::Add { release }, |pass, unit| match pass {
         PendingPass::Add { .. } => {
-            if let Some(refs) = crate::units::player::refs_of(player) {
+            if let Some(refs) = crate::units::player::refs_of(owner, player) {
                 super::player::with_ref(&refs, |p| p.add_unit(owner, unit, keep_id));
             }
         }

@@ -87,7 +87,7 @@ mod rust {
     pub fn player_checksum(player: usize, checksum: usize) {
         // SAFETY: the live player and checksum
         ee_sim::units::player_rest::checksum(
-            &mut ee_sim::units::player_rest::game::Game,
+            &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
             player as u64,
             &mut Checksum(checksum),
         );

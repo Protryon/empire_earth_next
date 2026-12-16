@@ -319,6 +319,22 @@ pub fn ee_gamecpp_world_init(owner: &'static crate::sim_world::WorldCell, w: *mu
     super::stats_history::with(|s| s.reset());
 }
 
+/// `EEPlayer::SetGameResult(long)` (exported under its MSVC name on Windows x64 for `tools/harness/no_human_defeat.py`).
+///
+/// # Safety
+/// `player` must be a live `EEPlayer` pointer.
+///
+/// cbindgen:ignore
+#[cfg_attr(all(windows, target_arch = "x86_64"), export_name = "?SetGameResult@EEPlayer@@QEAAXJ@Z")]
+#[inline(never)]
+pub fn ee_player_set_game_result(player: *mut c_void, state: i32) {
+    ee_sim::units::player_rest::set_game_result(
+        &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
+        player as u64,
+        state,
+    );
+}
+
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
 pub fn clear_g_world(owner: &crate::sim_world::WorldCell) {
     world_clear(owner, super::global_objects::gWorld.as_mut_ptr() as P);
@@ -332,7 +348,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
-        super::world_stats::ee_gamecpp_world_record_statistics(w, &session.random);
+        super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
         super::picker::lock_default(false);
@@ -667,7 +683,11 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
             used[c] = true;
             break;
         }
-        ee_sim::units::player_rest::set_all_resources(&mut ee_sim::units::player_rest::game::Game, pl as u64, 999999);
+        ee_sim::units::player_rest::set_all_resources(
+            &mut ee_sim::units::player_rest::game::Game(owner),
+            pl as u64,
+            999999,
+        );
         set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;

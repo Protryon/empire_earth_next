@@ -996,7 +996,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     let improvement = int_at(l, 2);
     let unit_type = unit.class().map_or(0, |c| c.unit_type()) as i64;
-    if !crate::units::player::refs_of(me_ptr.0)
+    if !crate::units::player::refs_of(g.world_owner(), me_ptr.0)
         .is_some_and(|refs| refs.economy(|e| e.can_buy(unit_type as u32, improvement as i32, None)))
     {
         return result(l, CANNOT_AFFORD, 0, 0);

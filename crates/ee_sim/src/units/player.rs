@@ -124,7 +124,9 @@ pub trait PlayerHost {
         }
     }
     fn allow(&mut self, tech: i64, on: bool) {
-        AllowTech { player: self.live().player as u64, tech: tech as i32, on }.apply();
+        self.live()
+            .owner
+            .update(|w| AllowTech { player: self.live().player as u64, tech: tech as i32, on }.apply_in(w));
     }
     fn obsolete(&mut self, tech: i64) -> bool {
         self.live().read(PlayerTechObsolete(tech as i32))
@@ -138,17 +140,23 @@ pub trait PlayerHost {
         cost.resource(resource, 1.0)
     }
     fn scale_cost(&mut self, cost: i32) -> i32 {
-        with_player(self.live().player as u64, |pl| {
-            pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
-        })
-        .unwrap_or(cost)
+        self.live()
+            .owner
+            .inspect(|w| {
+                with_player_in(w, self.live().player as u64, |pl| {
+                    pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
+                })
+            })
+            .unwrap_or(cost)
     }
     fn civ_power(&mut self, power: i32) -> bool {
-        super::player_civ::has_power(self.live().player as usize, power)
+        super::player_civ::has_power(self.live().owner, self.live().player as usize, power)
     }
     fn take(&mut self, resource: i32, amount: i32) {
         let p = self.live().player as u64;
-        if with_player_mut(p, |pl| super::player_objects::take_resource(pl, i64::from(resource), amount)) == Some(true)
+        if self.live().owner.update(|w| {
+            with_player_mut_in(w, p, |pl| super::player_objects::take_resource(pl, i64::from(resource), amount))
+        }) == Some(true)
         {
             #[cfg(not(test))]
             crate::cp::player_game::ee_cp_pl_take_resource(p, resource, amount);
@@ -174,11 +182,11 @@ pub trait PlayerHost {
 
     /// Simulation-only test doubles can override the operations they exercise.
     #[cfg(test)]
-    fn live(&self) -> &EeUnitsPlayerRefs {
+    fn live(&self) -> &EeUnitsPlayerRefs<'_> {
         panic!("test requested a live player")
     }
     #[cfg(not(test))]
-    fn live(&self) -> &EeUnitsPlayerRefs;
+    fn live(&self) -> &EeUnitsPlayerRefs<'_>;
     #[cfg(test)]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         panic!("test host does not implement diplomacy")
@@ -187,7 +195,7 @@ pub trait PlayerHost {
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy;
     fn request_sharing(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         let h = self.live();
-        if let Some(refs) = refs_of(h.resolve(other)) {
+        if let Some(refs) = refs_of(owner, h.resolve(other)) {
             with_ref(&refs, |p| p.sight_sharer(owner, h.player as u64, add));
         }
     }
@@ -207,7 +215,7 @@ pub trait PlayerHost {
         #[cfg(not(test))]
         {
             let player = self.live().player as u64;
-            local_player(player) == Some(player)
+            local_player(self.live().owner, player) == Some(player)
         }
         #[cfg(test)]
         panic!("test did not provide a local player");
@@ -235,11 +243,13 @@ pub trait PlayerHost {
             .unwrap_or(false)
     }
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
-        ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply();
+        self.live()
+            .owner
+            .update(|w| ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply_in(w));
     }
     fn share_bonus(&mut self, remove: bool) {
         #[cfg(not(test))]
-        super::player_units::share_bonus(remove);
+        super::player_units::share_bonus(self.live().owner, remove);
         #[cfg(test)]
         panic!("unexpected share bonus {remove}");
     }
@@ -364,7 +374,7 @@ pub trait PlayerHost {
 
     /// Scenario games ignore the normal hero cap.
     fn is_scenario_game(&self) -> bool {
-        scenario_for_player(self.live().player as u64)
+        scenario_for_player(self.live().owner, self.live().player as u64)
     }
 
     fn next_unit(&mut self, previous: u64) -> u64 {
@@ -380,7 +390,7 @@ pub trait PlayerHost {
         self.live().read(super::player_views::Players)
     }
     fn player_id(&mut self) -> u32 {
-        with_player(self.live().player as u64, |pl| pl.raw_id()).unwrap_or(0)
+        self.live().owner.inspect(|w| with_player_in(w, self.live().player as u64, |pl| pl.raw_id())).unwrap_or(0)
     }
     fn player_at(&mut self, index: u32) -> u64 {
         self.live().read(super::player_views::PlayerAt(index))
@@ -534,9 +544,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn fields_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
-            PlayerBacking::World(handle) => {
-                with_player(*handle, |pl| f(&pl.fields)).expect("player: player handle not in World")
-            }
+            PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| with_player_in(w, *handle, |pl| f(&pl.fields)))
+                .expect("player: player handle not in World"),
             #[cfg(test)]
             PlayerBacking::Test { fields, .. } => f(&fields.borrow()),
             #[cfg(not(test))]
@@ -551,7 +564,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     fn stats_last(&mut self, series: usize) -> u32 {
         match &self.backing {
-            PlayerBacking::World(handle) => with_player(*handle, |pl| pl.stats_store.last(series)).unwrap_or(0),
+            PlayerBacking::World(handle) => self
+                .h
+                .live()
+                .owner
+                .inspect(|w| with_player_in(w, *handle, |pl| pl.stats_store.last(series)))
+                .unwrap_or(0),
             #[cfg(test)]
             PlayerBacking::Test { stats, .. } => stats.map_or(0, |s| s.last(series)),
             #[cfg(not(test))]
@@ -1253,43 +1271,53 @@ pub fn with_player_mut<R>(
 
 /// Optional simulation callers have no player before a slot is assigned.
 /// The handle also covers staged players during loading.
-pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
-    (player != 0).then_some(EeUnitsPlayerRefs { player: player as *mut c_void })
+pub fn refs_of(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeUnitsPlayerRefs<'_>> {
+    (player != 0).then_some(EeUnitsPlayerRefs { owner, player: player as *mut c_void })
 }
 
 /// UI callers can retain an empty slot and use the query's usual fallback.
-pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
-    EeUnitsPlayerRefs { player: player.cast_mut() }
+pub fn ee_units_player_refs(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: *const c_void,
+) -> EeUnitsPlayerRefs<'_> {
+    EeUnitsPlayerRefs { owner, player: player.cast_mut() }
 }
 
-/// Player identity only. Each operation resolves its own live records.
+/// Player identity and the session it belongs to. Each operation resolves its own live records.
 #[derive(Clone, Copy)]
-pub struct EeUnitsPlayerRefs {
+pub struct EeUnitsPlayerRefs<'a> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub player: *mut c_void,
 }
 
 /// Read the current published slot from the participant's session. The
 /// published player can differ from the installed owner while loading.
 #[cfg(not(test))]
-pub(super) fn local_player(participant: u64) -> Option<u64> {
-    with_player(participant, |owner| {
-        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
-            .read()
-            .view()?
-            .current_player()
-            .map(|p| p.handle())
-    })
-    .flatten()
+pub(super) fn local_player(owner: &dyn crate::world::game_hooks::GameWorld, participant: u64) -> Option<u64> {
+    owner
+        .inspect(|w| {
+            with_player_in(w, participant, |owner| {
+                crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
+                    .read()
+                    .view()?
+                    .current_player()
+                    .map(|p| p.handle())
+            })
+        })
+        .flatten()
 }
 
-pub(super) fn scenario_for_player(player: u64) -> bool {
-    with_player(player, |owner| {
-        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
-            .read()
-            .view()
-            .is_some_and(|world| world.game_options().get().mIsScenarioGame)
-    })
-    .unwrap_or(false)
+pub(super) fn scenario_for_player(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
+    owner
+        .inspect(|w| {
+            with_player_in(w, player, |owner| {
+                crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(owner)))
+                    .read()
+                    .view()
+                    .is_some_and(|world| world.game_options().get().mIsScenarioGame)
+            })
+        })
+        .unwrap_or(false)
 }
 
 /// A query copies its result from a borrowed simulation world. A result
@@ -1466,7 +1494,7 @@ impl PlayerQuery for Price {
     }
 }
 
-impl EeUnitsPlayerRefs {
+impl EeUnitsPlayerRefs<'_> {
     pub(crate) fn resolve(&self, other: u64) -> u64 {
         if other == 0 {
             self.player as u64
@@ -1475,11 +1503,11 @@ impl EeUnitsPlayerRefs {
         }
     }
     pub(crate) fn read<Q: PlayerQuery>(&self, q: Q) -> Q::Output {
-        q.query(self.player as u64)
+        self.owner.inspect(|w| q.read(w, self.player as u64))
     }
 }
 
-impl PlayerHost for EeUnitsPlayerRefs {
+impl PlayerHost for EeUnitsPlayerRefs<'_> {
     #[cfg(not(test))]
     fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges {
         self
@@ -1489,7 +1517,7 @@ impl PlayerHost for EeUnitsPlayerRefs {
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
         self
     }
-    fn live(&self) -> &EeUnitsPlayerRefs {
+    fn live(&self) -> &EeUnitsPlayerRefs<'_> {
         self
     }
 
@@ -1516,14 +1544,14 @@ impl PlayerHost for EeUnitsPlayerRefs {
 
 /// Run a synchronous operation with the player's typed bookkeeping and
 /// registered services. No world borrow spans the operation or its callbacks.
-pub fn with_ref<R>(r: &EeUnitsPlayerRefs, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs>) -> R) -> R {
+pub fn with_ref<'a, R>(r: &EeUnitsPlayerRefs<'a>, body: impl FnOnce(&mut Player<EeUnitsPlayerRefs<'a>>) -> R) -> R {
     let mut h = *r;
     body(&mut Player { h: &mut h, backing: PlayerBacking::World(r.player as usize as u64) })
 }
 
 /// `RepairPointers`' improvement requeue on `r`.
 #[cfg(not(test))]
-pub(crate) fn requeue(r: &EeUnitsPlayerRefs) {
+pub(crate) fn requeue(r: &EeUnitsPlayerRefs<'_>) {
     with_ref(r, |p| p.requeue());
 }
 

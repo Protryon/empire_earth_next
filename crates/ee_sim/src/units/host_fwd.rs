@@ -32,8 +32,6 @@ pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fi
     (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| class_fields_in(t.world, class))
 }
 
-pub(crate) use crate::units::player::with_player;
-
 /// Resolve an active-map tile before copying the unit list for a callback.
 pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::world::Tile> {
     let map = crate::units::rec::MapSource::Active(0).select(world)?;
@@ -224,8 +222,8 @@ pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
 }
 
 /// `player->GetPlayerID()`.
-pub(crate) fn player_id_of(player: u64) -> u32 {
-    with_player(player, |pl| pl.raw_id()).unwrap_or(0)
+pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
+    owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id())).unwrap_or(0)
 }
 
 /// Charge the player for the class technology (shared by the UB and world statements).
