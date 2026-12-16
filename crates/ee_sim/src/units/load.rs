@@ -139,6 +139,11 @@ fn get(goal: u64) -> Option<Arc<Load>> {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
 }
 
+/// Read validity and the rendezvous tile from the same manifest.
+pub(super) fn order_fields(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (bool, i32, i32) {
+    state_for(owner, goal).map_or((false, 0, 0), |load| (load.valid, load.unit_tile.0, load.unit_tile.1))
+}
+
 pub(crate) fn load_unit_tile(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [i32; 2] {
     state_for(owner, goal).map_or([0; 2], |load| load.unit_tile())
 }
@@ -1467,6 +1472,20 @@ mod tests {
         w.goals_mut().set_kind_state(replacement.to_raw(), GoalKind::Load(state.into()));
         assert!(matches!(leave(&mut w, None), GoalEffect::Done));
         assert!(contains_in(&w, replacement.to_raw(), U1));
+    }
+
+    #[test]
+    fn load_order_reads_one_manifest_and_ignores_retired_goals() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
+        let mut load = Load::empty(GOAL_LOAD_GARRISON);
+        load.valid = true;
+        load.unit_tile = (-7, 14);
+        world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::Load(load.into()));
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(order_fields(&owner, goal.to_raw()), (true, -7, 14));
+        owner.0.lock().unwrap().goals_mut().remove(goal);
+        assert_eq!(order_fields(&owner, goal.to_raw()), (false, 0, 0));
     }
 
     #[test]

@@ -64,17 +64,13 @@ impl ResearchProperties {
 }
 
 pub trait UnitProperties {
-    fn map_tile(&mut self, x: i64, y: i64) -> u64;
-    fn tile_height(&mut self, tile: u64) -> f32;
     fn object_id(&mut self, unit: u64) -> u32;
     fn set_shift_queued(&mut self, unit: u32);
     fn player_id(&mut self, player: u64) -> u32;
     fn resolve_unit(&mut self, unit: u32) -> u64;
     fn max_velocity(&mut self, unit: u32) -> f32;
-    fn goal_state(&mut self, unit: u32) -> u64;
-    fn goal_kind(&mut self, goal: u64) -> u8;
-    fn has_tile_node(&mut self, unit: u64) -> bool;
-    fn can_garrison(&mut self, unit: u32) -> bool;
+    /// Resolve the complex unit to complete only after the building is on the map.
+    fn placed_building(&mut self, unit: u64) -> Option<u64>;
 }
 
 pub trait ResearchQueries {
@@ -89,7 +85,6 @@ pub trait UnitOrders {
     fn start_unit_action(&mut self, id: u32, action: i64);
     fn unit_action_changed(&mut self, id: u32);
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64;
-    fn is_transport(&mut self, id: u32) -> bool;
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
@@ -97,13 +92,10 @@ pub trait UnitOrders {
     fn load_valid(&mut self, goal: u64) -> bool;
     fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn add_patrol_group(&mut self, player: u64, group: u64);
-    fn load_goal(&mut self, id: u32) -> u64;
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
-    fn load_tile(&mut self, goal: u64) -> [i32; 2];
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
     fn goal_patrol_group(&mut self, goal: u64) -> u64;
-    fn unit_blocks(&mut self, first: u32, other: u64) -> bool;
 }
 
 pub trait PlacementServices {
@@ -120,14 +112,7 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
         player: u64,
         technology: i32,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
-    /// The tile list in traversal order, detached before the first unit callback.
-    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
-        Vec::new()
-    }
-
     fn mesh_height(&mut self, point: [f32; 2]) -> f32;
-    fn closest_tile(&mut self, tile: [i32; 2]) -> (u64, i32, i32);
-    fn nearest_footprint(&mut self, first: u32, other: u64, tile: [i32; 2]) -> [i32; 2];
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
     /// Allocate the route and resolve its owner's player ID.
@@ -236,35 +221,103 @@ pub fn goal_patrol_add_point<H: UhHost + ?Sized>(h: &mut H, goal: u64, x: f32, y
     h.add_patrol_group(player, group);
 }
 
-/// `ee_units_host_path_to_point` (EEMPathTo's point): a point off the map to the closest tile's centre; a tile under a
-/// building the first unit cannot pass to the building's nearest footprint tile; the height the final tile's (at
-/// least 0). Returns (x, y, z).
-pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-    let (mut px, mut py) = (x, y);
-    let mut tx = px as i32;
-    let mut ty = py as i32;
-    let mut tile = h.map_tile(i64::from(tx), i64::from(ty));
-    if tile == 0 {
-        (tile, tx, ty) = h.closest_tile([tx, ty]);
-        px = tx as f32 + 0.5;
-        py = ty as f32 + 0.5;
+/// One command's live actor and the records it can consult before an action.
+pub(super) struct Order<'a> {
+    pub(super) world: &'a crate::World,
+    pub(super) handle: u64,
+}
+
+impl<'a> Order<'a> {
+    pub(super) fn new(world: &'a crate::World, id: u32) -> Self {
+        let handle = world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64;
+        Self { world, handle }
     }
-    for unit in h.snapshot_units(tile) {
-        if h.unit_blocks(first, unit) {
-            [tx, ty] = h.nearest_footprint(first, unit, [tx, ty]);
-            tile = h.map_tile(i64::from(tx), i64::from(ty));
-            if tile != 0 {
-                px = tx as f32 + 0.5;
-                py = ty as f32 + 0.5;
-                break;
+
+    pub(super) fn unit(&self) -> Option<&crate::world::Unit> {
+        self.world.units().get_by_handle(self.handle)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn sender_id(&self, player: u64) -> u32 {
+        crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
+    }
+
+    pub(super) fn attackable(&self, damage_index: i32) -> bool {
+        self.unit().and_then(|u| self.world.class(u.unit.mUnitClass?)).is_some_and(|c| {
+            !c.fields.mIsFlare && self.world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index) > 0.
+        })
+    }
+
+    /// A blocked destination snaps to the first usable footprint. The actor,
+    /// occupants and terrain are read-only for this entire path calculation.
+    pub(super) fn path_to_point(&self, x: f32, y: f32) -> (f32, f32, f32) {
+        let world = self.world;
+        let map = world.map();
+        let tile_at = |x: i32, y: i32| map?.tile(i64::from(x as u32), i64::from(y as u32));
+        let (tx, ty) = (x as i32, y as i32);
+        let (mut px, mut py, mut tile) = if let Some(tile) = tile_at(tx, ty) {
+            (x, y, Some(tile))
+        } else {
+            // The editor's published terrain may differ from the active grid.
+            // Project onto the former and only read occupants from the latter.
+            let terrain = super::rec::MapSource::Published.select(world).expect("terrain map");
+            let (handle, x, y) =
+                crate::terrain::ground::closest_tile_in(terrain, [tx as f32 + 0.5, ty as f32 + 0.5, 0.0]);
+            let tile = map.and_then(|m| m.tile_by_array_index(m.array_index_of_handle(handle)? as usize));
+            (x as f32 + 0.5, y as f32 + 0.5, tile)
+        };
+        if self.handle != 0 {
+            let actor = self.unit();
+            let by = world.units().handle_of_opt(actor.and_then(|u| u.unit.mComplexUnit));
+            let source = actor.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+            for &handle in tile.map_or(&[][..], crate::world::Tile::units) {
+                let Some((other, Some(class))) = super::rec::unit_and_class_in(world, handle) else { continue };
+                let size = class.fields.mTileSize;
+                if size <= 1 || super::unit_calls::unit_is_passable_by(world, other, Some(class), by) {
+                    continue;
+                }
+                let target = (other.rts.mTileX, other.rts.mTileY);
+                let (_, fx, fy) = super::eu_body::nearest_footprint_tile(source, target, size as i32);
+                if let Some(footprint) = tile_at(fx as i32, fy as i32) {
+                    px = fx as f32 + 0.5;
+                    py = fy as f32 + 0.5;
+                    tile = Some(footprint);
+                    break;
+                }
             }
-            tx = px as i32;
-            ty = py as i32;
-            tile = h.map_tile(i64::from(tx), i64::from(ty));
         }
+        let height = tile.map_or(0., crate::world::Tile::height);
+        (px, py, if height >= 0. { height } else { 0. })
     }
-    let height = h.tile_height(tile);
-    (px, py, if height >= 0.0 { height } else { 0.0 })
+
+    pub(super) fn load_traits(&self) -> u8 {
+        let Some(unit) = self.unit() else { return 0 };
+        let mut traits = 0;
+        if let Some(class) = unit.unit.mUnitClass.and_then(|id| self.world.class(id)) {
+            if class.fields.mCanGarrison {
+                traits |= EE_UNITS_LOAD_CAN_GARRISON;
+            }
+            if class.fields.is_transport() {
+                traits |= EE_UNITS_LOAD_TRANSPORT;
+            }
+        }
+        if self
+            .world
+            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+            .is_some_and(|s| s.fields.mMaxVelocity > 0.)
+        {
+            traits |= EE_UNITS_LOAD_MOVES;
+        }
+        traits
+    }
+
+    /// Garrison orders use the queued state. Transports use the active goal.
+    pub(super) fn load_goal(&self, kind: u8) -> u64 {
+        let Some(unit) = self.unit() else { return 0 };
+        let goal = if kind == GOAL_LOAD_GARRISON { unit.complex.mGoalState } else { unit.complex.mActiveGoal };
+        goal.filter(|&id| self.world.goals().get(id).is_some_and(|goal| goal.kind == kind))
+            .map_or(0, crate::ids::GoalId::to_raw)
+    }
 }
 
 /// Plan paid wall foundations in build order. The caller owns this list across callbacks.
@@ -449,25 +502,6 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 
     h.goal_clone(load)
 }
 
-/// `ee_units_host_unit_load_traits`: can garrison, is a transport, moves.
-pub fn unit_load_traits<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u8 {
-    let garrison = h.can_garrison(unit);
-    let transport = h.is_transport(unit);
-    let moves = h.max_velocity(unit) > 0.0;
-    (if garrison { EE_UNITS_LOAD_CAN_GARRISON } else { 0 })
-        | (if transport { EE_UNITS_LOAD_TRANSPORT } else { 0 })
-        | (if moves { EE_UNITS_LOAD_MOVES } else { 0 })
-}
-
-/// `ee_units_host_unit_load_goal`: a garrison's `mGoalState`, a transport's `GetLoadGoal()`, when of the kind.
-pub fn unit_load_goal<H: UhHost + ?Sized>(h: &mut H, unit: u32, kind: u8) -> u64 {
-    let goal = if kind == GOAL_LOAD_GARRISON { h.goal_state(unit) } else { h.load_goal(unit) };
-    if goal != 0 && h.goal_kind(goal) != kind {
-        return 0;
-    }
-    goal
-}
-
 /// `ee_units_host_load_goal_add_units`
 pub fn load_goal_add_units<H: UhHost + ?Sized>(h: &mut H, goal: u64, units: &[u32]) {
     let units = units_in(h, units);
@@ -479,12 +513,6 @@ pub fn load_goal_new<H: UhHost + ?Sized>(h: &mut H, kind: u8, carrier: u32, unit
     let mut units = units_in(h, units);
     let container = h.resolve_unit(carrier);
     h.new_load(kind, container, &mut units, flag)
-}
-
-/// `ee_units_host_load_goal_fields`: `IsLoadGarrisonValid`, `GetLoadUnitTile`.
-pub fn load_goal_fields<H: UhHost + ?Sized>(h: &mut H, goal: u64) -> (bool, i32, i32) {
-    let [x, y] = h.load_tile(goal);
-    (h.load_valid(goal), x, y)
 }
 
 /// `ee_units_host_transport_filter`: `FilterLoadable`; (the units kept, the rejected).
@@ -539,8 +567,8 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     complete: impl FnOnce(u64),
 ) {
     let unit = h.create_building(unit_type, player_id as i32, [x as i32, y as i32]);
-    if h.has_tile_node(unit) {
-        complete(unit);
+    if let Some(complex) = h.placed_building(unit) {
+        complete(complex);
     }
     h.finish_placement(Creation::Building(unit), player_id);
 }
@@ -556,14 +584,6 @@ pub(crate) mod game {
         pub(super) fn terrain<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> R {
             self.0.inspect(|world| read(crate::units::rec::MapSource::Published.select(world).expect("terrain map")))
         }
-
-        pub(in crate::units) fn tile<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-            self.0.inspect(|world| {
-                let map = world.map()?;
-                let idx = map.array_index_of_handle(handle)?;
-                map.tile_by_array_index(idx as usize).map(read)
-            })
-        }
     }
     impl UhHost for UhGame<'_> {
         fn technology_calamity(
@@ -574,20 +594,9 @@ pub(crate) mod game {
             use crate::units::player::PlayerQuery;
             self.0.inspect(|w| crate::units::tech_cases::TechnologyCalamity(technology).read(w, player))?.1
         }
-        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            self.tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
             self.terrain(|m| m.terrain.mesh_z(x, y))
-        }
-        fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
-            self.terrain(|m| crate::terrain::ground::closest_tile_in(m, [x as f32 + 0.5, y as f32 + 0.5, 0.0]))
-        }
-        fn nearest_footprint(&mut self, first: u32, other: u64, _tile: [i32; 2]) -> [i32; 2] {
-            let unit = self.resolve_unit(first);
-            let (_, x, y) = self.0.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, other)));
-            [x as i32, y as i32]
         }
         fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
             self.terrain(|map| {
