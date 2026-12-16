@@ -506,7 +506,7 @@ impl PlacementServices for Mock {
     fn finish_placement(&mut self, source: Creation, player: i64) {
         let upgrade = match source {
             Creation::Unit { kind, handle } => {
-                if self.has_tile_node(handle) {
+                if self.record(Trace::HasTileNode, 0, handle, 0, 0) != 0 {
                     self.record(Trace::ClearReload, 0, handle, 0, 0);
                     self.record(Trace::FullPower, 0, handle, 0, 0);
                 }

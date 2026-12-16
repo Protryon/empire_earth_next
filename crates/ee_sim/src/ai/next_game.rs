@@ -408,7 +408,13 @@ impl<'t> Game<'t> {
     }
 
     fn in_danger(&self, x: i32, y: i32) -> bool {
-        self.me.player().computer().expect("computer player").fields.lists().in_danger_range(x, y, reflex::DANGER_RANGE)
+        self.me
+            .player()
+            .computer()
+            .expect("computer player")
+            .fields
+            .lists()
+            .in_danger_range([x, y], reflex::DANGER_RANGE)
     }
 
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {

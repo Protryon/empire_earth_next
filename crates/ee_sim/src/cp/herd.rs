@@ -305,8 +305,7 @@ pub(super) fn exit_tile(point: EeHerdPoint, mut on_map: impl FnMut(i32, i32) -> 
 /// Only ask for the closest point when the hull does not already contain
 /// the animal. Both queries record their result for capture.
 pub(super) fn within_radius(
-    x: i32,
-    y: i32,
+    [x, y]: [i32; 2],
     radius_squared: i32,
     inside: bool,
     closest: impl FnOnce() -> (i32, i32),
@@ -395,7 +394,7 @@ pub trait HerdHost {
     fn map_edge(&mut self) -> u64;
     fn area_create(&mut self, tiles: &[EeHerdPoint]);
     fn num_tiles(&mut self) -> i64;
-    fn within_range(&mut self, x: i32, y: i32, continent: u16, radius_squared: i32) -> bool;
+    fn within_range(&mut self, tile: [i32; 2], continent: u16, radius_squared: i32) -> bool;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
@@ -1245,7 +1244,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             if !result && check_range {
                 let continent = self.f().mContinent;
                 let radius = self.f().mRadiusSquared;
-                result = self.h.within_range(u.tile_x, u.tile_y, continent, radius);
+                result = self.h.within_range([u.tile_x, u.tile_y], continent, radius);
             }
         }
         result

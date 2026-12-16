@@ -678,7 +678,7 @@ pub mod game {
                 objects::area_ref_in(w.areas(), w.towns(), self.herd).map_or(0, |a| i64::from(a.tiles.set.size()))
             })
         }
-        fn within_range(&mut self, x: i32, y: i32, continent: u16, radius_squared: i32) -> bool {
+        fn within_range(&mut self, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
             let herd = self.herd;
             self.tick.inspect_world(|w| {
                 let id = crate::astar::world_view::RegisteredManager::in_world(w)
@@ -689,7 +689,7 @@ pub mod game {
                 }
                 let point = EeHullPoint::new(x, y);
                 let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
-                within_radius(x, y, radius_squared, inside, || {
+                within_radius([x, y], radius_squared, inside, || {
                     crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
                 })
             })

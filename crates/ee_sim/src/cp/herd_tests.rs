@@ -191,8 +191,8 @@ impl HerdHost for World {
     fn num_tiles(&mut self) -> i64 {
         self.tiles
     }
-    fn within_range(&mut self, x: i32, y: i32, continent: u16, radius_squared: i32) -> bool {
-        (continent == 0 || continent == 1) && within_radius(x, y, radius_squared, self.hull_contains(x, y), || (0, 0))
+    fn within_range(&mut self, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
+        (continent == 0 || continent == 1) && within_radius([x, y], radius_squared, self.hull_contains(x, y), || (0, 0))
     }
     fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
         if nearest_herd(herds, |_| 0.) == 0 {
@@ -635,9 +635,9 @@ fn nearest_herd_uses_reverse_tie_order_and_resets_after_zero_distance() {
 
 #[test]
 fn range_short_circuits_on_the_hull_and_includes_the_radius_boundary() {
-    assert!(within_radius(1, 2, 0, true, || panic!("already inside")));
-    assert!(within_radius(1, 2, 25, false, || (4, 6)));
-    assert!(!within_radius(1, 2, 24, false, || (4, 6)));
+    assert!(within_radius([1, 2], 0, true, || panic!("already inside")));
+    assert!(within_radius([1, 2], 25, false, || (4, 6)));
+    assert!(!within_radius([1, 2], 24, false, || (4, 6)));
 }
 
 #[test]

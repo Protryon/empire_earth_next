@@ -33,7 +33,7 @@ const CAT_PROJECTILE: u64 = 9;
 fn zone_add(g: &G<'_>, x: i32, y: i32) -> bool {
     let time = g.world.game_time() as u32;
     g.world_owner().update(|world| {
-        let new = !g.me_ptr.in_danger_range(world, x, y, DANGER_RANGE);
+        let new = !g.me_ptr.in_danger_range(world, [x, y], DANGER_RANGE);
         g.me_ptr.zones_mut(world).push(crate::cp::lists::EeCpDangerZone { x, y, time });
         new
     })
@@ -466,7 +466,7 @@ pub(super) fn flee_raids(g: &G<'_>) {
             return None;
         }
         let (ux, uy) = xy(&c);
-        me.in_danger_range(world, ux, uy, FLEE_RANGE).then_some(c)
+        me.in_danger_range(world, [ux, uy], FLEE_RANGE).then_some(c)
     }) {
         run.push(c);
     }

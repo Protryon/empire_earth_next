@@ -1044,7 +1044,7 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, with_player_in, with_player_mut_in, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, player_upgrades, rec,
+        player_events, player_lists, player_native as native, player_rest, player_units, player_upgrades,
         unit_calls as vc, upgrade_media,
     };
 
