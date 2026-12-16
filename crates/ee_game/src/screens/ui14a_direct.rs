@@ -86,7 +86,11 @@ fn id_of(unit: usize) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32) -> usize {
-    crate::gamecpp::message::group_unit(ctx.group as usize, i as i32)
+    crate::gamecpp::message::group_unit(
+        ctx.owner.unwrap_or_else(|| r::user_interface().owner),
+        ctx.group as usize,
+        i as i32,
+    )
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {

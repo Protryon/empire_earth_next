@@ -163,7 +163,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             { ClassView::of(token, p as u64) }?.tile_size()
         }
         // the current player's selected group (the group's Rust calls, as EEGroup's inline members make them)
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => group_len(selection()) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => group_len(screen.owner?, selection()) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_KIND_FLAGS) => {
             current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.kind_flags()) as u32 as i64
         }
@@ -172,7 +172,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             group(selection()),
             i[1] as i32 as i64,
         )),
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(selection(), i[1] as i32) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(screen.owner?, selection(), i[1] as i32) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_TYPE_COUNT) => {
             i64::from(current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.unit_type_count(i[1] as i32)))
         }
@@ -185,7 +185,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             group_obj::find_unit_with_flags(&mut GameGroups::for_owner(screen.owner?), group(selection()), i[1] as u32)
                 as i64
         }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(screen.owner?, selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
             // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
             let flags = ee_sim::units::group_host::ee_units_group_flags(screen.owner?, selection() as *mut _);
@@ -198,12 +198,12 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             f[..4].copy_from_slice(&bounds);
             0
         }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIRST_ID) => unit_id(group_unit(selection(), 0)) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIRST_ID) => unit_id(group_unit(screen.owner?, selection(), 0)) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_COUNT) => {
-            group_len(current()?.active_group_handle() as usize) as i64
+            group_len(screen.owner?, current()?.active_group_handle() as usize) as i64
         }
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_UNIT) => {
-            group_unit(current()?.active_group_handle() as usize, i[1] as i32) as i64
+            group_unit(screen.owner?, current()?.active_group_handle() as usize, i[1] as i32) as i64
         }
         // the current player
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_PTR) => current().map_or(0, |pl| pl.handle() as i64),
@@ -647,7 +647,7 @@ fn direct_case(
         }
         EE_SCREENS_GAH_FS_CALL => {
             let mut out: *mut c_void = core::ptr::with_exposed_provenance_mut::<c_void>(i[1] as usize);
-            let res = sys::ee_gamecpp_first_selected_unit(&mut out) as i64;
+            let res = sys::ee_gamecpp_first_selected_unit(screen.owner?, &mut out) as i64;
             i[1] = out as usize as i64;
             res
         }

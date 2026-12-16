@@ -378,14 +378,12 @@ fn world_map() -> *mut c_void {
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn ee_gamecpp_first_selected_unit(out: &mut *mut c_void) -> bool {
-    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
-        .mSelectedGroup
-        .raw();
-    if crate::gamecpp::sim_calls::group_len(group) == 0 {
+pub fn ee_gamecpp_first_selected_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, out: &mut *mut c_void) -> bool {
+    let player = super::records::world_current_player(super::records::g_world());
+    let Some(first) = super::message::with_selected_members(owner, player, |members| members.first().copied()) else {
         return false;
-    }
-    *out = super::group_unit(group, 0) as *mut c_void;
+    };
+    *out = first as usize as *mut c_void;
     true
 }
 

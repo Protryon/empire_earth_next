@@ -61,8 +61,8 @@ pub(crate) fn ug_can_buy_civ() -> bool {
     )
 }
 pub(crate) fn group_count(group: usize) -> u32 {
-    crate::gamecpp::message::group_len(group)
+    crate::gamecpp::message::group_len(records::user_interface().owner, group)
 }
 pub(crate) fn group_first_unit(group: usize) -> usize {
-    crate::gamecpp::message::group_unit(group, 0)
+    crate::gamecpp::message::group_unit(records::user_interface().owner, group, 0)
 }

@@ -867,7 +867,7 @@ pub fn tt_server_port(out: EeScreensShimOut) {
 /// `ee_gamecpp_first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
 pub fn sc_dsu_first_selected() -> bool {
     let mut unit = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(&mut unit);
+    let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(records::user_interface().owner, &mut unit);
     if found {
         slots::DSU_UNIT.set(unit as usize);
     }

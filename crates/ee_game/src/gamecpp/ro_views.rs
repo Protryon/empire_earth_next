@@ -50,12 +50,11 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub fn ee_gamecpp_gu_frame_starting() {
+pub fn ee_gamecpp_gu_frame_starting(owner: &dyn ee_sim::world::game_hooks::GameWorld) {
     crate::screens::ui_objects::copy_forms();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
-        && ((super::pobj(player).mSelectedGroup.raw() != 0
-            && super::group_unit(super::pobj(player).mSelectedGroup.raw(), 0) != 0)
+        && (super::message::with_selected_members(owner, player, |members| members.first().copied().unwrap_or(0) != 0)
             || super::pobj(super::records::world_current_player(super::records::g_world())).mSelectedViewedUnit.raw()
                 != 0);
     RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
