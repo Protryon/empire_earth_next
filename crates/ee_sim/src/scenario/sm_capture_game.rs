@@ -59,8 +59,8 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     }
 
     type Files = Files;
-    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
-        (self.scene.owner(), &mut self.files)
+    fn source(&mut self) -> (ScenarioContext<'_>, &mut Files) {
+        (self.scene, &mut self.files)
     }
 
     fn seed(&mut self) -> u32 {

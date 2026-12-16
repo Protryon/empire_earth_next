@@ -75,6 +75,15 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
+        &'save mut self,
+        files: &'save mut F,
+        version: super::sm_capture::EeScenarioCapVersion,
+        record: &'save mut crate::app::capture_record::Record,
+    ) -> super::sm_capture::Archive<'save, F> {
+        super::sm_capture::Archive::new(self.world, files, version, record)
+    }
+
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
         super::event::EventMutation::new(self.world)
     }
@@ -475,6 +484,22 @@ impl<'a> ScenarioRecords<'a> {
     #[cfg(not(test))]
     fn camera_manager(&self, id: crate::ids::ScenarioManagerId) -> &'a super::store::ScenarioManager {
         self.world.scenario().manager(id).expect("live manager")
+    }
+
+    /// The manager is sampled before checksums and other callbacks. Those
+    /// callbacks may publish a different manager before this read.
+    pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
+    }
+
+    pub(super) fn capture_effect(
+        &self,
+        manager: u64,
+        record: &mut crate::app::capture_record::Record,
+        effect: &super::fields::EeScenarioEffectFields,
+        players: &[u64],
+    ) {
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
     }
 
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
