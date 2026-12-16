@@ -2170,3 +2170,45 @@ Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5b
   run;
 - `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
   lan-game PT 3000/3002.
+
+### R4 lane r4-ge, round 2: GE's shells as typed handles, the start-up shim gone (2026-12-16)
+
+Base `origin/idiomatic-render` 2966a255b9, then merged with 5237198e7d (r4-geval).
+
+Done:
+- `ge::startup`: the `cpp_shims!` `GeStartCpp`, its `direct` module and `GeStartLists` are one plain trait, `GeStart`
+  (`GameStart`, a test fake). The T&L rasterizer is a typed `rastobj::RasterizerRecord`, leaked for the program. The
+  rasterizer host's `activate` reads its plug-in through the record, not at `owner + 1`.
+- `cppobj`: `Shared` (the counted header), `TextureShell`, `SurfaceShell` and `ScreenShell` are `NonNull` handles,
+  each with one `from_handle` and one audited dereference. `SurfaceShell` also carries `copy_to`, `copy_with_filter`
+  and `allocated_size`. The texture, manager and rasterizer hosts and `rts/ge_direct.rs` use them in place of
+  per-call casts. `CppCounted` and `CppSurface` keep `repr(C)` because ee_base's refcount `release` reads their
+  header. The screen record is a plain `GameScreen` (`CppScreen` stays as an alias for other lanes' callers).
+  `CppArray` and its make/free are gone: the screen line holds its vertex pointer itself.
+- Deleted: `ee_ge_light_set_color`/`_intensity`/`_direction` and `ee_ge_win_size` (callers in `gfxops_direct.rs` use
+  `EeGeLight`'s and `GameWindow`'s methods). `ee_ge_surf_row_in` had no caller and is deleted with its tests. The
+  other `ee_ge_surf_*` rows are `surface_px::row_out`, `store_png` and `RowOrder`.
+
+Still waiting on r4-dx7: `ee_ge_tex_*`, `ee_ge_texman_set_screen`, `ee_ge_rast_get`/`_set`, `ee_ge_prim_*`,
+`ee_ge_win_origin`/`_os`, and cppobj's free `counted`/`plain`/`reference`/`release`/`surface_logical_size` (dx7,
+`gamecpp/rast.rs`, `gfxops_direct.rs`, `gamecpp/mod.rs`). The sim-data list above is unchanged.
+
+Census over the lane's GE and glue files, from 2966a255b9:
+- `unsafe` blocks 75 -> 69, `unsafe fn` 64 -> 67, raw-pointer uses 288 -> 263, `fn ee_` 51 -> 44, `repr(C)` 13 -> 11.
+
+The crate ratchet rises in two forms:
+- ee_game `unsafe` blocks 49 -> 50: `rts/ge_direct.rs` replaced `records::ref_of(x as *const T)`, a safe call that
+  dereferences an integer, with an honest `SurfaceShell`/`ScreenShell::from_handle` block;
+- ee_render `unsafe fn` +3: the four `from_handle` constructors and `RasterizerRecord::from_owner`, less the
+  deleted `vertex_array_make`/`_free`.
+
+Verification (after the merge with 5237198e7d):
+- `rust_build.py gate` PASS. Both game builds (`tools/build_game.py`, release and `--test-profile`) have no warnings.
+- Oracle seed 2 is identical to 14dd6eec2c (7879 lines).
+- render_compare `core`: 0% against r4-geval's c01d612ff9 run, except one shot. In the first run, `stone-volcano`
+  differed by 1.43% (the lava's glow). A second `stone` run matched r4-geval's on every shot (0%), so the difference
+  varies from run to run.
+- `gates.sh` GATES PASS:
+  - tour;
+  - ai-game PT 10111, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  - lan-game PT 2946/2944.
