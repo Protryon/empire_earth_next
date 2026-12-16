@@ -357,7 +357,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
         let (links, kept) = Strongest.live_in(self.world_owner(), unit);
         links.replace_affecting(&kept);
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
+            step.change(Change::Field(Field::ReplaceAffecting(kept)))
+        });
     }
     fn release_container(&mut self, unit: u64) {
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
