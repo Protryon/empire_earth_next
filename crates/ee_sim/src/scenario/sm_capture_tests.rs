@@ -131,9 +131,10 @@ fn fnv_text(t: &str) -> u64 {
 
 #[test]
 fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| {
+    let cid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Conditions);
+    crate::scenario::store::with_condition_mut(owner, cid, |c| {
         c.mFields = EeScenarioConditionFields {
             mType: 3,
             mTechnology: -2,
@@ -145,8 +146,8 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     });
     let c = cid.to_raw();
     w.texts.insert(CaptureText::ConditionChat(c), b"hello".to_vec());
-    let mid = crate::scenario::store::new_manager();
-    crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 1.5);
+    let mid = crate::scenario::store::new_manager(owner);
+    crate::scenario::store::with_manager_mut(owner, mid, |m| m.fields.mTime = 1.5);
     w.manager = mid.to_raw();
     w.texts.insert(CaptureText::LastChat(mid.to_raw()), b"Hello there".to_vec());
     w.seed = 77;
@@ -163,17 +164,18 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), fnv_text("Hello there"));
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 1.5);
     assert_eq!(&v[22..], &[5, 77, 1]);
-    crate::scenario::store::remove_manager(mid);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::store::remove_manager(owner, mid);
+    crate::scenario::store::remove_element(owner, cid);
 }
 
 #[test]
 fn a_condition_without_a_manager_has_empty_texts_and_clock() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| c.mFields = EeScenarioConditionFields::default());
+    let cid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Conditions);
+    crate::scenario::store::with_condition_mut(owner, cid, |c| c.mFields = EeScenarioConditionFields::default());
     condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::store::remove_element(owner, cid);
     let r = &w.committed;
     let d = &r[0].data;
     assert_eq!(u64::from_le_bytes(d[68..76].try_into().unwrap()), FNV_BASIS); // a null chat text
@@ -210,9 +212,10 @@ fn player_capture_preserves_missing_empty_and_ordered_lists() {
 
 #[test]
 fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-    crate::scenario::store::with_object_mut(oid, |o| {
+    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
+    crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mOwner: 4, mIsDynamic: true, ..Default::default() };
     });
     let o = oid.to_raw();
@@ -262,9 +265,10 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
 
 #[test]
 fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
-    crate::scenario::store::with_effect_mut(eid, |e| {
+    let eid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Effects);
+    crate::scenario::store::with_effect_mut(owner, eid, |e| {
         e.mFields = EeScenarioEffectFields { mID: 6, ..Default::default() };
     });
     w.manager = 0x200;
@@ -291,12 +295,13 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
 
 #[test]
 fn every_120th_round_records_the_saves_too() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let mid = crate::scenario::store::new_manager();
+    let mid = crate::scenario::store::new_manager(owner);
     w.session.rounds = 118;
     update(&mut w, mid.to_raw(), true, 0);
     update(&mut w, mid.to_raw(), true, 0);
-    crate::scenario::store::remove_manager(mid);
+    crate::scenario::store::remove_manager(owner, mid);
     let tags: Vec<u32> = w.committed.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
     assert_eq!(tags, vec![up, sv, up]);
@@ -305,69 +310,74 @@ fn every_120th_round_records_the_saves_too() {
 // Scenario records are loaded by element ID from the store.
 #[test]
 fn the_manager_record_is_read_in_the_store_by_id() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    let mid = crate::scenario::store::new_manager();
-    crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 2.5);
+    let cid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Conditions);
+    let mid = crate::scenario::store::new_manager(owner);
+    crate::scenario::store::with_manager_mut(owner, mid, |m| m.fields.mTime = 2.5);
     w.manager = mid.to_raw();
     condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_manager(mid);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::store::remove_manager(owner, mid);
+    crate::scenario::store::remove_element(owner, cid);
     let d = &w.committed[0].data;
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 2.5);
 }
 
 #[test]
 fn the_condition_record_is_read_in_the_store_by_id() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| {
+    let cid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Conditions);
+    crate::scenario::store::with_condition_mut(owner, cid, |c| {
         c.mFields = EeScenarioConditionFields { mID: 41, mType: 2, ..Default::default() };
     });
     condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::store::remove_element(owner, cid);
     assert_eq!(&words(&w.committed[0])[..2], &[41, 2]);
 }
 
 #[test]
 fn the_trigger_record_is_read_in_the_store_by_id() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let tid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Triggers);
-    crate::scenario::store::with_trigger_mut(tid, |t| {
+    let tid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
+    crate::scenario::store::with_trigger_mut(owner, tid, |t| {
         t.mFields = EeScenarioTriggerFields { mID: 23, mIsOn: true, mConditionStartTime: 900, ..Default::default() };
     });
-    let before = trigger_before(tid.to_raw());
+    let before = trigger_before_in(owner, tid.to_raw());
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
     trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
-    crate::scenario::store::remove_element(tid);
+    crate::scenario::store::remove_element(owner, tid);
     assert_eq!(words(&w.committed[0])[0], 23);
     // a trigger gone from the store reads as the empty record
-    assert_eq!(trigger_before(tid.to_raw()), EeScenarioCapTriggerBefore::default());
+    assert_eq!(trigger_before_in(owner, tid.to_raw()), EeScenarioCapTriggerBefore::default());
 }
 
 #[test]
 fn the_object_record_is_read_in_the_store_by_id() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-    crate::scenario::store::with_object_mut(oid, |o| {
+    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
+    crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mL64: 12, mOwner: 3, ..Default::default() };
     });
     let before = object_begin(&mut w, oid.to_raw());
     object_end(&mut w, oid.to_raw(), false, false, &before);
-    crate::scenario::store::remove_element(oid);
+    crate::scenario::store::remove_element(owner, oid);
     assert_eq!(words(&w.committed[0])[1..3], [12, 3]);
 }
 
 #[test]
 fn the_effect_record_is_read_in_the_store_by_id() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
-    crate::scenario::store::with_effect_mut(eid, |e| {
+    let eid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Effects);
+    crate::scenario::store::with_effect_mut(owner, eid, |e| {
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
     });
     w.manager = 0x200;
     effect_world(&mut w, eid.to_raw(), 0);
-    crate::scenario::store::remove_element(eid);
+    crate::scenario::store::remove_element(owner, eid);
     assert_eq!(words(&w.committed[0])[0], 17);
 }
 

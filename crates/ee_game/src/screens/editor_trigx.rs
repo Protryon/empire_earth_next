@@ -513,7 +513,9 @@ pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _
 /// write, as a missing object does (the C++'s: nothing for a missing one).
 fn object_fields<R: Default>(o: usize, f: impl FnOnce(&mut EeScenarioObjectFields) -> R) -> R {
     ee_sim::ids::ScenarioElementId::from_raw(o as u64)
-        .and_then(|id| ee_sim::scenario::store::with_object_mut(id, |obj| f(&mut obj.mFields)))
+        .and_then(|id| {
+            ee_sim::scenario::store::with_object_mut(crate::sim_world::cell(), id, |obj| f(&mut obj.mFields))
+        })
         .unwrap_or_default()
 }
 

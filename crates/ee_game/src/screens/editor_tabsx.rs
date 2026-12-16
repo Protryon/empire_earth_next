@@ -726,7 +726,7 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             let Some(mid) = current_manager() else {
                 return 0;
             };
-            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+            ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
                 if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
                     mgr.fields.mShowDebugIDs = i[0] != 0;
                     0

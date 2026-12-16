@@ -206,7 +206,7 @@ pub(crate) fn scenario_set_last_chat(text: &[u8]) {
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+            ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
                 mgr.data.mLastChatText.assign_bytes(text);
             });
         }

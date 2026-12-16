@@ -292,11 +292,11 @@ pub(super) fn ee_gamecpp_pwh_save(
 
 /// `EEPWorldHelper::Restore`: the loaded teams, world settings and id counters into the game state (and its scenario
 /// manager, if any).
-pub fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
+pub fn ee_gamecpp_pwh_restore(owner: &crate::sim_world::WorldCell, helper: *mut c_void, state: *mut c_void) {
     let (helper, st) = (helper as P, state as P);
     let scenario = *scenario_of(helper);
     if scenario != 0 {
-        super::persist_save::set_scenario(st, scenario);
+        super::persist_save::set_scenario(owner, st, scenario);
     }
     super::teams::helper_to_state(helper);
     let f = *super::records::at_head_mut::<EePWorldHelperFields>(fields(helper) as P, 0);

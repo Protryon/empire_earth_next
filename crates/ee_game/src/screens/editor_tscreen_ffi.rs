@@ -47,7 +47,11 @@ impl TriggerHost for Host<'_> {
                 return ee_sim::ids::ScenarioManagerId::from_raw(
                     crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
                 )
-                .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
+                .and_then(|mid| {
+                    ee_sim::scenario::store::with_manager(crate::sim_world::cell(), mid, |mgr| {
+                        mgr.fields.mShowDebugIDs as i32
+                    })
+                })
                 .unwrap_or(0);
             }
             _ => {}

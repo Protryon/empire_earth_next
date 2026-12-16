@@ -85,7 +85,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         let file = core::ptr::from_mut(file).cast();
         let (major, minor) = ((version >> 32) as u32, version as u32);
         use super::stream::record_io_for;
-        let owner = self.scene.owner;
+        let owner = self.scene.owner();
         let save = |kind| {
             record_io_for(
                 owner,
@@ -142,14 +142,14 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
         crate::ids::ScenarioManagerId::from_raw(m)
             .and_then(|id| {
-                self.scene.inspect_or_global(|w| w.scenario().manager(id).map(|mgr| mgr.lists.list(list).len()))
+                self.scene.owner().inspect(|w| w.scenario().manager(id).map(|mgr| mgr.lists.list(list).len()))
             })
             .unwrap_or_default()
     }
     fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
         crate::ids::ScenarioManagerId::from_raw(m)
             .and_then(|id| {
-                self.scene.inspect_or_global(|w| {
+                self.scene.owner().inspect(|w| {
                     w.scenario().manager(id).map(|mgr| mgr.lists.list(list).get(index).map_or(0, |e| e.to_raw()))
                 })
             })
@@ -158,7 +158,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn object_units(&mut self, object: u64) -> Vec<u32> {
         crate::ids::ScenarioElementId::from_raw(object)
             .and_then(|id| {
-                self.scene.inspect_or_global(|w| w.scenario().element(id)?.as_object().map(|o| o.mUnits.items.clone()))
+                self.scene.owner().inspect(|w| w.scenario().element(id)?.as_object().map(|o| o.mUnits.items.clone()))
             })
             .unwrap_or_default()
     }
@@ -200,13 +200,14 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         match query {
             CaptureText::ConditionChat(p) => ScenarioElementId::from_raw(p).and_then(|id| {
                 self.scene
-                    .inspect_or_global(|w| w.scenario().element(id)?.as_condition().map(|c| c.mChatText.bytes_vec()))
+                    .owner()
+                    .inspect(|w| w.scenario().element(id)?.as_condition().map(|c| c.mChatText.bytes_vec()))
             }),
             CaptureText::LastChat(p) => ScenarioManagerId::from_raw(p).and_then(|mid| {
-                self.scene.inspect_or_global(|w| w.scenario().manager(mid).map(|m| m.data.mLastChatText.bytes_vec()))
+                self.scene.owner().inspect(|w| w.scenario().manager(mid).map(|m| m.data.mLastChatText.bytes_vec()))
             }),
             CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p).and_then(|mid| {
-                self.scene.update_or_global(|w| {
+                self.scene.owner().update(|w| {
                     w.scenario_mut().manager_mut(mid).map(|m| m.media_strings.section(a as usize).bytes_vec())
                 })
             }),
@@ -235,11 +236,6 @@ pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     seed: u32,
 ) {
     sm_capture::condition(&mut Game::<Live<G>>::new(scene), h(condition), result, seed);
-}
-
-/// The trigger's state before its Evaluate (`trigger` an `EESMTrigger*`).
-pub fn ee_scenario_cap_trigger_before(trigger: *const c_void) -> EeScenarioCapTriggerBefore {
-    sm_capture::trigger_before(h(trigger))
 }
 
 pub(crate) fn trigger_before_in(
@@ -326,6 +322,7 @@ pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
 
 /// SMSV (`manager` the `EEScenarioManager*`).
 pub fn ee_scenario_cap_saved(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     recording: &crate::app::capture::Recording,
     manager: *const c_void,
     kind: i32,
@@ -333,7 +330,11 @@ pub fn ee_scenario_cap_saved(
     version: EeScenarioCapVersion,
 ) {
     sm_capture::saved(
-        &mut Game::<Snapshot>::new(ScenarioContext { recording: Some(recording), ..Default::default() }),
+        &mut Game::<Snapshot>::new(ScenarioContext {
+            owner: Some(owner),
+            recording: Some(recording),
+            ..Default::default()
+        }),
         h(manager),
         kind as i32,
         result as i32,

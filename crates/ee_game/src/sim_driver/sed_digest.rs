@@ -150,7 +150,7 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
 /// The scenario manager's list in `kind` (triggers, conditions, effects, pending effects, objects, areas): its
 /// elements as packed [`ee_sim::ids::ScenarioElementId`] handles.
 pub fn sm_list(list: ScenarioElementKind) -> Vec<usize> {
-    ee_sim::scenario::entry::manager_list(x::sm() as *mut c_void, list)
+    ee_sim::scenario::entry::manager_list(crate::sim_world::cell(), x::sm() as *mut c_void, list)
         .into_iter()
         .map(|id| id.to_raw() as usize)
         .collect()
@@ -158,22 +158,26 @@ pub fn sm_list(list: ScenarioElementKind) -> Vec<usize> {
 
 fn with_effect_fields<R>(e: usize, f: impl FnOnce(&mut EeScenarioEffectFields) -> R) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(e as u64).expect("live effect id");
-    ee_sim::scenario::store::with_effect_mut(id, |ef| f(&mut ef.mFields)).expect("live effect")
+    ee_sim::scenario::store::with_effect_mut(crate::sim_world::cell(), id, |ef| f(&mut ef.mFields))
+        .expect("live effect")
 }
 
 fn with_condition_fields<R>(c: usize, f: impl FnOnce(&mut EeScenarioConditionFields) -> R) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(c as u64).expect("live condition id");
-    ee_sim::scenario::store::with_condition_mut(id, |cond| f(&mut cond.mFields)).expect("live condition")
+    ee_sim::scenario::store::with_condition_mut(crate::sim_world::cell(), id, |cond| f(&mut cond.mFields))
+        .expect("live condition")
 }
 
 fn with_object_fields<R>(o: usize, f: impl FnOnce(&mut ee_sim::scenario::fields::EeScenarioObjectFields) -> R) -> R {
     let id = ee_sim::ids::ScenarioElementId::from_raw(o as u64).expect("live object id");
-    ee_sim::scenario::store::with_object_mut(id, |obj| f(&mut obj.mFields)).expect("live object")
+    ee_sim::scenario::store::with_object_mut(crate::sim_world::cell(), id, |obj| f(&mut obj.mFields))
+        .expect("live object")
 }
 
 fn with_manager_fields<R>(m: usize, f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
     let mid = ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager id");
-    ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live manager")
+    ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| f(&mut mgr.fields))
+        .expect("live manager")
 }
 
 /// `gWorld.mGameOptions`.
@@ -190,7 +194,7 @@ fn effect_objects(e: usize) -> Vec<u32> {
 /// and the name lists the screens show.
 pub fn scenario_list_state(out: &mut Vec<String>) {
     let m = x::sm();
-    ee_sim::scenario::store::current_lists(|lists| {
+    ee_sim::scenario::store::current_lists(crate::sim_world::cell(), |lists| {
         for i in 0..lists.list(ScenarioElementKind::Triggers).len() {
             let trigger = lists.trigger(i).expect("live trigger");
             let name = trigger.mName.bytes_vec();
@@ -264,7 +268,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
     }
     for (i, &a) in sm_list(ScenarioElementKind::Areas).iter().enumerate() {
         let id = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
-            .and_then(|aid| ee_sim::scenario::store::with_area(aid, |ar| ar.mFields.mID))
+            .and_then(|aid| ee_sim::scenario::store::with_area(crate::sim_world::cell(), aid, |ar| ar.mFields.mID))
             .expect("live area");
         out.push(format!("  area {i} {} id {}", ht(O::AreaName, a, 0), num(id)));
     }
@@ -492,7 +496,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
         let (no, na) = (objects.len() as u32, sm_list(ScenarioElementKind::Areas).len() as u32);
         for (j, &t) in triggers.iter().enumerate() {
             let j = j as u32;
-            ee_sim::scenario::store::edit_trigger(trigger_id(t), |mut entries| {
+            ee_sim::scenario::store::edit_trigger(crate::sim_world::cell(), trigger_id(t), |mut entries| {
                 entries.set_condition(0, false, ((j + 1) % nc) as u32);
                 entries.set_operator(TriggerList::Conditions, 0, 1);
                 entries.set_condition(1, true, ((j + 2) % nc) as u32);
@@ -587,7 +591,7 @@ pub fn area_digest(out: &mut Vec<String>) {
     for (i, &a) in sm_list(ScenarioElementKind::Areas).iter().enumerate() {
         let area_rect = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
             .and_then(|id| {
-                ee_sim::scenario::store::with_area(id, |ar| {
+                ee_sim::scenario::store::with_area(crate::sim_world::cell(), id, |ar| {
                     let r = ar.mFields.mRect;
                     [r.mLeft, r.mTop, r.mRight, r.mBottom]
                 })
@@ -1709,7 +1713,7 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         h(O::TriggerSetConditionDuration, t, &[7]);
         x::hs(O::TriggerSetName, t, "Report One");
         x::hs(O::TriggerSetText, t, "A described trigger");
-        ee_sim::scenario::store::edit_trigger(trigger_id(t), |mut entries| {
+        ee_sim::scenario::store::edit_trigger(crate::sim_world::cell(), trigger_id(t), |mut entries| {
             entries.set_condition(0, true, 1);
             entries.set_operator(TriggerList::Conditions, 0, 2);
             entries.set_condition(1, false, conditions.len() as u32 + 3);
@@ -1724,7 +1728,9 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         with_effect_fields(effects[2], |f| f.mType = 0); // kSMEffectNone
         let u = triggers[1];
         h(O::TriggerSetIsLooping, u, &[1]);
-        ee_sim::scenario::store::edit_trigger(trigger_id(u), |mut entries| entries.set_effect(0, 0, 2));
+        ee_sim::scenario::store::edit_trigger(crate::sim_world::cell(), trigger_id(u), |mut entries| {
+            entries.set_effect(0, 0, 2)
+        });
         let objects = sm_list(ScenarioElementKind::Objects);
         if objects.len() >= 4 && sm_list(ScenarioElementKind::Areas).len() >= 4 {
             h(O::EffectPushObject, effects[1], &[1]);
@@ -1781,7 +1787,7 @@ fn sub_selection(k: u32) -> (i32, bool) {
 pub fn trigger_digest(out: &mut Vec<String>) {
     let (selection, has) = sub_selection(0); // kSETriggerScreenTrigger
     out.push(format!("  trigger selection={selection} has={}", has as i32));
-    ee_sim::scenario::store::current_lists(|lists| {
+    ee_sim::scenario::store::current_lists(crate::sim_world::cell(), |lists| {
         let index = selection as u32 as usize;
         let Some(trigger) = lists.trigger(index) else {
             out.push("  trigger none".into());

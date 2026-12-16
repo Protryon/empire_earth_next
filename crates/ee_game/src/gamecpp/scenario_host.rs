@@ -67,7 +67,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 enum ScCmd<'a> {
     WinSize(usize, bool),
     #[cfg(not(test))]
-    PostDialog(&'a ee_sim::scenario::elements::EESMDialogMessage),
+    PostDialog(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a ee_sim::scenario::elements::EESMDialogMessage),
 }
 
 fn exec_sc(cmd: ScCmd<'_>) -> i64 {
@@ -76,9 +76,9 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
         match cmd {
             ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
             #[cfg(not(test))]
-            ScCmd::PostDialog(msg) => {
+            ScCmd::PostDialog(owner, msg) => {
                 crate::screens::ui_objects::ui_post_with(0x422, || {
-                    core::ptr::without_provenance_mut(ee_scenario_message_clone(msg) as usize)
+                    core::ptr::without_provenance_mut(ee_scenario_message_clone(owner, msg) as usize)
                 });
                 0
             }
@@ -177,8 +177,11 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
         ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
     }
-    fn post_dialog(msg: &ee_sim::scenario::elements::EESMDialogMessage) {
-        exec_sc(ScCmd::PostDialog(msg));
+    fn post_dialog(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        msg: &ee_sim::scenario::elements::EESMDialogMessage,
+    ) {
+        exec_sc(ScCmd::PostDialog(owner, msg));
     }
     fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
         let u = unit as usize;

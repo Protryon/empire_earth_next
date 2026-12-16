@@ -186,12 +186,14 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
 impl<G> ManagerState for EeScenarioRoundHost<'_, G> {
     fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
         self.scene
-            .update_or_global(|w| w.scenario_mut().manager_mut(self.manager).map(|m| f(&mut m.fields)))
+            .owner()
+            .update(|w| w.scenario_mut().manager_mut(self.manager).map(|m| f(&mut m.fields)))
             .expect("live scenario manager")
     }
     fn queue<R>(&mut self, f: impl FnOnce(&mut EeScenarioTimedQueue) -> R) -> R {
         self.scene
-            .update_or_global(|w| w.scenario_mut().manager_mut(self.manager).map(|m| f(&mut m.timed)))
+            .owner()
+            .update(|w| w.scenario_mut().manager_mut(self.manager).map(|m| f(&mut m.timed)))
             .expect("live scenario manager")
     }
 }

@@ -165,9 +165,9 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER => {
             let wf = rec::g_fields();
             let old = wf.mScenarioManager as P;
-            wf.mScenarioManager = (crate::gamecpp::new_scenario_manager() as *mut c_void).cast();
+            wf.mScenarioManager = (crate::gamecpp::new_scenario_manager(cell) as *mut c_void).cast();
             if old != 0 {
-                crate::gamecpp::app_direct_ops::st_delete_scenario(old);
+                crate::gamecpp::app_direct_ops::st_delete_scenario(cell, old);
             }
             0
         }

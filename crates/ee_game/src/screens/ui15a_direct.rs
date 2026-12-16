@@ -1072,7 +1072,7 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
 
 pub(crate) fn cinematic_ending() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
-        .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mIsEndingCinematic))
+        .and_then(|mid| ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| mgr.fields.mIsEndingCinematic))
         .unwrap_or(false)
 }
 
@@ -1128,20 +1128,25 @@ pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShim
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
-    ee_sim::scenario::store::dialog_portrait(call.o.mMessage).is_some()
+    call.owner
+        .or(call.scope.owner)
+        .and_then(|owner| ee_sim::scenario::store::dialog_portrait(owner, call.o.mMessage))
+        .is_some()
 }
 
 /// Recheck the message after any intervening UI action.
 pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
-    ee_sim::scenario::store::dialog_portrait(call.o.mMessage)
+    call.owner
+        .or(call.scope.owner)
+        .and_then(|owner| ee_sim::scenario::store::dialog_portrait(owner, call.o.mMessage))
         .map_or(-1, |button| crate::screens::uit_direct::mg_object_id(button.raw()))
 }
 
 pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
     let mut joined = Vec::from(&b"Sounds\\"[..]);
-    if let Some(sound) =
-        call.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mSound.bytes_vec()))
-    {
+    if let Some(sound) = call.o.mMessage.and_then(|id| {
+        ee_sim::scenario::store::with_message(call.owner.or(call.scope.owner)?, id, |m| m.mSound.bytes_vec())
+    }) {
         joined.extend_from_slice(&sound);
     }
     (*sample.0, *length.0) = startup::load_sound(&joined, true);
@@ -1279,7 +1284,9 @@ pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64) {
 pub(crate) fn mf_has_instructions() -> bool {
     ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64)
         .and_then(|mid| {
-            ee_sim::scenario::store::with_manager(mid, |mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
+            ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| {
+                !mgr.media_strings.mInstructions.bytes_vec().is_empty()
+            })
         })
         .unwrap_or(false)
 }
@@ -1789,8 +1796,9 @@ pub(crate) fn uh_intro_media_copy() {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64) else {
         return;
     };
-    let media =
-        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()));
+    let media = ee_sim::scenario::store::with_manager(ui15_owner(), mid, |mgr| {
+        mgr.media_strings.as_array().map(|s| s.bytes().to_vec())
+    });
     if let Some(media) = media {
         copy_intro_media(media);
     }

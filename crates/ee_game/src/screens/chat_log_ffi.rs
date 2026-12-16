@@ -95,7 +95,7 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
 pub(crate) fn log_dialog(dialog: usize) {
     let text = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
+        .and_then(|id| ee_sim::scenario::store::with_message(crate::sim_world::cell(), id, |msg| msg.mText.bytes_vec()))
         .unwrap_or_default();
     add(dialog_line(text));
 }

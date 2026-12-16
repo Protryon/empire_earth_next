@@ -18,14 +18,14 @@ impl ObjectHost for Host {
     fn store_units(&mut self, entry: u32, ids: &[u32]) {
         use ee_sim::world::unit_arrays::VecMember;
         if let Some(id) = scenario_object(entry) {
-            ee_sim::scenario::store::with_object_mut(id, |o| o.mUnits.assign(ids));
+            ee_sim::scenario::store::with_object_mut(self.0, id, |o| o.mUnits.assign(ids));
         }
     }
 
     fn restore_units(&mut self, entry: u32) {
         // Selection can call back into the scenario. Finish reading its store before selecting live units.
         let Some(id) = scenario_object(entry) else { return };
-        let ids = ee_sim::scenario::store::with_object(id, |o| o.mUnits.items.clone()).unwrap_or_default();
+        let ids = ee_sim::scenario::store::with_object(self.0, id, |o| o.mUnits.items.clone()).unwrap_or_default();
         for id in ids {
             let unit = Ffi.world_unit(u64::from(id));
             if unit != 0 {

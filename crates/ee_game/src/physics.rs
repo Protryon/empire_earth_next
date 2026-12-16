@@ -1121,10 +1121,11 @@ fn scenario_id(view: WorldView<'_>) -> ee_sim::ids::ScenarioManagerId {
 
 /// Run `f` on `gWorld.mScenarioManager`'s fields in `ScenarioStore`.
 fn with_scenario<R>(
+    owner: &crate::sim_world::WorldCell,
     view: WorldView<'_>,
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
-    ee_sim::scenario::store::with_manager_mut(scenario_id(view), |mgr| f(&mut mgr.fields))
+    ee_sim::scenario::store::with_manager_mut(owner, scenario_id(view), |mgr| f(&mut mgr.fields))
         .expect("live scenario manager")
 }
 
@@ -1266,7 +1267,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     }
     let mut result = 0;
     if !view.in_cinematic() {
-        result = with_scenario(view, |s| s.mGameResult) as i64;
+        result = with_scenario(frame.owner, view, |s| s.mGameResult) as i64;
     }
     #[cfg(not(test))]
     {
@@ -1281,11 +1282,12 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
             &shared,
         );
     }
-    let mut new_result = if view.in_cinematic() { 0 } else { with_scenario(view, |s| s.mGameResult) as i64 };
+    let mut new_result =
+        if view.in_cinematic() { 0 } else { with_scenario(frame.owner, view, |s| s.mGameResult) as i64 };
     if new_result == 0 {
         new_result = crate::gamecpp::game_over::result(object(p).owner, frame.token, view) as i32 as i64;
         if new_result != 0 {
-            with_scenario(view, |s| s.mGameResult = new_result as i32);
+            with_scenario(frame.owner, view, |s| s.mGameResult = new_result as i32);
             end_game(p, new_result == 1, frame);
         }
     } else if result == 0 {
@@ -1327,7 +1329,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     );
     if !(get!(r, mAutoSaveClock) as u32 > settings().mAutoSaveInMilliseconds)
         || view.in_cinematic()
-        || with_scenario(view, |s| s.mIsShowingDialog)
+        || with_scenario(frame.owner, view, |s| s.mIsShowingDialog)
     {
         return;
     }

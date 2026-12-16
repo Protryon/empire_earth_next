@@ -213,15 +213,17 @@ pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
     let text = rec
         .o
         .mMessage
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
+        .and_then(|id| {
+            ee_sim::scenario::store::with_message(rec.owner.or(rec.scope.owner)?, id, |msg| msg.mText.bytes_vec())
+        })
         .unwrap_or_default();
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, &text);
 }
 
-/// `ee_scenario_message_free(dialog)` (the message the UI thread was posted).
+/// `ee_scenario_message_free` (the message the UI thread was posted).
 pub(crate) fn uim_delete_dialog(dialog: usize) {
     // SAFETY: the posted message, not used again
-    ee_sim::scenario::elements::ee_scenario_message_free(dialog);
+    ee_sim::scenario::elements::ee_scenario_message_free(crate::sim_world::cell(), dialog);
 }
 
 // ---- the call records' held texts: a system chat line, the length, the suffix

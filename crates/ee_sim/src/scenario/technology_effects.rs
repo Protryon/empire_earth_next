@@ -401,9 +401,10 @@ mod tests {
 
     #[test]
     fn deferred_ai_effect_overrides_only_its_own_player_choice() {
-        let manager = store::new_manager();
-        let source = store::new_element(ScenarioElementKind::Effects);
-        store::with_effect_mut(source, |e| {
+        let owner = crate::scenario::world_views::fixture_scene(None).owner();
+        let manager = store::new_manager(owner);
+        let source = store::new_element(owner, ScenarioElementKind::Effects);
+        store::with_effect_mut(owner, source, |e| {
             e.mFields.mPlayer = 4;
             e.mFields.mIntValue1 = 39;
         });
@@ -413,17 +414,21 @@ mod tests {
         crate::scenario::world_views::write_world(|world| {
             queue_for_player(world.scenario_mut(), manager, Some(source), 9)
         });
-        store::with_manager_mut(manager, |m| m.fields.mB234 = true);
+        store::with_manager_mut(owner, manager, |m| m.fields.mB234 = true);
         crate::scenario::world_views::write_world(|world| {
             queue_for_player(world.scenario_mut(), manager, Some(source), 10)
         });
-        assert_eq!(store::with_effect(source, |e| e.mFields.mPlayer), Some(4));
-        store::remove_element(source);
-        let pending = store::with_manager(manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();
+        assert_eq!(store::with_effect(owner, source, |e| e.mFields.mPlayer), Some(4));
+        store::remove_element(owner, source);
+        let pending =
+            store::with_manager(owner, manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();
         assert_eq!(pending.len(), 2);
         for (id, choice) in pending.into_iter().zip([7, 9]) {
-            assert_eq!(store::with_effect(id, |e| (e.mFields.mPlayer, e.mFields.mIntValue1)), Some((choice, 39)));
+            assert_eq!(
+                store::with_effect(owner, id, |e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
+                Some((choice, 39))
+            );
         }
-        store::remove_manager(manager);
+        store::remove_manager(owner, manager);
     }
 }

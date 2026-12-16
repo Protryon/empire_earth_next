@@ -260,7 +260,7 @@ pub fn ee_gamecpp_state_clear(owner: &crate::sim_world::WorldCell, st: *mut c_vo
     let st = st as P;
     super::app_direct_ops::st_delete_map(owner, tail(st).mMap as P);
     tail(st).mMap = core::ptr::null_mut();
-    super::app_direct_ops::st_delete_scenario(tail(st).mScenarioManager as P);
+    super::app_direct_ops::st_delete_scenario(owner, tail(st).mScenarioManager as P);
     tail(st).mScenarioManager = core::ptr::null_mut();
     super::app_direct_ops::st_delete_effects(tail(st).mEffectManager as P);
     tail(st).mEffectManager = core::ptr::null_mut();
@@ -609,7 +609,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     tail(st).mMap = map.cast();
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
-    tail(st).mScenarioManager = super::new_scenario_manager() as *mut _;
+    tail(st).mScenarioManager = super::new_scenario_manager(owner) as *mut _;
     let environment = session.environment.clone();
     tail(st).mEffectManager = super::persistent::new_effect_manager(session).cast();
     tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;

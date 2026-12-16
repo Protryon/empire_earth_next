@@ -41,7 +41,7 @@ use Action::*;
 impl Drop for Log {
     fn drop(&mut self) {
         for id in self.triggers.drain(..) {
-            crate::scenario::store::remove_element(id);
+            crate::scenario::store::remove_element(crate::scenario::world_views::fixture_scene(None).owner(), id);
         }
     }
 }
@@ -68,7 +68,9 @@ impl Cinematic for Log {
         id: crate::ids::ScenarioElementId,
         edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
     ) {
-        crate::scenario::store::with_trigger_mut(id, |tr| edit(&mut tr.mFields));
+        crate::scenario::store::with_trigger_mut(crate::scenario::world_views::fixture_scene(None).owner(), id, |tr| {
+            edit(&mut tr.mFields)
+        });
     }
     fn post_hide(&mut self) {}
     fn message_count(&mut self) -> usize {
@@ -165,6 +167,7 @@ fn an_end_outside_a_cinematic_changes_nothing() {
 
 #[test]
 fn the_end_delays_the_other_triggers_and_restores_the_camera() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut l = Log::default();
     l.f.mTime = 10_500.0;
     l.f.mCinematicStartTime = 2_000.0;
@@ -172,8 +175,8 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     l.f.mSavedZoom = 0.5;
     l.cinematic = true;
     let mk = |f: EeScenarioTriggerFields| {
-        let id = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Triggers);
-        crate::scenario::store::with_trigger_mut(id, |t| t.mFields = f);
+        let id = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
+        crate::scenario::store::with_trigger_mut(owner, id, |t| t.mFields = f);
         id
     };
     l.triggers = vec![
@@ -192,7 +195,7 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     assert_eq!(
         l.triggers
             .iter()
-            .map(|&id| crate::scenario::store::with_trigger(id, |t| t.mFields.mConditionStartTime).unwrap())
+            .map(|&id| crate::scenario::store::with_trigger(owner, id, |t| t.mFields.mConditionStartTime).unwrap())
             .collect::<Vec<_>>(),
         vec![100 + 8_500 + 3_000, 100, 100]
     );

@@ -86,11 +86,15 @@ pub(super) fn unit_point_in(
 
 /// `EEWorld::SetCameraTransformation`: the world's and the viewport's camera, unless a scenario camera move is
 /// running: the transformation, its view line, yaw and pitch.
-fn set_world_camera(view: &ee_base::math::types::GeTransformation, vp: &mut ee_sim::geom::viewport::GeViewport) {
+fn set_world_camera(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    view: &ee_base::math::types::GeTransformation,
+    vp: &mut ee_sim::geom::viewport::GeViewport,
+) {
     let w = crate::gamecpp::records::g_rts();
     let manager = crate::gamecpp::records::g_fields().mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
-        if ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
+        if ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return;
         }
     }
@@ -122,7 +126,7 @@ pub(crate) fn update(owner: &dyn ee_sim::world::game_hooks::GameWorld, session: 
             let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
             ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle(vp, &r);
         }
-        set_world_camera(&view, vp);
+        set_world_camera(owner, &view, vp);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(vp, CAMERA_FIELD_OF_VIEW);
         targets.set_projection(*vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h));
