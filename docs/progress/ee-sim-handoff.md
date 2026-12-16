@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 68, 2026-12-16. Code checkpoint `10b515125b`. Fetch `origin/rust`
+Round 69, 2026-12-16. Code checkpoint `12ba07f1e7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -65,6 +65,7 @@ removed from the count before measuring round 65.
 | 66 (`f24e9a4090`) | 6 | 2 | 27 | 8 | 43 |
 | 67 (`bbd870f692`) | 0 | 0 | 0 | 0 | 0 |
 | 68 (`10b515125b`) | 0 | 0 | 0 | 0 | 0 |
+| 69 (`12ba07f1e7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -81,7 +82,7 @@ The production `GameHooks` registry, free World lookup functions and
 [sim_world.rs](../../crates/ee_game/src/sim_world.rs) and
 [game_hooks.rs](../../crates/ee_sim/src/world/game_hooks.rs).
 The two remaining measured `ee_game` sites are game-side cell reads and
-writes. The shared-session census there reports 18 direct and 40 wrapped
+writes. The shared-session census there reports 16 direct and 38 wrapped
 sites. These numbers omit many other `sim_world::cell()` callers.
 
 Live [read tokens](../../crates/ee_sim/src/world/view.rs) carry the owner
@@ -136,6 +137,42 @@ The human-defeat override and its hit count also belong to the session.
 Legacy text decoding now follows each save and its chunks. Name and description
 precede the version field and use automatic detection. Tests cover interleaved
 files, versions 0.254 and 0.255, and a truncated header.
+
+## Round 69 commands and outputs
+
+AI orders now run in the issuing simulation. The following counts refer to
+direct invocations in production `ee_sim` at `a8349b2459`. They exclude
+definitions, forwarding inside the adapters, and game-side calls.
+
+| Former interface | Round 68 | Round 69 |
+| --- | ---: | ---: |
+| `CommandExecutor` for ordinary orders and diplomacy | 3 | 0 |
+| `FarmOrders` from granary completion | 1 | 0 |
+| `UnitAction` for grants and replants | 3 | 0 |
+| `MarkerSender` for group commands | 2 | 0 |
+
+The [local command path](../../crates/ee_sim/src/ai/units_cases.rs) shares
+numeric field conversion, order decoding and selection rules with the network
+path. Keep the original slot resolution and selection cleanup. Some commands
+name a player explicitly. The first published player holding the borrowed
+slot wins for other orders. AI diplomacy marks the installed minimap dirty
+and the game redraws it at the end of the turn.
+
+[World outputs](../../crates/ee_sim/src/world/outputs.rs) carry replant
+requests, physics flushes, group markers and local UI feedback. A standalone
+owner should drain `World::take_outputs()` after each write and process the
+batch in order outside the borrow. Waiting until the end of the tick can
+lose the marker's group or let a subsequent command see unflushed placements.
+The game captures the farm transport generation before unlocking. A local
+replant request goes through normal network input ordering. Applying an
+accepted replant command is a separate simulation operation.
+
+Civilization grants and purchases now share the
+[simulation upgrade path](../../crates/ee_sim/src/tech/civ_session.rs).
+CVAP records describe the applied effects. CVMG still reads premade files on
+the game side at the first ordinary purchase or replay. The game attaches
+capture at startup. If a standalone runner applies a conversion grant
+before an ordinary purchase, CVMG may appear later than before.
 
 ## Remaining inputs to audit
 
@@ -197,6 +234,21 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 69 evidence.** Both Linux builds, the Rust gate (8,617 passed,
+eight ignored), nine standalone tests, Windows x64 MSVC cross-target Clippy,
+the unsafe and globals checks, 19 guard tests and WON host coverage passed.
+Native Windows execution and resource packaging remain untested. All 28
+scenarios passed. The editor matched 9,358 lines and the live tour, AI game
+and LAN game passed.
+
+The capture checks matched 1,157 reference digests across 13 runs. Another
+1,030 had no reference. Units and scenario covered seeds 2–7, transport
+covered 2–3, and groups, oracle, effects, calamity, missile, app, placement
+and late covered seed 2. The 2,100-second save matched all 686 remaining
+ticks. The six-setting matrix met expectations with 11 of 12 matching to
+the end. Oracle at 1,900 seconds still diverged in the units checksum 74
+ticks after loading. No references or expectations changed.
 
 **Round 68 evidence.** Both Linux builds passed. The Rust gate reported
 8,608 passes, eight ignored and zero failures. Nine standalone tests passed
