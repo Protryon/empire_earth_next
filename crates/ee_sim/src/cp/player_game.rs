@@ -597,16 +597,6 @@ pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     cp.edit_fields(|f| f.lists_mut().kill.push(id));
 }
 
-pub fn flare_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, pos: (i32, i32)) {
-    let (cp, sender) = Cp::with_inputs(owner, player, |world, p| {
-        (!p.rts.mObserverMode && p.computer().expect("computer player").objects.mUnitsState.is_some())
-            .then(|| PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32))
-    });
-    if let Some(id) = sender {
-        crate::ai::units_bind::on_flare_in(owner, cp.cp_handle(), id, pos);
-    }
-}
-
 pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, hit: (i32, i32), unit: u64) {
     let (attacker, amount) = hit;
     let (cp, (uid, category)) = Cp::with_inputs(owner, player, |world, _| {

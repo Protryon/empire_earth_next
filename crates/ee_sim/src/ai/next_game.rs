@@ -485,6 +485,13 @@ pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld,
     }
 }
 
+pub(super) fn record_tribute(world: &mut crate::World, me: CpHandle, sender: i32, amount: i32) {
+    let (_, objects) = me.select_in(world).expect("registered computer player");
+    if let Some(state) = LiveNext::existing(objects) {
+        state.apply(|s| s.event_add(crate::ai::names::EVENT_TRIBUTE as i32, sender, amount));
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The gather safety (EECPNextView.cpp's)
 

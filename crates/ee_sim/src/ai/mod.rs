@@ -56,7 +56,7 @@ pub mod trace_line;
 mod units_area;
 pub mod units_bind;
 pub mod units_command;
-mod units_events;
+pub(crate) mod units_events;
 pub mod units_lua;
 mod units_research;
 pub mod units_save;

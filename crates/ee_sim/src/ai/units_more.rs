@@ -1090,11 +1090,14 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if total <= 0 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    for (k, &a) in amount.iter().enumerate() {
-        if a > 0 {
-            world_ops::tribute(&g, other, RESOURCE_FOOD + k as u64, a);
-        }
-    }
+    let other_player = g.world.player(other as usize);
+    s.change(world_ops::GiveTribute {
+        from: me_ptr,
+        sender: g.me.id() as i32,
+        to: other_player.as_ref().map_or(0, |p| p.handle()),
+        receiver: CpHandle(other_player.as_ref().map_or(0, |p| p.computer_player_handle())),
+        amounts: amount,
+    });
     trace_cmd(&g, s, "tribute", OK, 1, other, total);
     result(l, OK, 1, 0)
 }

@@ -1,19 +1,9 @@
-//! Formation and improvement orders shared by the AI and network command paths.
+//! Improvement orders shared by the AI and network command paths.
 
-use crate::netmsg::bodies::{Improvement, Record};
-use crate::units::group_host::GameGroups;
-use crate::units::group_obj::set_player_formation_in;
+use crate::netmsg::bodies::Improvement;
 use crate::units::player::refs_of;
 use crate::world::game_hooks::GameWorld;
 use ee_base::ustring::UWideString;
-
-/// Change the sender's active formation and any saved group linked to it.
-pub fn change_formation(owner: &dyn GameWorld, player: u64, record: &Record<'_>) {
-    if player == 0 {
-        return;
-    }
-    set_player_formation_in(&GameGroups::for_owner(owner), player, record.formation());
-}
 
 /// Queue the improvement or return local rejection feedback. The game plays
 /// the error click for every Some and displays the text when nonempty.

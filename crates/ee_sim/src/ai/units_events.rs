@@ -25,7 +25,6 @@ pub(super) enum Notice {
 pub(super) enum Event<'a> {
     Swaps(&'a [(u64, u64)]),
     Unit(u64, Notice),
-    Player { kind: i32, player: i32, x: i32, y: i32 },
 }
 
 /// Unlike direct notifications, damage credit arrives as a player slot.
@@ -63,7 +62,7 @@ impl crate::units::player_native::PlayerMutation for Notification<'_> {
         let Some((me, mut event)) = self.resolve(world, view.map_or(0, |v| v.num_players())) else { return };
         let now = view.map_or(0, |v| v.game_time() as i32);
         let gaia = match &mut event {
-            Event::Unit(_, Notice::Status(_)) | Event::Player { .. } | Event::Swaps(_) => Some(0),
+            Event::Unit(_, Notice::Status(_)) | Event::Swaps(_) => Some(0),
             Event::Unit(_, notice) => view.map(|header| {
                 if let Notice::Damage { attacker_player, amount, lost } = notice {
                     if *attacker_player > 0
@@ -122,18 +121,70 @@ impl Event<'_> {
                     state.on_swaps(notifications, now);
                 }
             }
-            Self::Player { kind, player, x, y } => {
-                let Some(key) = cp.units_key(world) else { return };
-                if let Some(state) = world.ai_units_states_mut().get_mut(key) {
-                    let (x, y) = if kind == EV_FLARE { (x, y) } else { (-1, 0) };
-                    state.event_add(kind, 0, player, x, y, now);
-                }
-            }
             Self::Unit(handle, notice) => {
                 let Some(id) = world.units().id_of_handle(handle) else { return };
                 notice.record(world, cp, id, gaia, now);
             }
         }
+    }
+}
+
+/// Take the roster in published slot order. The original two lists were
+/// each traversed backwards, with every attack issued before any defense.
+#[derive(Default)]
+struct AttackOrders {
+    enemies: Vec<CpHandle>,
+    allies: Vec<CpHandle>,
+}
+
+impl AttackOrders {
+    fn collect(world: &World, view: crate::world::WorldView<'_>, target: PlayerView<'_>) -> Self {
+        let mut orders = Self::default();
+        for slot in 1..view.num_players() {
+            let Some(seat) = view.player(slot as usize) else { continue };
+            let cp = CpHandle(seat.computer_player_handle());
+            if cp.is_null() || seat.observer() {
+                continue;
+            }
+            let Some(receiver) = world.player_by_handle(cp.0) else { continue };
+            if cp.0 != target.handle() && target.enemy(receiver.raw_id() as usize) != 0 {
+                orders.enemies.push(cp);
+            } else {
+                orders.allies.push(cp);
+            }
+        }
+        orders
+    }
+}
+
+pub(crate) fn attack_players(world: &mut World, slot: usize, defend: bool) {
+    let Some(view) = crate::world::WorldView::from_world(world) else { return };
+    let Some(target) = view.player(slot) else { return };
+    let orders = AttackOrders::collect(world, view, target);
+    let now = view.game_time() as i32;
+    let player = target.id() as i32;
+    let attacks = orders.enemies.into_iter().rev().map(|cp| (cp, EV_ATTACK_PLAYER));
+    let defenses = orders.allies.into_iter().rev().filter(|_| defend).map(|cp| (cp, EV_DEFEND_PLAYER));
+    for (cp, kind) in attacks.chain(defenses) {
+        let Some(key) = cp.units_key(world) else { continue };
+        if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+            state.event_add(kind, 0, player, -1, 0, now);
+        }
+    }
+}
+
+/// Resolve the receiving AI only after its flare has been shown. That
+/// notification may replace a player or leave it in observer mode.
+pub(crate) fn receive_flare(world: &mut World, player: u64, from: u64, (x, y): (i32, i32)) {
+    let Some(p) = world.player_by_handle(player) else { return };
+    if !p.is_computer() || p.rts.mObserverMode {
+        return;
+    }
+    let Some(key) = CpHandle(player).units_key(world) else { return };
+    let sender = PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32);
+    let now = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as i32);
+    if let Some(state) = world.ai_units_states_mut().get_mut(key) {
+        state.event_add(EV_FLARE, 0, sender, x, y, now);
     }
 }
 
@@ -291,18 +342,63 @@ mod tests {
     }
 
     #[test]
-    fn player_events_keep_flare_coordinates_and_ignore_absent_state() {
+    fn player_events_keep_flare_coordinates_and_ignore_observers_and_absent_state() {
         let mut world = World::new();
-        let cp = CpHandle(world.register_unplaced_player(Box::new(Player::new_computer())));
-        let event = |kind| Event::Player { kind, player: 3, x: 17, y: 41 };
-        event(EV_FLARE).record(&mut world, cp, 0, 10);
+        let mut receiver = Box::new(Player::new_computer());
+        receiver.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        let cp = CpHandle(world.register_unplaced_player(receiver));
+        let mut sender = Box::new(Player::new());
+        sender.rts.mPlayerID = 3;
+        let from = sender.as_handle();
+        world.set_player(PlayerId::new(3).unwrap(), sender);
+        receive_flare(&mut world, cp.0, from, (11, 12));
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
-        event(EV_ATTACK_PLAYER).record(&mut world, cp, 0, 20);
-        event(EV_FLARE).record(&mut world, cp, 0, 30);
+        receive_flare(&mut world, cp.0, from, (17, 41));
+        world.player_by_handle_mut(cp.0).unwrap().rts.mObserverMode = true;
+        receive_flare(&mut world, cp.0, from, (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
-        assert_eq!((events[0].other, events[0].unit_type, events[0].amount, events[0].time), (3, -1, 0, 20));
-        assert_eq!((events[1].other, events[1].unit_type, events[1].amount, events[1].time), (3, 17, 41, 30));
+        assert_eq!(events.len(), 1);
+        assert_eq!((events[0].kind, events[0].other, events[0].unit_type, events[0].amount), (EV_FLARE, 3, 17, 41));
+    }
+
+    #[test]
+    fn attack_orders_follow_the_published_roster_and_target_diplomacy() {
+        use crate::units::player_objects::ComputerPlayerHandle;
+        use crate::world::WorldView;
+        let mut w = World::new();
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 6;
+        let mut seats = Vec::new();
+        for i in 0..6 {
+            let mut p = Box::new(Player::new_computer());
+            p.rts.mPlayerID = i as u32;
+            p.rts.mObserverMode = i == 4;
+            if i == 1 {
+                for enemy in [0, 1, 2, 4, 5] {
+                    p.saved.mEnemies[enemy] = 1;
+                }
+            }
+            let cp = CpHandle(p.as_handle());
+            p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
+            header.rts.mPlayers[i] = std::ptr::with_exposed_provenance_mut(cp.0 as usize);
+            w.set_player(PlayerId::new(i as u8).unwrap(), p);
+            cp.ensure_units(&mut w);
+            seats.push(cp);
+        }
+        crate::world::game_hooks::GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+        attack_players(&mut w, 1, false);
+        attack_players(&mut w, 1, true);
+        for (i, cp) in seats.into_iter().enumerate() {
+            let events = &cp.units_in(&w).unwrap().events;
+            let kinds = events.iter().map(|e| e.kind).collect::<Vec<_>>();
+            match i {
+                0 | 4 => assert!(kinds.is_empty()),
+                2 | 5 => assert_eq!(kinds, [EV_ATTACK_PLAYER, EV_ATTACK_PLAYER]),
+                _ => assert_eq!(kinds, [EV_DEFEND_PLAYER]),
+            }
+            assert!(events.iter().all(|e| (e.other, e.unit_type, e.amount) == (1, -1, 0)));
+        }
     }
 
     #[test]
