@@ -160,8 +160,7 @@ pub trait PriestPath: UcHost {
 /// Resolve container approach tiles and their continents in the same session.
 pub trait ContainerHost: UcHost {
     fn target_continent(&mut self, target: u64) -> u64;
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64;
-    fn land_continent(&mut self, continent: u64) -> bool;
+    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
@@ -475,20 +474,20 @@ pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: 
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
 pub fn container_continent<H: ContainerHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
     let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
-    let mut continent = 0;
-    for xy in h.surrounding_tiles(class, unit).into_iter().rev() {
-        continent = h.tile_continent(xy);
-        let tile = h.tile_at(xy);
-        if continent != 0
-            && tile != 0
-            && h.land_continent(continent)
-            && h.ground_type(tile) != TERRAIN_CLIFF
-            && (target_continent == 0 || continent == target_continent)
-        {
+    let tiles = h.surrounding_tiles(class, unit);
+    h.scan_approach(target_continent, tiles)
+}
+
+/// Keep the last visited continent even if none of the tiles is usable.
+fn choose_approach(target: u64, candidates: impl Iterator<Item = (u64, bool)>) -> u64 {
+    let mut last = 0;
+    for (continent, usable) in candidates {
+        last = continent;
+        if usable && (target == 0 || continent == target) {
             break;
         }
     }
-    continent
+    last
 }
 
 /// `EEComplexUnit::DistanceSquared3D(point)`: the squared distance from the unit's point.
@@ -764,19 +763,27 @@ pub mod game {
                     .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
             })
         }
-        fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
-            self.records.owner.inspect(|world| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+        fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+            self.map_records(|world| {
+                use crate::units::rec::MapSource;
+                let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                    return 0;
+                };
+                let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+                let map = MapSource::Active(published).select(world);
+                let candidates = tiles.into_iter().rev().map(|[x, y]| {
+                    let continent = manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+                    let tile = map.and_then(|m| m.tile(x.into(), y.into()));
+                    let usable = continent != 0
+                        && tile.is_some_and(|tile| {
+                            crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
+                                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                                && tile.terrain_type() != TERRAIN_CLIFF
+                        });
+                    (continent, usable)
+                });
+                choose_approach(target, candidates)
             })
-        }
-        fn land_continent(&mut self, continent: u64) -> bool {
-            self.records
-                .owner
-                .inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category))
-                .unwrap_or(0)
-                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
         }
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
             crate::units::uu_host::surrounding_tiles_of(self.records.owner, class, unit, 1)
