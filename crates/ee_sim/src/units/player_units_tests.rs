@@ -69,7 +69,7 @@ impl UnitChanges for World {
     fn recompute(&mut self) {
         self.log.push("recompute".into());
     }
-    fn remove_tree(&mut self, unit: u64) {
+    fn remove_tree(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("remove_tree {unit}"));
     }
     fn camouflage(&mut self, on: bool) {

@@ -297,7 +297,12 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn continent_center(&mut self, continent: i32) -> (i32, i32) {
-        let center = crate::astar::world_view::registered().continent_center(continent as u16);
+        let center = self.scene.owner().inspect(|w| {
+            crate::astar::world_view::RegisteredManager::in_world(w)
+                .record()
+                .expect("live continent manager")
+                .continent_center_in(w, continent as u16)
+        });
         (center.x, center.y)
     }
 

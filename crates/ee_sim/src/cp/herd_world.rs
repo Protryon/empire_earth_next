@@ -607,7 +607,7 @@ pub mod game {
                 .tick
                 .inspect_world(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
                 .expect("the continent manager's record is registered");
-            r.random_continent(5, &self.assets.random)
+            r.random_continent(self.tick.owner(), 5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
             let points: Vec<_> = tiles.iter().map(|t| EePoint { x: t.mX, y: t.mY }).collect();

@@ -105,7 +105,7 @@ pub trait UnitChanges {
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
     fn recompute(&mut self);
-    fn remove_tree(&mut self, unit: u64);
+    fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn camouflage(&mut self, on: bool);
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -185,9 +185,9 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
     fn recompute(&mut self) {
         super::uu_body::recompute_area_effects(self.player as u64);
     }
-    fn remove_tree(&mut self, unit: u64) {
-        super::player_native::PlayerEdit::DepleteTree { unit }.apply();
-        crate::astar::cm_passes::remove_player_forest_tile(unit);
+    fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        owner.update(|world| super::player_native::PlayerEdit::DepleteTree { unit }.apply_in(world));
+        crate::astar::cm_passes::remove_player_forest_tile(owner, unit);
     }
     fn camouflage(&mut self, on: bool) {
         super::player_body::camouflage(&mut super::group_host::GameGroups, self.player as u64, on);
@@ -1122,7 +1122,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if !self.unit(x).tree || !self.h.play_state().game_screen {
             return;
         }
-        self.h.changes().remove_tree(x);
+        self.h.changes().remove_tree(owner, x);
     }
 
     /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital

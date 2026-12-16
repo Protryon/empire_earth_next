@@ -337,11 +337,6 @@ pub(crate) fn world_float(row: u32) -> f32 {
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
-/// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
-pub(crate) fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
-    crate::astar::world_view::registered()
-}
-
 use crate::astar::cm_unit::PATH_NON_SPACE;
 use crate::world::preload::MediaPost;
 
@@ -726,7 +721,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x as i32, y as i32)
     }
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
-        cm().region_id(x as i32, y as i32, PATH_NON_SPACE)
+        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
+            crate::astar::world_view::RegisteredManager::in_world(w)
+                .record()
+                .expect("live continent manager")
+                .region_id_in(w, crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 }, PATH_NON_SPACE)
+        })
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         use super::uu_ffi::ResourceSearch;
@@ -949,7 +949,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::combat::cg_query::cgq_capture_ignored(crate::combat::cg_query::EE_COMBAT_XR_IGNORE, unit, target, 0, 0);
     }
     fn continent_non_space(&mut self, unit: u64) -> u16 {
-        cm().unit_region_id(unit, PATH_NON_SPACE)
+        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
+            crate::astar::world_view::RegisteredManager::in_world(w)
+                .record()
+                .expect("live continent manager")
+                .unit_region_id_in(w, unit, PATH_NON_SPACE)
+        })
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
         is_space_map()

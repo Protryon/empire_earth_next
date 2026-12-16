@@ -411,14 +411,16 @@ impl LandSweep {
 }
 
 impl PendingPlanet {
-    pub fn resolve(self) -> LandSweep {
+    pub fn resolve_in(self, world: &crate::World) -> LandSweep {
         let planet = match self.query {
             LandQuery::Fixed(id) => id,
-            LandQuery::Region(x, y) => self
-                .manager
-                .record()
-                .expect("the continent manager's record is registered")
-                .region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE),
+            LandQuery::Region(x, y) => {
+                self.manager.record().expect("the continent manager's record is registered").region_id_in(
+                    world,
+                    crate::astar::continent_grid::EePoint { x, y },
+                    crate::astar::cm_unit::PATH_NON_SPACE,
+                )
+            }
         };
         LandSweep(Some((self.target, planet)))
     }
@@ -556,7 +558,7 @@ pub mod game {
                 step.planet_step(PlanetScope::Single, previous)
             }) {
                 Break(result) => return result,
-                Continue(next) => previous = next.resolve().0,
+                Continue(next) => previous = owner.inspect(|w| next.resolve_in(w).0),
             }
         }
     }
@@ -596,13 +598,13 @@ mod tests {
         assert_eq!((job.target.member_handle, job.target.complex), (a, first));
         world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
-        let job = job.resolve().next_in(&mut world).unwrap();
+        let job = job.resolve_in(&world).next_in(&mut world).unwrap();
         assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
         assert_eq!(job.target.member_handle, b);
         world.units_mut().remove(second);
         let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 7;
-        assert!(job.resolve().next_in(&mut world).is_none());
+        assert!(job.resolve_in(&world).next_in(&mut world).is_none());
         assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
     }
 

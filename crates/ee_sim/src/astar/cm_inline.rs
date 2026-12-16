@@ -11,12 +11,6 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::continent_grid::EePoint;
 
-/// A unit's tile (the C++ `ee_astar_unit_tile`).
-fn unit_tile(unit: u64) -> (i32, i32) {
-    let t = cm_queries::unit_tile(unit);
-    (t.x as i32, t.y as i32)
-}
-
 impl EeAStarCmRecord {
     /// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
     pub fn continent_of_id(&self, id: u16) -> u64 {
@@ -41,33 +35,21 @@ impl EeAStarCmRecord {
         }
     }
 
-    /// `GetContinentID(unit)`: the id at the unit's tile (0 off the grid).
-    pub fn unit_continent_id(&self, unit: u64) -> u16 {
-        let (x, y) = unit_tile(unit);
-        self.continent_id_at(x, y)
-    }
-
     /// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
     pub fn continent_at(&self, x: i32, y: i32) -> u64 {
         self.continent_of_id(self.continent_id_at(x, y))
     }
 
-    /// `GetContinentAt(unit)`: the continent at the unit's tile (0 off the grid or none).
-    pub fn unit_continent_at(&self, unit: u64) -> u64 {
-        let (x, y) = unit_tile(unit);
-        self.continent_at(x, y)
-    }
-
-    /// `GetContinent(unit, kind)`: the region id of kind `kind` at the unit's tile (with its CNTQ record).
-    pub fn unit_region_id(&self, unit: u64, kind: i32) -> u16 {
-        let (x, y) = unit_tile(unit);
-        self.region_id(x, y, kind)
+    /// Region at the unit's tile with its CNTQ record.
+    pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: i32) -> u16 {
+        let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+        self.region_id_in(world, EePoint { x, y }, kind)
     }
 
     /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
-    pub fn unit_area_at(&self, kind: CmArea, unit: u64) -> u64 {
-        let (x, y) = unit_tile(unit);
-        self.area_at(kind, x, y)
+    pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: u64) -> u64 {
+        let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+        self.area_at_in(world, kind, EePoint { x, y })
     }
 
     /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
@@ -120,14 +102,6 @@ impl EeAStarCmRecord {
             .find_map(|e| world.areas().sub_object(e.sub).filter(|o| o.tiles.set.contains(p)).map(|o| o.rec.id))
             .unwrap_or(0)
     }
-}
-
-/// `CanGetToUnit(unit, target)`: `CanGetTo(unit, the target's tile)`.
-#[cfg(not(test))]
-pub fn can_get_to_unit(unit: u64, target: u64) -> bool {
-    let (x, y) = unit_tile(target);
-    // SAFETY: live unit handle
-    crate::astar::cm_unit::can_get_to_unit(unit, x, y)
 }
 
 /// `EEAIContinentManager::Clear(map)` of the registered manager: with the world's influence region size (0 without

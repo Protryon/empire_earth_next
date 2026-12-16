@@ -492,7 +492,12 @@ pub mod game {
                 .unwrap_or_default()
         }
         fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
-            let forest = host_fwd::cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit);
+            let forest = self.owner.inspect(|w| {
+                crate::astar::world_view::RegisteredManager::in_world(w)
+                    .record()
+                    .expect("live continent manager")
+                    .unit_area_at_in(w, crate::astar::cm_queries::CmArea::Forest, unit)
+            });
             if forest == 0 {
                 return None;
             }

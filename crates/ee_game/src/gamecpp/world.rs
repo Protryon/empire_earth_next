@@ -1032,7 +1032,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
 pub(crate) fn update_land_continents(owner: &crate::sim_world::WorldCell) {
     let mut sweep = ee_sim::units::uu_cloak::LandSweep::default();
     while let Some(query) = owner.update(std::panic::Location::caller(), |world| sweep.next_in(world)) {
-        sweep = query.resolve();
+        sweep = owner.inspect(std::panic::Location::caller(), |world| query.resolve_in(world));
     }
 }
 

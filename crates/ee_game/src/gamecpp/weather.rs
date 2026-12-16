@@ -133,7 +133,7 @@ fn largest_continent(continent_type: i32) -> P {
         super::global_objects::gContinentManager.as_mut_ptr() as P,
         0,
     );
-    let idx = cm.largest_continent(continent_type) as u16 as usize;
+    let idx = crate::sim_world::with_world(|w| cm.largest_continent_in(w, continent_type)) as u16 as usize;
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
@@ -143,9 +143,9 @@ fn random_terrain_area(env: &Environment, hill: bool) -> P {
         0,
     );
     if hill {
-        cm.random_area(7, 0, &env.random) as P
+        cm.random_area(crate::sim_world::cell(), 7, 0, &env.random) as P
     } else {
-        cm.random_continent(3, &env.random) as P
+        cm.random_continent(crate::sim_world::cell(), 3, &env.random) as P
     }
 }
 

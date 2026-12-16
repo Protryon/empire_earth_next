@@ -83,8 +83,13 @@ pub(super) fn area_at(x: i32, y: i32) -> u64 {
     crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id as i64)
 }
 
-pub(super) fn forest_at(x: i32, y: i32) -> bool {
-    record().is_some_and(|cm| cm.area_at(crate::astar::cm_queries::CmArea::Forest, x, y) != 0)
+pub(super) fn forest_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> bool {
+    owner.inspect(|w| {
+        crate::astar::world_view::RegisteredManager::in_world(w).record().is_some_and(|cm| {
+            cm.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, crate::astar::continent_grid::EePoint { x, y })
+                != 0
+        })
+    })
 }
 
 pub(super) fn wall_line(t: &mut EeAiUnitsTiles, recording: &std::sync::Arc<crate::app::capture::Recording>) -> i64 {
@@ -196,12 +201,14 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
     t.space = g.world.map().is_some_and(|m| m.as_map().terrain.is_space_map());
-    if let Some(r) = record() {
-        t.water_tiles = r.num_water_tiles;
-        t.land_tiles = r.num_land_tiles;
-        t.space_tiles = r.num_space_tiles;
-        t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
-    }
+    g.world_owner().inspect(|w| {
+        if let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() {
+            t.water_tiles = r.num_water_tiles;
+            t.land_tiles = r.num_land_tiles;
+            t.space_tiles = r.num_space_tiles;
+            t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
+        }
+    });
     let entry = crate::ai::next_game::capabilities_in(g.world_owner(), g.me_ptr);
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
@@ -327,7 +334,7 @@ fn pick_of(owner: &dyn crate::world::game_hooks::GameWorld, found: &[u64], p: &m
 
 /// ai.forest_point, ai.hill_point, ai.choke_point (`kind` 0, 1, 2) on the land `land`.
 pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut EeAiUnitsAreaPick) {
-    let Some(r) = record() else { return };
+    let Some(r) = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) else { return };
     let land = p.land;
     let (x, y, radius) = (p.x, p.y, p.r);
     if p.kind == 0 || p.kind == 1 {
@@ -371,7 +378,7 @@ pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut
     let Some(id) = owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, land, |c| c.id as u16)) else {
         return;
     };
-    crate::astar::cm_queries::choke_points(r, id, false, &mut chokes);
+    owner.inspect(|w| crate::astar::cm_queries::choke_points(w, r, id, false, &mut chokes));
     p.total = chokes.len() as i32;
     if radius > 0 && !chokes.is_empty() {
         // a multimap by distance: ties keep their insertion order (from the back)
@@ -399,7 +406,7 @@ pub(super) fn water_shore(owner: &dyn crate::world::game_hooks::GameWorld, t: &m
     let Some(r) = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) else {
         return -1;
     };
-    let water_id = r.largest_continent(k::CATEGORY_WATER) as u16;
+    let water_id = owner.inspect(|w| r.largest_continent_in(w, k::CATEGORY_WATER)) as u16;
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
     let land_id = r.continent_id_at(t.from[0], t.from[1]);
@@ -422,11 +429,13 @@ pub(super) fn water_shore(owner: &dyn crate::world::game_hooks::GameWorld, t: &m
         })
         .unwrap_or_default();
     let mut shore: Vec<(i32, i32)> = Vec::new();
-    for pt in own.iter().rev() {
-        if land_id == 0 || crate::astar::cm_queries::is_next_to_area(r, pt.x, pt.y, land_id as u16) {
-            shore.push((pt.x, pt.y));
+    owner.inspect(|w| {
+        for pt in own.iter().rev() {
+            if land_id == 0 || crate::astar::cm_queries::is_next_to_area(w, r, pt.x, pt.y, land_id as u16) {
+                shore.push((pt.x, pt.y));
+            }
         }
-    }
+    });
     tiles_out(t, shore)
 }
 

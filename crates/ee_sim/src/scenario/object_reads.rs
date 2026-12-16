@@ -104,7 +104,15 @@ pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuer
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Continent(a) => {
-            let points = crate::astar::world_view::registered().continent_tiles(a as u16, &[]).unwrap_or_default();
+            let points = scene
+                .owner()
+                .inspect(|w| {
+                    crate::astar::world_view::RegisteredManager::in_world(w)
+                        .record()
+                        .expect("live continent manager")
+                        .continent_tiles_in(w, a as u16, &[])
+                })
+                .unwrap_or_default();
             return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Area(_) => return Vec::new(),

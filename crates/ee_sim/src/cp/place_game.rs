@@ -106,7 +106,7 @@ impl EeCpPlaceCtx {
 }
 
 use super::{place_world as pw, Owner};
-use crate::astar::{cm_queries::CmArea, world_view::registered as cm};
+use crate::astar::{cm_queries::CmArea, continent_grid::EePoint, world_view::RegisteredManager};
 
 struct Game<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
@@ -117,6 +117,15 @@ struct Game<'a> {
 }
 
 impl<'a> Game<'a> {
+    fn manager<R>(&self, read: impl FnOnce(&crate::World, &crate::astar::cm::EeAStarCmRecord) -> R) -> R {
+        self.owner.inspect(|world| {
+            let manager = RegisteredManager::in_world(world).record().expect("live continent manager");
+            read(world, manager)
+        })
+    }
+    fn area_at_tile(&self, kind: CmArea, [x, y]: Tile) -> u64 {
+        self.manager(|world, r| r.area_at_in(world, kind, EePoint { x, y }))
+    }
     fn ctx(&self) -> &EeCpPlaceCtx {
         self.ctx
     }
@@ -395,32 +404,34 @@ impl PlaceHost for Game<'_> {
         crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, t[0], t[1])
     }
     fn largest_continent(&mut self, kind: i32) -> i32 {
-        cm().largest_continent(kind)
+        self.manager(|w, r| r.largest_continent_in(w, kind))
     }
     fn continent_from_id(&mut self, id: u16) -> u64 {
-        crate::astar::world_view::cm()
-            .and_then(|r| {
-                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
-            })
-            .unwrap_or(0)
+        self.owner.inspect(|w| {
+            RegisteredManager::in_world(w)
+                .record()
+                .map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
+        })
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
         self.continent_from_id(id)
     }
     fn continent_at(&mut self, t: Tile) -> u64 {
-        cm().continent_at(t[0], t[1])
+        self.manager(|w, r| r.continent_at_in(w, EePoint { x: t[0], y: t[1] }))
     }
     fn continent_id(&mut self, continent: u64) -> u16 {
         self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
     }
     fn continent_flag(&mut self, a: u16, b: u16) -> bool {
-        cm().adjacent(a as usize, b as usize)
+        self.manager(|_, r| r.adjacent(a as usize, b as usize))
     }
     fn shore_next_to(&mut self, continent: u64, id: u16, tiles: &mut Vec<Tile>) {
         let shore = self.shore_tiles(continent);
-        let manager = crate::astar::world_view::cm();
-        pw::append_shore(tiles, shore, id, |[x, y], neighbor| {
-            manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, x, y, neighbor))
+        self.owner.inspect(|w| {
+            let manager = RegisteredManager::in_world(w).record();
+            pw::append_shore(tiles, shore, id, |[x, y], neighbor| {
+                manager.is_some_and(|r| crate::astar::cm_queries::is_next_to_area(w, r, x, y, neighbor))
+            });
         });
     }
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
@@ -440,34 +451,39 @@ impl PlaceHost for Game<'_> {
         [c.x, c.y]
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(a, b, flags)
+        self.owner.inspect(|w| crate::astar::cm_queries::are_connected(w, a, b, flags))
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
-        cm().region_id(t[0], t[1], 2)
+        self.manager(|w, r| r.region_id_in(w, EePoint { x: t[0], y: t[1] }, 2))
     }
     fn unit_continent(&mut self, unit: u64) -> u16 {
-        cm().unit_region_id(unit, 2)
+        self.manager(|w, r| {
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
+            r.region_id_in(w, EePoint { x, y }, 2)
+        })
     }
     fn continent_id_at(&mut self, t: Tile) -> u16 {
-        cm().continent_id_at(t[0], t[1])
+        self.manager(|w, r| r.continent_id_at_in(w, EePoint { x: t[0], y: t[1] }))
     }
     fn choke_at(&mut self, t: Tile) -> bool {
-        cm().area_at(CmArea::ChokePoint, t[0], t[1]) != 0
+        self.area_at_tile(CmArea::ChokePoint, t) != 0
     }
     fn hill_at(&mut self, t: Tile) -> bool {
-        cm().area_at(CmArea::Hill, t[0], t[1]) != 0
+        self.area_at_tile(CmArea::Hill, t) != 0
     }
     fn path_area_at(&mut self, t: Tile) -> u64 {
-        cm().area_at(CmArea::PathArea, t[0], t[1])
+        self.area_at_tile(CmArea::PathArea, t)
     }
     fn unit_path_area(&mut self, unit: u64) -> u64 {
-        cm().unit_area_at(CmArea::PathArea, unit)
+        self.manager(|w, r| r.unit_area_at_in(w, CmArea::PathArea, unit))
     }
     fn choke_points(&mut self, id: u16) -> Vec<u64> {
         let mut result = Vec::new();
-        if let Some(r) = crate::astar::world_view::cm() {
-            crate::astar::cm_queries::choke_points(r, id, true, &mut result);
-        }
+        self.owner.inspect(|w| {
+            if let Some(r) = RegisteredManager::in_world(w).record() {
+                crate::astar::cm_queries::choke_points(w, r, id, true, &mut result);
+            }
+        });
         result
     }
     fn hull_bounds(&mut self, area: u64) -> Rect {
@@ -688,15 +704,19 @@ impl PlayerHost for Game<'_> {
         super::player_world::total_population(player, true, true) as i32
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
-        let area = crate::astar::world_view::cm()
-            .map_or(0, |r| r.area_at(crate::astar::cm_queries::CmArea::PathArea, t[0], t[1]));
-        if area == 0 {
-            return 0;
-        }
-        self.owner.inspect(|w| crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)).unwrap_or(0)
+        self.owner
+            .inspect(|w| {
+                let r = RegisteredManager::in_world(w).record()?;
+                let area = r.area_at_in(w, CmArea::PathArea, EePoint { x: t[0], y: t[1] });
+                crate::astar::objects::inspect_path_area_in(w, area, |a| a.id)
+            })
+            .unwrap_or(0)
     }
     fn unit_continent_at(&mut self, unit: u64) -> u64 {
-        crate::astar::world_view::registered().unit_continent_at(unit)
+        self.manager(|w, r| {
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
+            r.continent_at_in(w, EePoint { x, y })
+        })
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);

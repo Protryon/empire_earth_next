@@ -883,7 +883,11 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
                 hit_points: hp(&u),
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
-                    crate::astar::world_view::cm().map_or(0, |cm| cm.unit_region_id(u.handle(), 2))
+                    g.world_owner().inspect(|w| {
+                        crate::astar::world_view::RegisteredManager::in_world(w)
+                            .record()
+                            .map_or(0, |cm| cm.unit_region_id_in(w, u.handle(), 2))
+                    })
                 } else {
                     0
                 },
