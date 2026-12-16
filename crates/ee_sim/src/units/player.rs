@@ -502,7 +502,7 @@ pub struct Improvement {
 
 /// Backing storage for [`Player`]'s saved/fields/stats records.
 pub enum PlayerBacking<'a> {
-    /// Live `World`-owned player looked up by handle in short `with_world` / `with_world_mut` windows.
+    /// Live player resolved by handle against the session in `PlayerHost::live`.
     World(u64),
     /// Unit-test backing over owned `RefCell` records (safe even when a mock host mutates `saved` during `call`).
     #[cfg(test)]
@@ -1338,7 +1338,10 @@ pub(crate) trait PlayerQuery: Sized {
 
 /// Resolve the published player, including a staged player during load,
 /// together with the class and its corresponding upgrade.
-pub fn current_upgrade_name(key: super::rec::ClassRef) -> Option<Vec<u8>> {
+pub fn current_upgrade_name(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    key: super::rec::ClassRef,
+) -> Option<Vec<u8>> {
     struct Name(super::rec::ClassRef);
     impl PlayerQuery for Name {
         type Output = Option<Vec<u8>>;
@@ -1349,7 +1352,7 @@ pub fn current_upgrade_name(key: super::rec::ClassRef) -> Option<Vec<u8>> {
             Some(world.upgrade(upgrade)?.name().bytes_vec())
         }
     }
-    Name(key).query(super::player_units::Roster::Current)
+    owner.inspect(|w| Name(key).query_in(w, super::player_units::Roster::Current))
 }
 
 /// Like PlayerQuery, an edit returns owned data. This lets the next phase

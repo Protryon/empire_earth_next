@@ -514,3 +514,31 @@ fn equal_metals_debit_gold_first_and_refresh_iron_after_the_callback() {
     assert_eq!(run.w.log, ["take 5 10", "take 6 12"]);
     assert_eq!(run.w.saved.borrow().mResourceCaps, [0, 0, 0, 0, 0, 10, 0]);
 }
+
+#[test]
+fn player_handle_follows_installation_only_in_its_own_world() {
+    use crate::world::game_hooks::TestOwner;
+    use std::sync::Mutex;
+
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let handle = world.register_unplaced_player(player);
+    world.stage_player(slot, handle as usize);
+    let session = TestOwner(Mutex::new(world));
+    let other = TestOwner(Mutex::new(crate::World::new()));
+    let mut refs = refs_of(&session, handle).unwrap();
+
+    assert_eq!(refs.player_id(), 1);
+    assert_eq!(refs_of(&other, handle).unwrap().player_id(), 0);
+    with_ref(&refs, |p| {
+        p.fields_mut(|f| f.mNumHeroes = 3);
+        p.saved_mut(|s| s.mResourceCaps[2] = 19);
+    });
+    session.0.lock().unwrap().install_player_from_handle(slot, handle);
+    with_ref(&refs, |p| {
+        assert_eq!(p.fields_ref(|f| f.mNumHeroes), 3);
+        assert_eq!(p.saved_ref(|s| s.mResourceCaps[2]), 19);
+    });
+}

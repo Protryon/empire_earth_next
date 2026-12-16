@@ -1569,11 +1569,15 @@ pub(crate) fn sbt_calamity_class(calamity: i64) -> usize {
 use ee_sim::units::player::current_upgrade_name as class_upgrade_name;
 
 pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
-    class_upgrade_name(ee_sim::units::rec::ClassRef::Handle(class as u64)).is_some_and(|name| !name.is_empty())
+    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(class as u64))
+        .is_some_and(|name| !name.is_empty())
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64) {
-    let name = ee_sim::units::rec::ClassRef::at(class as usize).and_then(class_upgrade_name).unwrap_or_default();
+    let owner = call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner);
+    let name = ee_sim::units::rec::ClassRef::at(class as usize)
+        .and_then(|key| class_upgrade_name(owner, key))
+        .unwrap_or_default();
     call.text.assign_bytes(&name);
 }
 
