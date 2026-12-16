@@ -33,7 +33,7 @@ pub(super) fn last_dereference<H: CuHost + ?Sized>(h: &mut H, unit: u64, pending
         h.clear_references(unit);
     }
     #[cfg(not(test))]
-    if !pending.free(unit, true) {
+    if !pending.free(h.world_owner(), unit, true) {
         return;
     }
     #[cfg(test)]
