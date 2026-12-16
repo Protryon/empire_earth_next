@@ -28,12 +28,13 @@ use crate::world::game_hooks::GameWorld;
 /// The registered record outlives an individual read. Only project the
 /// requested sector data while its owning world is still borrowed.
 fn sub_sectors<R>(owner: &dyn GameWorld, read: impl FnOnce(&[u64]) -> R) -> R {
-    owner.inspect(|world| {
-        let manager = RegisteredManager::in_world(world);
-        let table =
-            manager.record().map_or(&[][..], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice());
-        read(table)
-    })
+    owner.inspect(|world| read(sub_sectors_in(world)))
+}
+
+pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
+    RegisteredManager::in_world(world)
+        .record()
+        .map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
 }
 
 /// `U2DPoint<long>::DistanceTo`: the root of the squared distance, truncated.
@@ -225,17 +226,25 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
 fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) -> u32 {
-    let id = owner.inspect(|w| w.units().get_by_handle(h).map(|u| u.rts.mUnitID)).unwrap_or(u32::MAX);
+    let id = owner.inspect(|world| unit_id_in(world, h));
     if id == u32::MAX {
-        let reported = owner.update(|world| std::mem::replace(&mut world.reported_missing_path_unit, true));
-        if !reported {
-            eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
-        }
+        report_missing(owner, h);
     }
     id
 }
 
-fn resolve(world: &crate::World, id: u32) -> u64 {
+pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
+    world.units().get_by_handle(h).map_or(u32::MAX, |u| u.rts.mUnitID)
+}
+
+pub(super) fn report_missing(owner: &dyn GameWorld, h: u64) {
+    let reported = owner.update(|world| std::mem::replace(&mut world.reported_missing_path_unit, true));
+    if !reported {
+        eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
+    }
+}
+
+pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
     // nodes kept the pointer)
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64

@@ -41,16 +41,16 @@ fn id_of(h: u64) -> Option<PathRequestId> {
 }
 
 pub(crate) fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
-    owner.inspect(|w| w.path_requests.get(id_of(h)?).map(f))
+    owner.inspect(|w| get_in(w, h).map(f))
 }
 
-fn update_request(owner: &dyn GameWorld, h: u64, edit: impl FnOnce(&mut PathRequest)) {
-    if let Some(id) = id_of(h) {
-        owner.update(|w| {
-            if let Some(q) = w.path_requests.get_mut(id) {
-                edit(q);
-            }
-        });
+pub(super) fn get_in(world: &crate::World, h: u64) -> Option<&PathRequest> {
+    world.path_requests.get(id_of(h)?)
+}
+
+pub(super) fn reference_in(world: &mut crate::World, h: u64) {
+    if let Some(q) = id_of(h).and_then(|id| world.path_requests.get_mut(id)) {
+        q.refs = q.refs.wrapping_add(1);
     }
 }
 
@@ -85,7 +85,9 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 
 /// `Reference()`.
 pub fn reference(owner: &dyn GameWorld, h: u64) {
-    update_request(owner, h, |q| q.refs = q.refs.wrapping_add(1));
+    if h != 0 {
+        owner.update(|w| reference_in(w, h));
+    }
 }
 
 /// `Dereference()`: freed at the last reference.
@@ -120,7 +122,7 @@ pub(crate) struct Attach {
 #[cfg(test)]
 pub(crate) type Attach = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
 
-fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
+pub(super) fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
     #[cfg(not(test))]
     crate::units::group_obj::path_resolved(
         &mut crate::units::group_host::GameGroups::for_owner(owner),
@@ -135,17 +137,12 @@ fn resolve(owner: &dyn GameWorld, waiting: Attach, request: u64) {
 #[derive(Default)]
 pub(crate) struct Waits {
     awaited: BTreeMap<i64, Attach>,
-    resolving: BTreeMap<i64, Attach>,
     queued: bool,
 }
 
 impl std::fmt::Debug for Waits {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Waits")
-            .field("awaited", &self.awaited.keys())
-            .field("resolving", &self.resolving.keys())
-            .field("queued", &self.queued)
-            .finish()
+        f.debug_struct("Waits").field("awaited", &self.awaited.keys()).field("queued", &self.queued).finish()
     }
 }
 
@@ -189,29 +186,8 @@ pub(super) fn queue_resolve(owner: &dyn GameWorld, waiting: Option<(i64, Attach)
 
 /// Transfer this load's waiting owners before invoking any callbacks. Owners
 /// registered during resolution wait for a subsequent pass.
-pub(super) fn begin_resolve(owner: &dyn GameWorld) {
-    owner.update(|world| {
-        let w = &mut world.path_waits;
-        w.resolving = std::mem::take(&mut w.awaited);
-    });
-}
-
-pub(super) fn is_awaited(owner: &dyn GameWorld, id: i32) -> bool {
-    owner.inspect(|w| w.path_waits.resolving.contains_key(&i64::from(id)))
-}
-
-/// Transfer the loaded request's reference after releasing the world.
-pub(super) fn attach_request(owner: &dyn GameWorld, id: i32, request: u64) {
-    if let Some(attach) = owner.update(|w| w.path_waits.resolving.remove(&i64::from(id))) {
-        resolve(owner, attach, request);
-    }
-}
-
-pub(super) fn finish_resolve(owner: &dyn GameWorld) {
-    let rest = owner.update(|w| std::mem::take(&mut w.path_waits.resolving));
-    for (_, attach) in rest {
-        resolve(owner, attach, 0);
-    }
+pub(super) fn begin_resolve(owner: &dyn GameWorld) -> BTreeMap<i64, Attach> {
+    owner.update(|world| std::mem::take(&mut world.path_waits.awaited))
 }
 
 #[cfg(test)]
@@ -399,7 +375,7 @@ mod tests {
             Box::new(move |owner, r| {
                 // A real owner re-enters the world to attach its request.
                 owner.inspect(|world| {
-                    assert!(!world.path_waits.resolving.contains_key(&30));
+                    assert!(!world.path_waits.awaited.contains_key(&30));
                 });
                 g.lock().unwrap().push((tag, r));
             })
@@ -408,11 +384,13 @@ mod tests {
         await_request(session, 10, mk(2));
         await_request(session, 30, mk(3));
         assert_eq!(*got.lock().unwrap(), vec![(1, 0)]);
-        begin_resolve(session);
-        assert!(is_awaited(session, 30));
-        assert!(!is_awaited(session, 20));
-        attach_request(session, 30, 0x55);
-        finish_resolve(session);
+        let mut waiting = begin_resolve(session);
+        assert!(waiting.contains_key(&30));
+        assert!(!waiting.contains_key(&20));
+        resolve(session, waiting.remove(&30).unwrap(), 0x55);
+        for attach in waiting.into_values() {
+            resolve(session, attach, 0);
+        }
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
         // the queue was taken once; the resolve clears it
         session.update(|w| {
