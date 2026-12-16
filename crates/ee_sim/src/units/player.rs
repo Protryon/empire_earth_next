@@ -329,7 +329,7 @@ pub trait PlayerHost {
         };
         #[cfg(not(test))]
         return super::uc_produce::produce_unit(
-            &mut super::uc_body::game::Game::default(),
+            &mut super::uc_body::game::Game::for_owner(&crate::astar::world_view::RegisteredWorld),
             class,
             complex,
             unit,

@@ -43,8 +43,6 @@ pub trait UcxRust: UcRust + UcgRust {
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
-    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3];
-    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
     fn total_population(&self, unit: u64) -> i32;
     fn clear_built(&mut self, unit: u64);
     fn fortress(&self, unit: u64) -> Fortress;
@@ -174,9 +172,14 @@ pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, _class: u64, unit: u64, add: b
     }
 }
 
+pub trait HelicopterPath: UcHost + crate::units::ucg_ground::PathToward {
+    fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3];
+    fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]);
+}
+
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
-pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let position = h.physical_position(unit);
     let goal = h.current_goal(unit);
     let mut target = h.destination(unit, goal);
@@ -231,6 +234,21 @@ pub fn fortress_unload_at<H: UcxRust + ?Sized>(h: &mut H, class: u64, transport:
 pub(crate) mod game {
     use super::*;
     use crate::units::{cu_body, cu_cargo, host_fwd, rec, uc_body::game::Game, uca_air::UcaRust};
+    impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
+        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
+            UcaRust::path_toward(self, unit, from, to, snap)
+        }
+    }
+    impl HelicopterPath for crate::units::uc_body::game::SessionGame<'_> {
+        fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
+            let mut target = [0.0; 3];
+            UcaRust::destination(self, unit, goal, &mut target);
+            target
+        }
+        fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
+            UcaRust::landing_point(self, unit, target)
+        }
+    }
     impl UcxRust for Game {
         fn boarding(&self, cargo: u64) -> Boarding {
             rec::with_unit_and_class_in(&crate::astar::world_view::RegisteredWorld, cargo, |w, u, class| {
@@ -261,14 +279,6 @@ pub(crate) mod game {
         }
         fn height_at(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
-        }
-        fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
-            let mut target = [0.0; 3];
-            UcaRust::destination(self, unit, goal, &mut target);
-            target
-        }
-        fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
-            UcaRust::landing_point(self, unit, target)
         }
         fn total_population(&self, unit: u64) -> i32 {
             let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }

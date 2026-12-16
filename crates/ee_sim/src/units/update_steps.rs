@@ -377,7 +377,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn update_building(&mut self) {
         self.note(53, 0, 0);
         crate::units::uc_body::update_building(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
             self.queries.unit,
         );

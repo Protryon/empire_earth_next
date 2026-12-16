@@ -967,7 +967,20 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
 
-    impl UcCreateRust for Game {
+    impl<R> crate::units::uc_body::game::ClassGame<R> {
+        pub(in crate::units) fn tag_chain_at(&self, unit: u64, index: usize) -> Option<TagChain> {
+            // Both launch paths selected the weapon mounts before computing
+            // their index. Use the same list for the launch as for the count.
+            let tag = *self.tags.get(index)?;
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            Some(model.assets.models.tag_chain(tag, model.frame))
+        }
+    }
+
+    impl<R> UcCreateRust for crate::units::uc_body::game::ClassGame<R>
+    where
+        Self: UcRust,
+    {
         fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
             let model = crate::units::host_fwd::unit_model_state(unit);
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
@@ -993,11 +1006,7 @@ pub mod game {
             crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
         }
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
-            // Both launch paths selected the weapon mounts before computing
-            // their index. Use the same list for the launch as for the count.
-            let tag = *self.tags.get(index)?;
-            let model = crate::units::host_fwd::unit_model_state(unit);
-            Some(model.assets.models.tag_chain(tag, model.frame))
+            self.tag_chain_at(unit, index)
         }
     }
 

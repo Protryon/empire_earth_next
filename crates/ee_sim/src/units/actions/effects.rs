@@ -134,7 +134,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_return(&mut crate::units::uc_body::game::Game::default(), class, unit);
+            uca_air::air_animal_return(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, unit);
         }
     }
     pub(super) fn air_animal_path(&mut self) {
@@ -143,7 +143,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_path(&mut crate::units::uc_body::game::Game::default(), class, unit);
+            uca_air::air_animal_path(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, unit);
         }
     }
     pub(super) fn fly_off_map(&mut self) {
@@ -152,7 +152,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uca_air::game::depart(class, unit);
+            crate::units::uca_air::game::depart(self.owner, class, unit);
         }
     }
     pub(super) fn circle_side(&mut self) {
@@ -160,7 +160,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cls_carrier_host::ee_units_cr_circle_side(unit);
+            crate::units::cls_carrier_host::ee_units_cr_circle_side(self.owner, unit);
         }
     }
     pub(super) fn unit_goal_done(&mut self) {
@@ -285,7 +285,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uc_body::heal(&mut crate::units::uc_body::game::Game::default(), class, unit);
+            crate::units::uc_body::heal(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, unit);
         }
     }
     pub(super) fn hide_conversion_effects(&mut self) {

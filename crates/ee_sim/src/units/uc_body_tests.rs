@@ -91,6 +91,13 @@ impl Mock {
     }
 }
 
+impl BuildingHost for Mock {
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+        self.produced.push((class, unit, made));
+        false
+    }
+}
+
 impl UcHost for Mock {
     fn animation_input(
         &mut self,
@@ -179,10 +186,6 @@ impl UcHost for Mock {
     }
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);
-    }
-    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
-        self.produced.push((class, unit, made));
-        false
     }
     fn is_land_building(&mut self, _: u64) -> bool {
         false
