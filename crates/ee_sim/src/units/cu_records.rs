@@ -213,6 +213,7 @@ pub enum Query {
     Built,
     Research,
     Sound,
+    #[cfg(test)]
     PatrolGroup,
     Foundation,
     #[cfg(test)]
@@ -658,6 +659,7 @@ impl Query {
             Self::Built => i64::from(cx.mIsBuilt),
             Self::Research => i64::from(cx.mCurrentResearch),
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
+            #[cfg(test)]
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             Self::Foundation => i64::from(cx.mIsFoundation),
             #[cfg(test)]

@@ -562,8 +562,7 @@ pub(crate) fn disp_game_size(
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
 pub(crate) fn sc_hk_reset_saved() {
-    // SAFETY: live current player
-    ee_sim::units::player_stats::series(es_direct::current_player() as u64, 0x14).raise(crate::sim_world::cell(), 1);
+    ui15_owner().update(std::panic::Location::caller(), ee_sim::units::player_stats::record_hotkey);
 }
 
 /// `MGF(form)->SetUIState(state)`.
@@ -882,7 +881,7 @@ pub(crate) fn delete_unit(unit: usize) {
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn arrow_mesh_model() -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
-    let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
+    let table = crate::gamecpp::ro_raster::raster_table();
     let mut x = table.list(false);
     let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
     let (vertices, triangles) = crate::screens::command_units_calls::arrow_mesh();
@@ -1797,12 +1796,6 @@ pub(crate) fn conductor_volume() -> f32 {
     crate::gamecpp::persist_save::volume(true)
 }
 
-/// `ee_rts_mouse_pointer_post(message, gRasterizer->GetPrimarySurface(gScreenIndex))`.
-pub(crate) fn pointer_post_surface(message: u32) {
-    let surf = crate::gamecpp::rast::rast().primary_surface();
-    crate::rts::mouse_pointer::ee_rts_mouse_pointer_post(message, surf);
-}
-
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
 pub(crate) fn rasterizer_release_screen(index: u32) {
     crate::gamecpp::app_direct_ops::release_window_on(index);
@@ -1821,7 +1814,7 @@ pub(crate) fn verify_rasterizer_deactivated(result: i32) {
 
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 pub(crate) fn rasterizer_select(index: i32) {
-    let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
+    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
     crate::gamecpp::globals::set!(gRasterizer, r);
 }
 

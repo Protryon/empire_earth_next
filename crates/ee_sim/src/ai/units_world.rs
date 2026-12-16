@@ -22,7 +22,7 @@ pub(super) struct GiveTribute {
     pub amounts: [i32; 5],
 }
 
-impl crate::cp::Change for GiveTribute {
+impl crate::units::player::PlayerMutation for GiveTribute {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         for (k, amount) in self.amounts.into_iter().enumerate() {

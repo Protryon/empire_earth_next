@@ -121,8 +121,15 @@ pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Uni
 }
 
 #[cfg(not(test))]
-pub(super) fn cloaked_enemy(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    owner.inspect(|world| world.units().get_by_handle(unit).is_some_and(|u| cloaked_from_viewer(world, u)))
+#[derive(Clone, Copy)]
+pub(super) struct CloakedFromViewer;
+
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for CloakedFromViewer {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        world.units().get_by_handle(unit).is_some_and(|u| cloaked_from_viewer(world, u))
+    }
 }
 
 /// Return the published slot's lead unit, preserving the distinct

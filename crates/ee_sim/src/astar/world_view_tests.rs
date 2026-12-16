@@ -160,7 +160,7 @@ fn bound_views_use_their_own_world_even_when_unit_ids_match() {
 fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
     let owner: &dyn GameWorld = &TestOwner::default();
-    let walls = modifier_obj::new_walls(owner);
+    let walls = owner.inspect(|w| modifier_obj::TilePlan::walls().register(w));
     let handle = modifier_obj::handle(&walls) as *mut c_void;
     let search = EeAStarWorldView { quiet: false, ..Default::default() };
     owner.inspect(|world| {

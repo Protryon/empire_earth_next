@@ -1,7 +1,7 @@
 //! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record the
 //! C++ class derives from (`class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved`, ee/EEPlayer.h; the fields
-//! keep their C++ names and types). The simulation owns the active file, stand-in upgrades
-//! and units, player queues and member records. File primitives still use the
+//! keep their C++ names and types). The game drives the active file and lifecycle operations. The simulation
+//! owns the borrowed units, player queues and member records. File primitives still use the
 //! original FSFile overloads and read into the previous value for each
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
@@ -116,7 +116,7 @@ impl ArchiveTree {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum QueueCommit {
+pub enum QueueCommit {
     Detached,
     Publish,
 }
@@ -144,7 +144,9 @@ fn record_section<R>(
 }
 
 /// Operations that may enter other simulation subsystems run between sections.
-trait PlayerArchive: PlayerSaveHost {
+pub trait PlayerArchive {
+    /// Patrol counts surround reentrant route transfers, outside a record phase.
+    fn stream(&mut self) -> &mut impl PlayerSaveHost;
     type Technology;
     type HerdSnapshot;
     type Records<'w>: PlayerRecords<Tree = Self::Technology, Herd = Self::HerdSnapshot>;
@@ -158,10 +160,6 @@ trait PlayerArchive: PlayerSaveHost {
     }
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
-    fn load_active(&mut self) -> i32;
-    fn save_active(&mut self) -> i32;
-    fn load_group(&mut self, index: u32) -> i32;
-    fn save_group(&mut self, index: u32) -> i32;
     fn new_herd(&mut self) -> u64;
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32;
     fn missing_upgrade(&mut self, line: u32);
@@ -176,8 +174,8 @@ trait PlayerArchive: PlayerSaveHost {
     fn clear_wonders(&mut self);
 }
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
-/// callbacks (RTS units, groups, herds, trees and media) require PlayerArchive.
-trait PlayerRecords: PlayerSaveHost {
+/// callbacks (RTS units, herds, trees and media) require PlayerArchive.
+pub trait PlayerRecords: PlayerSaveHost {
     type Herd;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
     type Tree;
@@ -186,6 +184,10 @@ trait PlayerRecords: PlayerSaveHost {
     fn clear_tech(&mut self);
     fn create_tech(&mut self) -> Self::Tree;
     fn after_copy(&mut self) -> Self::Tree;
+    fn load_active(&mut self) -> i32;
+    fn save_active(&mut self) -> i32;
+    fn load_group(&mut self, index: u32) -> i32;
+    fn save_group(&mut self, index: u32) -> i32;
     fn load_saved_groups(&mut self) -> i32;
     fn save_saved_groups(&mut self) -> i32;
     fn load_air(&mut self, index: u32) -> i32;
@@ -251,8 +253,8 @@ pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     )
 }
 
-pub trait UnitArchive: PlayerSaveHost {
-    fn write_unit(&mut self, unit: u64) -> i32;
+trait UnitArchive: PlayerSaveHost {
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32;
 }
 
 /// File primitives shared by the save readers and writers.
@@ -273,7 +275,7 @@ fn has_live_state(major: u32, minor: u32) -> bool {
 }
 
 /// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
     let era = match (major, minor) {
         (0, m) if m < 0xd7 => 1,
@@ -356,7 +358,7 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 }
             });
             if result == OK {
-                let mut patrol_result = h.read_ulong(&mut count);
+                let mut patrol_result = h.stream().read_ulong(&mut count);
                 if patrol_result == OK && count > 0 {
                     h.clear_patrols();
                     i = 0;
@@ -394,12 +396,10 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 i += 1;
             }
         }
-    });
-    if result == OK {
-        result = h.load_active();
-    }
-    if result == OK {
-        h.records(|h, s| {
+        if result == OK {
+            result = h.load_active();
+        }
+        if result == OK {
             result = h.read_ulong(&mut s.mCombatState);
             if result == OK {
                 // the saved mNumCapitols word, read and dropped
@@ -414,15 +414,13 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             if result == OK {
                 result = h.load_civ();
             }
-        });
-    }
-    for g in 0..20 {
-        if result == OK {
-            result = h.load_group(g);
         }
-    }
-    if result == OK {
-        h.records(|h, _| {
+        for g in 0..20 {
+            if result == OK {
+                result = h.load_group(g);
+            }
+        }
+        if result == OK {
             result = h.load_civfile();
             if result == OK {
                 result = h.read_ulong(&mut count);
@@ -452,15 +450,15 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 }
                 h.install_sites(sites, (result == OK).then_some(count));
             }
-        });
-        if result == OK {
-            for index in 0..count {
-                let herd = h.new_herd();
-                let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
-                result = h.transfer_herd(snapshot, false);
-                if result != OK {
-                    break;
-                }
+        }
+    });
+    if result == OK {
+        for index in 0..count {
+            let herd = h.new_herd();
+            let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
+            result = h.transfer_herd(snapshot, false);
+            if result != OK {
+                break;
             }
         }
     }
@@ -589,7 +587,7 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
 }
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
-fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     h.records(|h, saved| {
         for value in saved.mScenarioVariables {
             if h.write_ulong(value) != OK {
@@ -647,7 +645,7 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                     patrols.retain(|route| !route.fields.is_town_patrol);
                     patrols.reverse();
                 }
-                result = h.write_ulong(patrols.len() as u32);
+                result = h.stream().write_ulong(patrols.len() as u32);
                 for patrol in patrols {
                     if result != OK {
                         break;
@@ -657,7 +655,7 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             }
         }
     }
-    h.records(|h, saved| {
+    let (herds, first) = h.records(|h, saved| {
         h.save_saved_groups();
 
         h.write_long(saved.mPopulationCount);
@@ -672,16 +670,12 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             result = h.save_air(i);
             i += 1;
         }
-    });
-    if result == OK {
-        result = h.save_active();
-    }
-    if result != OK {
-        return result;
-    }
-
-    h.records(|h, saved| {
-        result = h.write_ulong(saved.mCombatState);
+        if result == OK {
+            result = h.save_active();
+        }
+        if result == OK {
+            result = h.write_ulong(saved.mCombatState);
+        }
         if result == OK {
             result = h.write_long(saved.mNumCapitols);
         }
@@ -694,63 +688,62 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         if result == OK {
             result = h.save_civ();
         }
-    });
-    if result == OK {
         for g in 0..20 {
             if result == OK {
                 result = h.save_group(g);
             }
         }
-    }
-    if result == OK {
-        let (herds, first) = h.records(|h, _| {
+        if result == OK {
             result = h.save_civfile();
+        }
+        if result == OK {
+            let size = h.queue_len();
+            result = h.write_ulong(size as u32);
             if result == OK {
-                let size = h.queue_len();
-                result = h.write_ulong(size as u32);
-                if result == OK {
-                    for k in 0..size as u32 {
-                        let (id, value) = h.queue_entry(k);
-                        result = h.write_ulong(id);
-                        if result != OK {
-                            continue;
-                        }
-                        result = h.write_float(value);
-                        if result == OK {
-                            result = h.save_queue_list(k);
-                        }
+                for k in 0..size as u32 {
+                    let (id, value) = h.queue_entry(k);
+                    result = h.write_ulong(id);
+                    if result != OK {
+                        continue;
+                    }
+                    result = h.write_float(value);
+                    if result == OK {
+                        result = h.save_queue_list(k);
                     }
                 }
             }
+        }
+        if result == OK {
+            let (sites, herds) = h.sites_and_herds();
+            result = h.write_ulong(sites.len() as u32);
             if result == OK {
-                let (sites, herds) = h.sites_and_herds();
-                result = h.write_ulong(sites.len() as u32);
-                if result == OK {
-                    // Every site ID is written. Only the last result survives.
-                    for id in sites {
-                        result = h.write_ulong(id);
-                    }
+                // Every site ID is written. Only the last result survives.
+                for id in sites {
+                    result = h.write_ulong(id);
                 }
-                if result == OK {
-                    result = h.write_ulong(herds);
-                }
-                // Read the first herd before releasing the roster. Each transfer can
-                // replace later entries, so resolve those only after the callback.
-                let first = (result == OK && herds > 0).then(|| h.herd_snapshot(0, None));
-                (herds, first)
-            } else {
-                (0, None)
             }
-        });
-        if let Some(first) = first {
-            result = h.transfer_herd(first, true);
-            for index in 1..herds {
-                if result != OK {
-                    break;
-                }
-                let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
-                result = h.transfer_herd(snapshot, true);
+            if result == OK {
+                result = h.write_ulong(herds);
             }
+            // Read the first herd before releasing the roster. Each transfer can
+            // replace later entries, so resolve those only after the callback.
+            let first = (result == OK && herds > 0).then(|| h.herd_snapshot(0, None));
+            (herds, first)
+        } else {
+            (0, None)
+        }
+    });
+    if result != OK {
+        return result;
+    }
+    if let Some(first) = first {
+        result = h.transfer_herd(first, true);
+        for index in 1..herds {
+            if result != OK {
+                break;
+            }
+            let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
+            result = h.transfer_herd(snapshot, true);
         }
     }
     h.records(|h, saved| {
@@ -839,9 +832,9 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
 }
 
 /// The unit selected during the bucket walk, including the class fields
-/// needed to emit its header before the nested unit save.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
+    snapshot: Box<super::unit_save::UnitSnapshot>,
     pub handle: u64,
     unit_type: u32,
     complex: bool,
@@ -851,14 +844,19 @@ impl SavedUnit {
     pub(super) fn read(world: &crate::World, handle: u64) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
         let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
-        Self { handle, unit_type: class.fields.mUnitType, complex: u.unit.mComplexUnit.is_some() }
+        Self {
+            handle,
+            snapshot: Box::new(super::unit_save::UnitSnapshot::capture(u)),
+            unit_type: class.fields.mUnitType,
+            complex: u.unit.mComplexUnit.is_some(),
+        }
     }
 }
 
 /// `EEPlayer::SaveUnit`: the type, whether it is saved (not a path point before 0.254's live state), whether it is
 /// complex, then the unit's own save.
-fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: SavedUnit, major: u32, minor: u32) -> i32 {
-    let SavedUnit { handle, unit_type, complex } = unit;
+fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, minor: u32) -> i32 {
+    let (unit_type, complex) = (unit.unit_type, unit.complex);
     let mut result = h.write_ulong(unit_type);
     if result != OK {
         return result;
@@ -870,7 +868,7 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: SavedUnit, major: u32, mi
     }
     result = h.write_bool(complex);
     if result == OK {
-        result = h.write_unit(handle);
+        result = h.write_unit(unit);
     }
     result
 }
@@ -885,13 +883,17 @@ pub struct SaveFile {
 }
 
 #[cfg(not(test))]
-struct PlayerFile<W, Q = Option<EeUnitsQueued>> {
+pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
     owner: W,
     queued: Q,
     player: u64,
     file: SaveFile,
     dummy: u64,
 }
+
+/// A section cannot outlive its world borrow or its archive's detached queue.
+#[cfg(not(test))]
+pub type ArchiveRecords<'a> = PlayerFile<&'a mut crate::World, &'a mut EeUnitsQueued>;
 
 #[cfg(not(test))]
 impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
@@ -924,29 +926,11 @@ impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
 #[path = "player_archive.rs"]
 mod archive;
 #[cfg(not(test))]
-fn verify(value: u32) {
-    ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", value, "false");
-}
-
-/// Load into a detached queue, then publish it even on a partial load. No
-/// world borrow survives a callback that may re-enter the simulation.
-#[cfg(not(test))]
-pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    load(&mut archive, file.major, file.minor)
-}
-
-#[cfg(not(test))]
-pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0 }, file.major, file.minor)
-}
-
-#[cfg(not(test))]
 pub(super) fn save_player_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
-    unit: SavedUnit,
+    unit: &SavedUnit,
 ) -> i32 {
     let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
     save_unit(&mut h, unit, file.major, file.minor)

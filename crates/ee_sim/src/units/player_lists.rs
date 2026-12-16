@@ -126,17 +126,20 @@ fn reference_for(list: PlayerList, value: u64) -> Option<ListReference> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListOp {
     /// `size()`
+    #[cfg(test)]
     Len,
     /// entry `i` (0 past the end)
+    #[cfg(test)]
     At(usize),
     /// [`EeUnitsPlayerLists::add`] (the referenced lists' `Add`: referenced, pushed)
     Add(u64),
     /// whether it holds the value (`std::find`, `Contains`)
+    #[cfg(test)]
     Has(u64),
     /// the first match out, its reference released (`Remove`; the plain lists' `erase(find)`): whether it was there
     Remove(u64),
-    /// `erase(begin() + i)` (no reference released)
-    EraseAt(usize),
+    /// Erase only the first match. The caller drops its reference even on a miss.
+    EraseFirst(u64),
     /// `UReferenceContainer::Replace(old, new)`: the first `old`'s slot gets `new`, its reference moved
     Replace(u64, u64),
     /// emptied; `release`: each entry's reference released ([`EeUnitsPlayerLists::clear`])
@@ -180,8 +183,11 @@ impl EeUnitsPlayerLists {
         }
         let l = &mut self[list];
         match op {
+            #[cfg(test)]
             ListOp::Len => l.len() as u64,
+            #[cfg(test)]
             ListOp::At(i) => l.get(i).copied().unwrap_or(0),
+            #[cfg(test)]
             ListOp::Has(v) => u64::from(l.contains(&v)),
             ListOp::Remove(v) => match l.iter().position(|&x| x == v) {
                 Some(i) => {
@@ -191,8 +197,8 @@ impl EeUnitsPlayerLists {
                 }
                 None => 0,
             },
-            ListOp::EraseAt(i) => {
-                if i < l.len() {
+            ListOp::EraseFirst(value) => {
+                if let Some(i) = l.iter().position(|&entry| entry == value) {
                     l.remove(i);
                 }
                 0
@@ -397,25 +403,74 @@ impl ListEdit {
         let mut result = 0;
         let mut changes = Vec::new().into_iter();
         loop {
-            owner.update(|world| {
+            let release = owner.update(|world| {
                 if let Some(edit) = edit.take() {
                     let mut references = Vec::new();
                     result = edit.apply(world, &mut references);
                     changes = references.into_iter();
                 }
-                retain_prefix(world, &mut changes);
+                advance_references(world, &mut changes)
             });
-            while let Some(RefChange::Release(object)) = changes.as_slice().first().copied() {
-                changes.next();
-                match object {
-                    ListReference::Unit(unit) => super::cu_fwd_view::release_unit_ref_in(owner, unit),
-                    ListReference::Patrol(group) => super::patrol_group::game_dereference(owner, group),
-                }
+            match release {
+                Some(ListRelease::Unit(release)) => release.finish(owner),
+                Some(ListRelease::Patrol(group)) => super::patrol_group::game_dereference(owner, group),
+                None => return result,
             }
             if changes.as_slice().is_empty() {
                 return result;
             }
         }
+    }
+}
+
+enum ListRelease {
+    Unit(super::cu_records::FinalRelease),
+    Patrol(u64),
+}
+
+/// Nonfinal unit releases cannot call back. Continue through them and any
+/// subsequent retains, stopping before a destructor or patrol teardown.
+fn advance_references(world: &mut crate::World, changes: &mut std::vec::IntoIter<RefChange>) -> Option<ListRelease> {
+    loop {
+        retain_prefix(world, changes);
+        match changes.next()? {
+            RefChange::Release(ListReference::Unit(unit)) => {
+                if let Some(release) = super::cu_records::FinalRelease::take(world, unit) {
+                    return Some(ListRelease::Unit(release));
+                }
+            }
+            RefChange::Release(ListReference::Patrol(group)) => return Some(ListRelease::Patrol(group)),
+            RefChange::Retain(_) => unreachable!(),
+        }
+    }
+}
+
+/// The power walk resumes after the list drops its last unit reference.
+pub(super) fn change_wonder(
+    world: &mut crate::World,
+    player: u64,
+    unit: u64,
+    add: bool,
+) -> Option<super::cu_records::FinalRelease> {
+    let op = if add { ListOp::Add(unit) } else { ListOp::Remove(unit) };
+    unit_entry(world, player, PlayerList::Wonders, op)
+}
+
+pub(super) fn remove_site(world: &mut crate::World, player: u64, unit: u64) -> Option<super::cu_records::FinalRelease> {
+    unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit))
+}
+
+fn unit_entry(
+    world: &mut crate::World,
+    player: u64,
+    list: PlayerList,
+    op: ListOp,
+) -> Option<super::cu_records::FinalRelease> {
+    let mut references = Vec::new();
+    ListEdit::Entry(player.into(), list, op).apply(world, &mut references);
+    match advance_references(world, &mut references.into_iter())? {
+        ListRelease::Unit(release) => Some(release),
+        ListRelease::Patrol(_) => unreachable!(),
     }
 }
 
@@ -587,19 +642,8 @@ pub fn player_area_snapshot(world: &crate::World, player: u64) -> AreaSnapshot {
     Areas.read(world, player)
 }
 
-struct FirstPatrol;
-impl PlayerQuery for FirstPatrol {
-    type Output = Option<crate::ids::PatrolGroupId>;
-    fn read(self, world: &crate::World, owner: u64) -> Self::Output {
-        town_slots(world, owner)?.first_patrol()
-    }
-}
-
-pub(super) fn first_town_patrol(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-) -> Option<crate::ids::PatrolGroupId> {
-    owner.inspect(|w| FirstPatrol.read(w, player))
+pub(super) fn first_town_patrol(world: &crate::World, player: u64) -> Option<crate::ids::PatrolGroupId> {
+    town_slots(world, player)?.first_patrol()
 }
 
 /// Resolve a published group through the player table, including staged players.
@@ -660,20 +704,48 @@ pub fn player_op_in(
     list: PlayerList,
     op: ListOp,
 ) -> u64 {
-    let key = p.into();
-    match op {
-        ListOp::Len | ListOp::At(_) | ListOp::Has(_) => owner
-            .inspect(|w| {
-                with_player_lists_in(w, key, |l| match op {
-                    ListOp::Len => l[list].len() as u64,
-                    ListOp::At(i) => l[list].get(i).copied().unwrap_or(0),
-                    ListOp::Has(v) => u64::from(l.has(list, v)),
-                    _ => unreachable!(),
-                })
-            })
-            .expect("live player for mLists"),
-        _ => ListEdit::Entry(key, list, op).commit(owner),
+    ListEdit::Entry(p.into(), list, op).commit(owner)
+}
+
+/// ReplacePlayer appends the new handle after removing the first matching
+/// ally. Advancing the index even after erasure matters for duplicate entries.
+pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new: u64) {
+    fn allies(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
+        &mut world
+            .player_by_handle_mut(player)
+            .expect("live player")
+            .lists
+            .as_deref_mut()
+            .expect("live player for mLists")[PlayerList::Allies]
     }
+    for &handle in players {
+        if handle == old {
+            let copy = allies(world, old).clone();
+            allies(world, new).extend(copy);
+        } else {
+            let entries = allies(world, handle);
+            for index in 0..entries.len() {
+                if entries[index] == old {
+                    let first = entries.iter().position(|&ally| ally == old).unwrap();
+                    entries.remove(first);
+                    entries.push(new);
+                }
+            }
+        }
+    }
+}
+
+/// Storm setup draws once for a nonempty town list and never for an empty one.
+pub fn random_town(world: &crate::World, player: u64, random: &ee_base::random::RandomStream) -> u64 {
+    with_player_lists_in(world, player, |lists| {
+        let towns = &lists[PlayerList::Towns];
+        if towns.is_empty() {
+            return 0;
+        }
+        let slot = random.generate_int(0, towns.len() as i32 - 1) as u32 as usize;
+        towns.get(slot).copied().unwrap_or(0)
+    })
+    .expect("live player for mLists")
 }
 
 /// The unit ID written by the player archive in `world`.
@@ -691,19 +763,14 @@ pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
     r
 }
 
-/// Player `p`'s list `list`, copied (the game's readers outside the player).
-pub fn player_list(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, list: PlayerList) -> Vec<u64> {
-    list_snapshot(owner, p, list).unwrap_or_default()
-}
-
-/// Freeze the order before invoking any callbacks. Player lifecycle operations
-/// require an installed list while external observers can accept an empty one.
-pub(super) fn list_snapshot(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-    list: PlayerList,
-) -> Option<Vec<u64>> {
-    owner.inspect(|w| with_player_lists_in(w, p, |l| l[list].clone()))
+/// New games start in ally chat when at least one live ally is human.
+/// The list and the corresponding player kinds come from one roster.
+pub fn has_human_ally(world: &crate::World, player: u64) -> bool {
+    use super::player_kind::{kind_of, EeUnitsPlayerKindTag};
+    with_player_lists_in(world, player, |lists| {
+        lists[PlayerList::Allies].iter().any(|&ally| kind_of(world, ally) == EeUnitsPlayerKindTag::Human)
+    })
+    .unwrap_or(false)
 }
 
 /// The test hosts' lists and ordered reference changes for all players.

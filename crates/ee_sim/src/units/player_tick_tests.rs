@@ -29,7 +29,7 @@ fn selected_view_is_checked_again_after_unview() {
     ));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validated(player)),
-        Some((_, PlayerAction::TrafficAndEvents))
+        Some((_, PlayerAction::TrafficAndEvents(None)))
     ));
 }
 
@@ -89,15 +89,21 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             panic!("due herd")
         };
         assert_eq!(index, 0);
-        let cell = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        assert_eq!(herd.run(&cell, |h, _, _, _| h), due);
-        let mut world = cell.0.into_inner().unwrap();
+        let write = herd.tick(|handle, fields, _, _| {
+            assert_eq!(handle, due);
+            fields.mBirthTimer = 4321;
+            world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
+        });
+        assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] = replacement;
-        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index }).unwrap().1;
+        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index, write }).unwrap().1;
+        let fields = world.areas().herd_fields(due).unwrap();
+        assert_eq!((fields.mBirthTimer, fields.mNumYoung), (4321, 2));
+        assert_ne!(world.areas().herd_fields(replacement).unwrap().mBirthTimer, 4321);
         if after == 0xb {
             assert!(matches!(action, PlayerAction::KillHerd { index: 0, .. }));
         } else {
-            assert!(matches!(action, PlayerAction::TrafficAndEvents));
+            assert!(matches!(action, PlayerAction::TrafficAndEvents(None)));
         }
     }
 }

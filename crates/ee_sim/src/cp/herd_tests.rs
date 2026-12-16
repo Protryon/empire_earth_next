@@ -81,6 +81,9 @@ impl World {
 }
 
 impl World {
+    fn lookup(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
         let ys = self.hull.iter().map(|t| t.1 as i32);
@@ -93,12 +96,6 @@ impl World {
     }
     fn map_tile(&mut self, _: i32, _: i32) -> bool {
         !self.off_map
-    }
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-        self.hull.contains(&(i64::from(x), i64::from(y)))
-    }
-    fn lookup(&self, id: u32) -> u64 {
-        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
     }
 }
 impl HerdHost for World {
@@ -155,14 +152,12 @@ impl HerdHost for World {
     fn continent_of(&mut self, _: u64) -> u16 {
         1
     }
-    fn continent_at(&mut self, _: i32, _: i32) -> u16 {
-        1
+    fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
+        let u = self.units[&unit];
+        (u.holder == 0).then_some((0, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
     }
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
         None
-    }
-    fn area(&mut self, _: u32) -> u64 {
-        0
     }
     fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
         None
@@ -172,11 +167,14 @@ impl HerdHost for World {
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
     }
-    fn num_tiles(&mut self) -> i64 {
-        self.tiles
-    }
-    fn within_range(&mut self, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
-        (continent == 0 || continent == 1) && within_radius([x, y], radius_squared, self.hull_contains(x, y), || (0, 0))
+    fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)> {
+        let u = self.units[&unit];
+        if self.tiles == 0 && !fields.has_room_for(&u) {
+            return None;
+        }
+        self.reference(unit);
+        self.set_herd(unit, HERD);
+        Some((u, 1))
     }
     fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
         if nearest_herd(herds, |_| 0.) == 0 {
@@ -224,12 +222,8 @@ impl HerdHost for World {
     fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
         0.
     }
-    fn map_z(&mut self, _: i32, _: i32) -> f32 {
-        if self.off_map {
-            0.
-        } else {
-            self.height
-        }
+    fn movement(&mut self, _: [i32; 2], _: u16) -> (f32, bool) {
+        (if self.off_map { 0. } else { self.height }, false)
     }
     fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
         None
@@ -269,9 +263,6 @@ impl HerdHost for World {
     }
     fn restored_handle(&mut self, _: u32) -> u32 {
         NO_UNIT
-    }
-    fn animal_on_map(&mut self, _: u64) -> bool {
-        true
     }
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields {
         if animal == ANIMAL + 1 {
@@ -384,6 +375,23 @@ fn construct_draws_the_birth_timer_then_the_size() {
     assert_eq!(w.asked, vec![(100, 200), (4, 9)]);
     assert_eq!((f.mBirthTimer, f.mMaxUnits, f.mRadiusSquared, f.mID), (150, 7, 36, 1));
     assert_eq!((f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive), (ANIMAL, PLAYER, 3, true));
+    free(&f);
+}
+
+#[test]
+fn empty_herd_checks_room_before_retaining_but_established_territory_accepts_members() {
+    let mut w = World::new();
+    w.unit(0x100, 11, 10, 10, 40);
+    let mut f = herd_of(&mut w, &[]);
+    f.mMaxUnits = 0;
+    let before = w.asked.len();
+    assert!(!Herd::new(&mut w, &mut f).add_unit(0x100));
+    assert!(!w.refs.contains_key(&0x100));
+    assert_eq!(before, w.asked.len());
+    w.tiles = 1;
+    assert!(Herd::new(&mut w, &mut f).add_unit(0x100));
+    assert_eq!(units_of(&f), [11]);
+    assert_eq!(w.units[&0x100].herd, HERD);
     free(&f);
 }
 

@@ -28,7 +28,7 @@ pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld)
 
 /// Suspend updates during load or editing without changing player visibility.
 pub fn set_sight_updates_in(owner: &dyn crate::world::game_hooks::GameWorld, enabled: bool) {
-    owner.update(|w| w.enable_sight(enabled));
+    super::eu_more::Game::for_owner(owner).enable_sight(enabled);
 }
 
 /// Restoring a save writes the same records as normal play. Only the
@@ -70,14 +70,6 @@ impl<T: super::eu_more::UnitRecords> Updates for T {}
 /// Resolve the unit, owner, sight radius and switch in a single world read.
 pub(super) fn sight_ready_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
     read_records_in(owner, |v| i64::from(v.sight_ready(unit)))
-}
-
-/// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set_in(owner: &dyn crate::world::game_hooks::GameWorld, power: i32, missing: usize) -> u64 {
-    read_records_in(owner, |v| {
-        let index = v.0.tech().civ.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
-        crate::app::unit_sets::set_handle_in(v.0, index)
-    })
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -177,7 +169,29 @@ impl crate::units::player::PlayerQuery for Visibility {
     }
 }
 
+/// Only the model key and frame survive until the graphics query. In
+/// particular, do not carry the unit's transform across that call.
+pub(crate) struct ModelSource {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    handle: u64,
+    animation: usize,
+    frame: u32,
+}
+
 impl Records for View<'_> {
+    type Model = ModelSource;
+
+    fn model(&mut self, unit: u64) -> Self::Model {
+        let handle = super::rec::unit_and_class_in(self.0, unit)
+            .map_or(0, |(record, class)| super::uu_body::linked_graphic(self.0, record, class).raw() as u64);
+        let complex = self.complex_record(unit);
+        ModelSource {
+            assets: self.0.shared.clone(),
+            handle,
+            animation: complex.map_or(0, |u| u.complex.mAnimation as usize),
+            frame: complex.map_or(0, |u| u.physical_model.frame),
+        }
+    }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
         Visibility(unit).read(self.0, player)
@@ -353,13 +367,14 @@ impl Attachment {
     }
 
     #[cfg(not(test))]
-    pub(super) fn create(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    pub(super) fn reserve(
+        step: super::step::UnitStep<'_>,
         id: crate::game_ids::EEGraphicEffectID,
-        keep: bool,
-    ) -> crate::world::effects::EffectCreated {
-        super::host_fwd::create_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep)
+    ) -> (Self, crate::world::effects::EffectCreated) {
+        let target =
+            Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
+        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        (target, step.world.create_effect(request))
     }
 
     pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
@@ -396,9 +411,10 @@ pub(crate) struct OwnedOps<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::units::{host_fwd, rec};
+    use crate::units::host_fwd;
     impl crate::units::uu_world_ops::UuOps for OwnedOps<'_> {
-        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
+        type Model = ModelSource;
+        fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = Self::Model>) -> R) -> R {
             read_records_in(self.0, |view| f(view))
         }
         fn add_build_target(&mut self, unit: u64, piece: u64) {
@@ -442,10 +458,7 @@ mod game {
             );
         }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
-            let id =
-                read_records_in(self.0, |view| crate::units::player::with_player_in(view.0, player, |pl| pl.raw_id()))
-                    .unwrap_or(0);
-            crate::units::uck_dispatch::game::create_unit(self.0, class, 0, [x, y], id as i32, foundation) as u64
+            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation)
         }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
             crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount));
@@ -467,26 +480,15 @@ mod game {
             );
         }
         fn ensure_paid(&mut self, unit: u64) {
-            self.0.update(|w| UnitStep::for_tick(w, unit).ensure_paid());
+            UnitStep::for_owner(self.0, unit, |step| step.ensure_paid());
         }
-        fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-            let model = host_fwd::unit_model_state(self.0, unit);
+        fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]> {
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.is_some().then_some(part.top)
         }
-        fn box_top(&mut self, unit: u64) -> [f32; 3] {
-            let (model, anim, frame) = read_records_in(self.0, |view| {
-                let model = host_fwd::UnitModel::linked(view.0, rec::unit_in(view.0, unit));
-                let complex = view.complex_record(unit);
-                (
-                    model,
-                    complex.map_or(0, |u| u.complex.mAnimation as usize),
-                    complex.map_or(0, |u| u.physical_model.frame),
-                )
-            });
-            let assets = &model.assets;
-            let source = assets.graphics.model(model.handle, anim);
-            let pt = assets.models.frame(source, frame).bounds.top_right_back;
+        fn box_top(&mut self, model: Self::Model) -> [f32; 3] {
+            let source = model.assets.graphics.model(model.handle, model.animation);
+            let pt = model.assets.models.frame(source, model.frame).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
         }
         fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {

@@ -50,7 +50,6 @@ pub enum ReadBack {
 /// A blit's draw into the open pass (`DrawBlit`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlitDraw {
-    pub format: BlitTarget,
     pub width: u32,
     pub height: u32,
     pub source: Option<SurfaceId>,
@@ -58,14 +57,6 @@ pub struct BlitDraw {
     pub mode: BlitMode,
     pub depth: bool,
     pub uniform_offset: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BlitTarget {
-    /// a surface's BGRA8Unorm texture
-    Surface,
-    /// the window's swap chain in its format
-    Swap(wgpu::TextureFormat),
 }
 
 /// A 3D draw into the open pass.
@@ -83,36 +74,7 @@ pub struct DrawCall {
     pub vertex_count: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SwapCaps {
-    pub formats: Vec<wgpu::TextureFormat>,
-    pub present_modes: Vec<wgpu::PresentMode>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AdapterInfo {
-    pub name: String,
-    pub vendor_id: u32,
-    pub device_id: u32,
-    pub backend: u32,
-    pub device_type: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartError {
-    NoInstance,
-    NoAdapter,
-    NoDevice,
-}
-
-/// What to bring the device up with (the `EE_WGPU_*` environment).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StartConfig {
-    pub backends: wgpu::Backends,
-    pub flags: wgpu::InstanceFlags,
-    pub dxc: bool,
-    pub force_fallback: bool,
-}
+pub use crate::renderer::gpu::{AdapterInfo, GpuConfig, GpuError};
 
 /// What the UI overlay draws into (docs/progress/iced-migration-plan.md): the device, and the back buffer's texture
 /// view, format and size in texels (`physical`) and in the game's pixels (`logical`; they differ under a render
@@ -129,7 +91,7 @@ pub struct OverlayTarget<'a> {
 
 /// Everything GX needs of a GPU. The real one is `gpu::WgpuBackend`.
 pub trait Backend {
-    fn start(&mut self, config: &StartConfig) -> Result<AdapterInfo, StartError>;
+    fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError>;
     fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool;
     fn release_surface(&mut self, id: SurfaceId);
     fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]);
@@ -140,19 +102,6 @@ pub trait Backend {
     fn submit(&mut self);
     fn draw_blit(&mut self, draw: &BlitDraw);
     fn draw(&mut self, draw: &DrawCall);
-    fn swap_create(&mut self, primary: SurfaceId, native: &NativeWindow) -> bool;
-    fn swap_caps(&mut self, primary: SurfaceId) -> SwapCaps;
-    fn swap_configure(
-        &mut self,
-        primary: SurfaceId,
-        format: wgpu::TextureFormat,
-        width: u32,
-        height: u32,
-        mode: wgpu::PresentMode,
-    );
-    fn swap_acquire(&mut self, primary: SurfaceId) -> bool;
-    fn swap_begin_pass(&mut self, primary: SurfaceId);
-    fn swap_present(&mut self, primary: SurfaceId);
     /// Hands surface `target`'s texture to `draw` (the UI overlay, [`Gx::draw_overlay`]); a fake has none.
     fn overlay(&mut self, _target: SurfaceId, _logical: (u32, u32), _draw: &mut dyn FnMut(&OverlayTarget<'_>)) {}
     /// Hands the scene's colour target and its depth buffer to `draw` (the new renderer's passes,
@@ -205,6 +154,22 @@ pub struct PresentRequest {
     pub primary: SurfaceId,
     pub source: SurfaceId,
     pub wait: bool,
+}
+
+/// A frame ready for its window (`Gx::prepare_present`): the presenter's inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct PresentFrame {
+    pub window: NativeWindow,
+    /// the window's client area, in pixels
+    pub client: (u32, u32),
+    /// the surface whose texture is the frame (None: none, the frame is white)
+    pub texture: Option<SurfaceId>,
+    /// wait for v-sync
+    pub wait: bool,
+    /// the brightness gamma
+    pub gamma: f32,
+    /// the frame rate setting
+    pub frame_limit: i64,
 }
 
 /// A `Blt` or `Flip` result: what to tell the caller, and a present left for the caller to run.
@@ -307,10 +272,12 @@ impl DisplaySettings {
     }
 }
 
-/// The surface in slot `id` of the renderer's table, encoded as a 1-based opaque handle.
-pub fn surface_of_handle(handle: *mut c_void) -> SurfaceId {
-    (handle as usize).checked_sub(1).expect("a live GXSurface handle")
-}
+/// A frame about to be presented, as the test present hook sees it (`gx::ffi::read_frame` reads it back).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentedFrame(pub(crate) SurfaceId);
+
+/// The test hook run before every presented frame (`gx::ffi::test_set_present_hook`; ee_game's fixture).
+pub type PresentHook = fn(PresentedFrame);
 
 pub struct Gx<B: Backend, P: Platform> {
     pub backend: B,
@@ -343,9 +310,8 @@ pub struct Gx<B: Backend, P: Platform> {
     last_present_source: Option<SurfaceId>,
     /// the target of the last 3D draw: the scene the new renderer's passes draw into
     pub scene_target: Option<SurfaceId>,
-    next_frame_us: u64,
-    pub hook: Option<PresentHook>,
-    /// frames presented, and presents dropped because no swap chain image was acquired (`EE_GX_STATS`'s "GX live")
+    /// frames presented, and presents dropped because no swap chain image was acquired (`EE_GX_STATS`'s "GX live";
+    /// counted by the presenter, [`Gx::presented`])
     pub presents: u64,
     pub acquire_failures: u64,
 }
@@ -390,8 +356,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             last_present_size: (0, 0),
             last_present_source: None,
             scene_target: None,
-            next_frame_us: 0,
-            hook: None,
             presents: 0,
             acquire_failures: 0,
         }
@@ -404,16 +368,13 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     // ---- the object table
 
     pub fn add_surface(&mut self, surface: Surface) -> SurfaceId {
-        let id = if let Some(id) = self.free.pop() {
+        if let Some(id) = self.free.pop() {
             self.surfaces[id] = Some(surface);
             id
         } else {
             self.surfaces.push(Some(surface));
             self.surfaces.len() - 1
-        };
-        // the opaque `GXSurface*`: 1-based slot index (non-null)
-        self.m(id).handle = (id + 1) as *mut c_void;
-        id
+        }
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
@@ -497,26 +458,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if let Some(level) = self.plat.env("EE_GX_LOG") {
             self.plat.install_wgpu_log(&level);
         }
-        let mut backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::METAL;
-        let mut flags = wgpu::InstanceFlags::empty();
-        if let Some(text) = self.plat.env("EE_WGPU_FLAGS") {
-            let bits = crate::gx::cformat::strtoul_0(&text);
-            flags = instance_flags(bits);
-        }
-        let dxc = self.plat.env("EE_WGPU_DX12_COMPILER").is_some_and(|c| c.eq_ignore_ascii_case("dxc"));
-        if let Some(backend) = self.plat.env("EE_WGPU_BACKEND") {
-            if backend.eq_ignore_ascii_case("dx12") {
-                backends = wgpu::Backends::DX12;
-            } else if backend.eq_ignore_ascii_case("vulkan") {
-                backends = wgpu::Backends::VULKAN;
-            } else if backend.eq_ignore_ascii_case("gl") {
-                backends = wgpu::Backends::GL;
-            } else if backend.eq_ignore_ascii_case("metal") {
-                backends = wgpu::Backends::METAL;
-            }
-        }
-        let force_fallback = self.plat.env("EE_WGPU_FALLBACK").is_some();
-        match self.backend.start(&StartConfig { backends, flags, dxc, force_fallback }) {
+        let config = GpuConfig::from_env(|name| self.plat.env(name));
+        match self.backend.start(&config) {
             Ok(info) => {
                 self.log(&format!("GX: adapter {} (backend {}, type {})", info.name, info.backend, info.device_type));
                 self.adapter = info;
@@ -524,16 +467,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
                 self.failed = false;
                 true
             }
-            Err(StartError::NoInstance) => {
-                self.log("GX: no wgpu instance");
-                false
-            }
-            Err(StartError::NoAdapter) => {
-                self.log("GX: no adapter");
-                false
-            }
-            Err(StartError::NoDevice) => {
-                self.log("GX: no device");
+            Err(error) => {
+                self.log(&format!("GX: {error}"));
                 false
             }
         }
@@ -800,7 +735,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         u.misc[0] = depth;
         u.mode[1] = u32::from(opaque);
         u.misc[1] = if opaque { self.settings.brightness() } else { 0.0 };
-        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, uniform::as_bytes(&u), 256) as u32
+        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256) as u32
     }
 
     /// `GXBlit`: a quad from a source texture (or a fill colour) into a target surface.
@@ -840,7 +775,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         self.begin_pass(target, pass_depth);
         let (tex_width, tex_height) = (self.s(target).tex_width(), self.s(target).tex_height());
         let linear = linear || self.s(target).scale != 1.0;
-        let draw = self.blit_draw(BlitTarget::Surface, tex_width, tex_height, source, mode, linear, offset);
+        let draw = self.blit_draw(tex_width, tex_height, source, mode, linear, offset);
         self.backend.draw_blit(&draw);
         if let Some(source) = source {
             let top = self.top(source);
@@ -849,10 +784,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn blit_draw(
         &self,
-        format: BlitTarget,
         width: u32,
         height: u32,
         source: Option<SurfaceId>,
@@ -862,7 +795,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     ) -> BlitDraw {
         let (min, mag) = if linear { (GXTFN_LINEAR, GXTFG_LINEAR) } else { (GXTFN_POINT, GXTFG_POINT) };
         BlitDraw {
-            format,
             width,
             height,
             source: source.and_then(|s| self.sampled_texture(s)),
@@ -963,10 +895,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
 
     // ---- presentation
 
-    pub fn set_test_present_hook(&mut self, hook: Option<PresentHook>) {
-        self.hook = hook;
-    }
-
     /// `GXTestReadFrame`.
     pub fn test_read_frame(&mut self, frame: SurfaceId, out: Option<&mut [u8]>, capacity: u32) -> (i32, u32, u32) {
         let (width, height) = (self.s(frame).width, self.s(frame).height);
@@ -993,12 +921,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
             return None;
         }
         Some(PresentRequest { primary, source, wait })
-    }
-
-    /// What the hook needs: `(window, frame)` of a present.
-    pub fn hook_arguments(&self, request: &PresentRequest) -> Option<(PresentHook, *mut c_void, *mut c_void)> {
-        let hook = self.hook?;
-        Some((hook, self.s(request.primary).native.window, self.s(request.source).handle))
     }
 
     /// The UI overlay: `draw` gets the back buffer the last present showed (the frame being built, before the
@@ -1039,13 +961,15 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         true
     }
 
-    /// `GXSurfaceData::Present` after the hook.
-    pub fn present(&mut self, request: &PresentRequest) {
+    /// `GXSurfaceData::Present` after the hook, up to the swap chain: the frame made current on the GPU and every
+    /// draw so far submitted, then what the presenter (`renderer::present`) needs to show it. None when the window
+    /// has no size.
+    pub fn prepare_present(&mut self, request: &PresentRequest) -> Option<PresentFrame> {
         let PresentRequest { primary, source, wait } = *request;
         self.last_present_source = Some(source);
         let (client_width, client_height) = self.plat.client_size(self.s(primary).window);
         if client_width <= 0 || client_height <= 0 {
-            return;
+            return None;
         }
         let (source_width, source_height) = (self.s(source).width, self.s(source).height);
         if (source_width, source_height) != self.last_present_size {
@@ -1061,83 +985,24 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if self.check_present == Some(true) && self.s(source).cpu_valid && self.s(source).memory.is_some() {
             self.check_present_copies(source);
         }
-        if !self.s(primary).swap_created {
-            let native = self.s(primary).native;
-            if !self.backend.swap_create(primary, &native) {
-                return;
-            }
-            self.m(primary).swap_created = true;
-        }
-        let mut mode = wgpu::PresentMode::Fifo;
-        if !wait || self.settings.frame_limit() != 0 || self.plat.env("EE_GX_NOVSYNC").is_some() {
-            // port: the frame rate setting (not v-sync)
-            let caps = self.backend.swap_caps(primary);
-            mode = select_present_mode(&caps);
-            if self.s(primary).swap_format.is_none() && !caps.formats.is_empty() {
-                self.m(primary).swap_format = Some(caps.formats[0]);
-            }
-        }
-        if self.s(primary).swap_format.is_none() {
-            let caps = self.backend.swap_caps(primary);
-            self.m(primary).swap_format = Some(select_swap_format(&caps));
-        }
-        let (width, height) = (client_width as u32, client_height as u32);
-        if width != self.s(primary).swap_width
-            || height != self.s(primary).swap_height
-            || mode != self.s(primary).swap_mode
-        {
-            let format = self.s(primary).swap_format.unwrap();
-            self.backend.swap_configure(primary, format, width, height, mode);
-            let surface = self.m(primary);
-            surface.swap_width = width;
-            surface.swap_height = height;
-            surface.swap_mode = mode;
-        }
-        if !self.backend.swap_acquire(primary) {
-            self.acquire_failures += 1;
-            self.m(primary).swap_width = 0; // reconfigure next time
-            return;
-        }
-        let (swap_width, swap_height, format) =
-            (self.s(primary).swap_width, self.s(primary).swap_height, self.s(primary).swap_format.unwrap());
-        let all = Rect::whole(swap_width, swap_height);
-        let linear = swap_width != self.s(source).tex_width() || swap_height != self.s(source).tex_height();
-        let offset =
-            self.blit_uniform(swap_width, swap_height, &all, Some(source), None, BlitMode::Copy, None, 0.0, true);
-        self.end_pass();
-        self.backend.swap_begin_pass(primary);
-        self.pass_open = true;
-        let draw = self.blit_draw(
-            BlitTarget::Swap(format),
-            swap_width,
-            swap_height,
-            Some(source),
-            BlitMode::Copy,
-            linear,
-            offset,
-        );
-        self.backend.draw_blit(&draw);
-        let top = self.top(source);
-        let serial = self.serial;
-        self.m(top).used_serial = serial;
         self.submit();
-        self.backend.swap_present(primary);
-        self.presents += 1;
-        if self.settings.frame_limit() > 0 {
-            self.wait_for_frame_limit();
-        }
+        Some(PresentFrame {
+            window: self.s(primary).native,
+            client: (client_width as u32, client_height as u32),
+            texture: self.sampled_texture(source),
+            wait,
+            gamma: self.settings.brightness(),
+            frame_limit: self.settings.frame_limit(),
+        })
     }
 
-    /// At most `frame_limit` frames a second (the std::chrono code of `Present`).
-    fn wait_for_frame_limit(&mut self) {
-        let period = 1_000_000 / self.settings.frame_limit() as u64;
-        let now = self.plat.now_us();
-        if self.next_frame_us > now && self.next_frame_us - now < period * 2 {
-            self.plat.sleep_us(self.next_frame_us - now);
+    /// The presenter's answer: a frame shown, or dropped for want of a swap chain image.
+    pub fn presented(&mut self, shown: bool) {
+        if shown {
+            self.presents += 1;
         } else {
-            self.next_frame_us = now;
+            self.acquire_failures += 1;
         }
-        self.next_frame_us += period;
     }
 
     /// `EE_GX_CHECK_PRESENT`: the GPU copy against the CPU copy of a frame about to be presented.
@@ -1489,8 +1354,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let (pitch, bytes) = (surface.pitch as usize, (surface.format.bits / 8) as usize);
         let memory = surface.memory.as_deref_mut().unwrap();
         let start = rect.map_or(0, |r| r.top as usize * pitch + r.left as usize * bytes);
-        // SAFETY: stays inside the allocation for any rectangle inside the surface, as the C++'s pointer arithmetic did
-        Ok(unsafe { memory.as_mut_ptr().add(start) })
+        // the caller's pointer arithmetic stays inside the allocation for a rectangle inside the surface
+        Ok(memory.as_mut_ptr().wrapping_add(start))
     }
 
     pub fn unlock(&mut self, id: SurfaceId) -> GxResult {
@@ -1634,43 +1499,5 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         }
         self.for_cpu_write(target);
         GX_OK
-    }
-}
-
-/// `WGPUInstanceFlag`s to wgpu's.
-pub fn instance_flags(bits: u32) -> wgpu::InstanceFlags {
-    if bits == 0 {
-        return wgpu::InstanceFlags::empty(); // WGPUInstanceFlag_Default in a release build
-    }
-    let mut flags = wgpu::InstanceFlags::empty();
-    if bits & 1 != 0 {
-        flags |= wgpu::InstanceFlags::DEBUG;
-    }
-    if bits & 2 != 0 {
-        flags |= wgpu::InstanceFlags::VALIDATION;
-    }
-    if bits & 4 != 0 {
-        flags |= wgpu::InstanceFlags::DISCARD_HAL_LABELS;
-    }
-    flags
-}
-
-/// `Present`'s no-v-sync choice: the last immediate or mailbox mode the surface lists, else FIFO.
-pub fn select_present_mode(caps: &SwapCaps) -> wgpu::PresentMode {
-    let mut mode = wgpu::PresentMode::Fifo;
-    for &candidate in &caps.present_modes {
-        if candidate == wgpu::PresentMode::Immediate || candidate == wgpu::PresentMode::Mailbox {
-            mode = candidate;
-        }
-    }
-    mode
-}
-
-/// `Present`'s first-time format choice: BGRA8Unorm when listed, otherwise the first listed (or BGRA8Unorm).
-pub fn select_swap_format(caps: &SwapCaps) -> wgpu::TextureFormat {
-    if caps.formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
-        wgpu::TextureFormat::Bgra8Unorm
-    } else {
-        caps.formats.first().copied().unwrap_or(wgpu::TextureFormat::Bgra8Unorm)
     }
 }

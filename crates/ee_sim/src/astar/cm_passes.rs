@@ -102,14 +102,6 @@ struct Terrain {
 }
 
 impl Pass<'_> {
-    /// Never reacquire the world on a grid hit. A pass without a grid
-    /// resolves sparse sector membership through the same session.
-    fn continent_id(&self, manager: &EeAStarCmRecord, x: i32, y: i32) -> u16 {
-        manager
-            .grid_continent_id(x, y)
-            .unwrap_or_else(|| self.session.inspect(|world| manager.continent_id_at_in(world, TilePoint { x, y })))
-    }
-
     fn tile_in<'w>(&self, world: &'w crate::World, x: i32, y: i32) -> Option<TileView<'w>> {
         let map = world.map_by_handle(self.published)?;
         map.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)
@@ -157,10 +149,8 @@ impl Fill {
     fn corners(&mut self, on: bool) {
         self.f.set_check_corners(on)
     }
-    fn run(&mut self, start: (i32, i32), p: &Pass<'_>) {
-        let size = p.size;
-        let capture = p.session.inspect(|world| self.f.run_in(start, (size, size), &self.view, world, None));
-        capture.commit(TAG_TILE_RUN, &self.view.notes);
+    fn run_in(&mut self, world: &crate::World, start: (i32, i32), size: i32) -> CaptureRun {
+        self.f.run_in(start, (size, size), &self.view, world, None)
     }
     fn collect(&mut self, id: u32) -> Vec<TilePoint> {
         self.f.collect(id);
@@ -560,12 +550,18 @@ impl Cm {
     }
 }
 
-impl Cm {
-    /// `CreateAreas`: a new path area and, for forest tiles, its forest.
-    fn path_area_create(&mut self, pf: &mut PathAreaFill, p: &Pass<'_>) {
-        let next_id = pf.fill.state_ref().next_id as u32;
-        let tiles = pf.fill.collect(next_id);
-        let st = pf.fill.state();
+enum PathGeometry {
+    Path(Box<objects::EeAStarPathAreaObj>),
+    Forest(Box<objects::EeAStarForestObj>),
+}
+
+impl PathAreaFill {
+    /// Hull capture may inspect the registered areas. A forest's path must
+    /// already be published when its own hull is reported.
+    fn geometry(&mut self, p: &Pass<'_>) -> PathGeometry {
+        let next_id = self.fill.state_ref().next_id as u32;
+        let tiles = self.fill.collect(next_id);
+        let st = self.fill.state();
         debug_assert_eq!(st.path_area.mode, PATH_NONE);
         let id = st.next_id as u16;
         let mut obj = Box::<objects::EeAStarPathAreaObj>::default();
@@ -578,25 +574,42 @@ impl Cm {
         if kind == TILE_UNIT_OBSTACLE {
             obj.rec.unit_id = st.path_area.owner_id as i32;
         }
-        let h = objects::publish(p.session, AreaPayload::PathArea(obj));
-        pf.path_areas.insert(id, (h, continent_id));
-        st.next_id += 1;
-        if kind == TILE_FOREST {
-            let mut obj = Box::<objects::EeAStarForestObj>::default();
-            let forest_id = st.path_area.next_forest_id;
-            let resources = st.path_area.resources;
-            obj.rec.id = forest_id;
-            obj.rec.continent_id = continent_id;
-            create_area(&mut obj.base, AREA_FOREST, &tiles, p);
-            obj.rec.num_resources1 = resources[0] as i32;
-            obj.rec.num_resources3 = resources[2] as i32;
-            obj.rec.num_resources2 = resources[1] as i32;
-            obj.rec.update_resource_kind();
-            let f = objects::publish(p.session, AreaPayload::Forest(obj));
-            pf.forests.insert(forest_id, (f, continent_id));
-            st.path_area.next_forest_id = st.path_area.next_forest_id.wrapping_add(1);
+        if kind != TILE_FOREST {
+            return PathGeometry::Path(obj);
         }
-        pf.fill.finish(None);
+        let h = objects::publish(p.session, AreaPayload::PathArea(obj));
+        self.path_areas.insert(id, (h, continent_id));
+        st.next_id += 1;
+        let mut forest = Box::<objects::EeAStarForestObj>::default();
+        let forest_id = st.path_area.next_forest_id;
+        let resources = st.path_area.resources;
+        forest.rec.id = forest_id;
+        forest.rec.continent_id = continent_id;
+        create_area(&mut forest.base, AREA_FOREST, &tiles, p);
+        forest.rec.num_resources1 = resources[0] as i32;
+        forest.rec.num_resources3 = resources[2] as i32;
+        forest.rec.num_resources2 = resources[1] as i32;
+        forest.rec.update_resource_kind();
+        PathGeometry::Forest(forest)
+    }
+
+    fn publish(&mut self, world: &mut crate::World, area: PathGeometry) {
+        let st = self.fill.state();
+        match area {
+            PathGeometry::Path(obj) => {
+                let (id, continent) = (obj.rec.id, obj.rec.continent_id);
+                let h = objects::publish_in(world, AreaPayload::PathArea(obj));
+                self.path_areas.insert(id, (h, continent));
+                st.next_id += 1;
+            }
+            PathGeometry::Forest(obj) => {
+                let (id, continent) = (obj.rec.id, obj.rec.continent_id);
+                let h = objects::publish_in(world, AreaPayload::Forest(obj));
+                self.forests.insert(id, (h, continent));
+                st.path_area.next_forest_id = st.path_area.next_forest_id.wrapping_add(1);
+            }
+        }
+        self.fill.finish(None);
     }
 }
 
@@ -711,15 +724,23 @@ impl Cm {
         };
         pf.fill.init(p.size, p.size);
         pf.fill.corners(true);
-        for x in (0..p.size).rev() {
-            for y in (0..p.size).rev() {
-                let id = p.continent_id(self.rec(), x, y);
+        let mut cells = (0..p.size).rev().flat_map(|x| (0..p.size).rev().map(move |y| (x, y)));
+        let mut pending = None;
+        while let Some(run) = p.session.update(|world| {
+            if let Some(area) = pending.take() {
+                pf.publish(world, area);
+            }
+            for (x, y) in cells.by_ref() {
+                let id = self.rec().continent_id_at_in(world, TilePoint { x, y });
                 if self.rec().continent_of_id(id) == 0 || pf.fill.id(x, y) != 0 {
                     continue;
                 }
-                pf.fill.run((x, y), p);
-                self.path_area_create(&mut pf, p);
+                return Some(pf.fill.run_in(world, (x, y), p.size));
             }
+            None
+        }) {
+            run.commit(TAG_TILE_RUN, &pf.fill.view.notes);
+            pending = Some(pf.geometry(p));
         }
         self.create_path_sectors(p, pf)
     }
@@ -1248,6 +1269,12 @@ impl Cm {
     }
 }
 
+struct ChokeGeometry {
+    object: Box<objects::EeAStarChokeObj>,
+    first: Option<TilePoint>,
+    bounds: AStarRect,
+}
+
 impl Cm {
     /// `EEAIChokeCreate`: every flagged tile not yet in a choke point flood-filled into one.
     fn choke_create(&mut self, p: &Pass<'_>, grids: crate::astar::choke::Grids) {
@@ -1257,32 +1284,38 @@ impl Cm {
         let mut chokes = BTreeMap::new();
         fill.init(size, size);
         fill.corners(false);
-        for x in (0..size).rev() {
-            for y in (0..size).rev() {
+        let mut cells = (0..size).rev().flat_map(|x| (0..size).rev().map(move |y| (x, y)));
+        let mut pending: Option<ChokeGeometry> = None;
+        while let Some(run) = p.session.update(|world| {
+            if let Some(ChokeGeometry { mut object, first, bounds }) = pending.take() {
+                if let Some(point) = first {
+                    object.rec.continent_id = self.rec().continent_id_at_in(world, point);
+                }
+                let continent = object.rec.continent_id;
+                let h = objects::publish_in(world, AreaPayload::Choke(object));
+                fill.finish(Some(bounds));
+                chokes.insert(fill.state_ref().next_id, (h, continent));
+                fill.state().next_id += 1;
+            }
+            for (x, y) in cells.by_ref() {
                 if fill.view.choke.as_ref().and_then(|grids| grids.choke_tile(x * size + y)).is_none()
                     || fill.id(x, y) != 0
                 {
                     continue;
                 }
-                fill.run((x, y), p);
-                let number = fill.state().next_id;
-                let tiles = fill.collect(number as u32);
-                let mut obj = Box::<objects::EeAStarChokeObj>::default();
-                obj.rec.index = number as i32;
-                let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p);
-                let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
-                let continent_id = tiles.first().map(|t| p.continent_id(self.rec(), t.x, t.y));
-                let c = &mut obj.rec;
-                c.add_area_serials(&serials, false);
-                if let Some(cid) = continent_id {
-                    c.continent_id = cid;
-                }
-                let continent = c.continent_id;
-                let h = objects::publish(p.session, AreaPayload::Choke(obj));
-                fill.finish(Some(bounds));
-                chokes.insert(number, (h, continent));
-                fill.state().next_id += 1;
+                return Some(fill.run_in(world, (x, y), size));
             }
+            None
+        }) {
+            run.commit(TAG_TILE_RUN, &fill.view.notes);
+            let number = fill.state_ref().next_id;
+            let tiles = fill.collect(number as u32);
+            let mut object = Box::<objects::EeAStarChokeObj>::default();
+            object.rec.index = number as i32;
+            let bounds = create_area(&mut object.base, AREA_CHOKE_POINT, &tiles, p);
+            let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
+            object.rec.add_area_serials(&serials, false);
+            pending = Some(ChokeGeometry { object, first: tiles.first().copied(), bounds });
         }
         self.resize(EeAStarCmTable::ChokePoints, fill.state().next_id as usize);
         let measurements = p.session.update(|world| {
@@ -1899,6 +1932,53 @@ mod tests {
         assert_eq!(center_point(&tiles), EeHullPoint::default());
         tiles.set.create(&[TilePoint { x: 2, y: 1 }, TilePoint { x: 4, y: 1 }]);
         assert_eq!(center_point(&tiles), EeHullPoint::new(4, 1));
+    }
+
+    #[test]
+    fn publishing_geometry_advances_only_its_own_region_counter() {
+        let world = crate::World::new();
+        let recording = world.shared.recording.clone();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let pass = Pass {
+            session: RegionOwner(&owner),
+            recording,
+            handle: 0,
+            published: 0,
+            size: 2,
+            region: 0,
+            keep_continent_ids: false,
+            edges: Default::default(),
+            step: 1.,
+        };
+        let mut pf = PathAreaFill {
+            fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, &pass),
+            path_areas: BTreeMap::new(),
+            forests: BTreeMap::new(),
+            areas: Vec::new(),
+            size: 0,
+        };
+        pf.fill.init(2, 2);
+        pf.fill.state().next_id = 3;
+        pf.fill.state().path_area.next_forest_id = 7;
+        pass.session.update(|world| {
+            let mut area = Box::<objects::EeAStarPathAreaObj>::default();
+            area.rec.id = 3;
+            area.rec.continent_id = 2;
+            pf.publish(world, PathGeometry::Path(area));
+            assert_eq!(pf.fill.state_ref().next_id, 4);
+            assert_eq!(pf.fill.state_ref().path_area.next_forest_id, 7);
+            let mut forest = Box::<objects::EeAStarForestObj>::default();
+            forest.rec.id = 7;
+            forest.rec.continent_id = 2;
+            pf.publish(world, PathGeometry::Forest(forest));
+            assert_eq!(pf.fill.state_ref().next_id, 4);
+            assert_eq!(pf.fill.state_ref().path_area.next_forest_id, 8);
+            let (a, c) = pf.path_areas[&3];
+            let (f, d) = pf.forests[&7];
+            assert_eq!((c, d), (2, 2));
+            assert_eq!(world.areas().path_area(a).unwrap().rec.id, 3);
+            assert!(matches!(world.areas().payload(f),Some(AreaPayload::Forest(record)) if record.rec.id==7));
+        });
     }
 
     #[test]

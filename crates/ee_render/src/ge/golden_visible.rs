@@ -8,13 +8,11 @@
 //! terrain; a case over the polygon arrays' capacity is `skip`). This test draws the same stream, builds the same
 //! meshes and viewports through the Rust, and prints the same text; the driver relinked over the forwarders printed
 //! the same file. The driver's `refs` section (the fake textures' reference counts after each call) is the C++
-//! fill's and is not replayed here. Three sections after the meshes pin `GEBitmap`'s and `GERhombus`'s corners and
-//! the stretched texture coordinates (`bitmap.rs`), from the driver's copies of those function bodies.
+//! fill's and is not replayed here.
 
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop)]
 
-use crate::ge::bitmap::{bitmap_corners, rhombus_corners, stretched_coords};
 use crate::ge::physical::model_visible;
 use crate::ge::viewport::GeViewport;
 use crate::renderer::terrain_visible::{
@@ -23,7 +21,7 @@ use crate::renderer::terrain_visible::{
 };
 use crate::renderer::terrain_water::water_texture_indices;
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
 use ee_sim::terrain::mesh::{flat_mesh, GeTmTile};
 use ee_sim::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
 
@@ -729,85 +727,6 @@ fn the_visible_terrain_the_viewport_and_the_model_test_match_the_cpp() {
         }
     }
     assert!(seen_cliffs > 0, "no space map grew cliffs");
-    // the bitmaps and rhombi
-    let mut bm = Section::new("bm_rot", false);
-    let mut rh = Section::new("rh_rot", false);
-    let mut st = Section::new("bm_stretch", false);
-    for _ in 0..3000 {
-        let lx = r.r(-50.0, 1000.0);
-        let ly = r.r(-50.0, 800.0);
-        let w = r.r(1.0, 512.0);
-        let h = r.r(1.0, 512.0);
-        let xs = if r.next() & 3 != 0 { r.r(0.1, 3.0) } else { 1.0 };
-        let ys = if r.next() & 3 != 0 { r.r(0.1, 3.0) } else { 1.0 };
-        let rot = if r.next() & 1 != 0 { r.r(-6.3, 6.3) } else { 0.0 };
-        let corners = bitmap_corners(Ge2DPoint::new(lx, ly), w, h, xs, ys, rot);
-        for v in [lx, ly, w, h, xs, ys, rot] {
-            bm.iu(v.to_bits());
-        }
-        for c in corners {
-            bm.o(c.x);
-            bm.o(c.y);
-        }
-        bm.end(None);
-    }
-    for _ in 0..3000 {
-        let l = r.r(-50.0, 1000.0);
-        let t = r.r(-50.0, 800.0);
-        let rr = l + r.r(0.0, 400.0);
-        let b = t + r.r(0.0, 300.0);
-        let rot = if r.next() & 1 != 0 { r.r(-6.3, 6.3) } else { 0.0 };
-        let corners = rhombus_corners(&rect(l, t, rr, b), rot);
-        for v in [l, t, rr, b, rot] {
-            rh.iu(v.to_bits());
-        }
-        for c in corners {
-            rh.o(c.x);
-            rh.o(c.y);
-        }
-        rh.end(None);
-    }
-    for _ in 0..3000 {
-        let w = 1u32 << (3 + r.next() % 8);
-        let h = 1u32 << (3 + r.next() % 8);
-        let drop = r.next() % 3;
-        let tl = (r.next() % 64) as f32;
-        let tt = (r.next() % 64) as f32;
-        let tr = tl + (r.next() % 512) as f32;
-        let tb = tt + (r.next() % 512) as f32;
-        let sl = tl + (r.next() % 64) as f32;
-        let stp = tt + (r.next() % 64) as f32;
-        let sr = sl + (r.next() % 256) as f32;
-        let sb = stp + (r.next() % 256) as f32;
-        let dl = r.r(-10.0, 100.0);
-        let dt = r.r(-10.0, 100.0);
-        let dr = dl + r.r(1.0, 600.0);
-        let db = dt + r.r(1.0, 600.0);
-        let s = stretched_coords(
-            &rect(tl, tt, tr, tb),
-            &rect(sl, stp, sr, sb),
-            &rect(dl, dt, dr, db),
-            w as u32,
-            h as u32,
-            drop as u32,
-        );
-        st.iu(w);
-        st.iu(h);
-        st.iu(drop);
-        for v in [tl, tt, tr, tb, sl, stp, sr, sb, dl, dt, dr, db] {
-            st.iu(v.to_bits());
-        }
-        for uv in s.uv {
-            st.o(uv[0]);
-            st.o(uv[1]);
-        }
-        st.o(s.x_scale);
-        st.o(s.y_scale);
-        st.end(None);
-    }
-    check(&bm, &golden);
-    check(&rh, &golden);
-    check(&st, &golden);
     check(&vp, &golden);
     check(&vp_points, &golden);
     check(&vp_set, &golden);

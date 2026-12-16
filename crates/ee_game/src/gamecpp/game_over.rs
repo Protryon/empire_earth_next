@@ -64,11 +64,7 @@ impl GameOverHost for Game<'_> {
     }
     fn set_result(&mut self, player: u64, result: i64) {
         if let Some(p) = self.player(player) {
-            ee_sim::units::player_rest::set_game_result(
-                &mut ee_sim::units::player_rest::game::Game(self.owner),
-                p.handle(),
-                result as i32,
-            );
+            crate::gamecpp::world::set_result_in(self.owner, p.handle(), result as i32);
         }
     }
     fn can_train(&mut self, player: u64) -> bool {

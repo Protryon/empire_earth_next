@@ -67,6 +67,10 @@ impl Session<'static> {
 }
 
 impl<'a> Session<'a> {
+    pub(super) fn active(&self) -> bool {
+        self.stream.is_some()
+    }
+
     /// Resolve capture inputs alongside the gameplay read. Never look up
     /// additional records when capture is disabled, or retain a World borrow
     /// while appending to a note.

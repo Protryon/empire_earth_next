@@ -1724,8 +1724,13 @@ impl<'a> TreeMutation<'a> {
         if kind_of(self.world, player) == EeUnitsPlayerKindTag::Computer {
             return Some(player);
         }
-        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+        self.record_research(player);
         None
+    }
+
+    #[cfg(not(test))]
+    fn record_research(self, player: u64) {
+        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
     }
 
     fn progress(self, change: EpochProgress) -> bool {
@@ -1859,7 +1864,7 @@ impl TechHost for TreeWalk<'_> {
         #[cfg(not(test))]
         if let Some(player) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient()) {
             crate::cp::player_game::epoch_reached_in(self.owner, player, id);
-            crate::units::player_stats::series(player, 0x13).raise(self.owner, 1);
+            store::edit_in(self.owner, |edit| edit.tree(self.t.0).record_research(player));
         }
         #[cfg(test)]
         self.owner.update(|world| world.researched(id));
@@ -1914,7 +1919,7 @@ impl TechFile for Archive<'_> {
     }
 }
 
-pub(crate) fn load_player_tree_in(
+pub fn load_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,
@@ -1924,7 +1929,7 @@ pub(crate) fn load_player_tree_in(
     tree_load(&mut Archive { owner, tree, file }, tree, major, minor)
 }
 
-pub(crate) fn save_player_tree_in(
+pub fn save_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,

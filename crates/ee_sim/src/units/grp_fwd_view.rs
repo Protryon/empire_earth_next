@@ -7,7 +7,7 @@
 
 use crate::units::ffi::UnitLookup;
 use crate::units::uck_kinds::game::action_changed_in;
-use crate::units::uh_body::Order;
+use crate::units::uh_body::{Order, OrderAction, UnitProperties};
 
 impl Order<'_> {
     fn complex(&self) -> u64 {
@@ -28,11 +28,11 @@ impl Order<'_> {
 }
 
 impl crate::units::uh_body::game::UhGame<'_> {
-    pub(super) fn inspect_order<R>(&self, id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
-        self.0.inspect(|world| read(Order::new(world, id)))
+    pub(super) fn inspect_order<R>(&mut self, id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
+        self.read_orders(|world| read(Order::new(world, id)))
     }
 
-    pub(super) fn can_deliver(&self, unit: u32, site: u32, check_load: bool) -> bool {
+    pub(super) fn can_deliver(&mut self, unit: u32, site: u32, check_load: bool) -> bool {
         self.inspect_order(unit, |order| {
             crate::units::uh_body::accepts_delivery(
                 order.world,
@@ -43,12 +43,12 @@ impl crate::units::uh_body::game::UhGame<'_> {
         })
     }
 
-    pub(super) fn rally_targetable(&self, id: u32, seen: bool) -> bool {
+    pub(super) fn rally_targetable(&mut self, id: u32, seen: bool) -> bool {
         self.inspect_order(id, |order| crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen))
     }
 
     /// Resolve the goal and its live route while its owner is still borrowed.
-    pub(super) fn unit_goal_patrol_route(&self, id: u32) -> u64 {
+    pub(super) fn unit_goal_patrol_route(&mut self, id: u32) -> u64 {
         self.inspect_order(id, |order| {
             let Some(goal) = order.unit().and_then(|u| u.complex.mGoalState).and_then(|id| order.world.goals().get(id))
             else {
@@ -61,7 +61,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
         })
     }
 
-    pub(super) fn unit_load_farm(&self, id: u32) -> u32 {
+    pub(super) fn unit_load_farm(&mut self, id: u32) -> u32 {
         self.inspect_order(id, |order| {
             let Some(goal) =
                 order.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| order.world.goals().get(id))
@@ -95,8 +95,16 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             action_changed_in(self.0, class, actor);
         }
     }
-    fn start_unit_action(&mut self, id: u32, action: i64) {
-        let unit = self.inspect_order(id, |order| order.handle);
+    fn start_unit_action(&mut self, id: u32, action: OrderAction) {
+        let (unit, action) = self.inspect_order(id, |order| {
+            let action = action.resolve(|| {
+                order
+                    .unit()
+                    .and_then(|u| order.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .map_or(0., |stats| stats.fields.mMaxVelocity)
+            });
+            (order.handle, action)
+        });
         if unit != 0 {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
@@ -133,15 +141,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         }
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
-        let unit = self.inspect_order(id, |order| order.handle);
-        if unit != 0 {
-            crate::units::goals::unit_set_goal_in(
-                self.0,
-                unit,
-                crate::units::goals::QueueEntry { index: 0, goal },
-                false,
-            );
-        }
+        crate::units::goals::set_order_goal(self.0, id, goal);
     }
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(self.0, goal)
@@ -169,7 +169,15 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn goal_clone(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.0, goal)
     }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
+    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
+        use super::step::{StepUnit, UnitStep};
+        let mut notes = super::gather_world::FarmNotes::default();
+        UnitStep::for_owner(self.0, StepUnit::Live(unit), |step| {
+            super::uh_body::collect_farm_ids(step.handle, out, |ring| {
+                let farm = notes.free_farm(step.world, step.handle, ring);
+                (farm != 0).then(|| step.world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
+            });
+        });
+        notes.publish();
     }
 }

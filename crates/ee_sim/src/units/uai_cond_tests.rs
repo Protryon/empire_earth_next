@@ -97,7 +97,8 @@ impl SearchInput for Search<'_> {
         self.host.floats.get(&(Step::ContactHeading, 0)).copied().unwrap_or_default()
     }
     fn returns_to_contact(&mut self) -> bool {
-        self.host.behavior(7).mReturnsToInitialContactLocation
+        self.host.log.push((Step::Behavior, 0, 0, 0));
+        self.host.behavior.mReturnsToInitialContactLocation
     }
     fn suppress_contact(&mut self) -> bool {
         self.goal != 0 && self.host.goal_b1c(self.goal)
@@ -148,22 +149,17 @@ impl TargetInput for Mock {
     }
 }
 
+fn attack_nearby(host: &mut Mock, unit: u64, goal: u64) -> bool {
+    assert_eq!(unit, 7);
+    let search = Search { host, goal }.plan();
+    super::attack_nearby(host, unit, goal, search)
+}
 impl UaiHost for Mock {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Behavior, 0, 0, 0));
-
-        self.behavior
-    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         assert_eq!((priest, target), (7, 56));
         self.conversion
     }
 
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch> {
-        assert_eq!(unit, 7);
-        Search { host: self, goal }.plan()
-    }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
@@ -562,6 +558,28 @@ fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
 }
 
 #[test]
+fn a_spotted_enemy_bypasses_targeting_but_an_idle_search_requires_a_live_order() {
+    use crate::units::cls_condition::NearbyRequest;
+    use crate::units::goals::EeUnitsGoalQueue;
+    let mut world = crate::World::new();
+    let order = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mTargetSearchTimer = 0;
+    unit.complex.mInitialContactHeading = NO_HEADING;
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![order.to_raw()], ..Default::default() }));
+    let (key, _) = world.units_mut().insert(unit, false);
+    let permitted = |world: &crate::World, check_targeting| {
+        NearbyRequest { goal: 0, check_targeting }.plan(world, world.units().get(key)).is_some()
+    };
+    assert!(permitted(&world, true));
+    world.goals_mut().remove(order);
+    assert!(!permitted(&world, true));
+    assert!(permitted(&world, false));
+    world.units_mut().get_mut(key).unwrap().complex.mTargetSearchTimer = 1;
+    assert!(!permitted(&world, false));
+}
+
+#[test]
 fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     use crate::units::cu_records::Change;
     use crate::units::location::EeUnitsLocationGoal;
@@ -573,15 +591,16 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     let (id, unit) = world.units_mut().insert(u, true);
     let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
     let movement = |forced_move| GoalKind::Location(EeUnitsLocationGoal { forced_move, ..Default::default() });
+    let request = crate::units::cls_condition::NearbyRequest { goal: goal.to_raw(), check_targeting: false };
     world.goals_mut().get_mut(goal).unwrap().state = movement(true);
-    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    assert_eq!(request.plan(&world, world.units().get_by_handle(unit)), None);
     world.goals_mut().get_mut(goal).unwrap().state = movement(false);
     assert_eq!(
-        NearbySearch::read(&world, unit, goal.to_raw()),
+        request.plan(&world, world.units().get_by_handle(unit)),
         Some(NearbySearch { kind: GOAL_LOCATION, contact: None })
     );
     world.goals_mut().remove(goal);
-    assert_eq!(NearbySearch::read(&world, unit, goal.to_raw()), None);
+    assert_eq!(request.plan(&world, world.units().get_by_handle(unit)), None);
     let mut class = crate::world::UnitClass::new();
     class.fields.mTargetSearchInterval = 777;
     let key = crate::ids::ClassId::new(3);
@@ -602,4 +621,31 @@ fn moving_builders_wait_through_the_long_threshold() {
     assert!(motion.wait_expired(GOAL_ATTACK_UNIT, 1.0));
     motion.collisions += 0.5;
     assert!(motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
+}
+
+#[test]
+fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = |slot| {
+        let pid = crate::ids::PlayerId::new(slot).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = slot.into();
+        world.set_player(pid, player);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(pid);
+        (pid, world.units_mut().insert(unit, true))
+    };
+    let (observer, (_, actor)) = add(1);
+    let (other, (key, target)) = add(2);
+    world.player_mut(observer).unwrap().saved.mCombatState = 0;
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = None;
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 0);
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(other);
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 1);
+    world.player_mut(observer).unwrap().saved.mCombatState = 2;
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 2);
 }

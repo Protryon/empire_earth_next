@@ -1,12 +1,10 @@
 //! The C++ objects of the Graphics Engine's classes, read in place (R4.3, seventeenth part).
 //!
-//! Every class whose state is a Rust object (`GEModel`, `GEFont`, `GETexture`, `GEBitmap`,
-//! `GEFontBitmap`, `GEText`, `GEWindow`, the primitives) keeps one member, that object. The reference-counted ones
-//! (`UReferenceCounter`) live in an `Arc`: their handle is the `Arc`'s data pointer, `Reference()` and `Dereference()`
+//! Every class whose state is a Rust object (`GETexture`, `GEWindow`, the screen line) keeps one member, that
+//! object. The reference-counted ones (`UReferenceCounter`) live in an `Arc`: their handle is the `Arc`'s data pointer, `Reference()` and `Dereference()`
 //! its strong count; the others are the object alone.
 //! A Rust object handed a C++ pointer of one of them reads its Rust object here instead of asking its host, and
-//! the hosts lose the operations that only crossed back into Rust. The C++ asserts the layouts
-//! (GEBitmap.cpp, "the layouts Rust reads in place").
+//! the hosts lose the operations that only crossed back into Rust.
 //!
 //! Each `UString` and `UWideString` holds a pointer to a Rust-owned record. String operations borrow the handle
 //! for the duration of the call. The text pointers remain valid only until the string changes or is freed.
@@ -24,8 +22,6 @@ use std::sync::Arc;
 pub enum CountedKind {
     /// A test's object: its Rust object belongs to the test.
     Borrowed = 0,
-    /// `GEBitmap`
-    Bitmap,
     /// `GETexture`
     Texture,
     /// `GESurface` (a [`CppSurface`])
@@ -54,7 +50,6 @@ impl Drop for CppCounted {
         unsafe {
             match self.kind {
                 CountedKind::Borrowed => {}
-                CountedKind::Bitmap => crate::ge::bmpobj::EeGeBitmap::destroy(rust.cast()),
                 CountedKind::Texture => crate::ge::texobj_tex::EeGeTexture::destroy(rust.cast()),
                 #[cfg(not(test))]
                 CountedKind::Surface => crate::dx7::surfobj::ee_dx7sf_destroy(rust.cast()),
@@ -90,8 +85,7 @@ pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     )
 }
 
-/// The Rust object of a reference-counted C++ object (`GEModel*`, `GEFont*`, `GETexture*`,
-/// `GEBitmap*`, `GEFontBitmap*`); NULL for NULL.
+/// The Rust object of a reference-counted shell (`GETexture*`, `GESurface*`, `GEScreen*`); NULL for NULL.
 ///
 /// # Safety
 /// `cpp` is NULL or a live object of one of those classes.
@@ -152,7 +146,7 @@ pub unsafe fn reference_count(cpp: usize) -> u32 {
     count as u32
 }
 
-/// The Rust object of a C++ object that is its Rust object alone (`GEText*`, `GEWindow*`, a primitive).
+/// The Rust object of a shell that is its Rust object alone (`GEWindow*`, `GETextureManager*`).
 ///
 /// # Safety
 /// `cpp` is NULL or a live object of one of those classes.
@@ -186,16 +180,6 @@ pub struct CppArray {
 /// `array` is a live vertex array.
 pub unsafe fn vertices(array: usize) -> *mut c_void {
     (*(array as *const CppArray)).data
-}
-
-/// A `GEVertexArray*`'s `GetType()` (of its Rust array).
-///
-/// # Safety
-/// `array` is a live vertex array over a Rust array.
-pub unsafe fn vertex_type(array: usize) -> u32 {
-    crate::ge::vertarr::ee_ge_va_type(
-        &*(*(array as *const CppArray)).rust.cast::<crate::ge::vertarr::EeGeVertexArray>(),
-    )
 }
 
 /// A `UString` (one pointer wide, ee_base ustring handle.rs).
@@ -399,35 +383,19 @@ pub mod owned {
     }
 }
 
-/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
-/// destructor). A bitmap is a [`CppCounted`] of kind `Bitmap` over its Rust bitmap (its last `Dereference` destroys
-/// it, [`CppCounted`]'s drop); a text is its Rust text's pointer in a box. The owner the
-/// game's hosts are handed is unused by them, so it is the C++ object.
+/// The GE shells Rust allocates: vertex arrays, textures, surfaces and screens.
 pub mod made {
     use super::*;
-    use crate::ge::game_hosts::ee_ge_game_bmp_new;
-
-    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
-    pub fn ee_ge_bitmap_make() -> *mut c_void {
-        let b = into_handle(CppCounted::new(CountedKind::Bitmap));
-        // SAFETY: the object is live and its Rust object not yet made
-        unsafe {
-            let owner = std::ptr::with_exposed_provenance::<CppCounted>(b);
-            (*owner).rust.set(ee_ge_game_bmp_new(owner.cast_mut().cast()).cast());
-        }
-        std::ptr::with_exposed_provenance_mut(b)
-    }
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
 
     /// `new GEVertexArray(kind, count)` (`NULL` if `kind > 1`).
     pub fn vertex_array_make(kind: u32, count: u32) -> *mut c_void {
-        if kind > 1 {
-            return core::ptr::null_mut();
-        }
-        let rust = crate::geval::vertarr::ee_ge_va_new(kind, count);
-        // SAFETY: fresh vertex array
-        let data = crate::geval::vertarr::ee_ge_va_vertices(unsafe { &mut *rust });
+        use crate::geval::vertarr::{VertexArray, VertexKind};
+        let Some(kind) = VertexKind::from_type(kind) else { return core::ptr::null_mut() };
+        let rust = Box::into_raw(Box::new(VertexArray::new(kind, count)));
+        // SAFETY: fresh vertex array, owned by the C++ object until `vertex_array_free`
+        let data = unsafe { (*rust).as_mut_ptr() };
         Box::into_raw(Box::new(CppArray { data, rust: rust.cast() })).cast()
     }
 
@@ -440,39 +408,31 @@ pub mod made {
             return;
         }
         let b = Box::from_raw(p.cast::<CppArray>());
-        crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
+        drop(Box::from_raw(b.rust.cast::<crate::geval::vertarr::VertexArray>()));
     }
 
-    unsafe fn noop_tex_host(
-        _: *mut c_void,
-        _: crate::ge::texobj_tex::EeGeTexOp,
-        _: *mut c_void,
-        _: isize,
-        _: isize,
-        _: isize,
-    ) -> isize {
-        0
-    }
-
-    /// `new GETexture(manager)`.
-    ///
-    /// # Safety
-    /// `manager` is a live `GETextureManager*`.
-    pub unsafe fn texture_make(manager: *mut c_void) -> *mut c_void {
-        let b = std::ptr::with_exposed_provenance_mut::<CppCounted>(into_handle(CppCounted::new(CountedKind::Texture)));
-        (*b).rust.set(crate::ge::texobj_tex::ee_ge_tex_new(noop_tex_host, b.cast(), manager).cast());
-        b.cast()
+    /// `new GETexture(manager)`: a texture shell (one reference) over its object, served by the game's host; its
+    /// last reference destroys the object ([`CppCounted`]'s drop).
+    #[cfg(not(test))]
+    pub fn texture_make(manager: *mut c_void) -> *mut c_void {
+        use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
+        let b = into_handle(CppCounted::new(CountedKind::Texture));
+        let texture = EeGeTexture::new(&GameTextureHost, b, manager as usize);
+        let shell = std::ptr::with_exposed_provenance::<CppCounted>(b);
+        // SAFETY: the shell was just made and its Rust object not yet set
+        unsafe { (*shell).rust.set(Box::into_raw(texture).cast()) };
+        std::ptr::with_exposed_provenance_mut(b)
     }
 
     /// `new GETexture(surface, manager)`.
     ///
     /// # Safety
-    /// `surface` and `manager` are live C++ objects.
+    /// `surface` is a live `GESurface*`.
+    #[cfg(not(test))]
     pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
-        let b = std::ptr::with_exposed_provenance_mut::<CppCounted>(into_handle(CppCounted::new(CountedKind::Texture)));
-        (*b).rust
-            .set(crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast());
-        b.cast()
+        let b = texture_make(manager);
+        (*counted::<crate::ge::texobj_tex::EeGeTexture>(b as usize)).construct_on_surface(surface as usize);
+        b
     }
 
     /// `new GESurface(gx_surface, desc, parent)`.

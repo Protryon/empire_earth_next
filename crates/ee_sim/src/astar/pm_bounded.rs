@@ -185,8 +185,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         return;
     }
     let mut joined: Vec<EePathPoint> = Vec::new();
-    host.path_done(unit);
-    let mut position = host.path_position(unit, None);
+    let mut position = host.path_done(unit);
     let waypoints = position.count;
     if path.len() > waypoints && waypoints > 0 {
         let from = position.tile;
@@ -332,14 +331,14 @@ pub fn find_path(
     out_path: &mut Vec<crate::astar::continent_grid::TilePoint>,
     kind: i64,
     revs: i64,
-    modifier: u64,
+    modifier: Option<crate::astar::modifier_obj::TilePlan>,
     out_visited: Option<&mut Vec<crate::astar::continent_grid::TilePoint>>,
 ) {
     let (raw_from, _) = (from, to);
     let mut b = bounds;
     let [from, to] = host.endpoints(map, [from, to]).tiles;
     host.prepare_bounded(map);
-    if modifier != 0 {
+    if let Some(modifier) = modifier {
         host.bounded_modifier(modifier);
     } else {
         host.bounded_kind(kind);

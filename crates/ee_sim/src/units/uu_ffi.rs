@@ -17,11 +17,6 @@ use crate::units::uu_world::{self, WorldSearch};
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 
-/// A unit's view for a note's reads (the unit is the caller's live unit).
-fn with_unit_in<R: Default>(owner: &dyn GameWorld, unit: u64, f: impl FnOnce(&crate::World, UnitView<'_>) -> R) -> R {
-    owner.inspect(|w| UnitView::from_world_handle(w, unit).map(|u| f(w, u)).unwrap_or_default())
-}
-
 fn note_in(owner: &dyn GameWorld, tag: u32) -> Note<'static> {
     Note::for_session(tag, Some(super::uu_cases::read_records_in(owner, |view| Session::from_world(view.0))))
 }
@@ -452,29 +447,13 @@ impl ResourceSearch {
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) {
-    let mut units = Vec::new();
-    let (source, found, ids, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let (record, session) = recorded_actor(reader.0, unit);
-        let found = uu::farm_drop_sites(reader, record, &mut units);
-        (recorded_id(&record), found, session.unit_ids(reader.0, &units), session)
+    let (sites, notes) = super::uu_cases::read_records_in(owner, |reader| {
+        let mut notes = super::gather_world::FarmNotes::default();
+        let sites = notes.drop_sites(reader.0, unit);
+        (sites, notes)
     });
-    let n = Note::for_session(16, Some(session));
-    n.i(source).ids(std::iter::empty()).b(found).ids(ids.into_iter());
-    (found, units)
-}
-
-/// `EEFindFreeFarm` (17): the farm's complex unit (0: none).
-pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let before = *ring;
-    let (source, complex, id, session) = owner.update(|world| {
-        let (record, session) = recorded_actor(world, unit);
-        let farm = uu::find_free_farm(world, record, free_only, ring);
-        let complex = UnitView::from_world_handle(world, farm).map_or(0, |u| u.complex_unit_handle_in(world));
-        (recorded_id(&record), complex, session.unit_id(world, complex), session)
-    });
-    let n = Note::for_session(17, Some(session));
-    n.i(source).i(i64::from(free_only)).i(before.into()).i(id).i((*ring).into());
-    complex
+    notes.publish();
+    (!sites.is_empty(), sites)
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
@@ -809,14 +788,15 @@ pub fn dock_ship_placement_in(
     let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
     n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
-    let found = uu_place::dock_ship_placement(&mut Scoped(owner), point, site, face_point, facing_only, &mut t);
+    let launch = uu_place::dock_ship_placement(&mut Scoped(owner), point, site, face_point, facing_only, &mut t);
     *m = t.m;
-    if n.on() {
-        let yaw: f32 =
-            with_unit_in(owner, unit, |w, u| u.complex_unit_in(w).map_or(0.0, |c| c.complex_fields().mLaunchYaw));
-        n.b(found).m(&t.m).f(yaw);
+    if launch.yaw.is_some() || n.on() {
+        let yaw = super::step::UnitStep::for_owner(owner, unit, |step| launch.finish(step, n.on()));
+        if let Some(yaw) = yaw {
+            n.b(launch.found).m(&t.m).f(yaw);
+        }
     }
-    found
+    launch.found
 }
 
 /// A spot search may choose a different linked piece. UUTL still records
@@ -1103,9 +1083,12 @@ pub fn plan_wall_in(
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
-pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corners): (i32, i32)) {
-    super::uu_cases::read_records_in(owner, |reader| WallShape::read(reader.0, complex, raised_corners))
-        .apply(owner, corner);
+pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, map: u64, ([x, y], corner): (Tile, i32)) {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let raised = reader.0.map_by_handle(map).map_or(0, |m| m.raised_corners(x as u32, y as u32));
+        WallShape::read(reader.0, complex, raised)
+    })
+    .apply(owner, corner);
 }
 
 /// The wall and its geometry are selected after creation, before animation
@@ -1130,7 +1113,8 @@ impl WallShape {
         n.i(self.id).i(corner.into()).i(self.raised.into());
         uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
         if n.on() {
-            n.m(&with_unit_in(owner, self.complex, |w, u| u.transform_in(w)));
+            let final_pose = super::uu_cases::read_records_in(owner, |reader| reader.transform(self.complex));
+            n.m(&final_pose.m);
         }
         self.complex
     }

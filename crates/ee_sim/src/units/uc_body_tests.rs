@@ -121,7 +121,7 @@ impl crate::units::uc_body::TileSpawn for Mock {
         8
     }
 }
-impl crate::units::uc_body::UnitActionHost for Mock {
+impl Mock {
     fn heal_target(&self, goal: u64) -> u64 {
         assert_eq!(goal, 7);
         if self.animations.is_empty() {
@@ -130,11 +130,21 @@ impl crate::units::uc_body::UnitActionHost for Mock {
             10
         }
     }
+}
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        let Some(request) = heal_request(unit, self.graphic?, || self.heal_target(goal)) else {
+            return Some(EffectCreated::default());
+        };
+        self.requests.push(request);
+        Some(self.created)
+    }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
+        let target = self.heal_target(goal);
         assert!(self.path_dropped);
         assert_eq!((unit, target), (1, 9));
         self.in_range
@@ -239,15 +249,8 @@ impl UcHost for Mock {
         self.path_dropped = true;
     }
 
-    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
-        self.graphic
-    }
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
         self.emitted.push(request);
-    }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        self.requests.push(request);
-        self.created
     }
     fn active_heal_effect(&self, _: u64) -> EffectHandle {
         self.old_handle
@@ -833,4 +836,20 @@ fn creation_uses_the_current_producers_gameplay_id() {
     player.rts.mPlayerID = 7;
     world.set_player(slot, player);
     assert_eq!(spawn_owner_in(&world, handle), Some(7));
+}
+
+#[test]
+fn placement_reads_height_from_the_installed_map_before_publication() {
+    let mut world = crate::World::new();
+    assert!(placement_tile(&world, [1, 1]).is_none());
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (id, _) = map.take_next_tile(-2.5).unwrap();
+    map.set_grid_slot(1, 1, Some(id));
+    world.install_map(map);
+    assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
+    assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
+    assert!(placement_tile(&world, [0, 0]).is_none());
 }

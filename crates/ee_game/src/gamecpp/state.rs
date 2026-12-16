@@ -14,7 +14,7 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::units::player_body::StartingResources;
-use ee_sim::units::player_lists::{player_list, PlayerList};
+use ee_sim::units::player_lists::has_human_ally;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -588,17 +588,12 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         }
         player_id += 1;
     }
-    let mut i: u32 = 0;
-    while i < player_count(st) {
-        let pl = player_at(st, i);
-        psaved(pl).mChatType = 0;
-        for ally in player_list(owner, pl as u64, PlayerList::Allies) {
-            if crate::gamecpp::records::player_is_human(owner, ally as P) {
-                psaved(pl).mChatType = 1;
-                break;
-            }
-        }
-        i += 1;
+    let players = lists(|lists| lists.players.clone());
+    let chat = owner.inspect(std::panic::Location::caller(), |world| {
+        players.into_iter().map(|player| (player, has_human_ally(world, player as u64))).collect::<Vec<_>>()
+    });
+    for (player, has_ally) in chat {
+        psaved(player).mChatType = u32::from(has_ally);
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
     let rules = super::options::option_rules();

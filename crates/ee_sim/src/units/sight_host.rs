@@ -17,6 +17,10 @@ pub(super) struct PreparedSight {
 impl PreparedSight {
     pub(super) fn read(world: &crate::World, u: u64) -> Self {
         let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
+        Self::from_view(world, view)
+    }
+
+    fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
         let class = view.class_in(world).expect("ee_units::sight: the unit's class");
         let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
         let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
@@ -69,30 +73,45 @@ impl PreparedSight {
         sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
     }
 }
+
+struct NextSharer<'a> {
+    building: &'a mut BuildingSight,
+    current: u64,
+}
+
+impl super::player::PlayerQuery for NextSharer<'_> {
+    type Output = Option<(u64, bool)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use ee_data::world_constants::EEWorldConstant;
+        let source = PlayerView::from_world_handle(world, player);
+        self.building.advance(
+            self.current,
+            |_, wonder| {
+                let sharers = source
+                    .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
+                    .unwrap_or_default();
+                let radius =
+                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                (sharers, radius)
+            },
+            |viewer| {
+                let local = if viewer == player { source } else { PlayerView::from_world_handle(world, viewer) };
+                local.is_some_and(|p| p.shared_los())
+            },
+        )
+    }
+}
+
 impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
     fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
-        use ee_data::world_constants::EEWorldConstant;
         let current = self.current_player();
-        if !building.needs_records(current) {
+        let Some(player) = building.records_for(current).and_then(|p| super::player::refs_of(self.owner, p)) else {
             return building.next_remote();
-        }
-        self.owner.inspect(|world| {
-            building.advance(
-                current,
-                |player, wonder| {
-                    let sharers = PlayerView::from_world_handle(world, player)
-                        .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
-                        .unwrap_or_default();
-                    let radius =
-                        wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
-                    (sharers, radius)
-                },
-                |player| PlayerView::from_world_handle(world, player).is_some_and(|p| p.shared_los()),
-            )
-        })
+        };
+        player.read(NextSharer { building, current })
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
@@ -127,35 +146,20 @@ impl SightHost for OwnedGame<'_> {
     }
 }
 
-/// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
-pub fn ee_units_sight(owner: &dyn GameWorld, unit: u64, x: u32, y: u32, on: bool) {
-    sight_for(owner, unit, SightLocation::Known((x, y)), on)
-}
-
+/// A complex unit can change kind or disappear during off-map removal.
+/// Resolve its identity, coordinates and entire sight input in one read.
 pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
-    sight_for(owner, unit, SightLocation::Complex(at), on)
-}
-
-enum SightLocation {
-    Known((u32, u32)),
-    Complex(Option<(u32, u32)>),
-}
-
-fn sight_for(owner: &dyn GameWorld, unit: u64, at: SightLocation, on: bool) {
-    let Some((prepared, (x, y))) = owner.inspect(|w| {
-        let point = match at {
-            SightLocation::Known(point) => point,
-            SightLocation::Complex(at) => {
-                let u = super::rec::unit_in(w, unit)?;
-                if u.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    return None;
-                }
-                at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32))
-            }
-        };
-        Some((PreparedSight::read(w, unit), point))
+    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let Some((prepared, point)) = source.inspect_target_for(owner, |target| {
+        let view = target.view()?;
+        let fields = view.rts_fields();
+        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
+        Some((PreparedSight::from_view(target.world, view), [x, y]))
     }) else {
         return;
     };
-    prepared.run(owner, [x, y], on);
+    prepared.run(owner, point, on);
 }

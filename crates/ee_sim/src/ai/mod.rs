@@ -166,9 +166,3 @@ pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead<'t>, handle: u64) ->
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
-
-/// Free the strategy and per-unit script states before starting a new AI.
-#[cfg(not(test))]
-pub fn reset_cp_states(owner: &dyn crate::world::game_hooks::GameWorld, cp: u64) {
-    drop(crate::units::player_body::game::retire(owner, cp, units_state::Retirement::Reset));
-}

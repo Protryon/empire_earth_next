@@ -285,6 +285,7 @@ fn calamity_media(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dependency {
     Unit(i32),
+    Related(crate::ids::ClassId),
     Graphic(u32),
     Effect(usize),
 }
@@ -292,7 +293,7 @@ enum Dependency {
 fn dependencies(
     unit_type: i64,
     load: bool,
-    mut related: impl FnMut(usize) -> Option<i32>,
+    related: [Option<crate::ids::ClassId>; 6],
     effects: impl IntoIterator<Item = usize>,
     mut apply: impl FnMut(Dependency, bool),
 ) {
@@ -310,8 +311,8 @@ fn dependencies(
     // Projectile, scaffolding, death, death spawn and remains. Packed
     // classes have their own media lifetime.
     for index in [0, 1, 2, 3, 5] {
-        if let Some(kind) = related(index) {
-            apply(Dependency::Unit(kind), load);
+        if let Some(id) = related[index] {
+            apply(Dependency::Related(id), load);
         }
     }
     for handle in effects {
@@ -329,31 +330,24 @@ fn base_media(
     player: u64,
     load: bool,
 ) {
-    use crate::units::uc_create::ClassProfile;
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let graphic = |id| {
         let fx = shared.graphic_effects.get(id);
         shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
     };
-    dependencies(
-        base.unit_type,
-        load,
-        |index| {
-            let slot = super::rec::ClassRef::Slot(base.related[index]?);
-            ClassProfile::read_for(owner, slot).map(|k| k.unit_type as i32)
-        },
-        base.effects,
-        |dep, load| match dep {
-            Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
-                owner,
-                player,
-                kind,
-                if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
-            ),
-            Dependency::Graphic(id) => graphic(id),
-            Dependency::Effect(effect) => shared.graphic_effects.load(owner, &shared.graphics, effect, load, false),
-        },
-    );
+    dependencies(base.unit_type, load, base.related, base.effects, |dep, load| match dep {
+        Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
+            owner,
+            player,
+            kind,
+            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
+        ),
+        Dependency::Related(id) => {
+            super::upgrade_media::UpgradeRequest::class(player, id, load, false).submit(owner);
+        }
+        Dependency::Graphic(id) => graphic(id),
+        Dependency::Effect(effect) => shared.graphic_effects.load(owner, &shared.graphics, effect, load, false),
+    });
 }
 
 #[cfg(test)]

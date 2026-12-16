@@ -898,20 +898,13 @@ impl CalamityHost for OpHost<'_> {
             order.issue(step.world)
         })
     }
-    fn reset_saved_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::player_stats::series(super::player_units::Roster::OwnerOf(unit), 6).raise(self.owner, 1);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
-    }
-    fn spend_power(&mut self, unit: u64, cost: i32) {
+    fn finish_cast(&mut self, source: u64, unit: u64, cost: Option<i32>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            if let Some(unit) = step.goal_unit() {
-                unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+            super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(step.world, 1);
+            if let Some(cost) = cost {
+                if let Some(unit) = step.goal_unit() {
+                    unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+                }
             }
         });
     }
@@ -1100,10 +1093,9 @@ impl ExploreHost for OpHost<'_> {
     fn notice_foreign(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let target = super::uu_body::game::Search(self.owner).exploration_target(unit);
+            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
             if target != 0 {
-                let player = super::cu_fwd_view::owner_in(self.owner, unit);
-                super::uai_fwd_view::notice_foreign(self.owner, player, target);
+                super::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
             }
         }
         #[cfg(test)]
@@ -1266,19 +1258,22 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            let ([x, y, z], catalog) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
-                Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
-            })
-            .expect("a live unit");
-            let graphic_effect =
-                catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
-            self.owner.emit_effect(EffectRequest {
-                graphic_effect,
-                place: EffectPlace::UnitToPoint {
-                    unit,
-                    at: ee_base::math::types::Ge3DPoint { x, y, z },
-                    goal_index: 0,
-                },
+            super::step::UnitStep::for_owner(self.owner, resource, |step| {
+                let [x, y, z] = super::unit_geom::position_of_in(step.world, resource);
+                let graphic_effect = step
+                    .world
+                    .shared
+                    .graphic_effects
+                    .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
+                    as u64;
+                step.world.emit_effect(EffectRequest {
+                    graphic_effect,
+                    place: EffectPlace::UnitToPoint {
+                        unit,
+                        at: ee_base::math::types::Ge3DPoint { x, y, z },
+                        goal_index: 0,
+                    },
+                });
             });
             // The beam request always stored zero, even after successful creation.
             super::step::UnitStep::for_owner(self.owner, unit, |step| {
@@ -2311,17 +2306,6 @@ impl GatherHost for OpHost<'_> {
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply_for(self.owner, goal);
     }
-    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
-        #[cfg(not(test))]
-        {
-            super::world_save::restore_goal_target(self.owner, id, complex)
-        }
-        #[cfg(test)]
-        {
-            let _ = (id, complex);
-            0
-        }
-    }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it
         let (on_tile, farm) = read_unit_for(self.owner, unit, |world, u| {
@@ -2653,11 +2637,11 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn start_only(&mut self, unit: u64, action: i64) {
         self.begin_action(unit, action);
     }
-    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-        crate::units::uu_direct::farm_drop_sites(self.owner, farm)
-    }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_direct::find_free_farm(self.owner, unit, true, ring)
+    fn choose_farm(&mut self, search: super::gather_world::FarmChoice) -> Option<u64> {
+        use super::goal_obj::GoalMutation;
+        let (target, notes) = search.commit_for(self.owner);
+        notes.publish();
+        target
     }
     #[allow(clippy::too_many_arguments)]
     fn resource_of_kind(

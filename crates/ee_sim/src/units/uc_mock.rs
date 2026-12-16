@@ -426,12 +426,12 @@ impl UcHost for Mock {
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
-    fn ground_type(&mut self, _: u64) -> i32 {
-        self.rest.terrain
-    }
-    fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        if self.tile_at(xy) == 0 || !super::uc_rest::free_terrain(self.rest.terrain) {
+            return false;
+        }
         self.rest.edges.push(xy);
-        false
+        true
     }
 
     fn next_part(&mut self, unit: u64) -> u64 {
@@ -516,7 +516,10 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+        if self.tile_at(tile) != 0 {
+            return tile;
+        }
         self.projections_to_tile.push(point);
         [0, 0]
     }
@@ -728,8 +731,12 @@ impl UcHost for Mock {
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
     }
-    fn ground_height(&mut self, _: u64) -> f32 {
-        self.elevation
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        if self.tile_at(xy) == 0 {
+            0.
+        } else {
+            self.elevation
+        }
     }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation

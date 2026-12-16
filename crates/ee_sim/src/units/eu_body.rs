@@ -258,10 +258,10 @@ impl DeathStart {
 
 /// Effect and audio delivery can change the class or retire the unit.
 /// Without them the resource edit and sight origin belong to the health edit.
-pub(super) enum DeathPhase {
+pub(super) enum DeathPhase<S = (u32, u32)> {
     Effect(u64),
     Sound { link: u64, class: u64 },
-    Ready { complex: bool, sight: Option<(u32, u32)> },
+    Ready { complex: bool, sight: Option<S> },
 }
 
 impl super::step::UnitStep<'_> {

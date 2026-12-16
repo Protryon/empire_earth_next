@@ -207,11 +207,6 @@ pub fn farm_drop_sites(owner: &dyn GameWorld, farm: u64) -> (bool, Vec<u64>) {
     game!(ffi::farm_drop_sites_in(owner, farm))
 }
 
-/// `EEFindFreeFarm(unit, free_only, ring)`: the farm's complex unit (0: none), the ring reached in `ring`.
-pub fn find_free_farm(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    game!(ffi::find_free_farm_in(owner, unit, free_only, ring))
-}
-
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`
 /// for the counts 2, 3, ... up to the length), its draws and swaps in order.
 pub fn ai_random_shuffle<T>(items: &mut [T], mut random: impl FnMut(i32, i32) -> i32) {

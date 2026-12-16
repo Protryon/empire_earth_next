@@ -64,6 +64,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
+mod player_archive;
 pub mod player_hosts;
 pub mod records;
 //
@@ -281,7 +282,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
-    TexpackSet(*const std::ffi::c_char, u32, u32),
     CppObjCounted(usize),
     CppObjPlain(usize),
 }
@@ -338,10 +338,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
-            HostCmd::TexpackSet(dir, shift, drop) => {
-                ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
-                0
-            }
             HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
@@ -356,9 +352,6 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     let _ = crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
-}
-pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
-    exec_host(HostCmd::TexpackSet(dir, shift as u32, drop as u32));
 }
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
@@ -420,11 +413,6 @@ pub(crate) fn cpp_file_read_bytes(p: P, buf: &mut [u8]) -> i32 {
 /// Writes bytes to an `FSFile` handle.
 pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
     ee_base::fs::FsWrite::write_bytes(&mut ee_base::fs::FileHandle::from_raw(p as usize), buf).0 as i32
-}
-
-/// Allocates a new `GEBitmap` handle.
-pub(crate) fn new_bitmap() -> P {
-    ee_render::ge::cppobj::made::ee_ge_bitmap_make() as P
 }
 
 /// Whether the scenario editor brush highlight is shown.
@@ -550,7 +538,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
 
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: P) -> Vec<u8> {
-    ee_sim::units::player_objects::player_name(crate::sim_world::cell(), pl as u64)
+    crate::civilization::profile::Text::Name.read(crate::sim_world::cell(), pl as u64)
 }
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -668,7 +656,7 @@ pub(crate) fn player_class_media(
     class_id: i32,
     op: ee_sim::units::upgrade_media::Request,
 ) {
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, class_id as u32 as usize, op);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op).submit(owner);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -802,7 +790,7 @@ pub(crate) fn viewport_set_view_rect(
 ) {
     let vp =
         records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
-    ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
+    vp.set_view_rectangle(rect);
     rast::publish_projection(camera, vp);
 }
 
@@ -851,7 +839,7 @@ pub(crate) fn pl_upgrade_media(
 ) {
     use ee_sim::units::upgrade_media::Request;
     let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, idx, request);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner);
 }
 
 /// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -1184,10 +1172,7 @@ pub(crate) fn ui_editor_clear_selection() {
 /// Sets a player's civilization name from a `UWideString` handle and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P) {
     let name = wstr::bytes(name);
-    ee_sim::units::player_objects::with_player_civ_mut(crate::sim_world::cell(), pl as u64, |_, civ| {
-        civ.mName.assign_bytes(&name);
-        civ.mUnchanged = false;
-    });
+    crate::civilization::profile::Change::Civilization(&name).apply(crate::sim_world::cell(), pl as u64);
 }
 
 /// Copies a player's `mHumanName` into `dst` (`UWideString` handle).

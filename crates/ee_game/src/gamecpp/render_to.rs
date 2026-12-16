@@ -191,17 +191,8 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
-/// Register the process-lifetime main viewport during graphics startup and
-/// unregister it before releasing the scene.
-#[cfg(not(test))]
-pub(crate) fn register_viewport(active: bool) {
-    let viewport = if active { super::global_objects::gViewport.as_mut_ptr().cast() } else { std::ptr::null_mut() };
-    // SAFETY: gViewport lives through graphics shutdown and is unregistered before scene release.
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(viewport) }
-}
-
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) {
+pub fn post_queue_barrier_and_wait(g: *mut c_void) {
     #[cfg(not(test))]
     {
         let Some(state) = crate::rts::graphics::signals(g as usize) else { return };
@@ -224,7 +215,7 @@ fn render_frame(g: P) {
 
 /// EEGraphics::RenderTo (its member forwards here).
 #[cfg_attr(test, allow(unused_assignments))]
-pub(crate) fn ee_gamecpp_gfx_render_to(
+pub(crate) fn render_to(
     owner: &crate::sim_world::WorldCell,
     g: P,
     capture: &mut ScreenCapture,

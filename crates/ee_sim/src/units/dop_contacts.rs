@@ -24,23 +24,31 @@ impl UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
-/// Queue the two-pass restore before the first saved unit's own state.
-pub(crate) fn register_live_state(
-    owner: &dyn game_hooks::GameWorld,
+/// A complete unit record and its originating world's deferred work queue.
+pub(super) struct LoadedUnit {
+    fixups: std::sync::Arc<crate::world::game_hooks::LoadQueue>,
     unit: u64,
-    mut state: crate::units::dop_load::EeUnitsLiveState,
-) {
-    // Capture the loading world's queue with the unit. Schedule both phases after releasing the world.
-    let (fixups, (id, first)) = owner.update(|world| {
+    id: u32,
+    first: bool,
+    state: Box<super::dop_load::EeUnitsLiveState>,
+}
+
+impl LoadedUnit {
+    pub(super) fn stage(world: &mut crate::World, unit: u64, mut state: super::dop_load::EeUnitsLiveState) -> Self {
         let fixups = world.shared.fixups.clone();
-        let staged = UnitStep::for_tick(world, unit).stage_contacts(state.contacts.take());
-        (fixups, staged)
-    });
-    if first {
-        fixups.queue(game_hooks::WorldFixup::ReleaseContacts);
+        let (id, first) = UnitStep::for_tick(world, unit).stage_contacts(state.contacts.take());
+        Self { fixups, unit, id, first, state: Box::new(state) }
     }
-    fixups.queue(game_hooks::WorldFixup::Unit { unit, saved_id: id, state: Box::new(state) });
+
+    /// Outside the world borrow, queue the two-pass restore before the first unit's state.
+    #[cfg(not(test))]
+    pub(super) fn queue(self) {
+        let Self { fixups, unit, id, first, state } = self;
+        if first {
+            fixups.queue(game_hooks::WorldFixup::ReleaseContacts);
+        }
+        fixups.queue(game_hooks::WorldFixup::Unit { unit, saved_id: id, state });
+    }
 }
 
 #[test]
@@ -50,7 +58,11 @@ fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids()
     world.units_mut().get_mut(key).unwrap().rts.mUnitID = 74;
     assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(None), (74, false));
     assert!(world.dop_contacts_loaded.is_empty());
-    assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(Some(vec![])), (74, true));
+    let mut state = super::dop_load::EeUnitsLiveState::default();
+    state.contacts = Some(vec![]);
+    let loaded = LoadedUnit::stage(&mut world, unit, state);
+    assert!(std::sync::Arc::ptr_eq(&loaded.fixups, &world.shared.fixups));
+    assert_eq!((loaded.unit, loaded.id, loaded.first, loaded.state.contacts.as_ref()), (unit, 74, true, None));
     world.units_mut().get_mut(key).unwrap().rts.mUnitID = 75;
     assert_eq!(UnitStep::new(&mut world, unit, false).stage_contacts(Some(vec![4, 3])), (75, false));
     assert_eq!(world.dop_contacts_loaded, [(unit, 74, vec![]), (unit, 75, vec![4, 3])]);

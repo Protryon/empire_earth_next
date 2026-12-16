@@ -278,11 +278,20 @@ pub(crate) fn mg_player_observer(player: usize) -> bool {
         })
     })
 }
-pub(crate) fn mg_player_jit_on(player: usize) -> bool {
-    super::ui_objects::ui().is_some_and(|ui| {
-        ui.owner.inspect(std::panic::Location::caller(), |w| {
-            ee_sim::units::player::with_player_in(w, player as u64, |p| p.fields.mJITManufacturing).unwrap_or(false)
+pub(crate) fn mg_rally_powers(player: usize) -> super::game_cpp::RallyPowers {
+    use super::game_cpp::RallyPowers;
+    use ee_sim::tech_consts::EECivPowerID;
+    let Some(ui) = super::ui_objects::ui() else { return RallyPowers::default() };
+    ui.owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::player::with_player_in(world, player as u64, |p| {
+            let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
+            RallyPowers {
+                fanaticism: has(EECivPowerID::kCivPowerFanaticism),
+                jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing),
+                jit_on: p.fields.mJITManufacturing,
+            }
         })
+        .unwrap_or_default()
     })
 }
 

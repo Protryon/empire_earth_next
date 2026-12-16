@@ -701,20 +701,30 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The squadron queues: 1..3, 1..4 with the paratroopers power.
-fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.h.has_paratroopers(s.unit) {
-        4
-    } else {
-        3
+/// Freeze the queue range before the first goal callback.
+#[derive(Clone, Copy)]
+struct SquadronQueues;
+
+impl super::cu_records::RecordQuery for SquadronQueues {
+    type Value = std::ops::RangeInclusive<i64>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
+        1..=3 + i64::from(extra)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        let extra = read(super::cu_records::Trace::HasParatroopers, 0, 0) != 0;
+        1..=3 + i64::from(extra)
     }
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
 pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
     let s = &mut S { h, unit };
-    let last = last_squadron(s);
-    for i in 1..=last {
+    for i in s.h.read_record(s.unit, SquadronQueues) {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
         if s.h.queued_goal(s.unit, i) != 0 {
             s.h.queue_goal(s.unit, (g, i));
@@ -726,8 +736,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
 
 /// `SetSquadronGoals(goal, clone)`: the squadron queues' goals replaced by the goal or clones of it.
 pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
-    let last = last_squadron(&mut S { h: &mut *h, unit });
-    for i in 1..=last {
+    for i in h.read_record(unit, SquadronQueues) {
         clear_goals(h, unit, i);
         let s = &mut S { h: &mut *h, unit };
         s.h.clear_goal_queue(s.unit, i as usize);
@@ -1362,12 +1371,16 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
-    if old != 0 {
-        s.h.patrol_dereference(s.unit, old);
+    #[cfg(not(test))]
+    super::patrol_group::relink_point(h.world_owner(), unit, group);
+    #[cfg(test)]
+    {
+        let old = h.read_record(unit, Query::PatrolGroup) as u64;
+        if old != 0 {
+            h.patrol_dereference(unit, old);
+        }
+        h.write_record(unit, Change::PatrolGroup(group));
     }
-    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.

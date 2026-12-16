@@ -41,7 +41,7 @@ enum ReachDecision {
 }
 
 fn region_at(world: &crate::World, (x, y): (i32, i32), kind: i32) -> u16 {
-    RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, TilePoint { x, y }, kind))
+    RegionGrid::in_world(world).map_or(0, |grid| grid.region((x, y), kind))
 }
 
 fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: i32) -> bool {
@@ -50,7 +50,8 @@ fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: i32) -> b
 
 /// `GetFootprintContinent(kind)`'s choice: the first non-zero region of the footprint's tiles.
 pub fn first_region(regions: impl IntoIterator<Item = u16>) -> u16 {
-    regions.into_iter().find(|&r| r != 0).unwrap_or(0)
+    // A region lookup emits its own note, even after the result is known.
+    regions.into_iter().fold(0, |first, region| if first == 0 { region } else { first })
 }
 
 /// Keep the part and its complex unit distinct. The grid check uses the
@@ -150,16 +151,40 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
     (i64::from(u.id()), flags)
 }
 
-/// Record every footprint tile in order, including those after the first match.
+/// The source and destination of a region query must use the same grid.
+/// A utility note or random draw can replace the manager between queries.
+pub(crate) struct RegionGrid<'w> {
+    world: &'w crate::World,
+    manager: &'w super::cm::EeAStarCmRecord,
+}
+
+impl<'w> RegionGrid<'w> {
+    pub(crate) fn in_world(world: &'w crate::World) -> Option<Self> {
+        Some(Self { world, manager: RegisteredManager::in_world(world).record()? })
+    }
+
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        (self.manager.width, self.manager.height)
+    }
+
+    pub(crate) fn region(&self, (x, y): (i32, i32), kind: i32) -> u16 {
+        self.manager.region_id_in(self.world, TilePoint { x, y }, kind)
+    }
+
+    /// Record all tiles, including those after the first non-zero region.
+    fn footprint(&self, tiles: &[[i32; 2]], kind: i32) -> u16 {
+        first_region(tiles.iter().map(|&[x, y]| self.region((x, y), kind)))
+    }
+}
+
 pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
-    let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
-    let regions: Vec<_> = tiles.iter().map(|&[x, y]| manager.region_id_in(world, TilePoint { x, y }, kind)).collect();
-    first_region(regions)
+    RegionGrid::in_world(world).map_or(0, |grid| grid.footprint(tiles, kind))
 }
 
 fn footprint_matches(world: &crate::World, tiles: &[[i32; 2]], to: (i32, i32), kind: i32) -> bool {
-    let id = footprint_region_in(world, tiles, kind);
-    region_matches(world, id, to, kind)
+    let Some(grid) = RegionGrid::in_world(world) else { return false };
+    let id = grid.footprint(tiles, kind);
+    id != 0 && id == grid.region(to, kind)
 }
 
 fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
@@ -227,7 +252,8 @@ mod game {
                 }
                 ReachResult::Recorded { tiles, kind, note } => {
                     drop(note);
-                    owner.inspect(|world| footprint_matches(world, &tiles, to, kind))
+                    crate::astar::cm_passes::RegionOwner(owner)
+                        .inspect(|world| footprint_matches(world, &tiles, to, kind))
                 }
             };
             query.i(result as i64);
@@ -317,13 +343,19 @@ mod game {
                 UnitStep::for_owner(owner, unit, |step| crate::astar::cm_passes::queue_wall_tiles(step.world, &points));
             }
         }
-        crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
+        let update = crate::astar::pm::PathCall::SetRegionUpdates { on: true, now };
         if q.on() {
-            owner.inspect(|world| {
-                if let Some(r) = RegisteredManager::in_world(world).record() {
-                    q.state_in(world, r);
-                }
-            });
+            crate::astar::pm::call_then(
+                owner,
+                |_| (update, ()),
+                |world, _| {
+                    if let Some(r) = RegisteredManager::in_world(world).record() {
+                        q.state_in(world, r);
+                    }
+                },
+            );
+        } else {
+            crate::astar::pm::call(owner, update);
         }
     }
 

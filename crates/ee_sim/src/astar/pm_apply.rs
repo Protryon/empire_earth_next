@@ -53,7 +53,7 @@ pub fn unit_goal_count(n: usize) -> usize {
     (n as i64 - 2).max(0) as usize
 }
 
-fn complete_path(unit: &mut crate::world::Unit) {
+pub(super) fn complete_path(unit: &mut crate::world::Unit) {
     unit.complex.mIsPathDone = true;
     unit.complex.mBoundedPathTiles.clear();
 }
@@ -141,65 +141,68 @@ pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[
     crate::astar::request::set_path_in(world, request, &tiles, length);
 }
 
-#[cfg(not(test))]
-pub use game::*;
+use crate::units::{goals, waypoints as wp};
 
-#[cfg(not(test))]
-mod game {
+/// A unit's command is fixed when accepting its graph path. A callback
+/// can change the sector table or the goal queue before the next point.
+pub(super) struct UnitRoute {
+    unit: u64,
+    command: UnitPath,
+    ids: std::vec::IntoIter<i32>,
+    refresh: bool,
+    delivered: bool,
+}
 
-    use super::*;
-    use crate::astar::world_view::unit_id_in;
-    use crate::units::goals;
-    use crate::units::waypoints as wp;
-    use crate::world::game_hooks::GameWorld;
+pub(super) enum RouteAction {
+    Insert(goals::QueueEntry),
+    Set(goals::QueueEntry),
+    PrepareMove,
+}
 
-    /// The first edit marks the request and allocates the first goal.
-    /// A goal callback may replace the sector table or current command,
-    /// so look up each remaining point when allocating its goal.
-    pub fn request_unit_paths(owner: &dyn GameWorld, unit: u64, path: &[i32]) {
-        let mut command = None;
-        let mut ids = path[..unit_goal_count(path.len())].iter();
-        loop {
-            let next = owner.update(|world| {
-                if command.is_none() {
-                    command = prepare_unit_path(world, unit);
-                }
-                let UnitPath { attack, forced } = *command.as_ref()?;
-                let Some(&id) = ids.next() else {
-                    if path.len() > 1 {
-                        goals::refresh_both_in(world, unit);
-                    }
-                    return None;
-                };
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world);
-                let tile = sub_location_in(world, manager.record().expect("the continent manager"), id);
-                let goal = wp::auto_waypoint_in(
-                    world,
-                    unit,
-                    wp::WaypointSource::Individual { forced },
-                    [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
-                );
-                Some((goals::QueueEntry { index: 0, goal }, attack))
-            });
-            let Some((entry, attack)) = next else { break };
-            if attack {
-                goals::add_goal_in(owner, unit, entry, 1);
-                goals::refresh_both_for(owner, unit);
-            } else {
-                goals::unit_set_goal_in(owner, unit, entry, true);
+impl RouteAction {
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        match self {
+            Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1),
+            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true),
+            Self::PrepareMove => {
+                #[cfg(not(test))]
+                wp::prepare_to_move_in(owner, unit);
             }
-        }
-        if unit_goal_count(path.len()) != 0 && command.is_some_and(|c| !c.attack) {
-            wp::prepare_to_move_in(owner, unit);
         }
     }
+}
 
-    pub fn path_done(owner: &dyn GameWorld, unit: u64) {
-        owner.update(|w| {
-            if let Some(u) = unit_id_in(w, unit).and_then(|id| w.units_mut().get_mut(id)) {
-                super::complete_path(u);
-            }
-        })
+impl UnitRoute {
+    pub(super) fn begin(world: &mut crate::World, unit: u64, mut path: Vec<i32>) -> Option<Self> {
+        let command = prepare_unit_path(world, unit)?;
+        let refresh = path.len() > 1;
+        path.truncate(unit_goal_count(path.len()));
+        Some(Self { unit, command, ids: path.into_iter(), refresh, delivered: false })
+    }
+
+    /// Finish the prior insertion and allocate the next goal together.
+    /// The final link refresh precedes the move notification.
+    pub(super) fn next(&mut self, world: &mut crate::World) -> Option<RouteAction> {
+        if self.delivered && self.command.attack {
+            goals::refresh_both_in(world, self.unit);
+        }
+        if let Some(id) = self.ids.next() {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world);
+            let tile = sub_location_in(world, manager.record().expect("the continent manager"), id);
+            let goal = wp::auto_waypoint_in(
+                world,
+                self.unit,
+                wp::WaypointSource::Individual { forced: self.command.forced },
+                [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
+            );
+            self.delivered = true;
+            let entry = goals::QueueEntry { index: 0, goal };
+            return Some(if self.command.attack { RouteAction::Insert(entry) } else { RouteAction::Set(entry) });
+        }
+        if std::mem::take(&mut self.refresh) {
+            goals::refresh_both_in(world, self.unit);
+        }
+        (std::mem::take(&mut self.delivered) && !self.command.attack).then_some(RouteAction::PrepareMove)
     }
 }
 

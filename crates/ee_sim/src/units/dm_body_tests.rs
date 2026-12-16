@@ -35,8 +35,19 @@ fn tile(x: i64, y: i64) -> u64 {
 }
 
 impl ImageManager for World {
-    fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        self.tile_at(x, y)
+    fn change_tiles(&mut self, image: u64, footprint: Footprint) {
+        footprint.visit(self.image(image), footprint.origin(self), |x, y| {
+            let t = self.tile_at(x, y);
+            if t == 0 {
+                return;
+            }
+            let list = self.tiles.get_mut(&t).unwrap();
+            if footprint.add {
+                list.push(image)
+            } else {
+                list.retain(|&v| v != image)
+            }
+        })
     }
     fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
         let info = self.read(|v| v.source(unit));
@@ -65,16 +76,7 @@ impl ImageManager for World {
         self.log.push(Event::Repair(d));
         self.dops.get_mut(&d).unwrap().tile = tile;
     }
-    fn land_building(&self, _: u64) -> bool {
-        false
-    }
-    fn wonder(&self, _: u64) -> bool {
-        self.wonder
-    }
     fn seen_by(&self, _: u64, _: u64) -> bool {
-        false
-    }
-    fn foundation(&self, _: u64) -> bool {
         false
     }
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
@@ -85,6 +87,15 @@ impl ImageManager for World {
     }
 }
 impl Records for World {
+    fn land_building(&self, _: u64) -> bool {
+        false
+    }
+    fn foundation(&self, _: u64) -> bool {
+        false
+    }
+    fn wonder(&self, _: u64) -> bool {
+        self.wonder
+    }
     fn tile_at(&self, x: i32, y: i32) -> u64 {
         let handle = tile(i64::from(x), i64::from(y));
         if self.tiles.contains_key(&handle) {
@@ -149,14 +160,6 @@ impl DmHost for World {
         self.log.push(Event::Value);
         0
     }
-    fn link(&mut self, t: u64, d: u64, add: bool) {
-        let list = self.tiles.get_mut(&t).unwrap();
-        if add {
-            list.push(d)
-        } else {
-            list.retain(|&v| v != d)
-        }
-    }
     fn dispose(&mut self, d: u64) {
         self.log.push(Event::Dispose(d, self.dops.remove(&d).unwrap().complex))
     }
@@ -212,8 +215,26 @@ fn a_shown_tile_frees_the_players_doppelgangers_only() {
     w.tiles.get_mut(&tile(1, 1)).unwrap().extend([600, 602, 601]);
     tile_shown(&mut w, tile(1, 1), 1, 1, PLAYER);
     assert_eq!(w.tiles[&tile(1, 1)], [602]);
+    assert_eq!(w.scopes.get(), 3, "one initial read and one after each removal");
     assert_eq!(w.log, [Event::Dispose(600, false), Event::Dispose(601, true)]);
     assert_eq!(w.removed.iter().map(|(d, _, wall)| (*d, *wall)).collect::<Vec<_>>(), [(600, false), (601, false)]);
+}
+
+#[test]
+fn hiding_rechecks_duplicate_units_after_registering_each_image() {
+    let mut w = World::with_tiles(3);
+    let t = tile(1, 1);
+    w.viewer.id = 3;
+    w.sources.insert(
+        40,
+        Source { tile: t, category: CATEGORY_RESOURCE, scaled: true, size: 1, at: (1, 1), ..Default::default() },
+    );
+    w.units.insert(t, vec![40, 0, 40]);
+    let hidden = HiddenTile::prepare(&w, t, PLAYER).unwrap();
+    assert_eq!(w.scopes.get(), 0);
+    hidden.apply(&mut w);
+    assert_eq!(w.tiles[&t].len(), 1);
+    assert!(HiddenTile::prepare(&w, t, PLAYER).is_none());
 }
 
 #[test]
@@ -248,8 +269,8 @@ fn visibility_on_the_last_tile_of_a_footprint_uses_the_same_read_scope() {
     w.viewer.id = 2;
     w.sources.insert(40, Source { size: 3, at: (1, 1), ..Default::default() });
     w.visible = Some((tile(3, 3), 2));
-    assert!(!is_out_of_sight(&mut w, 40, PLAYER));
-    assert_eq!(w.scopes.get(), 2);
+    assert!(hidden_carrier(&w, 40, PLAYER).is_none());
+    assert_eq!(w.scopes.get(), 0);
 }
 
 #[test]
@@ -257,14 +278,14 @@ fn a_cloaked_or_wonder_unit_is_never_out_of_sight() {
     let unit = 40;
     let mut w = World::with_tiles(3);
     w.sources.insert(unit, Source { complex: unit, cloaked: true, ..Default::default() });
-    assert!(!is_out_of_sight(&mut w, unit, PLAYER));
+    assert!(hidden_carrier(&w, unit, PLAYER).is_none());
     w.sources.get_mut(&unit).unwrap().cloaked = false;
     w.wonder = true;
-    assert!(!is_out_of_sight(&mut w, unit, PLAYER));
+    assert!(hidden_carrier(&w, unit, PLAYER).is_none());
     w.wonder = false;
-    assert!(is_out_of_sight(&mut w, unit, PLAYER));
+    assert!(hidden_carrier(&w, unit, PLAYER).is_some());
     w.sources.get_mut(&unit).unwrap().at = (5, 0);
-    assert!(!is_out_of_sight(&mut w, unit, PLAYER));
+    assert!(hidden_carrier(&w, unit, PLAYER).is_none());
 }
 
 #[test]
@@ -298,6 +319,7 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
     unregister_player(&mut w, PLAYER);
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.log, [Event::Dispose(600, false)]);
+    assert_eq!(w.scopes.get(), 2);
 }
 
 #[test]
@@ -335,4 +357,36 @@ fn failed_file_binding_stops_before_reading_or_allocating() {
     let mut w = World::default();
     assert_eq!(load(&mut w, 0, 1, 0, 44), 0);
     assert_eq!(w.log, [Event::Bind(0)]);
+}
+
+#[test]
+fn runway_footprints_follow_facing_in_base_then_runway_order() {
+    let footprint = Footprint { origin: Origin::At(9, 10), runways: true, add: true };
+    for (facing, (dx, dy)) in [(0, (0, 1)), (1, (0, -1)), (2, (1, 0)), (3, (-1, 0))] {
+        let image = Image { facing, size: 2, ..Default::default() };
+        let mut seen = Vec::new();
+        footprint.visit(image, (9, 10), |x, y| seen.push((x, y)));
+        assert_eq!(seen.len(), 16);
+        for (k, square) in seen.as_chunks::<4>().0.iter().enumerate() {
+            let x = 9 + dx * 2 * k as i32;
+            let y = 10 + dy * 2 * k as i32;
+            assert_eq!(*square, [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]);
+        }
+    }
+}
+
+#[test]
+fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
+    let mut w = World::with_tiles(5);
+    w.viewer.current = true;
+    let t = tile(2, 3);
+    for (handle, player, owner) in [(1, 8, 8), (2, PLAYER, 8), (3, 8, PLAYER)] {
+        w.dops.insert(handle, Image { player, owner, tile: t, size: 1, ..Default::default() });
+        w.tiles.get_mut(&t).unwrap().push(handle);
+    }
+    unregister_player(&mut w, PLAYER);
+    assert_eq!(w.tiles[&t], [1]);
+    assert_eq!(w.log, [Event::Dispose(2, false), Event::Dispose(3, false)]);
+    assert_eq!(w.removed, [(2, [2, 3], false)]);
+    assert_eq!(w.scopes.get(), 3);
 }
