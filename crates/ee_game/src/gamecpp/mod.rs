@@ -1021,11 +1021,7 @@ pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields
 
 /// `group->GetUnit(i)`.
 pub(crate) fn group_unit(g: P, i: i32) -> P {
-    ee_sim::units::group_host::ee_units_group_unit(
-        crate::sim_world::cell(),
-        g as *mut ee_sim::units::group_obj::EeUnitsGroup,
-        i,
-    ) as P
+    message::group_unit(g, i)
 }
 
 /// `cx->mGoalQueues[index].mGoals`.

@@ -523,14 +523,11 @@ pub mod game {
             draw.generate_int(low, high)
         }
         fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
-            let mut groups = GameGroups::for_owner(self.owner);
-            let (count, stream) = groups.inspect(|world, _| (go::len(world, grp(group)), world.shared.random.clone()));
-            if count != 0 {
-                // The draw can run a trace observer. Resolve the chosen member afterwards.
-                let index = self.random(stream, 0, count as i32 - 1);
-                let unit = groups.inspect(|world, _| go::unit_at(world, grp(group), index as usize));
-                crate::units::selection::play_acknowledgement(&mut groups, player.0 as u64, unit);
-            }
+            crate::units::selection::acknowledge_group(
+                &mut GameGroups::for_owner(self.owner),
+                player.0 as u64,
+                group.0 as u64,
+            );
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -542,26 +539,15 @@ pub mod game {
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
             if self.markers {
-                self.owner.update(|world| {
-                    let target = crate::units::ffi::UnitLookup::Live.resolve_in(world, target) as u64;
-                    let player_id = crate::world::PlayerView::from_world_handle(world, player.0 as u64)
-                        .map_or(0, |player| player.id());
-                    world.show_group_marker(crate::units::ag::GroupMarker {
-                        group: group.0 as u64,
-                        target,
-                        player_id,
-                        command,
-                        queue,
-                    });
-                });
+                crate::units::ag_host::MarkerSource::Player { player: player.0 as u64, target, queue }.send(
+                    &GameGroups::for_owner(self.owner),
+                    group.0 as u64,
+                    command,
+                );
             }
         }
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-            crate::units::selection::play_acknowledgement(
-                &mut GameGroups::for_owner(self.owner),
-                player.0 as u64,
-                UhGame(self.owner).inspect_order(unit, |order| order.handle),
-            )
+            crate::units::selection::Speaker::Live(unit).play(&mut GameGroups::for_owner(self.owner), player.0 as u64)
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
             let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);

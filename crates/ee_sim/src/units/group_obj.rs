@@ -348,28 +348,39 @@ impl Membership {
             Self::Remove(_) | Self::Clear => 0,
         }
     }
-    pub(super) fn update_group(self, groups: &mut Groups, id: u32) {
+    /// Finish all group bookkeeping before a path cancellation can reenter.
+    pub(super) fn apply(self, world: &mut World, id: u32) -> Option<u64> {
         match self {
             Self::Join(group) => {
-                let gr = groups.get_raw_mut(group).expect("live group handle");
+                let gr = world.groups_mut().get_raw_mut(group).expect("live group handle");
                 gr.references = gr.references.wrapping_add(1);
+                None
             }
             Self::Remove(group) => {
-                groups.get_raw_mut(group).expect("live group handle").destinations.remove(&id);
+                world.groups_mut().get_raw_mut(group).expect("live group handle").destinations.remove(&id);
+                update_group_speeds(world, group);
+                remove_path_member(world, group as G, id)
             }
-            Self::Clear => {}
+            Self::Clear => None,
         }
     }
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn change_membership(&mut self, change: Membership) -> u32 {
+    pub(super) fn change_membership(self, change: Membership) -> Option<u64> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
         }
-        change.update_group(self.world.groups_mut(), self.id);
-        self.id
+        change.apply(self.world, self.id)
     }
+}
+
+/// A plain insertion also covers restoring an active group before its saved speeds are applied.
+#[derive(Clone, Copy)]
+pub enum Append {
+    Plain,
+    Selection { sort: bool },
+    Active,
 }
 
 /// Only copy the UI owner if the saved group's first member needs a refresh.
@@ -381,15 +392,18 @@ pub struct AddedMember {
 impl super::step::UnitStep<'_> {
     /// Retaining a unit only increments its arena holder count, so publish its
     /// membership and update the type counts under the same world borrow.
-    pub(super) fn append_member(&mut self, group: u64, unit: &GroupUnit, sort: bool) -> AddedMember {
+    pub(super) fn append_member(&mut self, group: u64, unit: &GroupUnit, mode: Append) -> AddedMember {
         self.world.groups_mut().get_raw_mut(group).expect("live group handle").units.push(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_raw_mut(group).expect("live group handle");
         gr.kind_flags |= unit.kind_flags as i32;
         *gr.type_counts.entry(unit.unit_type).or_insert(0) += 1;
-        gr.needs_sort |= sort;
+        gr.needs_sort |= matches!(mode, Append::Selection { sort: true });
         let player = gr.player;
         let button = (gr.kind == GroupKind::Saved && gr.units.first() == Some(&self.handle)).then_some(gr.index);
+        if matches!(mode, Append::Active) {
+            update_group_speeds(self.world, group);
+        }
         AddedMember { player, refresh: button.map(|index| (self.world.shared.clone(), index)) }
     }
 }
@@ -402,7 +416,7 @@ pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
-    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> AddedMember;
+    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember;
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// On removal, recalculate speeds and detach the member from its pending path.
@@ -615,15 +629,20 @@ fn cancel_request<H: GroupHost>(h: &mut H, r: &mut PathRequest) {
 
 // ---- the plain group (EEGroup)
 
+/// Borrow the ordered member handles. Missing and retired groups behave like empty groups.
+pub fn members(world: &World, g: G) -> &[u64] {
+    world.groups().get_raw(raw_of(g)).map_or(&[], |gr| gr.units.as_slice())
+}
+
 /// `GetNumUnits()`.
 pub fn len(world: &World, g: G) -> usize {
-    world.groups().get_raw(raw_of(g)).map_or(0, |gr| gr.units.len())
+    members(world, g).len()
 }
 
 /// Read the bounds and handle together. Recheck after every host call because
 /// removing a member shifts the next unit into the same index.
 fn member_at(world: &World, g: G, i: usize) -> Option<u64> {
-    world.groups().get_raw(raw_of(g))?.units.get(i).copied()
+    members(world, g).get(i).copied()
 }
 
 /// `GetUnit(i)` (0 past the end, where the original read past it).
@@ -633,7 +652,7 @@ pub fn unit_at(world: &World, g: G, i: usize) -> u64 {
 
 /// The units (a copy).
 pub fn units(world: &World, g: G) -> Vec<u64> {
-    world.groups().get_raw(raw_of(g)).map(|gr| gr.units.clone()).unwrap_or_default()
+    members(world, g).to_vec()
 }
 
 /// Read the selected and running groups against the same unit arena as their owner.
@@ -772,7 +791,7 @@ pub fn first_unit(world: &World, g: G) -> u64 {
 
 /// `Contains(unit)`.
 pub fn contains(world: &World, g: G, unit: u64) -> bool {
-    world.groups().get_raw(raw_of(g)).is_some_and(|gr| gr.units.contains(&unit))
+    members(world, g).contains(&unit)
 }
 
 /// `HasUnitType(type)`.
@@ -796,7 +815,7 @@ pub fn type_counts(world: &World, g: G) -> Vec<(i64, i64)> {
 
 /// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
 pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    h.append_member(raw_of(g), unit, false, false);
+    h.append_member(raw_of(g), unit, Append::Plain);
 }
 
 /// `Add(unit)` (virtual): a hot-key group takes a living unit and refreshes its button when it became the first; a
@@ -814,7 +833,7 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     let Some(kind) = kind else { return };
     match kind {
         GroupKind::Saved => {
-            if let Some((owner, index)) = h.append_member(raw_of(g), unit, false, false).refresh {
+            if let Some((owner, index)) = h.append_member(raw_of(g), unit, Append::Plain).refresh {
                 h.post_saved_group(&owner, index);
             }
         }
@@ -1869,7 +1888,7 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
 /// and the outlines refreshed; the time stamped.
 pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    let player = h.append_member(raw_of(g), unit, sort, false).player;
+    let player = h.append_member(raw_of(g), unit, Append::Selection { sort }).player;
     if let Some(owner) = h.selection_owner(player) {
         h.post_selection(&owner);
         refresh_selection_areas(h, g, unit);
@@ -2087,7 +2106,7 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
         }
     }
     unit_set_active_group(h, unit, g);
-    h.append_member(raw_of(g), unit, false, true);
+    h.append_member(raw_of(g), unit, Append::Active);
 }
 
 /// `ClearGoal()`.
@@ -2109,20 +2128,22 @@ pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
     order_goal(h, g, goal, queued, None);
 }
 
+pub(super) fn install_goal<H: GroupHost>(world: &mut World, g: G, goal: u64, queued: bool, action: Option<i32>) {
+    let together = H::goal_moves_together(world, goal);
+    GroupOrder {
+        group: raw_of(g),
+        goal: Some(goal),
+        queued: Some(queued),
+        together: Some(together),
+        action,
+        ..Default::default()
+    }
+    .apply_in(world)
+    .expect("live group handle");
+}
+
 pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool, action: Option<i32>) {
-    h.update_world(|world| {
-        let together = H::goal_moves_together(world, goal);
-        GroupOrder {
-            group: raw_of(g),
-            goal: Some(goal),
-            queued: Some(queued),
-            together: Some(together),
-            action,
-            ..Default::default()
-        }
-        .apply_in(world)
-        .expect("live group handle");
-    });
+    h.update_world(|world| install_goal::<H>(world, g, goal, queued, action));
 }
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
@@ -2953,6 +2974,20 @@ pub fn free_detached(world: &mut World, g: G) {
 }
 
 #[test]
+fn borrowed_members_keep_empty_slots_and_reject_retired_handles() {
+    let mut world = World::new();
+    let old = detached(&mut world, &[41, 0, 41]);
+    assert_eq!(members(&world, old), &[41, 0, 41]);
+    assert_eq!(member_at(&world, old, 1), Some(0));
+    assert_eq!(member_at(&world, old, 3), None);
+    free_detached(&mut world, old);
+    let current = detached(&mut world, &[25]);
+    assert!(members(&world, old).is_empty());
+    assert_eq!(members(&world, current), &[25]);
+    free_detached(&mut world, current);
+}
+
+#[test]
 fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
     let mut slots = PlayerGroupSlots { active: 5, selected: 7, ..Default::default() };
     slots.hot_keys[2] = 30;
@@ -3026,7 +3061,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     world.units_mut().get_mut(id).unwrap().rts.mUnitID = 420;
     let key = world.groups_mut().alloc(Group { references: 1, ..Group::default() });
     let raw = key.to_raw();
-    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), None);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
     UnitStep::new(&mut world, handle, false).reserve_destination([1.; 3]);
     let group = world.groups_mut().get_raw_mut(raw).unwrap();
@@ -3035,7 +3070,9 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     group.destinations.insert(421, [2.; 3]);
     // Releasing the old reference precedes the membership change.
     group.references -= 1;
-    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
+    group.requests.insert(7, PathRequest { path: 77, unit_ids: vec![420], ..Default::default() });
+    assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), Some(77));
+    assert!(world.groups().get(key).unwrap().requests[&7].unit_ids.is_empty());
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
     UnitStep::new(&mut world, handle, false).reserve_destination([3.; 3]);
     let group = world.groups().get_raw(raw).unwrap();
