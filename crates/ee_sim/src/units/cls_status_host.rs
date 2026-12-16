@@ -23,15 +23,8 @@ impl StatusHost for ClsGame<'_> {
     fn status(&mut self, obj: u64) -> st::StatusFields {
         crate::units::rec::with_unit_in(self.owner, obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
     }
-    fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-        if obj == 0 {
-            return;
-        }
-        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
-            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                f(&mut unit.complex);
-            }
-        });
+    fn apply_camouflage(&mut self, unit: u64, events: &[step::CamouflageEvent]) {
+        UnitStep::for_owner(self.owner, unit, |step| step.apply_camouflage(events));
     }
     fn cloak_source(&mut self, unit: u64) -> Option<st::CloakSource> {
         super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
@@ -134,14 +127,15 @@ impl StatusHost for ClsGame<'_> {
         use crate::app::minimap::live::{move_unit, Movement};
         move_unit(self.owner, unit, if show { Movement::Show } else { Movement::Hide });
     }
-    fn set_cloakable_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloakable(on).apply_for(self.owner, unit);
-    }
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloaked(on).apply_for(self.owner, unit);
+        UnitStep::for_owner(self.owner, unit, |step| {
+            super::player_rest::CloakChange::Cloaked(on).apply_in(step.world.units_mut(), unit)
+        });
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, unit);
+        UnitStep::for_owner(self.owner, unit, |step| {
+            super::player_rest::CloakChange::Opacity(opacity).apply_in(step.world.units_mut(), unit)
+        });
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {
         st::update_cloak_detection(self, class, unit);
