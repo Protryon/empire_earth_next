@@ -12,7 +12,7 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::player::PlayerChange;
+use crate::scenario::player::SetAttribute;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
 
@@ -270,13 +270,13 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     h.fade_screen(false);
                 }
             }
-            4 => h.change_player(
-                p as i32,
-                PlayerChange::SetAttribute(
-                    e.mPlayerAttribute,
-                    e.mPlayerAttributeMode as i32,
-                    e.mPlayerAttributeAmount as i32,
-                ),
+            4 => h.set_player_attribute(
+                p,
+                SetAttribute {
+                    attribute: e.mPlayerAttribute,
+                    mode: e.mPlayerAttributeMode as i32,
+                    amount: e.mPlayerAttributeAmount as i32,
+                },
             ),
             5 => {
                 if exists(h) {

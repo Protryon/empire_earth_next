@@ -73,16 +73,36 @@ fn update_favorite(fields: &mut EeCpFields, slot: Favorite, class: u32) {
     }
 }
 
+enum ComputerEdit {
+    Toggle(AiToggle, bool),
+    Favorite(Favorite, u32),
+    Variable(EeScenarioAiWrite),
+}
+
+impl ComputerEdit {
+    fn apply(self, fields: &mut EeCpFields) {
+        match self {
+            Self::Toggle(toggle, on) => update_toggle(fields, toggle, on),
+            Self::Favorite(slot, class) => update_favorite(fields, slot, class),
+            Self::Variable(write) => super::ai_store::store(fields, &write, &mut || {}),
+        }
+    }
+    #[cfg(not(test))]
+    fn store(self, scene: super::world_views::ScenarioContext<'_>, player: i32) {
+        scene.edit(|mut edit| {
+            if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
+                self.apply(&mut cp.fields);
+            }
+        });
+    }
+}
+
 /// The clock setter can re-enter the world. Never acquire a fields borrow for it.
-fn apply_ai_write(
-    write: EeScenarioAiWrite,
-    next_attack_now: impl FnOnce(),
-    update: impl FnOnce(&mut dyn FnMut(&mut EeCpFields)),
-) {
+fn variable_edit(write: EeScenarioAiWrite) -> Option<ComputerEdit> {
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
-        next_attack_now();
+        None
     } else {
-        update(&mut |fields| super::ai_store::store(fields, &write, &mut || {}));
+        Some(ComputerEdit::Variable(write))
     }
 }
 
@@ -266,25 +286,23 @@ mod live {
             if toggle == AiToggle::Active {
                 set_active_in(self.scene.owner(), self.scene.player(player as usize).unwrap_or_default(), on);
             } else {
-                self.scene.edit_computer(player.into(), &mut |fields| update_toggle(fields, toggle, on));
+                ComputerEdit::Toggle(toggle, on).store(self.scene, player);
             }
         }
         fn set_ai_favorite(&mut self, player: i32, slot: Favorite, class: u32) {
-            self.scene.edit_computer(player.into(), &mut |fields| update_favorite(fields, slot, class));
+            ComputerEdit::Favorite(slot, class).store(self.scene, player);
         }
         fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
-            apply_ai_write(
-                write,
-                || {
-                    let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
-                    set_next_attack_time_in(
-                        self.scene.owner(),
-                        self.scene.player(player as usize).unwrap_or_default(),
-                        time,
-                    );
-                },
-                |edit| self.scene.edit_computer(player.into(), edit),
-            );
+            if let Some(edit) = variable_edit(write) {
+                edit.store(self.scene, player);
+            } else {
+                let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
+                set_next_attack_time_in(
+                    self.scene.owner(),
+                    self.scene.player(player as usize).unwrap_or_default(),
+                    time,
+                );
+            }
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
@@ -492,16 +510,14 @@ mod tests {
             long_value: 12,
             ..Default::default()
         };
-        apply_ai_write(value, || panic!("unexpected clock"), |edit| edit(&mut fields));
+        variable_edit(value).unwrap().apply(&mut fields);
         assert_eq!(fields.mMaxFlameThrowers, 12);
         let now = EeScenarioAiWrite {
             kind: EE_SCENARIO_AI_KIND_CALL,
             field: EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW,
             ..Default::default()
         };
-        let mut called = false;
-        apply_ai_write(now, || called = true, |_| panic!("unexpected fields borrow"));
-        assert!(called);
+        assert!(variable_edit(now).is_none());
     }
 
     #[test]
@@ -517,17 +533,17 @@ mod tests {
             AiToggle::Gathering,
         ];
         for toggle in settings {
-            update_toggle(&mut f, toggle, false);
+            ComputerEdit::Toggle(toggle, false).apply(&mut f);
         }
         for (i, toggle) in settings.into_iter().enumerate() {
-            update_toggle(&mut f, toggle, true);
+            ComputerEdit::Toggle(toggle, true).apply(&mut f);
             let actual =
                 [f.mIsCheating, f.mCanAttack, f.mCanDefend, f.mCanBuild, f.mCanExplore, f.mIgnoreOthers, f.mCanGather];
             assert_eq!(actual, std::array::from_fn(|j| i == j));
-            update_toggle(&mut f, toggle, false);
+            ComputerEdit::Toggle(toggle, false).apply(&mut f);
         }
         for (slot, class) in [(Favorite::Air, 8), (Favorite::Land, 12), (Favorite::Sea, 24)] {
-            update_favorite(&mut f, slot, class);
+            ComputerEdit::Favorite(slot, class).apply(&mut f);
         }
         assert_eq!((f.mFavoriteAirType, f.mFavoriteLandType, f.mFavoriteSeaType), (8, 12, 24));
     }

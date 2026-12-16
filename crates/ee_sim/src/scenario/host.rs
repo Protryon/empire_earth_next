@@ -2,7 +2,7 @@
 //! Keep each query in the same order as its caller's decision.
 
 use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
-use crate::scenario::player::PlayerChange;
+use crate::scenario::player::SetAttribute;
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
@@ -41,8 +41,6 @@ pub enum ScenarioRead {
     ObjectFirstUnitType(i32),
     ObjectPick(i32),
     CaptureSeed,
-    ShareBonus(i32),
-    WorldPopulationLimit,
     PlayerId(i32),
     ContextUnitCount,
     ContextUnitAt(i32),
@@ -138,7 +136,7 @@ pub trait Host {
     /// `None` for a caller without a list, the seed before).
     fn players(&mut self, _kind: i32, _single: bool, _result: i32, _players: Option<&[i32]>, _seed: u32) {}
     /// A read of two arguments.
-    fn change_player(&mut self, _player: i32, _change: PlayerChange) {}
+    fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute) {}
     fn create_unit(&mut self, _player: i32, _unit_type: i32, _create: bool, _index: u32) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery) -> Vec<(i32, i32)> {
@@ -325,65 +323,13 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
     }
-    fn change_player(&mut self, player: i32, change: PlayerChange) {
-        use crate::units::player_stats::{series, Tribute};
-        let slot = i64::from(player);
-        match change {
-            PlayerChange::SetAttribute(attribute, mode, amount) => {
-                crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
-                    self.scene,
-                    self.ctx.host_mut().effect,
-                    player,
-                    attribute,
-                    mode,
-                    amount,
-                )
-            }
-            PlayerChange::PendingPopulation(id, amount) => {
-                let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                self.scene.edit(|edit| {
-                    let (store, manager) = edit.current().expect("live manager");
-                    crate::scenario::read_compose::pending_population(store, manager, source, id, amount);
-                });
-            }
-            PlayerChange::AddTribute(direction, resource, amount) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    Tribute { resource, amount }.record(self.scene.owner(), handle, direction != 0);
-                }
-            }
-            PlayerChange::StatisticAdd(index, value) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).raise(self.scene.owner(), value);
-                }
-            }
-            PlayerChange::StatisticSet(index, value) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).set(self.scene.owner(), value);
-                }
-            }
-            PlayerChange::Resource(index, cap) => {
-                self.scene.update_player(slot, |p| p.saved.mResourceCaps[index] = cap);
-            }
-            PlayerChange::ShareBonus(bonus) => {
-                self.scene.update_player(slot, |p| p.fields.mShareBonus = bonus);
-            }
-            PlayerChange::Variable(index, value) => {
-                self.scene.update_player(slot, |p| p.saved.mScenarioVariables[index] = value);
-            }
-            PlayerChange::Tribute(index, value) => {
-                self.scene.update_player(slot, |p| p.saved.mTributes[index] = value);
-            }
-            PlayerChange::MiningLimit(limit) => {
-                self.scene.update_player(slot, |p| p.fields.mMiningLimit = limit);
-            }
-            PlayerChange::Difficulty(difficulty) => {
-                self.scene.update_player(slot, |p| {
-                    if let Some(cp) = p.computer.as_deref_mut() {
-                        cp.fields.mDifficulty = difficulty as u32;
-                    }
-                });
-            }
-        }
+    fn set_player_attribute(&mut self, player: i32, request: SetAttribute) {
+        crate::scenario::entry::set_player_attribute::<G>(
+            self.scene,
+            crate::scenario::entry::opt_elem_id(self.ctx.host().effect),
+            player,
+            request,
+        )
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {
