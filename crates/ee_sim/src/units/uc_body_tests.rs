@@ -216,9 +216,9 @@ impl UcHost for Mock {
     fn is_land_building(&mut self, _: u64) -> bool {
         false
     }
-    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
+    fn unit_player_id(&mut self, unit: u64) -> u32 {
         assert_eq!(unit, 1);
-        Some(3)
+        3
     }
 
     fn complex_handle(&mut self, unit: u64) -> u64 {
@@ -461,8 +461,12 @@ fn the_sound_is_refreshed_on_its_ticks() {
 #[test]
 fn the_death_unit_is_launched_from_the_ground() {
     let mut h = Mock::default().with_coords(5, 6);
-    let spawn =
-        DeathSpawn { class: 40, owner: h.spawn_owner(1), position: h.physical_position(1), tile: h.tile_coords(1) };
+    let spawn = DeathSpawn {
+        class: 40,
+        owner: Some(h.unit_player_id(1)),
+        position: h.physical_position(1),
+        tile: h.tile_coords(1),
+    };
     create_death_unit(&mut h, spawn, 1);
     assert_eq!(h.spawned, [(40, 0, [5, 6], 3)]);
     assert_eq!(h.assigned, [(9, 77)]);
@@ -820,4 +824,18 @@ fn health_restoration_reads_the_units_current_upgrade() {
     world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
     assert!(restore_health_in(&mut world, unit).is_none());
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 71);
+}
+
+#[test]
+fn creation_uses_the_current_producers_gameplay_id() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    unit.rts.mPlayer = Some(slot);
+    let (_, handle) = world.units_mut().insert(unit, true);
+    assert_eq!(spawn_owner_in(&world, handle), None);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    world.set_player(slot, player);
+    assert_eq!(spawn_owner_in(&world, handle), Some(7));
 }

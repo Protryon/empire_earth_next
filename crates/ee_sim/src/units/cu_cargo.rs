@@ -742,6 +742,25 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     if !(Admission::Load { cargo, ignore_room }).apply(h, unit) {
         return 7;
     }
+    finish_load(h, unit, cargo, arg3);
+    0
+}
+
+/// Creation returns the base object. Resolve the aircraft before applying
+/// the same capacity and hit point checks as LoadCargo(ignore_room=true).
+fn admit_fighter(mut step: UnitStep<'_>, created: u64) -> Option<u64> {
+    let cargo = super::rec::complex_handle_in(step.world, created);
+    (Admission::Load { cargo, ignore_room: true }).update(&mut step).then_some(cargo)
+}
+
+#[cfg(not(test))]
+pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64) {
+    if let Some(cargo) = UnitStep::for_owner(h.world_owner(), unit, |step| admit_fighter(step, created)) {
+        finish_load(h, unit, cargo, false);
+    }
+}
+
+fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool) {
     h.reference_other(unit, cargo);
     if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
         h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
@@ -752,7 +771,6 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     #[cfg(test)]
     h.cargo_added(unit, cargo, arg3);
     h.notice_if_selected(unit, cargo);
-    0
 }
 
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map

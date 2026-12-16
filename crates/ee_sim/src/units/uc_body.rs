@@ -1157,13 +1157,8 @@ pub trait UcHost {
         self.action_owner()
             .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
     }
-    /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
-    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        self.action_owner()
-            .inspect(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.player()?.id()))
-    }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
-        self.spawn_owner(unit).unwrap_or_default()
+        self.map_records(|world| spawn_owner_in(world, unit)).unwrap_or_default()
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1672,6 +1667,11 @@ fn restore_health_in(
 ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
     let maximum = crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points();
     super::eu_body::set_points_in(world, unit, maximum)
+}
+
+/// Staged players can have a gameplay ID different from their table slot.
+pub(super) fn spawn_owner_in(world: &crate::World, unit: u64) -> Option<u32> {
+    Some(crate::world::UnitView::from_world_handle(world, unit)?.player_in(world)?.id())
 }
 
 /// Allocating and publishing units must target the same session throughout placement.

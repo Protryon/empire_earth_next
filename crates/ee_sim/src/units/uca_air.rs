@@ -502,35 +502,39 @@ pub(crate) struct CarrierLoad {
     player: i32,
     class: u64,
     cargo: i32,
+    capacity: i32,
 }
 impl CarrierLoad {
-    fn read(target: crate::units::unit_queries::Target<'_>, player: i32) -> Self {
+    pub(super) fn read(world: &crate::World, unit: u64, player: i32) -> Self {
+        let target = (crate::units::unit_queries::UnitQueries { unit, class: 0 }).resolve(world);
         let player = if player == -1 { target.owner().map_or(0, crate::world::Player::raw_id) as i32 } else { player };
         let kind = crate::units::tech_cases::carrier_fighter(target.world, player).unwrap_or(CARRIER_DEFAULT_CLASS);
         let class = target.world.unit_classes().handle_at(kind).unwrap_or(0);
         let cargo = target.unit().map_or(0, |u| u.complex.mCargo.len() as i32);
-        Self { player, class, cargo }
+        let capacity =
+            target.unit().and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mTransportCapacity);
+        Self { player, class, cargo, capacity }
     }
 }
 
 /// Operations that may re-enter the simulation during aircraft creation.
 pub(crate) trait Carrier {
-    fn load_plan(&self, carrier: u64, player: i32) -> CarrierLoad;
     fn capacity(&self, carrier: u64) -> i32;
     fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64;
     fn embark(&mut self, carrier: u64, aircraft: u64);
 }
 
 /// Choose the highest-priority available fighter, falling back to the original class.
-pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, player: i32) {
-    let CarrierLoad { player: id, class, cargo: mut i } = h.load_plan(unit, player);
+pub(crate) fn carrier_aircraft(h: &mut impl Carrier, unit: u64, plan: CarrierLoad) {
+    let CarrierLoad { player: id, class, cargo: mut i, mut capacity } = plan;
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = -10000.;
     t.m[1][3] = -10000.;
-    while i < h.capacity(unit) {
+    while i < capacity {
         let aircraft = h.create_fighter(unit, class, t, id);
         h.embark(unit, aircraft);
         i = i.wrapping_add(1);
+        capacity = h.capacity(unit);
     }
 }
 
@@ -705,10 +709,6 @@ pub(crate) mod game {
 
     use crate::units::uc_body::game::Game;
     impl Carrier for crate::units::uc_body::game::SessionGame<'_> {
-        fn load_plan(&self, carrier: u64, player: i32) -> CarrierLoad {
-            crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }
-                .inspect_target_for(self.records.owner, |target| CarrierLoad::read(target, player))
-        }
         fn capacity(&self, carrier: u64) -> i32 {
             crate::units::rec::with_unit_class_in(self.records.owner, carrier, |_, class| {
                 class.fields.mTransportCapacity
@@ -716,23 +716,20 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
-            let plane = crate::units::uck_dispatch::game::create_unit_at(
+            crate::units::uck_dispatch::game::create_unit_at(
                 self.records.owner,
                 class,
                 carrier,
                 Some(at.m),
                 i64::from(player),
                 0,
-            );
-            self.records.owner.inspect(|w| crate::units::rec::complex_handle_in(w, plane as u64))
+            ) as u64
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
-            crate::units::cu_cargo::load_cargo(
+            crate::units::cu_cargo::load_fighter(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 carrier,
                 aircraft,
-                true,
-                false,
             );
         }
     }

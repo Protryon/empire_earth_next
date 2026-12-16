@@ -149,9 +149,22 @@ impl Production for Mock {
     fn production_population(&mut self, _: u64) -> i32 {
         self.population
     }
-    fn can_board(&mut self, unit: u64, _made: u64, product: &crate::units::uc_create::ClassProfile) -> Option<bool> {
-        if !self.aircraft {
+    fn production_route(&mut self, unit: u64, made: u64, (population, limit): (i32, i32)) -> Option<ProductionRoute> {
+        let product = self.class_profile(made);
+        if population.wrapping_add(product.weight) > limit {
             return None;
+        }
+        if !self.aircraft {
+            let queue = if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD {
+                2
+            } else {
+                1
+            };
+            return Some(ProductionRoute::Place {
+                queue,
+                rings: if self.human_owner(unit) { 1 } else { 5 },
+                first: self.first_queued_goal(unit, queue),
+            });
         }
         let boarding = if product.traffic == 0 {
             Boarding::Local { capacity: 8, room: self.cargo_room(unit) }
@@ -159,17 +172,19 @@ impl Production for Mock {
             assert_eq!((unit, product.traffic), (1, 2));
             Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 })
         };
-        Some(boarding.fits(product.weight, |control| {
-            assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
-            self.free_checks += 1;
-            3
-        }))
+        boarding
+            .fits(product.weight, |control| {
+                assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
+                self.free_checks += 1;
+                3
+            })
+            .then_some(ProductionRoute::Aboard)
     }
     fn load_aircraft(&mut self, unit: u64, created: u64) {
         self.loaded.push((unit, created))
     }
-    fn create_carrier_aircraft(&mut self, _: u64) {
-        panic!()
+    fn create_carrier_aircraft(&mut self, created: u64) {
+        assert!(!self.paratrooper_bomber(created))
     }
     fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
         self.lines.push((created, to));
@@ -380,6 +395,19 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     assert_eq!(TrafficLoad::read(&world, producer, i32::MAX).control, None);
     let load = TrafficLoad::read(&world, producer, 2);
     assert_eq!((load.control, load.used, load.capacity), (Some(control), 3, 8));
+    let mut product = crate::world::UnitClass::new();
+    product.fields.mCategory = 9;
+    product.fields.mAirTrafficType = 2;
+    product.fields.mWeight = 5;
+    let made = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), product);
+    assert_eq!(ProductionRoute::read(&world, producer, made, (6, 10), |_| panic!("over population limit")), None);
+    assert_eq!(
+        ProductionRoute::read(&world, producer, made, (5, 10), |id| {
+            assert_eq!(id, Some(control));
+            5
+        }),
+        Some(ProductionRoute::Aboard)
+    );
     world.atcs_mut().remove(control);
     world.atcs_mut().insert(atc::EeUnitsAtc { max_cargo: 77, ..Default::default() });
     let stale = TrafficLoad::read(&world, producer, 2);
@@ -403,7 +431,42 @@ fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
     let (_, producer) = world.units_mut().insert(u, true);
     let mut product = UnitClass::new();
     product.fields.mCategory = 9;
+    product.fields.mWeight = 4;
     let made = world.unit_classes_mut().insert(ClassId::new(2), product);
-    assert!(matches!(Boarding::read(&world, producer, made), Some(Boarding::Local { capacity: 14, room: 5 })));
-    assert!(Boarding::read(&world, producer, 0).is_none());
+    assert!(matches!(
+        Boarding::read(&world, producer, world.unit_classes().by_handle(made)),
+        Some(Boarding::Local { capacity: 14, room: 5 })
+    ));
+    assert!(Boarding::read(&world, producer, None).is_none());
+    let read = |population| ProductionRoute::read(&world, producer, made, (population, 50), |_| panic!("local hold"));
+    assert_eq!(read(47), None);
+    assert_eq!(read(46), Some(ProductionRoute::Aboard));
+}
+
+#[test]
+fn helicopter_order_uses_the_live_navy_yard_class() {
+    use crate::{
+        ids::ClassId,
+        world::{Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let mut producer = Box::new(Unit::new(true));
+    for raw in [10, 20, 30] {
+        producer.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+            goals: vec![raw],
+            ..Default::default()
+        }));
+    }
+    let (id, unit) = world.units_mut().insert(producer, true);
+    let mut product = UnitClass::new();
+    product.fields.mFamily = FAMILY_HELICOPTER as u32;
+    let made = world.unit_classes_mut().insert(ClassId::new(1), product);
+    let read =
+        |world: &crate::World| ProductionRoute::read(world, unit, made, (0, i32::MAX), |_| panic!("ground placement"));
+    assert_eq!(read(&world), Some(ProductionRoute::Place { queue: 2, rings: 5, first: 30 }));
+    let mut base = UnitClass::new();
+    base.fields.mUnitType = UNIT_TYPE_NAVY_YARD;
+    world.unit_classes_mut().insert(ClassId::new(2), base);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(ClassId::new(2));
+    assert_eq!(read(&world), Some(ProductionRoute::Place { queue: 1, rings: 5, first: 20 }));
 }

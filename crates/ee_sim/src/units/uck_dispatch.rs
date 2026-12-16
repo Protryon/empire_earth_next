@@ -465,7 +465,8 @@ pub mod game {
         unit: u64,
     ) {
         use crate::units::uc_body::{UcHost, UnitEdit};
-        let (resource, maximum) = host.records.owner.inspect(|world| {
+        let (resource, panel) = crate::units::step::UnitStep::for_owner(host.records.owner, unit, |step| {
+            let world = step.world;
             let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
             let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
             let maximum = if resource {
@@ -473,10 +474,11 @@ pub mod game {
             } else {
                 target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
             };
-            (resource, maximum)
+            let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
+            (resource, panel)
         });
-        if let Some(max) = maximum {
-            crate::units::eu_body::game::set_hit_points_in(host.records.owner, unit, max);
+        if let Some(panel) = panel {
+            crate::units::host_fwd::post_424(&panel);
         }
         if resource {
             host.edit_unit(unit, UnitEdit::ResourceFrom(class));
@@ -510,6 +512,11 @@ pub mod game {
         }
     }
 
+    enum CreationPlayer {
+        Explicit(i64),
+        Producer,
+    }
+
     enum Site {
         Tile([i32; 2]),
         Matrix([[f32; 4]; 4]),
@@ -521,7 +528,7 @@ pub mod game {
         class: crate::units::rec::ClassRef,
         creator: u64,
         site: Site,
-        player: i64,
+        player: CreationPlayer,
         found: i64,
     ) -> Option<i64> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
@@ -531,8 +538,15 @@ pub mod game {
             Site::Tile(xy) => Some(xy),
             Site::Matrix(_) => None,
         };
-        let (class, kind, z) = owner.inspect(|world| creation_at(world, class, tile))?;
+        use crate::units::uc_body::UcHost;
         let h = &mut Game::for_owner(owner);
+        let (player, (class, kind, z)) = h.map_records(|world| {
+            let slot = match player {
+                CreationPlayer::Explicit(id) => id,
+                CreationPlayer::Producer => i64::from(crate::units::uc_body::spawn_owner_in(world, creator)? as i32),
+            };
+            Some((slot, creation_at(world, class, tile)?))
+        })?;
         let foundation = found != 0;
         let unit = match site {
             Site::Tile([x, y]) => match kind {
@@ -578,7 +592,14 @@ pub mod game {
         tile: [i32; 2],
         player: i32,
     ) -> Option<i64> {
-        create_resolved(owner, crate::units::rec::ClassRef::Slot(id), 0, Site::Tile(tile), i64::from(player), 0)
+        create_resolved(
+            owner,
+            crate::units::rec::ClassRef::Slot(id),
+            0,
+            Site::Tile(tile),
+            CreationPlayer::Explicit(i64::from(player)),
+            0,
+        )
     }
 
     pub fn create_unit(
@@ -589,8 +610,25 @@ pub mod game {
         player: i32,
         foundation: bool,
     ) -> i64 {
-        create_resolved(owner, class.into(), creator, Site::Tile(tile), i64::from(player), i64::from(foundation))
-            .expect("creation by handle")
+        create_resolved(
+            owner,
+            class.into(),
+            creator,
+            Site::Tile(tile),
+            CreationPlayer::Explicit(i64::from(player)),
+            i64::from(foundation),
+        )
+        .expect("creation by handle")
+    }
+
+    pub(in crate::units) fn produce_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        class: u64,
+        matrix: [[f32; 4]; 4],
+    ) -> u64 {
+        create_resolved(owner, class.into(), unit, Site::Matrix(matrix), CreationPlayer::Producer, 0)
+            .unwrap_or_default() as u64
     }
 
     pub fn create_unit_at(
@@ -602,7 +640,7 @@ pub mod game {
         found: i64,
     ) -> i64 {
         let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
-        create_resolved(owner, class.into(), creator, site, player, found)
+        create_resolved(owner, class.into(), creator, site, CreationPlayer::Explicit(player), found)
             .expect("matrix placement resolves missing classes as base units")
     }
     pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
