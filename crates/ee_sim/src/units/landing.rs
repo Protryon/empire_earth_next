@@ -178,12 +178,6 @@ pub fn random_point_ahead_in(owner: &dyn crate::world::game_hooks::GameWorld, un
     found
 }
 
-/// `EEGetRandomPointAhead(unit, outPoint)` (EEWheel.cpp's forwarder) -> found.
-#[cfg(not(test))]
-pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
-    random_point_ahead_in(&crate::astar::world_view::RegisteredWorld, unit, out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

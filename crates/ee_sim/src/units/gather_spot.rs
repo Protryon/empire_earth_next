@@ -272,9 +272,17 @@ mod game {
     }
 
     /// The goal host's `GATHER_SPOT`.
-    pub fn game_find_spot(unit: u64, resource: u64) -> Option<[f32; 3]> {
+    pub fn game_find_spot(
+        session: Option<&dyn crate::world::game_hooks::GameWorld>,
+        unit: u64,
+        resource: u64,
+    ) -> Option<[f32; 3]> {
         RecordRead::scope(|t| {
-            find_spot(&mut World { owner: &crate::astar::world_view::RegisteredWorld, t }, unit, resource)
+            find_spot(
+                &mut World { owner: session.unwrap_or(&crate::astar::world_view::RegisteredWorld), t },
+                unit,
+                resource,
+            )
         })
     }
 

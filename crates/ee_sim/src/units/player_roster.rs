@@ -330,30 +330,15 @@ impl Action {
 
     #[cfg(not(test))]
     fn resume(mut self, player: u64) {
-        use super::{cu_fwd_view, player::PlayerMutation, player_rest, unit_calls::shims};
+        use super::{player::PlayerMutation, unit_calls::shims};
         loop {
             match self {
-                Self::Killing { unit, .. } => super::unit_calls::game::kill(unit, false, false, false),
                 Self::SightOn { unit, .. } => shims::sight_on_here(unit as usize),
-                Self::Removing { unit, sight, .. } => {
-                    if sight {
-                        shims::sight_off_here(unit as usize);
-                    }
-                    player_rest::removing_unit(&mut player_rest::game::Game, unit);
-                }
-                Self::Removed { unit, .. } => {
-                    player_rest::unit_removed(&mut player_rest::game::Game, unit);
-                }
-                Self::Release { unit, .. } => {
-                    shims::invalidate(unit as usize);
-                    cu_fwd_view::release_unit_ref(unit);
-                }
-                Self::RemovalsDone => super::group_obj::removals_done(&mut super::group_host::GameGroups, player),
                 Self::InvalidUnit(_) => {
                     ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 80, "this->mIsValid == true")
                 }
                 Self::Done => break,
-                Self::BeginKills | Self::Next(_) | Self::Invalidate(_) => unreachable!(),
+                _ => unreachable!("unexpected roster transition outside removal"),
             }
             self = RosterStep { action: self, player }.apply();
         }
@@ -397,14 +382,44 @@ pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) {
 }
 
 #[cfg(not(test))]
-pub fn kill_all(player: u64) {
-    Action::BeginKills.run(player);
+pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    remove_units(owner, player, Action::BeginKills);
     super::player_units::release_pending_units(player);
 }
 
 #[cfg(not(test))]
-pub fn remove_killed_units(player: u64) {
-    Action::Next(0).run(player);
+pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    remove_units(owner, player, Action::Next(0));
+}
+
+#[cfg(not(test))]
+fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mut action: Action) {
+    use super::{cu_fwd_view, player_rest, unit_calls::shims};
+    // Re-read the kill queue after each callback, which can append more units.
+    loop {
+        action = owner.update(|world| action.advance(world, player));
+        match action {
+            Action::Killing { unit, .. } => super::unit_calls::game::kill(unit, false, false, false),
+            Action::Removing { unit, sight, .. } => {
+                if sight {
+                    shims::sight_off_here(unit as usize);
+                }
+                player_rest::removing_unit(&mut player_rest::game::RemoveUnit(owner), unit);
+            }
+            Action::Removed { unit, .. } => {
+                player_rest::unit_removed(&mut player_rest::game::Game, unit);
+            }
+            Action::Release { unit, .. } => {
+                shims::invalidate(unit as usize);
+                cu_fwd_view::release_unit_ref_in(owner, unit);
+            }
+            Action::RemovalsDone => {
+                super::group_obj::removals_done(&mut super::group_host::GameGroups::for_owner(owner), player)
+            }
+            Action::Done => break,
+            _ => unreachable!("unexpected transition during unit removal"),
+        }
+    }
 }
 
 #[cfg(not(test))]

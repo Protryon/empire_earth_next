@@ -560,24 +560,20 @@ pub fn region<H: UcRegions + ?Sized>(h: &mut H, _class: u64, simple: u64, add: b
 }
 
 #[cfg(not(test))]
-impl UcRegions for crate::units::uc_body::game::Game {
+impl UcRegions for crate::units::uc_body::game::SessionGame<'_> {
     fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
-        crate::units::rec::with_unit_and_class_in(
-            &crate::astar::world_view::RegisteredWorld,
-            simple,
-            |world, u, class| {
-                u.rts.mTileNode?;
-                if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
-                    return None;
-                }
-                let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
-                Some(([u.rts.mTileX, u.rts.mTileY], complex))
-            },
-        )?
+        crate::units::rec::with_unit_and_class_in(self.records.owner, simple, |world, u, class| {
+            u.rts.mTileNode?;
+            if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
+                return None;
+            }
+            let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+            Some(([u.rts.mTileX, u.rts.mTileY], complex))
+        })?
     }
     fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
-        crate::units::rec::MapSource::Active(0).edit(|map| {
-            if let Some(table) = map.unit_regions_mut() {
+        self.records.owner.update(|world| {
+            if let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
                 edit(table);
             }
         });

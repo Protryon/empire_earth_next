@@ -110,7 +110,7 @@ impl ActionReads<'_> {
     pub(super) fn fly_check_path(&mut self) {
         self.note(ActionNote::FlyCheckPath, 0, 0);
         #[cfg(not(test))]
-        crate::units::waypoints::fly_check_path(self.host.unit);
+        crate::units::waypoints::fly_check_path(self.owner, self.host.unit);
     }
     pub(super) fn unit_next_waypoint(&mut self) {
         self.note(ActionNote::UnitNextWaypoint, 0, 0);

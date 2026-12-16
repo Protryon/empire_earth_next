@@ -191,7 +191,7 @@ mod rts {
 
     /// `RTSPlayer::RemoveKilledUnits`.
     pub fn remove_killed(pl: P) {
-        ee_sim::units::player_roster::remove_killed_units(pl as u64);
+        ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), pl as u64);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -480,7 +480,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         ee_sim::units::player_save::SaveFile { file, major, minor },
         crate::tech_tree::host::Game,
     );
-    ee_sim::units::player_roster::kill_all(old as u64);
+    ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(Lists::Session(owner));
     for i in 0..num_players(w) {
         if old != player(w, i) {
@@ -537,7 +537,7 @@ fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
             continue;
         }
         super::app_direct_ops::pl_add_pending_units(pl, false, true);
-        ee_sim::units::player_roster::kill_all(pl as u64);
+        ee_sim::units::player_roster::kill_all(owner, pl as u64);
     }
     drop_queued(Lists::Session(owner));
     owner.update(std::panic::Location::caller(), ee_sim::units::placement::reset_in);

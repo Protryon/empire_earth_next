@@ -403,7 +403,7 @@ pub mod game {
         let space = space_gates(tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
             crate::units::placement::flush_in(owner);
             crate::units::player_units::add_pending_units(player, false, true);
-            crate::units::player_roster::remove_killed_units(player);
+            crate::units::player_roster::remove_killed_units(owner, player);
             space_gates(tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
         });
         if space {

@@ -388,10 +388,6 @@ fn current_order(unit: u64, kind: K) -> u64 {
     })
 }
 
-pub(super) fn calamity_goal(unit: u64) -> u64 {
-    current_order(unit, K::kGoalCastCalamity)
-}
-
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 

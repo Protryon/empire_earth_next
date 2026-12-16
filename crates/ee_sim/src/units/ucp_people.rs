@@ -643,16 +643,16 @@ pub mod game {
         }
     }
 
-    impl CitizenHost for Game {
+    impl CitizenHost for crate::units::uc_body::game::SessionGame<'_> {
         fn prepare_research(&mut self, unit: u64) -> Option<bool> {
-            crate::units::step::UnitStep::live(unit, |step| step.prepare_research())
+            crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.prepare_research())
         }
         fn research(&mut self, unit: u64, technology: i64) {
             crate::units::tech_cases::research_unit(unit, technology);
         }
         fn removal_media(&mut self, unit: u64) -> RemovalMedia {
             use crate::units::cu_records::RecordQuery;
-            let (epoch, _, assets) = RemovalSource.live(unit);
+            let (epoch, _, assets) = RemovalSource.live_in(self.records.owner, unit);
             let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, false)) as u64;
             let sound = audio::Cue { catalog: assets.sounds.clone(), handle };
             let media = epoch
@@ -665,7 +665,7 @@ pub mod game {
         }
         fn thunder_sound(&self, unit: u64, every: u32) -> Option<audio::Cue> {
             use crate::units::cu_records::RecordQuery;
-            let (epoch, id, assets) = RemovalSource.live(unit);
+            let (epoch, id, assets) = RemovalSource.live_in(self.records.owner, unit);
             if !thunder_due(id, every) {
                 return None;
             }
@@ -693,11 +693,11 @@ pub mod game {
             })
         }
         fn work_timer(&self, unit: u64) -> i32 {
-            rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mWorkTimer).unwrap_or_default()
         }
         fn work(&mut self, goal: u64, unit: u64) {
             crate::units::goal_obj::invoke_in(
-                &crate::astar::world_view::RegisteredWorld,
+                self.records.owner,
                 goal,
                 crate::units::rust_goal::GoalAction::Work,
                 (unit, 0),
@@ -707,16 +707,19 @@ pub mod game {
             crate::units::cu_life::pulse_live_colors(unit);
         }
         fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|source| {
-                let u = source.unit()?;
-                (i64::from(u.complex.mCurrentResearch) != TECH_NONE).then(|| {
-                    (
-                        u.complex.mProductionTime,
-                        source.world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs),
-                        source.owner().is_some_and(|p| p.fields.mInstantBuild),
-                    )
-                })
-            })
+            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
+                self.records.owner,
+                |source| {
+                    let u = source.unit()?;
+                    (i64::from(u.complex.mCurrentResearch) != TECH_NONE).then(|| {
+                        (
+                            u.complex.mProductionTime,
+                            source.world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs),
+                            source.owner().is_some_and(|p| p.fields.mInstantBuild),
+                        )
+                    })
+                },
+            )
         }
         fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
             crate::units::tech_cases::due_research(unit)
@@ -904,12 +907,12 @@ pub mod game {
         }
     }
 
-    pub fn play_effect(unit: u64, technology: i32) {
-        play_unit_effect(&mut Game::default(), 0, unit, i64::from(technology));
+    pub fn play_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, technology: i32) {
+        play_unit_effect(&mut Game::for_owner(owner), 0, unit, i64::from(technology));
     }
 
-    pub(crate) fn citizen(class: u64, unit: u64) {
-        update_citizen(&mut Game::default(), class, unit);
+    pub(crate) fn citizen(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+        update_citizen(&mut Game::for_owner(owner), class, unit);
     }
 
     pub(crate) fn hide_effects(class: u64, unit: u64) {

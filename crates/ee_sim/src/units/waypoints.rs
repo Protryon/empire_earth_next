@@ -627,21 +627,19 @@ mod game {
 
     /// The landing aircraft's path check: a next waypoint it cannot reach (unless
     /// an empty paratrooper bomber's) is replaced by its landing point.
-    pub fn fly_check_path(unit: u64) {
-        let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };
-        let Some(ok) = RecordRead::scope(|t| {
-            let u = unit_view(t, unit)?;
-            let bomber = u.class().is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
-            Some(!bomber || u.cargo_len() != 0)
-        }) else {
-            return;
-        };
-        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as i32, next[1] as i32) {
-            drop_path_safe(unit);
-            let mut target = next;
-            // SAFETY: a live unit, three floats
-            crate::units::landing::ee_units_find_landing_point(unit, &mut target);
-            add(unit, target, false);
+    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let next = owner.inspect(|world| {
+            let u = rec::unit_in(world, unit)?;
+            let (next, _) = u.waypoints.as_deref()?.path_start()?;
+            let view = crate::world::UnitView::from_world_handle(world, unit)?;
+            let bomber = view.class_in(world).is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
+            (!bomber || view.cargo_len() != 0).then_some(next)
+        });
+        let Some(mut target) = next else { return };
+        if !crate::units::uu_host::can_get_to(unit, target[0] as i32, target[1] as i32) {
+            UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+            crate::units::landing::find_landing_point_in(owner, unit, &mut target);
+            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at: target, snap: false }));
         }
     }
 

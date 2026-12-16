@@ -663,15 +663,17 @@ pub(super) struct Caster {
 #[cfg(not(test))]
 impl Caster {
     pub fn read(unit: u64, technology: i32) -> Option<Self> {
-        crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
-            let source = rec::unit_in(world, handle)?;
-            let owner = world.player_handle(source.rts.mPlayer?);
-            if owner == 0 {
-                return None;
-            }
-            let (index, class) = TechnologyCalamity(technology).read(world, owner)?;
-            Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
-        })?
+        crate::units::player_units::UnitQuery::Unit(unit)
+            .read(|world, handle| Self::read_in(world, handle, technology))?
+    }
+    pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
+        let source = rec::unit_in(world, handle)?;
+        let owner = world.player_handle(source.rts.mPlayer?);
+        if owner == 0 {
+            return None;
+        }
+        let (index, class) = TechnologyCalamity(technology).read(world, owner)?;
+        Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
     }
 }
 

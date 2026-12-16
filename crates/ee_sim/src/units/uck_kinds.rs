@@ -324,7 +324,7 @@ pub mod game {
             Update::Projectile => {
                 return shots::projectile_update_for_owner(Some(owner), CaptureScope::default(), class, unit)
             }
-            Update::Citizen => return crate::units::ucp_people::game::citizen(class, unit),
+            Update::Citizen => return crate::units::ucp_people::game::citizen(owner, class, unit),
             Update::None => return,
         };
         if convert {

@@ -1650,12 +1650,22 @@ pub mod game {
         }
 
         fn calamity_cast(&self, unit: u64) -> Option<Cast> {
-            use crate::units::{goal_calls, host_fwd, rust_goal::GoalAction, tech_cases};
-            let goal = host_fwd::calamity_goal(unit);
+            use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
+            let owner = self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+            let goal = super::super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
+                let goal = target.current_goal();
+                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) {
+                    goal.handle
+                } else {
+                    0
+                }
+            });
             let mut target = [0.; 3];
-            goal_calls::ee_units_goal_point(GoalAction::Location, goal, 0, &mut target, true);
-            let tech_cases::Caster { origin, class, .. } =
-                tech_cases::Caster::read(unit, goal_calls::calamity_type(goal))?;
+            goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut target, true);
+            let tech_cases::Caster { origin, class, .. } = {
+                let tech = goal_calls::calamity_type_in(owner, goal);
+                owner.inspect(|w| tech_cases::Caster::read_in(w, unit, tech))?
+            };
             let range = class.map_or(0, |row| row.range as u32);
             Some(Cast { target, origin, range })
         }

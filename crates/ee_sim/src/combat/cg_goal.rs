@@ -256,7 +256,11 @@ pub(crate) mod game {
             }
         }
         fn reload_timer(&mut self, time: i32) {
-            crate::units::cu_world::refresh_reload_timer(self.unit, crate::combat::world::ReloadSource::Goal(time));
+            crate::units::cu_world::refresh_reload_timer(
+                self.owner,
+                self.unit,
+                crate::combat::world::ReloadSource::Goal(time),
+            );
         }
         fn search_timer(&mut self, time: i32) {
             write_unit_for(self.owner, self.unit, |u| {

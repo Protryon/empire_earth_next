@@ -333,7 +333,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool {
         let mut out = [0.0f32; 2];
-        let r = crate::units::landing::ee_units_random_point_ahead(unit, &mut out);
+        let r = crate::units::landing::random_point_ahead_in(self.world_owner(), unit, &mut out);
         point[0] = out[0];
         point[1] = out[1];
         r
@@ -586,7 +586,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             return false;
         };
         if !same_region {
-            game::region_membership(class_for(self.owner, unit), unit, false);
+            game::region_membership(self.owner, class_for(self.owner, unit), unit, false);
             crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Leave);
         }
         game::tile_membership(class_for(self.owner, unit), unit, false);
@@ -597,7 +597,7 @@ impl Relocation for OwnedLiveUnit<'_> {
         let unit = self.unit;
         game::tile_membership(class_for(self.owner, unit), unit, true);
         if !same_region {
-            game::region_membership(class_for(self.owner, unit), unit, true);
+            game::region_membership(self.owner, class_for(self.owner, unit), unit, true);
             crate::units::host_fwd::update_influence(
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),

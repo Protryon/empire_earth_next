@@ -332,7 +332,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn update_citizen(&mut self) {
         self.note(42, 0, 0);
-        people::citizen(self.queries.class, self.queries.unit);
+        people::citizen(self.owner, self.queries.class, self.queries.unit);
     }
     fn update_conversion(&mut self) {
         self.note(43, 0, 0);

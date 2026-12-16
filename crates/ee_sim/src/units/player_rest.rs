@@ -67,9 +67,6 @@ pub trait RestHost {
     fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn wonder_start(&mut self, wonder: u64) -> u32;
-    fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region(&mut self, unit: u64);
-    fn remove_influence(&mut self, unit: u64);
     fn is_local(&mut self, player: u64) -> bool;
     fn is_human(&mut self, player: u64) -> bool;
     fn no_human_defeat(&mut self) -> bool;
@@ -108,9 +105,7 @@ pub trait RestHost {
     /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
     /// `mInfluence`
     fn is_complex(&mut self, u: u64) -> bool;
-    fn on_tile(&mut self, u: u64) -> bool;
     fn tile(&mut self, u: u64) -> (i32, i32);
-    fn influence(&mut self, u: u64) -> i32;
     /// the player's list `list`: length, entry, push, cleared
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
@@ -412,8 +407,16 @@ pub fn set_all_resources<H: RestHost + ?Sized>(h: &mut H, p: u64, value: i32) {
     with_saved(h, p, |s| s.mResourceCaps[2..7].fill(value));
 }
 
+pub trait UnitRemoval {
+    fn remove_from_tile(&mut self, unit: u64);
+    fn remove_from_region(&mut self, unit: u64);
+    fn remove_influence(&mut self, unit: u64);
+    fn on_tile(&mut self, u: u64) -> bool;
+    fn influence(&mut self, u: u64) -> i32;
+}
+
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
-pub fn removing_unit<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
     h.remove_from_tile(unit);
     if !h.on_tile(unit) {
         return;
@@ -1020,6 +1023,29 @@ pub mod game {
 
     pub struct Game;
 
+    pub(in crate::units) struct RemoveUnit<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl UnitRemoval for RemoveUnit<'_> {
+        fn remove_from_tile(&mut self, unit: u64) {
+            let class = self.0.inspect(|world| rec::unit_class_handle_in(world, unit));
+            crate::units::uck_dispatch::game::tile_membership(class, unit, false);
+        }
+        fn remove_from_region(&mut self, unit: u64) {
+            let class = self.0.inspect(|world| rec::unit_class_handle_in(world, unit));
+            crate::units::uck_dispatch::game::region_membership(self.0, class, unit, false);
+        }
+        fn remove_influence(&mut self, unit: u64) {
+            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
+        }
+        fn on_tile(&mut self, unit: u64) -> bool {
+            rec::with_unit_in(self.0, unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+        }
+        fn influence(&mut self, unit: u64) -> i32 {
+            rec::with_unit_and_class_in(self.0, unit, |_, _, class| class.map_or(0, |c| c.fields.mInfluence))
+                .unwrap_or(0)
+        }
+    }
+
     impl RestHost for Game {
         fn register_area(&mut self, area: u64) {
             crate::astar::cm_passes::register_player_area(area);
@@ -1099,17 +1125,6 @@ pub mod game {
         }
         fn wonder_start(&mut self, wonder: u64) -> u32 {
             rec::with_unit(wonder, |u| u.complex.mCloaked as u32).unwrap_or_default()
-        }
-        fn remove_from_tile(&mut self, unit: u64) {
-            let class = rec::unit_class_handle(unit);
-            crate::units::uck_dispatch::game::tile_membership(class, unit, false);
-        }
-        fn remove_from_region(&mut self, unit: u64) {
-            let class = rec::unit_class_handle(unit);
-            crate::units::uck_dispatch::game::region_membership(class, unit, false);
-        }
-        fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence(unit, crate::cp::influence::InfluenceChange::Remove);
         }
         fn is_local(&mut self, player: u64) -> bool {
             crate::units::player::local_player(player) == Some(player)
@@ -1198,14 +1213,8 @@ pub mod game {
             crate::units::rec::with_unit(u, |v| v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
                 .unwrap_or(false)
         }
-        fn on_tile(&mut self, u: u64) -> bool {
-            crate::units::rec::with_unit(u, |v| v.rts.mTileNode.is_some()).unwrap_or(false)
-        }
         fn tile(&mut self, u: u64) -> (i32, i32) {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
-        }
-        fn influence(&mut self, u: u64) -> i32 {
-            crate::units::rec::with_unit_class(u, |_, c| c.fields.mInfluence).unwrap_or(0)
         }
         fn pg_reference(&mut self, group: u64) {
             reference(group)

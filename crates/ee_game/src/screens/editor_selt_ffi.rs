@@ -230,7 +230,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_roster::remove_killed_units(player as u64);
+            ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), player as u64);
         }
         EE_SCREENS_SELTX_RELEASE_PENDING => {
             let _world = WorldWriteIfUnlocked::acquire();

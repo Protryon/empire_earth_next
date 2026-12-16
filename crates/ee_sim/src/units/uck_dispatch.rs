@@ -224,13 +224,15 @@ pub mod game {
             TilePlacement::Base => uc_rest::base_tile(&mut Game::default(), unit, add),
         }
     }
-    pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
+    pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::kinds::*;
-        let kinds = kinds(class);
+        let kinds = owner.inspect(|world| {
+            crate::units::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| class_kinds_of(c.fields.mCategory))
+        });
         if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
-            crate::units::uu_ffi::building_region(unit, add);
+            crate::units::uu_ffi::building_region_in(owner, unit, add);
         } else if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::default(), class, unit, add);
+            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, add);
         }
     }
     pub(crate) fn unload_at(class: u64, unit: u64, x: i64, y: i64) {

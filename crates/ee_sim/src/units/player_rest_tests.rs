@@ -155,6 +155,25 @@ impl ReloadHost for World {
     }
 }
 
+impl UnitRemoval for World {
+    fn remove_from_tile(&mut self, unit: u64) {
+        self.observe(RemoveFromTile, unit, 0, 0);
+    }
+    fn remove_from_region(&mut self, unit: u64) {
+        self.observe(RemoveFromRegion, unit, 0, 0);
+    }
+    fn remove_influence(&mut self, unit: u64) {
+        let (x, y) = self.tile(unit);
+        self.observe(InfluenceRemove, unit, x as i64, y as i64);
+    }
+    fn on_tile(&mut self, _: u64) -> bool {
+        self.on_tile
+    }
+    fn influence(&mut self, _: u64) -> i32 {
+        1
+    }
+}
+
 impl RestHost for World {
     fn register_area(&mut self, area: u64) {
         self.registered.push(area);
@@ -284,16 +303,6 @@ impl RestHost for World {
         self.observe(Cloaked, wonder, 0, 0);
         self.wonder_start
     }
-    fn remove_from_tile(&mut self, unit: u64) {
-        self.observe(RemoveFromTile, unit, 0, 0);
-    }
-    fn remove_from_region(&mut self, unit: u64) {
-        self.observe(RemoveFromRegion, unit, 0, 0);
-    }
-    fn remove_influence(&mut self, unit: u64) {
-        let (x, y) = self.tile(unit);
-        self.observe(InfluenceRemove, unit, x as i64, y as i64);
-    }
     fn is_local(&mut self, _: u64) -> bool {
         self.observe(IsLocal, 0, 0, 0);
         self.local
@@ -365,14 +374,8 @@ impl RestHost for World {
     fn is_complex(&mut self, _: u64) -> bool {
         self.complex
     }
-    fn on_tile(&mut self, _: u64) -> bool {
-        self.on_tile
-    }
     fn tile(&mut self, _: u64) -> (i32, i32) {
         (3, 4)
-    }
-    fn influence(&mut self, _: u64) -> i32 {
-        1
     }
     fn pg_reference(&mut self, g: u64) {
         self.refs.push(('+', g));

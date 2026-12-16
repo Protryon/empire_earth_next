@@ -1137,7 +1137,7 @@ mod imp {
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
             {
-                ee_sim::units::ucp_people::game::play_effect(p as u64, l(a[0]) as i32);
+                ee_sim::units::ucp_people::game::play_effect(crate::sim_world::cell(), p as u64, l(a[0]) as i32);
                 0
             }
         }
