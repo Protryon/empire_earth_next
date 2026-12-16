@@ -272,16 +272,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
-    fn unit_container_dereference(&mut self, other: u64) {
-        let owner = self.world_owner();
-        let pending = super::step::UnitStep::for_owner(owner, other, |step| {
-            let link = super::cu_records::Query::Container.get(step.world, other) as u64;
-            super::cu_records::FinalRelease::take(step.world, link)
-        });
-        if let Some(pending) = pending {
-            pending.finish(owner);
-        }
-    }
     fn holder_release(&mut self, unit: u64) {
         super::cu_world::detach_held(self.world_owner(), None, unit);
     }
@@ -347,9 +337,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
-    }
-    fn reference_unit(&mut self, unit: u64) {
-        add_unit_ref_in(self.world_owner(), unit);
     }
     fn sight_on_here(&mut self, unit: u64) {
         sight(self.world_owner(), unit, None, true);
