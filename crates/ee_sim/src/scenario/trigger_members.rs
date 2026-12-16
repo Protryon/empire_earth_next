@@ -142,15 +142,22 @@ impl ScenarioStore {
     }
 }
 
-fn evaluate(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    host: &mut impl Host,
-    t: ScenarioElementId,
-    time: f32,
-    cinematic: impl FnOnce() -> bool,
-) -> Vec<trigger::EeScenarioTimedEffect> {
-    let (mut state, conditions, effects) = owner.inspect(|world| {
-        let s = world.scenario();
+/// Owned entries selected by the scheduler. A condition can change the
+/// trigger while running, but it cannot retroactively change this chain.
+#[derive(Debug, PartialEq)]
+pub(super) struct Evaluation {
+    state: EeScenarioTriggerState,
+    conditions: Vec<EeScenarioConditionEntry>,
+    effects: Vec<EeScenarioEffectEntry>,
+}
+
+pub(super) struct Outcome {
+    state: EeScenarioTriggerState,
+    pub(super) timed: Vec<trigger::EeScenarioTimedEffect>,
+}
+
+impl Evaluation {
+    pub(super) fn read(s: &ScenarioStore, t: ScenarioElementId) -> Self {
         let tr = s.trigger(t);
         let n = &tr.mFields;
         let state = EeScenarioTriggerState {
@@ -179,38 +186,36 @@ fn evaluate(
                 EeScenarioEffectEntry { op: e.mOperator, delay: e.mDelay, effect: e.mEffectIndex }
             })
             .collect::<Vec<_>>();
-        (state, conditions, effects)
-    });
-    let mut timed = Vec::new();
-    trigger::evaluate(host, &mut state, cinematic(), &conditions, &effects, time, &mut timed);
-    owner.update(|world| {
-        let tr = world.scenario_mut().trigger_mut(t);
-        tr.mFields.mIsOn = state.is_on;
-        tr.mFields.mHasFired = state.has_fired;
-        tr.mFields.mConditionStartTime = state.condition_start_time as _;
-    });
-    timed
+        Self { state, conditions, effects }
+    }
+
+    pub(super) fn evaluate(mut self, host: &mut impl Host, time: f32, cinematic: bool) -> Outcome {
+        let mut timed = Vec::new();
+        trigger::evaluate(host, &mut self.state, cinematic, &self.conditions, &self.effects, time, &mut timed);
+        Outcome { state: self.state, timed }
+    }
 }
 
-#[cfg(not(test))]
-pub(super) fn evaluate_trigger(
-    host: &mut impl Host,
-    t: ScenarioElementId,
-    time: f32,
-    scene: super::world_views::ScenarioContext<'_>,
-) {
-    let timed = evaluate(scene.owner(), host, t, time, || scene.cinematic());
-    if timed.is_empty() {
-        return;
-    }
-    super::entry::edit_current_scenario(scene, |store, mid| {
-        let cinematic = store.element(t).and_then(|e| e.as_trigger()).is_some_and(|tr| tr.mFields.mIsInCinematic);
-        if let Some(mgr) = store.manager_mut(mid) {
-            for effect in timed {
+impl Outcome {
+    /// Write only the fields owned by Evaluate. Queued effects use the
+    /// post-callback cinematic flag and the currently published manager.
+    pub(super) fn commit(
+        self,
+        store: &mut ScenarioStore,
+        id: ScenarioElementId,
+        manager: Option<crate::ids::ScenarioManagerId>,
+    ) {
+        let fields = &mut store.trigger_mut(id).mFields;
+        fields.mIsOn = self.state.is_on;
+        fields.mHasFired = self.state.has_fired;
+        fields.mConditionStartTime = self.state.condition_start_time;
+        let cinematic = fields.mIsInCinematic;
+        if let Some(mgr) = manager.and_then(|id| store.manager_mut(id)) {
+            for effect in self.timed {
                 mgr.timed.add(effect.effect as i32, effect.time, cinematic);
             }
         }
-    });
+    }
 }
 
 #[cfg(test)]

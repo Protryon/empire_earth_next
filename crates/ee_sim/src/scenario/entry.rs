@@ -126,7 +126,7 @@ pub mod game {
     use crate::scenario::sm_capture::{self, AreaResult};
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
-    use crate::scenario::{cinematic, objeval, placement, trigger_members};
+    use crate::scenario::{cinematic, objeval, placement};
     use crate::world::unit_arrays::VecMember;
 
     /// Engine-owned state and presentation for one scenario execution.
@@ -555,14 +555,9 @@ pub mod game {
     // ----------------------------------------------------------------------------------------- the trigger
     /// `EESMTrigger::Evaluate` (with the SMTE record).
     impl<G: ScenarioGame> EeScenarioRoundHost<'_, G> {
-        pub fn evaluate_trigger(&self, trigger: round::Trigger) {
-            let scene = self.scene;
-            let seed = trigger.before.map(|_| scene.seed());
+        pub fn evaluate_trigger(&self, schedule: &mut round::Schedule, trigger: round::Trigger) {
             let mut ctx = EeScenarioHostContext { difficulty: self.difficulty(), ..Default::default() };
-            trigger_members::evaluate_trigger(&mut host::<G>(&mut ctx, scene), trigger.id, trigger.time, scene);
-            if let Some((before, seed)) = trigger.before.zip(seed) {
-                cap::ee_scenario_cap_trigger::<G>(trigger.id, &before, scene, trigger.time, seed);
-            }
+            schedule.evaluate(trigger, &mut host::<G>(&mut ctx, self.scene), self.scene);
         }
 
         pub fn execute_timed(&self, effect: mc::ScheduledEffect, cinematic: bool) {
@@ -574,9 +569,9 @@ pub mod game {
             &self,
             world: &mut crate::World,
             schedule: &mut round::Schedule,
-        ) -> (round::Work, Option<sm_capture::RoundRecords>) {
-            let work = self.resume(world, schedule);
-            let capture = (matches!(work, round::Work::CompletedRound) && self.scene.capturing()).then(|| {
+        ) -> (round::Work, sm_capture::RoundRecords) {
+            let (work, trigger) = self.resume(world, schedule);
+            let mut capture = if matches!(work, round::Work::CompletedRound) && self.scene.capturing() {
                 sm_capture::round_in(
                     world,
                     &mut cap::Files,
@@ -585,7 +580,10 @@ pub mod game {
                     self.scene.random,
                     crate::save_versions::CURRENT,
                 )
-            });
+            } else {
+                sm_capture::RoundRecords::default()
+            };
+            capture.trigger = trigger;
             (work, capture)
         }
     }

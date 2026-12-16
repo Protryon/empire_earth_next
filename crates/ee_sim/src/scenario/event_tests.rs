@@ -105,10 +105,6 @@ impl EventEffects for Fake {
         None
     }
     fn swap_graphic(&mut self, _unit: u64, _old: u64, _model: NonZeroUsize) {}
-    fn sound(&mut self, _index: i32) -> Option<NonZeroUsize> {
-        None
-    }
-    fn play(&mut self, _sound: NonZeroUsize) {}
     fn obsolete(&mut self, _target: TreeTarget<i32>) {}
     fn prerequisite(&mut self, _target: TreeTarget<i32>, _id: i32) {}
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
@@ -243,6 +239,12 @@ impl EventRoster for Fake {
     }
 }
 impl EventEdits for Fake {
+    fn sound_handle(&self, _index: i32) -> Option<NonZeroUsize> {
+        None
+    }
+    fn queue_sound(&mut self, _: NonZeroUsize) {
+        panic!("missing sound")
+    }
     fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
         self.buttons.push((change.node, change.index));
         assert_eq!(change.player, PLAYER);
@@ -1121,4 +1123,21 @@ fn loading_refuses_a_tree_media_edit_before_the_background_refresh() {
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 2);
     assert!(matches!(run(&mut world, false), EventAction::RefreshBackground));
     assert_eq!(world.tech().tree_fields(tree).mMediaID, 19);
+}
+
+#[test]
+fn event_sound_is_queued_once_with_the_selected_slots_catalog() {
+    use crate::world::outputs::Output;
+    use std::sync::Arc;
+    let mut world = crate::World::new();
+    let row = Arc::new(crate::units::audio::SoundRecord::new(Default::default()));
+    world.shared.sounds.replace([(27, Arc::downgrade(&row), b"event.wav".as_slice())].into_iter());
+    let step = EventStep { key: 0, effect: Some(effect(11, 0)), enabled: true };
+    let run = |world: &mut crate::World, loading| step.prepare(world, EventContext { player: 0, loading }, 0).action;
+    assert!(matches!(run(&mut world, true), EventAction::Return(9)));
+    assert!(matches!(run(&mut world, false), EventAction::Return(0)));
+    world.shared.sounds.replace(std::iter::empty());
+    assert!(matches!(run(&mut world, false), EventAction::Return(9)));
+    let outputs = world.take_outputs().unwrap();
+    assert!(matches!(&outputs[..], [Output::ScenarioSound(sound)] if sound.get() == 27));
 }

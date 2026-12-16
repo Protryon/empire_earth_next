@@ -517,8 +517,6 @@ pub trait EventEffects {
     fn background(&mut self);
     fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize);
-    fn sound(&mut self, index: i32) -> Option<NonZeroUsize>;
-    fn play(&mut self, sound: NonZeroUsize);
     fn obsolete(&mut self, target: TreeTarget<i32>);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
@@ -580,8 +578,7 @@ enum EventAction {
     RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { change: EventButton, asset: NonZeroUsize, step: ButtonStep },
-    Sound,
-    UnitSound(EventMedia),
+    UnitSound(EventMedia, NonZeroUsize),
     Convert,
 }
 
@@ -639,9 +636,21 @@ impl EventStep {
                     _ => Action::Return(9),
                 }
             }
-            Handler::Sound => Action::Sound,
+            Handler::Sound => {
+                // Commit the command with this slot. The output sink runs
+                // after the borrow and before resolving the next effect.
+                if let Some(sound) = records.sound_handle(e.mSoundID) {
+                    records.queue_sound(sound);
+                    Action::Return(0)
+                } else {
+                    Action::Return(9)
+                }
+            }
             Handler::UnitModel => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitModel),
-            Handler::UnitSound => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitSound),
+            Handler::UnitSound => records
+                .media_target(player, &e, id)
+                .and_then(|media| records.sound_handle(e.mSoundID).map(|sound| Action::UnitSound(media, sound)))
+                .unwrap_or(Action::Return(9)),
             Handler::ConvertUnits => Action::Convert,
         };
         PreparedStep { step: self, context, action }
@@ -677,6 +686,8 @@ pub trait EvHost: EventEffects {
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
+    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize>;
+    fn queue_sound(&mut self, sound: NonZeroUsize);
     fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep;
     fn set_tree_media(&mut self, player: u64, media: i32);
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
@@ -705,6 +716,12 @@ impl ClassTarget {
 }
 
 impl EventEdits for crate::World {
+    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+        NonZeroUsize::new(self.shared.sounds.handle(index as u32))
+    }
+    fn queue_sound(&mut self, sound: NonZeroUsize) {
+        self.scenario_sound(sound);
+    }
     fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
         if let Some(swap) = change.classes.next(self, change.node, Some(change.index)) {
             return ButtonStep::Swap(swap);
@@ -902,12 +919,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
             EventAction::Research(target) => self.h.research(target),
             EventAction::Button { change, asset, step } => self.button(change, asset, step),
-            EventAction::Sound => {
-                let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
-                self.h.play(sound);
-                0
-            }
-            EventAction::UnitSound(media) => self.unit_sound(&e, media),
+            EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound),
             EventAction::Convert => self.convert(k, &e, player_index, id, unit),
         }
     }
@@ -956,9 +968,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
 
     /// `SetEventUnitSound`.
-    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia) -> i32 {
+    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia, sound: NonZeroUsize) -> i32 {
         let EventMedia { target, .. } = media;
-        let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,
             0x10 => MediaSlot::Creation,

@@ -5,6 +5,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use super::sm_capture::{EeScenarioCapTriggerBefore, TriggerCapture};
+use super::trigger_members::{Evaluation, Outcome};
 use super::{lists::ScenarioElementKind, manager::EeScenarioManagerFields, store::ScenarioManager};
 use crate::ids::ScenarioElementId;
 
@@ -88,13 +90,14 @@ pub(super) enum Update {
 /// Tick inputs remain fixed across a dialog or camera callback.
 pub struct Schedule {
     cursor: Update,
+    pending: Option<CompletedTrigger>,
     tick_ms: f32,
     speed: f32,
 }
 
 impl Schedule {
     pub fn new(speed: f32, tick_seconds: f32) -> Self {
-        Self { cursor: Update::Start, tick_ms: tick_seconds * 1000., speed }
+        Self { cursor: Update::Start, pending: None, tick_ms: tick_seconds * 1000., speed }
     }
 }
 
@@ -102,9 +105,44 @@ impl Schedule {
 /// generation. No arena borrow is retained by the caller.
 #[derive(Debug, PartialEq)]
 pub struct Trigger {
-    pub(super) id: ScenarioElementId,
-    pub(super) time: f32,
-    pub(super) before: Option<super::sm_capture::EeScenarioCapTriggerBefore>,
+    id: ScenarioElementId,
+    time: f32,
+    before: Option<EeScenarioCapTriggerBefore>,
+    input: Evaluation,
+}
+
+struct CompletedTrigger {
+    id: ScenarioElementId,
+    outcome: Outcome,
+    capture: Option<TriggerCapture>,
+}
+
+impl Schedule {
+    /// Run the potentially reentrant condition chain without a world borrow.
+    pub(super) fn evaluate(
+        &mut self,
+        trigger: Trigger,
+        host: &mut impl super::host::Host,
+        scene: super::world_views::ScenarioContext<'_>,
+    ) {
+        let Trigger { id, time, before, input } = trigger;
+        let capture = before.map(|before| TriggerCapture { id, before, time, seed: scene.seed() });
+        let outcome = input.evaluate(host, time, scene.cinematic());
+        self.pending = Some(CompletedTrigger { id, outcome, capture });
+    }
+
+    /// Resolve the current manager after condition callbacks. Format SMTE
+    /// before scanning the next slot can mark or erase a timed effect.
+    fn commit_trigger(
+        &mut self,
+        world: &mut crate::World,
+        scene: super::world_views::ScenarioContext<'_>,
+    ) -> Option<crate::app::capture_record::Record> {
+        let CompletedTrigger { id, outcome, capture } = self.pending.take()?;
+        let manager = super::entry::current_manager_in(world);
+        outcome.commit(world.scenario_mut(), id, manager);
+        capture.map(|capture| capture.record(world.scenario(), scene.manager(), scene.cinematic(), scene.seed()))
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -160,6 +198,7 @@ impl Update {
                 id,
                 time,
                 before: capture.then(|| super::sm_capture::trigger_before_in(world.scenario(), id)),
+                input: Evaluation::read(world.scenario(), id),
             }),
             Some(Due::Effect(id, cinematic)) => {
                 Work::Timed(super::manager_compose::ScheduledEffect::read(world.scenario(), id), cinematic)
@@ -298,15 +337,21 @@ impl<'w, G> EeScenarioRoundHost<'w, G> {
     pub(crate) fn world(&self) -> crate::world::WorldView<'w> {
         self.scene.view.expect("active scenario round")
     }
-    pub fn resume(&self, world: &mut crate::World, schedule: &mut Schedule) -> Work {
-        schedule.cursor.resume(
+    pub(super) fn resume(
+        &self,
+        world: &mut crate::World,
+        schedule: &mut Schedule,
+    ) -> (Work, Option<crate::app::capture_record::Record>) {
+        let trigger = schedule.commit_trigger(world, self.scene);
+        let work = schedule.cursor.resume(
             world,
             self.world(),
             self.manager,
             schedule.tick_ms,
             schedule.speed,
             self.scene.capturing(),
-        )
+        );
+        (work, trigger)
     }
 
     pub(crate) fn difficulty(&self) -> i32 {
@@ -390,12 +435,78 @@ mod tests {
             m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
             trigger
         });
-        assert_eq!(next(), Work::Trigger(Trigger { id: trigger, time: 100., before: None }));
+        let Work::Trigger(selected) = next() else { panic!("scheduled trigger") };
+        assert_eq!((selected.id, selected.time, selected.before), (trigger, 100., None));
         assert_eq!(next(), Work::CompletedRound);
         write_world(|w| {
             let m = w.scenario().manager(id).unwrap();
             assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (100., 0.));
             w.scenario_mut().remove_manager(id);
+        });
+    }
+
+    #[test]
+    fn trigger_commits_after_conditions_and_captures_before_the_due_effect_is_marked() {
+        use crate::scenario::{
+            host::{Host, ScenarioRead},
+            world_views::{ScenarioContext, TestOwner},
+        };
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+
+        struct Condition<'a>(&'a TestOwner, ScenarioElementId);
+        impl Host for Condition<'_> {
+            fn read(&mut self, op: ScenarioRead) -> i64 {
+                assert_eq!(op, ScenarioRead::Condition(0));
+                self.0.update(|world| {
+                    let store = world.scenario_mut();
+                    let trigger = store.element_mut(self.1).unwrap().as_trigger_mut().unwrap();
+                    assert!(!trigger.mFields.mHasFired);
+                    trigger.mFields.mIsInCinematic = true;
+                    store.trigger_entries(self.1).set_effect(0, 9, 7);
+                });
+                1
+            }
+        }
+
+        let mut header = FakeWorld::default();
+        let owner = TestOwner::new();
+        let (manager, trigger, effect, cursor) = owner.update(|world| {
+            let store = world.scenario_mut();
+            let manager = store.new_manager();
+            let trigger = store.new_element(ScenarioElementKind::Triggers);
+            let effect = store.new_element(ScenarioElementKind::Effects);
+            let m = store.manager_mut(manager).unwrap();
+            m.fields.mTime = 250.;
+            m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+            m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+            m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
+            (manager, trigger, effect, TriggerRound::start(m).unwrap())
+        });
+        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        let view = WorldView::fixture(&header);
+        let scene = ScenarioContext::from(view);
+        let mut schedule = Schedule::new(1., 0.1);
+        schedule.cursor = Update::Scanning(cursor);
+        let selected = owner.update(|world| {
+            GameSession::publish(world, view.fixture_records());
+            schedule.cursor.resume(world, view, manager, 100., 1., true)
+        });
+        let Work::Trigger(selected) = selected else { panic!("trigger") };
+        schedule.evaluate(selected, &mut Condition(&owner, trigger), scene);
+        let host = EeScenarioRoundHost::<()>::new(manager, Some(2), scene);
+        let (work, record) = owner.update(|world| host.resume(world, &mut schedule));
+        assert!(schedule.pending.is_none());
+        let record = record.expect("trigger capture");
+        assert_eq!(record.tag, u32::from_le_bytes(*b"SMTE"));
+        let fields: Vec<_> = record.data.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(&fields[12..], &[1, 0, 250, 1]);
+        let Work::Timed(snapshot, true) = work else { panic!("cinematic effect") };
+        assert_eq!(snapshot.id, effect);
+        owner.inspect(|world| {
+            let store = world.scenario();
+            let fields = store.element(trigger).unwrap().as_trigger().unwrap().mFields;
+            assert!(fields.mHasFired && !fields.mIsOn && fields.mIsInCinematic);
+            assert!(store.manager(manager).unwrap().timed.entries[0].mHasRun);
         });
     }
 
