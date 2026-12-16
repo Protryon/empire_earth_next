@@ -17,6 +17,8 @@
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+pub use ee_sim::world::effect_store::emitter::EmitterUnit as EeGfxEmitterUnit;
+use ee_sim::world::effect_store::emitter::Path;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -44,22 +46,6 @@ pub fn is_particle(kind: i32) -> bool {
     kind == EE_GFX_EFFECT_KIND_PARTICLE_3D
         || kind == EE_GFX_EFFECT_KIND_EMITTER
         || kind == EE_GFX_EFFECT_KIND_MARCHING_LINE
-}
-
-/// What an emitter's step reads of its unit (`EEE3DParticleEmitter::Step`, 0xf6417; `emitter_unit`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEmitterUnit {
-    /// the effect has a unit, a complex one
-    pub has_unit: bool,
-    pub complex: bool,
-    /// the complex unit's command is the dead one (`kActionDead`); the unit's hit points (`GetHitPoints`)
-    pub dead: bool,
-    pub hit_points: i32,
-    /// a complex unit followed (the graphic effect's flag 1): the turret part's result, the tag point's location
-    /// at the unit's frame in its scaled location (its position without a tag point list), and that location
-    pub follow_result: i32,
-    pub location: Ge3DPoint,
-    pub transformation: GeTransformation,
 }
 
 /// A marching line's state (`EEE3DMarchingLine`'s plain members).
@@ -279,8 +265,6 @@ fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFact
     let mut transformation = identity();
     let mut res;
     let unit = h.emitter_unit(r.emitter.tag_point);
-    let time = |r: &mut EeGfxEffectRecord| r.emitter.time;
-    let over = |r: &mut EeGfxEffectRecord| (g.duration as f32) < time(r);
     // `Move` (0x4f60f5): drag, gravity, wind and rise; a bounce off the terrain (7 off the map with it)
     let step = |r: &mut EeGfxEffectRecord, h: &mut H, out: &mut Ge3DPoint| {
         let wind = h.particle_tick(out).wind;
@@ -296,49 +280,25 @@ fn emitter_step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFact
         let table = ground(h);
         emitter_move(r, seconds, &m, &mut Ground(&table), out)
     };
-    if unit.has_unit && unit.complex {
-        if g.flag1 {
+    match unit.path(g.flag1) {
+        Path::FollowTag => {
             transformation = unit.transformation;
             location = unit.location;
             res = unit.follow_result;
-        } else {
-            res = step(r, h, &mut location);
-            transformation = r.transformation;
         }
-        if g.flag2 {
-            if unit.dead {
-                res = ENDED;
-            }
-        } else if g.ends_with_unit {
-            if unit.hit_points <= 0 || over(r) {
-                res = ENDED;
-            }
-        } else if over(r) {
-            res = ENDED;
-        }
-    } else if unit.has_unit {
-        if g.flag1 {
+        Path::Fixed => {
             location = position(r);
             res = OK;
-        } else {
+        }
+        Path::Drift { keep_orientation } => {
             res = step(r, h, &mut location);
-        }
-        if g.flag2 {
-            if unit.hit_points <= 0 {
-                res = ENDED;
+            if keep_orientation {
+                transformation = r.transformation;
             }
-        } else if g.ends_with_unit {
-            if unit.hit_points <= 0 || over(r) {
-                res = ENDED;
-            }
-        } else if over(r) {
-            res = ENDED;
         }
-    } else {
-        res = step(r, h, &mut location);
-        if over(r) {
-            res = ENDED;
-        }
+    }
+    if unit.expired(r.emitter.time, g.duration, g.flag2, g.ends_with_unit) {
+        res = ENDED;
     }
     if res != ENDED {
         transformation.m[0][3] = location.x;

@@ -64,6 +64,49 @@ pub struct ParticleTick {
     pub flag2: bool,
 }
 
+/// What a particle or emitter move reads: the wind and the graphic effect's `GetParam4()`, `GetParam8()`, `GetParam9()`,
+/// `GetParam10()`, `mParam11`, `mFlag2`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ParticleMotion {
+    pub wind: Ge3DPoint,
+    pub param4: f32,
+    pub param8: f32,
+    pub param9: f32,
+    pub param10: f32,
+    pub param11: f32,
+    pub flag2: bool,
+}
+
+impl ParticleMotion {
+    pub fn advance(&self, velocity: &mut Ge3DPoint, origin: Ge3DPoint, step: f32) -> Ge3DPoint {
+        let drag = -self.param11;
+        let v = *velocity;
+        let fall = -self.param8 + v.z * drag;
+        *velocity = Ge3DPoint { x: v.x * drag * step + v.x, y: v.y * drag * step + v.y, z: fall * step + v.z };
+        Ge3DPoint {
+            x: self.param9 * self.wind.x * step + velocity.x * step + origin.x,
+            y: self.param9 * self.wind.y * step + velocity.y * step + origin.y,
+            z: self.param9 * self.wind.z * step + self.param4 * step + velocity.z * step + origin.z,
+        }
+    }
+
+    pub fn terrain_tile(&self, position: Ge3DPoint) -> Option<[u32; 2]> {
+        self.flag2.then(|| [um::floor_unsigned(position.x), um::floor_unsigned(position.y)])
+    }
+}
+
+/// Snap to the surface only when moving into it. The velocity projection
+/// uses z, y, x order to preserve the original rounding.
+pub fn bounce(position: &mut Ge3DPoint, velocity: &mut Ge3DPoint, height: f32, n: Ge3DPoint, restitution: f32) {
+    let speed = dot(n, *velocity);
+    if speed < 0.0 {
+        position.z = height;
+        let scale = speed * (-1.0 - restitution) / dot(n, n);
+        let v = *velocity;
+        *velocity = Ge3DPoint { x: n.x * scale + v.x, y: n.y * scale + v.y, z: n.z * scale + v.z };
+    }
+}
+
 /// `GEVector::DotProduct` (`v.z * n.z + v.y * n.y + v.x * n.x`).
 fn dot(n: Ge3DPoint, v: Ge3DPoint) -> f32 {
     v.z * n.z + v.y * n.y + v.x * n.x
@@ -116,15 +159,9 @@ impl Contact {
         }
     }
 
-    pub fn resolve(mut self, p: &mut Particle, bounce: Option<(f32, Ge3DPoint)>) {
-        if let Some((height, n)) = bounce {
-            let speed = dot(n, p.velocity);
-            if speed < 0.0 {
-                self.position.z = height;
-                let scale = speed * (-1.0 - self.restitution) / dot(n, n);
-                let v = p.velocity;
-                p.velocity = Ge3DPoint { x: n.x * scale + v.x, y: n.y * scale + v.y, z: n.z * scale + v.z };
-            }
+    pub fn resolve(mut self, p: &mut Particle, surface: Option<(f32, Ge3DPoint)>) {
+        if let Some((height, n)) = surface {
+            bounce(&mut self.position, &mut p.velocity, height, n, self.restitution);
         }
         p.queue(self.position, self.duration);
     }
@@ -165,18 +202,17 @@ impl Particle {
         if self.age.is_nan() || self.age > duration {
             return Update::Finished;
         }
-        let step = elapsed / 1000.0;
-        let drag = -t.param11;
-        let v = self.velocity;
-        let fall = -t.param8 + v.z * drag;
-        self.velocity = Ge3DPoint { x: v.x * drag * step + v.x, y: v.y * drag * step + v.y, z: fall * step + v.z };
-        let position = Ge3DPoint {
-            x: t.param9 * t.wind.x * step + self.velocity.x * step + t.position.x,
-            y: t.param9 * t.wind.y * step + self.velocity.y * step + t.position.y,
-            z: t.param9 * t.wind.z * step + t.param4 * step + self.velocity.z * step + t.position.z,
+        let motion = ParticleMotion {
+            wind: t.wind,
+            param4: t.param4,
+            param8: t.param8,
+            param9: t.param9,
+            param10: t.param10,
+            param11: t.param11,
+            flag2: t.flag2,
         };
-        if t.flag2 {
-            let tile = [um::floor_unsigned(position.x), um::floor_unsigned(position.y)];
+        let position = motion.advance(&mut self.velocity, t.position, elapsed / 1000.0);
+        if let Some(tile) = motion.terrain_tile(position) {
             Update::Terrain(Contact { position, tile, model, duration, restitution: t.param10 })
         } else {
             self.queue(position, duration);
