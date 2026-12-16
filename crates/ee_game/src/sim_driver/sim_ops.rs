@@ -136,12 +136,20 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             false,
         ),
         O::ClassLaunchProjectile => {
-            ee_sim::units::uck_dispatch::game::launch_projectile(p as u64, a[0] as u64, [f[0], f[1], f[2]]);
+            ee_sim::units::uck_dispatch::game::launch_projectile(
+                crate::sim_world::cell(),
+                p as u64,
+                a[0] as u64,
+                [f[0], f[1], f[2]],
+            );
             0
         }
-        O::ClassWaterImpact | O::ClassGroundImpact => {
-            i64::from(ee_sim::units::uck_dispatch::game::check_impact(p as u64, a[0] as u64, op == O::ClassWaterImpact))
-        }
+        O::ClassWaterImpact | O::ClassGroundImpact => i64::from(ee_sim::units::uck_dispatch::game::check_impact(
+            Some(crate::sim_world::cell()),
+            p as u64,
+            a[0] as u64,
+            op == O::ClassWaterImpact,
+        )),
         // the state dump's (dump.rs)
         O::DmUnitChecksum => {
             let c = gc::complex_cast(p);
@@ -149,14 +157,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 0
             } else {
                 i64::from(ee_sim::units::cu_life::get_checksum(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
                     c as u64,
                     a[0] as u32,
                 ) as i32 as u32)
             }
         }
         O::DmComplexChecksum => i64::from(ee_sim::units::cu_life::get_checksum(
-            &mut ee_sim::units::cu_body::game::Game::default(),
+            &mut ee_sim::units::cu_body::game::Game::for_owner(crate::sim_world::cell()),
             cpp as u64,
             a[0] as u32,
         ) as i32 as u32),
