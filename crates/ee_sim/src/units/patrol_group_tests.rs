@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::world::game_hooks::{with_world, with_world_mut};
+use crate::world::game_hooks::{GameWorld, TestOwner};
 
 const G: u64 = 0x1000;
 
@@ -19,8 +19,8 @@ fn patrol_ids_are_independent_and_reset_with_the_world() {
     assert_eq!(b.patrol_groups_mut().take_id(), 1);
 }
 
-#[derive(Default)]
-struct Mock {
+struct Mock<'a> {
+    owner: &'a dyn GameWorld,
     points: BTreeMap<u64, Vec<u64>>,
     fields: BTreeMap<u64, GroupFields>,
     tiles: BTreeMap<u64, (i64, i64)>,
@@ -35,9 +35,23 @@ struct Mock {
     release_during_detach: Option<u64>,
 }
 
-impl Mock {
-    fn new() -> Mock {
-        Mock { next_unit: 0x100, ..Default::default() }
+impl<'a> Mock<'a> {
+    fn new(owner: &'a dyn GameWorld) -> Self {
+        Self {
+            owner,
+            next_unit: 0x100,
+            points: Default::default(),
+            fields: Default::default(),
+            tiles: Default::default(),
+            groups: Default::default(),
+            ids: Default::default(),
+            log: Default::default(),
+            file: Default::default(),
+            read_at: Default::default(),
+            fail_read_at: Default::default(),
+            refuse_select: Default::default(),
+            release_during_detach: Default::default(),
+        }
     }
     fn unit(&mut self, x: i64, y: i64) -> u64 {
         let u = self.next_unit;
@@ -56,17 +70,17 @@ impl Mock {
     }
 }
 
-impl Mock {
+impl Mock<'_> {
     fn save_snapshot(&mut self, group: u64) -> PatrolSave {
         PatrolSave {
             fields: self.fields(group),
             ids: self.points(group).into_iter().map(|u| self.ids[&u]).collect(),
-            next_id: with_world(|w| w.patrol_groups().next_id),
+            next_id: self.owner.inspect(|w| w.patrol_groups().next_id),
         }
     }
 }
 
-impl PatrolGroupHost for Mock {
+impl PatrolGroupHost for Mock<'_> {
     fn points(&mut self, group: u64) -> Vec<u64> {
         self.points.get(&group).cloned().unwrap_or_default()
     }
@@ -80,7 +94,7 @@ impl PatrolGroupHost for Mock {
         self.fields.entry(group).or_default().is_loop = true;
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
-        crate::world::game_hooks::with_world_mut(|world| {
+        self.owner.update(|world| {
             let pg = world.patrol_groups_mut();
             pg.next_id = pg.next_id.max(next_id_floor);
         });
@@ -155,7 +169,8 @@ impl PatrolGroupHost for Mock {
 
 #[test]
 fn nearest_takes_the_first_of_equals() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(10, 10), (2, 2), (4, 0), (0, 4)]);
     assert_eq!(nearest(G, 2, 2, &mut m), p[1]);
     // (4,0) and (0,4) are equally near (2,2)... from (2,2) itself p[1]; from (2,0): (4,0) at 4, (2,2) at 4: first
@@ -165,7 +180,8 @@ fn nearest_takes_the_first_of_equals() {
 
 #[test]
 fn next_and_previous_wrap_by_loop() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0), (9, 0)]);
     assert_eq!(next(G, 0, &mut m), p[0]);
     assert_eq!(next(G, p[0], &mut m), p[1]);
@@ -184,7 +200,8 @@ fn next_and_previous_wrap_by_loop() {
 
 #[test]
 fn one_point_patrol_returns_to_its_point() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(3, 3)]);
     assert_eq!(next(G, p[0], &mut m), p[0]);
     assert_eq!(previous(G, p[0], &mut m), 0);
@@ -193,7 +210,8 @@ fn one_point_patrol_returns_to_its_point() {
 
 #[test]
 fn add_point_appends_or_closes_the_loop() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     add_point(G, 3.7, 4.2, 2, &mut m);
     add_point(G, 6.0, 1.0, 2, &mut m);
     assert_eq!(m.points[&G].len(), 2);
@@ -206,7 +224,8 @@ fn add_point_appends_or_closes_the_loop() {
 
 #[test]
 fn insert_goes_after_the_given_point() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0)]);
     insert_point_at(G, 2.0, 0.0, 1, p[0], &mut m);
     let v = m.points[&G].clone();
@@ -220,7 +239,8 @@ fn insert_goes_after_the_given_point() {
 
 #[test]
 fn remove_releases_the_empty_group() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0)]);
     remove_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), G, p[0], &mut m);
     assert!(m.log.is_empty());
@@ -230,7 +250,8 @@ fn remove_releases_the_empty_group() {
 
 #[test]
 fn set_points_kills_adds_and_orders() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0), (9, 9)]);
     set_points(G, &[(9, 9), (1, 1), (0, 0)], 3, &mut m);
     let v = m.points[&G].clone();
@@ -245,7 +266,8 @@ fn set_points_kills_adds_and_orders() {
 
 #[test]
 fn destroy_detaches_and_kills_every_point() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0)]);
     destroy(G, &mut m);
     assert!(m.points[&G].is_empty());
@@ -262,7 +284,8 @@ fn destroy_detaches_and_kills_every_point() {
 
 #[test]
 fn select_stops_at_the_first_refusal() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0), (6, 0)]);
     m.refuse_select = Some(p[1]);
     select(G, 0x77, true, &mut m);
@@ -271,9 +294,10 @@ fn select_stops_at_the_first_refusal() {
 
 #[test]
 fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut groups = PatrolGroups::new();
     for fail in 0..=6 {
-        let mut host = Mock::new();
+        let mut host = Mock::new(owner);
         host.file = vec![88, 2, 23, 44, 1, 1, 77];
         host.fail_read_at = Some(fail);
         let (handle, result) = RestoredRoute::read(GroupFields::default(), 0, 254, &mut host).install(&mut groups);
@@ -335,26 +359,27 @@ fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
 
 #[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
+    let mut m = Mock::new(owner);
     for expected in 0..2 {
-        let handle = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-        assert_eq!(with_world(|w| w.patrol_groups().get_raw(handle).unwrap().id()), expected);
-        assert!(dereference(handle, &mut m));
+        let handle = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+        assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(handle).unwrap().id()), expected);
+        assert!(dereference(owner, handle, &mut m));
     }
     let p = m.with_points(&[(0, 0), (5, 0)]);
     m.fields.insert(G, GroupFields { id: 9, is_loop: true, is_town_patrol: true });
     assert_eq!(save(m.save_snapshot(G), 0, 254, &mut m), 0);
     assert_eq!(m.file, vec![9, 2, m.ids[&p[0]], m.ids[&p[1]], 1, 1, 2]);
     // the old format: no town flag, no counter
-    let mut old = Mock::new();
+    let mut old = Mock::new(owner);
     old.points.insert(G, Vec::new());
     old.fields.insert(G, GroupFields { id: 4, ..Default::default() });
     assert_eq!(save(old.save_snapshot(G), 0, 253, &mut old), 0);
     assert_eq!(old.file, vec![4, 0, 0]);
 
     let words = m.file.clone();
-    let mut l = Mock::new();
+    let mut l = Mock::new(owner);
     let a = l.unit(0, 0);
     let b = l.unit(5, 0);
     l.ids.insert(a, words[2]);
@@ -363,32 +388,33 @@ fn save_load_repair_round_trip_and_the_id_counter() {
     l.file[6] = 40;
     assert_eq!(load(G, 0, 254, &mut l), 0);
     assert_eq!(l.fields(G), GroupFields { id: 9, is_loop: true, is_town_patrol: true });
-    assert_eq!(with_world(|w| w.patrol_groups().next_id), 40);
-    let next = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(next).unwrap().id()), 40);
-    assert!(dereference(next, &mut m));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().next_id), 40);
+    let next = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(next).unwrap().id()), 40);
+    assert!(dereference(owner, next, &mut m));
     assert_eq!(l.points[&G], vec![u64::from(l.ids[&a]), u64::from(l.ids[&b])]);
     assert_eq!(repair_pointers(G, &mut l), 0);
     assert_eq!(l.points[&G], vec![a, b]);
     assert_eq!(l.groups[&a], G);
     // a saved id with no unit: 3, the points before it kept
-    let mut r = Mock::new();
+    let mut r = Mock::new(owner);
     let c = r.unit(0, 0);
     r.points.insert(G, vec![u64::from(r.ids[&c]), 12345]);
     assert_eq!(repair_pointers(G, &mut r), 3);
     assert_eq!(r.points[&G], vec![c]);
     // a read error stops the load
-    let mut e = Mock::new();
+    let mut e = Mock::new(owner);
     e.file = vec![1, 3, 10, 11, 12, 0];
     e.fail_read_at = Some(3);
     assert_eq!(load(G, 0, 254, &mut e), 5);
     assert_eq!(e.points[&G].len(), 1);
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
 }
 
 #[test]
 fn the_walk_over_two_points() {
-    let mut m = Mock::new();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut m = Mock::new(owner);
     let p = m.with_points(&[(0, 0), (5, 0)]);
     assert_eq!(next(G, p[0], &mut m), p[1]);
     assert_eq!(index_of(G, p[1], &mut m), 1);
@@ -398,32 +424,32 @@ fn the_walk_over_two_points() {
 
 /// A host whose groups are the state objects (the game's Ffi's side for points and fields), the world calls the
 /// mock's.
-struct ObjectHost(Mock);
+struct ObjectHost<'a>(Mock<'a>);
 
-impl PatrolGroupHost for ObjectHost {
+impl PatrolGroupHost for ObjectHost<'_> {
     fn points(&mut self, group: u64) -> Vec<u64> {
-        with_world(|w| w.patrol_groups().get_raw(group).unwrap().points.clone())
+        self.0.owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().points.clone())
     }
     fn set_points(&mut self, group: u64, points: &[u64]) {
-        set_group_points(group, points)
+        set_group_points(self.0.owner, group, points)
     }
     fn take_points(&mut self, group: u64) -> Vec<u64> {
-        TakePoints(group).apply()
+        self.0.owner.update(|w| TakePoints(group).apply_in(w))
     }
     fn remove_point(&mut self, _: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) -> bool {
-        RemovePoint { group, unit }.apply()
+        self.0.owner.update(|w| RemovePoint { group, unit }.apply_in(w))
     }
     fn close_route(&mut self, group: u64, points: &[u64]) {
-        SetPoints { group, points: Some(points), close: true }.apply();
+        self.0.owner.update(|w| SetPoints { group, points: Some(points), close: true }.apply_in(w));
     }
     fn fields(&mut self, group: u64) -> GroupFields {
-        with_world(|w| w.patrol_groups().get_raw(group).unwrap().fields)
+        self.0.owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().fields)
     }
     fn make_loop(&mut self, group: u64) {
-        SetPoints { group, points: None, close: true }.apply();
+        self.0.owner.update(|w| SetPoints { group, points: None, close: true }.apply_in(w));
     }
     fn load_fields(&mut self, group: u64, fields: GroupFields, next_id_floor: u32) {
-        LoadFields { group, fields, floor: next_id_floor }.apply();
+        self.0.owner.update(|w| LoadFields { group, fields, floor: next_id_floor }.apply_in(w));
     }
     fn unit_tile(&mut self, unit: u64) -> (i64, i64) {
         self.0.unit_tile(unit)
@@ -440,9 +466,9 @@ impl PatrolGroupHost for ObjectHost {
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
         if let Some(route) = self.0.release_during_detach.take() {
             assert_eq!(group, 0);
-            assert_eq!(with_world(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
-            assert!(!dereference(route, self));
-            assert_eq!(with_world(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
+            assert_eq!(self.0.owner.inspect(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
+            assert!(!dereference(self.0.owner, route, self));
+            assert_eq!(self.0.owner.inspect(|w| w.patrol_groups().get_raw(route).unwrap().points.clone()), [unit]);
         }
         self.0.set_patrol_group(unit, group)
     }
@@ -480,55 +506,58 @@ impl PatrolGroupHost for ObjectHost {
 
 #[test]
 fn the_group_object_counts_references_and_kills_its_points_last() {
-    let mut host = ObjectHost(Mock::new());
-    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    let f = with_world(|w| w.patrol_groups().get_raw(group).unwrap().fields);
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut host = ObjectHost(Mock::new(owner));
+    let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    let f = owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().fields);
     assert!(!f.is_loop && !f.is_town_patrol);
     add_point(group, 3.5, 4.5, 1, &mut host);
     add_point(group, 6.5, 7.5, 1, &mut host);
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
-    reference(group);
-    assert!(!dereference(group, &mut host));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().points.clone()).len(), 2);
+    reference(owner, group);
+    assert!(!dereference(owner, group, &mut host));
     let log_before = host.0.log.len();
     // the last reference: the destructor's body detaches and kills both points, then the object goes
-    assert!(dereference(group, &mut host));
+    assert!(dereference(owner, group, &mut host));
     assert_eq!(host.0.log.len() - log_before, 4);
 }
 
 #[test]
 fn a_reference_given_back_during_the_body_wraps() {
-    let mut host = ObjectHost(Mock::new());
-    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    reference(group);
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut host = ObjectHost(Mock::new(owner));
+    let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    reference(owner, group);
     let point = host.0.unit(3, 4);
-    set_group_points(group, &[point]);
+    set_group_points(owner, group, &[point]);
     host.0.release_during_detach = Some(group);
-    assert!(!dereference(group, &mut host));
-    assert!(dereference(group, &mut host));
+    assert!(!dereference(owner, group, &mut host));
+    assert!(dereference(owner, group, &mut host));
     assert!(host.0.release_during_detach.is_none());
-    assert!(with_world(|w| w.patrol_groups().get_raw(group).is_none()));
+    assert!(owner.inspect(|w| w.patrol_groups().get_raw(group).is_none()));
 }
 
 #[test]
 fn a_truncated_counter_keeps_loaded_flags_without_advancing_ids() {
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let group = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    let mut host = ObjectHost(Mock::new());
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
+    let group = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    let mut host = ObjectHost(Mock::new(owner));
     host.0.file = vec![22, 0, 1, 1, 65];
     host.0.fail_read_at = Some(4);
     assert_eq!(load(group, 0, 254, &mut host), 5);
-    assert_eq!(with_world(|w| w.patrol_groups().next_id), 1);
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().id()), 22);
-    assert!(with_world(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().next_id), 1);
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().id()), 22);
+    assert!(owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
     for (saved, expected) in [(65, 65), (3, 65)] {
-        let mut loader = ObjectHost(Mock::new());
+        let mut loader = ObjectHost(Mock::new(owner));
         loader.0.file = vec![23, 0, 0, 0, saved];
         assert_eq!(load(group, 0, 254, &mut loader), 0);
-        assert_eq!(with_world(|w| w.patrol_groups().next_id), expected);
-        assert!(!with_world(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
+        assert_eq!(owner.inspect(|w| w.patrol_groups().next_id), expected);
+        assert!(!owner.inspect(|w| w.patrol_groups().get_raw(group).unwrap().is_town_patrol()));
     }
-    assert!(dereference(group, &mut host));
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
+    assert!(dereference(owner, group, &mut host));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
 }
 
 #[test]
@@ -576,35 +605,37 @@ fn insertion_uses_the_order_after_creation_and_returns_only_requested_snapshots(
 
 #[test]
 fn only_the_selected_patrol_is_retained() {
-    let mut host = ObjectHost(Mock::new());
-    let first = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    let other = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    assert_eq!(reference_matching(|_| None), None);
-    let chosen = reference_matching(|w| {
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut host = ObjectHost(Mock::new(owner));
+    let first = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    let other = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(reference_matching(owner, |_| None), None);
+    let chosen = reference_matching(owner, |w| {
         assert!(w.patrol_groups().get_raw(first).is_some());
         PatrolGroupId::from_raw(other)
     });
     assert_eq!(chosen.map(PatrolGroupId::to_raw), Some(other));
-    assert!(dereference(first, &mut host));
-    assert!(!dereference(other, &mut host));
-    assert!(dereference(other, &mut host));
+    assert!(dereference(owner, first, &mut host));
+    assert!(!dereference(owner, other, &mut host));
+    assert!(dereference(owner, other, &mut host));
 }
 
 #[test]
 fn outgoing_patrol_ids_survive_until_the_last_unit_is_released() {
-    let mut host = ObjectHost(Mock::new());
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let first = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, true));
-    let last = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(first).unwrap().id()), 0);
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(last).unwrap().id()), 1);
-    assert!(dereference(first, &mut host));
-    assert!(dereference(last, &mut host));
-    crate::world::game_hooks::with_world_mut(|world| super::super::ffi::set_clearing_in(world, false));
-    let incoming = with_world_mut(|w| new_group_in(w.patrol_groups_mut()));
-    assert_eq!(with_world(|w| w.patrol_groups().get_raw(incoming).unwrap().id()), 0);
-    assert!(dereference(incoming, &mut host));
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut host = ObjectHost(Mock::new(owner));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
+    let first = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, true));
+    let last = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(first).unwrap().id()), 0);
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(last).unwrap().id()), 1);
+    assert!(dereference(owner, first, &mut host));
+    assert!(dereference(owner, last, &mut host));
+    owner.update(|world| super::super::ffi::set_clearing_in(world, false));
+    let incoming = owner.update(|w| new_group_in(w.patrol_groups_mut()));
+    assert_eq!(owner.inspect(|w| w.patrol_groups().get_raw(incoming).unwrap().id()), 0);
+    assert!(dereference(owner, incoming, &mut host));
 }
 
 #[test]

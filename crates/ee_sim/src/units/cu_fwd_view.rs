@@ -792,6 +792,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
         crate::units::player_kind::unit_taken(self.owner, self.unit_owner(), self.unit, keep);
     }
     fn remove(&mut self) {
-        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);
+        crate::units::player_units::kill_unit(
+            self.owner,
+            crate::units::player_units::Roster::OwnerOf(self.unit),
+            self.unit,
+            false,
+        );
     }
 }

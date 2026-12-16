@@ -613,7 +613,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::patrol_group::game_remove(self.world_owner(), group, unit);
     }
     fn patrol_dereference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::game_dereference(group);
+        crate::units::patrol_group::game_dereference(self.world_owner(), group);
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {

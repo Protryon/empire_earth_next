@@ -168,11 +168,11 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
-            ee_sim::units::player_units::kill_unit(u_player(p) as u64, p as u64, false);
+            ee_sim::units::player_units::kill_unit(cell, u_player(p) as u64, p as u64, false);
             0
         }
         EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX => {
-            ee_sim::units::player_units::kill_unit(p as u64, q as u64, false);
+            ee_sim::units::player_units::kill_unit(cell, p as u64, q as u64, false);
             0
         }
         EE_SCREENS_SEAX_PLANT_CAN_PLACE => {

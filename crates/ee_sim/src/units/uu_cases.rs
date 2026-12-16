@@ -465,7 +465,12 @@ mod game {
             crate::units::unit_calls::game::kill_for(Some(self.world_owner()), unit, false, false, false);
         }
         fn player_kill(&mut self, unit: u64) {
-            crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(unit), unit, false);
+            crate::units::player_units::kill_unit(
+                self.world_owner(),
+                crate::units::player_units::Roster::OwnerOf(unit),
+                unit,
+                false,
+            );
         }
         fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
             crate::units::cu_life::game::ee_units_cu_step_aside(

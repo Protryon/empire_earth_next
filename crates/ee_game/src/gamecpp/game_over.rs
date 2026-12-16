@@ -87,7 +87,9 @@ impl GameOverHost for Game<'_> {
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {
         // `GetNextComplexUnit`'s walk: each unit's complex unit, in list order
-        ee_sim::units::player_units::Roster::Slot(player as usize).handles(true)
+        self.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player_units::Roster::Slot(player as usize).handles_in(w, true)
+        })
     }
     fn unit(&mut self, unit: u64) -> RecoverUnit {
         RecoverUnit::read(self.token, unit)

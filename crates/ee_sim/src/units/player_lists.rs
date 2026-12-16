@@ -356,8 +356,8 @@ impl ListReferences for OwnedGame<'_> {
         match change {
             RefChange::Retain(ListReference::Unit(unit)) => super::cu_fwd_view::add_unit_ref_in(self.0, unit),
             RefChange::Release(ListReference::Unit(unit)) => super::cu_fwd_view::release_unit_ref_in(self.0, unit),
-            RefChange::Retain(ListReference::Patrol(group)) => super::patrol_group::reference(group),
-            RefChange::Release(ListReference::Patrol(group)) => super::patrol_group::game_dereference(group),
+            RefChange::Retain(ListReference::Patrol(group)) => super::patrol_group::reference(self.0, group),
+            RefChange::Release(ListReference::Patrol(group)) => super::patrol_group::game_dereference(self.0, group),
         }
     }
 }

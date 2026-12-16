@@ -168,7 +168,12 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         );
     }
     fn kill_resource(&mut self) {
-        crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);
+        crate::units::player_units::kill_unit(
+            self.scene.owner(),
+            crate::units::player_units::Roster::OwnerOf(self.unit),
+            self.unit,
+            false,
+        );
     }
     fn add_garrison(&mut self, delta: i32) {
         let (c, population) =

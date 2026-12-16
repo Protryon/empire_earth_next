@@ -1030,7 +1030,7 @@ impl GoalHost for OpHost<'_> {
     fn dereference(&mut self, object: u64, group: bool) {
         if group {
             #[cfg(not(test))]
-            pg::game_dereference(object);
+            pg::game_dereference(self.owner, object);
         } else {
             self.op(GoalOp::Dereference, object, 0);
         }
