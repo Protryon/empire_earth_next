@@ -59,6 +59,9 @@ struct Flight {
 }
 
 impl UcHost for Flight {
+    fn class_profile(&mut self, _: u64) -> ClassProfile {
+        ClassProfile { cruise: self.cruise, ..Default::default() }
+    }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.base.start_unit_action(u, a)
     }
@@ -82,18 +85,18 @@ impl UcHost for Flight {
 }
 
 impl UcaRust for Flight {
-    fn physics_model(&self, _: u64) -> Option<i32> {
-        Some(1)
-    }
-    fn angular_velocity(&self, _: u64) -> GeOrientation {
-        GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 }
+    fn spin_input(&mut self, _: u64, _: u64) -> (Option<i32>, GeOrientation) {
+        (Some(1), GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 })
     }
     fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
         assert_eq!((model, unit, yaw), (1, 2, 0.5));
         0.75
     }
-    fn flight_order(&mut self, _: u64, retained: Option<u64>) -> FlightOrder {
+    fn flight_order(&mut self, _: (u64, u64), retained: Option<u64>) -> FlightOrder {
         FlightOrder {
+            origin: [0.; 3],
+            target_tile: self.tile,
+            cruise: self.cruise,
             goal: retained.unwrap_or(if self.kind != 0 { 8 } else { 0 }),
             kind: self.kind,
             flag: true,
@@ -142,9 +145,6 @@ impl UcaRust for Flight {
     }
     fn tile_xy(&mut self, _: u64) -> [i32; 2] {
         self.tile
-    }
-    fn cruise(&mut self, _: u64) -> f32 {
-        self.cruise
     }
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
@@ -217,9 +217,9 @@ impl UcaRust for Flight {
     fn action_changed(&mut self, _: u64, _: u64) {
         self.events.push(Changed);
     }
-    fn airport_slot(&mut self, control: Option<AtcId>, index: u32, _: u64) -> Option<(u64, u64)> {
+    fn next_airport(&mut self, control: Option<AtcId>, index: u32, _: u64) -> Option<(u32, u64, u64)> {
         control?;
-        Some((*self.slots.get(index as usize)?, self.container))
+        Some((index, *self.slots.get(index as usize)?, self.container))
     }
     fn kill(&mut self, _: u64) {
         self.events.push(Kill);
@@ -236,11 +236,8 @@ impl UcaRust for Flight {
     fn takeoff_animation(&mut self, _: u64) {
         self.events.push(Animation);
     }
-    fn waypoint(&mut self, _: u64) -> Option<[f32; 3]> {
-        Some([0.; 3])
-    }
-    fn height_at(&mut self, _: u64, _: u64, _: [f32; 3]) -> f32 {
-        self.height
+    fn update_flight_height(&mut self, _: u64, unit: u64) {
+        self.edit_unit(unit, UnitEdit::FlightHeight(self.height));
     }
     fn queue_landing(&mut self, _: Airfield, _: u64) -> i32 {
         unreachable!()
@@ -257,17 +254,18 @@ impl UcaRust for Flight {
     fn transform(&mut self, _: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn bomb_offset(&mut self, _: u64) -> [f32; 3] {
-        [0., 0., 0.5]
+    fn bomb_launch(&mut self, _: u64, unit: u64) -> BombLaunch {
+        BombLaunch {
+            transform: self.transform(unit),
+            offset: [0., 0., 0.5],
+            gravity: 2.,
+            speed: 0.,
+            scale: 1.,
+            attack: self.kind == K::kGoalAttackUnit as u8,
+        }
     }
-    fn bomb_parameters(&mut self, _: u64, _: u64) -> [f32; 3] {
-        [2., 0., 1.]
-    }
-    fn area_effect(&mut self, _: u64) -> f32 {
-        0.
-    }
-    fn ammunition(&mut self, _: u64) -> u32 {
-        0
+    fn bomb_range(&mut self, _: u64, _: u64) -> (f32, bool, u32) {
+        (0., false, 0)
     }
     fn drop_path(&mut self, _: u64) {
         self.events.push(DropPath);
@@ -551,8 +549,10 @@ fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));
+    assert_eq!(next_airport(&world, control, 1, aircraft), None);
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(b);
     assert_eq!(atc::airport_slot(&world, control, 1, aircraft), Some((second, second)));
+    assert_eq!(next_airport(&world, control, 1, aircraft), Some((1, second, second)));
     world.units_mut().remove(b);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, 0)));
     world.atcs_mut().remove(control);
@@ -569,7 +569,7 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     let mut plane = Box::new(Unit::new(true));
     plane.complex.mGoalState = Some(attack);
     let (id, unit) = world.units_mut().insert(plane, true);
-    let initial = FlightOrder::read(&world, unit, None);
+    let initial = FlightOrder::read(&world, (0, unit), None);
     assert_eq!((initial.goal, initial.kind, initial.target), (attack.to_raw(), K::kGoalAttackUnit as u8, 17));
     let next = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(next);
@@ -577,9 +577,9 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     old.b1c = false;
     let GoalKind::AttackUnit(order) = &mut old.state else { panic!() };
     order.target = 21;
-    let retained = FlightOrder::read(&world, unit, Some(attack.to_raw()));
+    let retained = FlightOrder::read(&world, (0, unit), Some(attack.to_raw()));
     assert_eq!((retained.target, retained.flag), (21, false));
-    assert_eq!(FlightOrder::read(&world, unit, None).goal, next.to_raw());
+    assert_eq!(FlightOrder::read(&world, (0, unit), None).goal, next.to_raw());
 }
 
 #[test]
@@ -625,4 +625,42 @@ fn the_home_runway_and_target_follow_live_unit_links() {
     assert_eq!((field.home, field.facing), (0, 0));
     assert_eq!(track.point, [21.5, 23.5, 0.]);
     assert!(!track.moving());
+}
+
+#[test]
+fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
+    use crate::ids::ClassId;
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut projectile = UnitClass::new();
+    projectile.fields.mAcceleration = 2.5;
+    let ammo = ClassId::new(1);
+    world.unit_classes_mut().insert(ammo, projectile);
+    let mut dispatch = UnitClass::new();
+    dispatch.fields.mCruiseAltitude = 6.;
+    dispatch.links.mProjectileClass = Some(ammo);
+    let class = world.unit_classes_mut().insert(ClassId::new(2), dispatch);
+    let mut enemy = Box::new(Unit::new(true));
+    enemy.rts.mTileX = -8;
+    enemy.rts.mTileY = 5;
+    let (id, target) = world.units_mut().insert(enemy, true);
+    let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    let mut actor = Box::new(Unit::new(true));
+    actor.complex.mGoalState = Some(goal);
+    actor.physical_model.location.m[0][3] = 4.;
+    let (key, unit) = world.units_mut().insert(actor, true);
+    let launch = BombLaunch::read(&world, class, unit);
+    assert!(launch.attack);
+    assert_eq!(
+        (launch.gravity, launch.speed, launch.scale, launch.transform.m[0][3], launch.offset),
+        (2.5, 0., 0., 4., [0., 0., 0.5])
+    );
+    let order = FlightOrder::read(&world, (class, unit), None);
+    assert_eq!((order.origin[0], order.target_tile, order.cruise), (4., [-8, 5], 6.));
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
+    world.units_mut().get_mut(id).unwrap().rts.mTileX = 15;
+    assert!(!BombLaunch::read(&world, class, unit).attack);
+    assert_eq!(FlightOrder::read(&world, (class, unit), Some(goal.to_raw())).target_tile, [15, 5]);
 }

@@ -2040,8 +2040,7 @@ pub(crate) mod game {
         }
         fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
             let profile = self
-                .records
-                .records(|w| {
+                .map_records(|w| {
                     crate::units::uc_create::ClassProfile::in_world(
                         w,
                         crate::units::rec::ClassRef::at(unit_type as usize)?,
@@ -2051,7 +2050,7 @@ pub(crate) mod game {
             (profile.handle, profile)
         }
         fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
-            self.records.records(|w| crate::units::uc_create::ClassProfile::in_world(w, class)).unwrap_or_default()
+            self.map_records(|w| crate::units::uc_create::ClassProfile::in_world(w, class)).unwrap_or_default()
         }
 
         fn advance_orbitals(&mut self, unit: u64) {

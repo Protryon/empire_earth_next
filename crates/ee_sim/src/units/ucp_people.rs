@@ -71,8 +71,8 @@ struct RemovalMedia {
 trait CitizenHost: UcHost {
     fn prepare_research(&mut self, unit: u64) -> Option<bool>;
     fn research(&mut self, unit: u64, technology: i64);
-    fn removal_media(&mut self, unit: u64) -> RemovalMedia;
-    fn thunder_sound(&self, unit: u64, every: u32) -> Option<crate::units::audio::Cue>;
+    fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)>;
+    fn thunder_sound(&mut self, unit: u64, every: u32) -> Option<crate::units::audio::Cue>;
     fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3]);
     fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
@@ -106,11 +106,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
     h.stop_unit_effect(unit);
     h.edit_unit(unit, UnitEdit::ProductionTime(0));
     h.research(unit, technology);
-    if h.living(unit) {
-        return;
-    }
-    let position = h.world_position(unit);
-    let RemovalMedia { sound, media, effects } = h.removal_media(unit);
+    let Some((position, RemovalMedia { sound, media, effects })) = h.removal_media(unit) else { return };
     for effect in media.removal_effects {
         h.place_effect(&effects, effect as u32, position);
     }
@@ -648,15 +644,25 @@ pub mod game {
         fn research(&mut self, unit: u64, technology: i64) {
             crate::units::tech_cases::research_unit_in(self.records.owner, unit, technology);
         }
-        fn removal_media(&mut self, unit: u64) -> RemovalMedia {
-            let source = self.records.owner.inspect(|world| RemovalSource::read(world, unit));
+        fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)> {
+            let (position, source) = self.map_records(|world| {
+                if rec::unit_in(world, unit).is_some_and(|u| u.unit.mHitPoints > 0) {
+                    return None;
+                }
+                Some((crate::units::unit_geom::position_of_in(world, unit), RemovalSource::read(world, unit)))
+            })?;
             let sound = source.sound(|media| media.removal_sound);
             let media = source.epoch.and_then(|epoch| source.data.rules.epoch(epoch)).cloned().unwrap_or_default();
-            RemovalMedia { sound, media, effects: source.assets.graphic_effects.clone() }
+            Some((position, RemovalMedia { sound, media, effects: source.assets.graphic_effects.clone() }))
         }
-        fn thunder_sound(&self, unit: u64, every: u32) -> Option<audio::Cue> {
-            let source = self.records.owner.inspect(|world| RemovalSource::read(world, unit));
-            thunder_due(source.id, every).then(|| source.sound(|media| media.removal_thunder))
+        fn thunder_sound(&mut self, unit: u64, every: u32) -> Option<audio::Cue> {
+            // Sound playback can change the source. Check eligibility against
+            // the same record as the epoch, before looking up the cue.
+            let source = self.map_records(|world| {
+                let source = RemovalSource::read(world, unit);
+                thunder_due(source.id, every).then_some(source)
+            })?;
+            Some(source.sound(|media| media.removal_thunder))
         }
         fn place_effect(&mut self, effects: &GraphicEffects, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{EffectPlace, EffectRequest};
