@@ -412,3 +412,26 @@ fn area_deletion_keeps_its_original_bound_but_repair_observes_later_entries() {
     assert_eq!(reverse.next(&[4]), Some(4));
     assert_eq!(reverse.next(&[4]), None);
 }
+
+#[test]
+fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_clear() {
+    let mut world = crate::World::new();
+    let mut p = Box::<crate::world::Player>::default();
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    let (key, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().add_holder(key);
+    let (_, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    lists[PlayerList::Wonders] = vec![0, first, first, second];
+    p.lists = Some(lists);
+    let player = world.register_unplaced_player(p);
+    let mut releases = WonderReleases::take(&mut world, player);
+    assert_eq!(releases.pending.take().unwrap().unit, first);
+    let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders];
+    assert!(list.is_empty());
+    list.push(55);
+    releases.advance(&mut world);
+    assert_eq!(releases.pending.take().unwrap().unit, second);
+    releases.advance(&mut world);
+    assert!(releases.pending.is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Wonders], [55]);
+}

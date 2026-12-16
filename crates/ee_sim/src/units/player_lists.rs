@@ -445,6 +445,40 @@ fn advance_references(world: &mut crate::World, changes: &mut std::vec::IntoIter
     }
 }
 
+/// The legacy loader detaches the old wonders in list order. Only final
+/// releases need a destructor outside the current archive section.
+#[derive(Default)]
+pub struct WonderReleases {
+    units: std::vec::IntoIter<u64>,
+    pending: Option<super::cu_records::FinalRelease>,
+}
+
+impl WonderReleases {
+    pub(super) fn take(world: &mut crate::World, player: u64) -> Self {
+        let lists =
+            world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()).expect("live player lists");
+        let units = std::mem::take(&mut lists[PlayerList::Wonders]).into_iter();
+        let mut releases = Self { units, pending: None };
+        releases.advance(world);
+        releases
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) {
+        self.pending = self
+            .units
+            .by_ref()
+            .filter(|&unit| unit != 0)
+            .find_map(|unit| super::cu_records::FinalRelease::take(world, unit));
+    }
+
+    #[cfg(not(test))]
+    pub fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        let Some(release) = self.pending.take() else { return false };
+        release.finish(owner);
+        !self.units.as_slice().is_empty()
+    }
+}
+
 /// The power walk resumes after the list drops its last unit reference.
 pub(super) fn change_wonder(
     world: &mut crate::World,

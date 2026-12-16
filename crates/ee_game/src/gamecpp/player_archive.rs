@@ -5,10 +5,9 @@ use ee_sim::cp::player_game::ComputerArchive;
 use ee_sim::tech::tree_objects as tree;
 use ee_sim::units::{
     patrol_group::{self, PatrolSave},
-    player_lists::{player_op_in, ListOp, PlayerList},
+    player_lists::WonderReleases,
     player_save::{
-        self, ArchiveRecords, EeUnitsPlayerSaved, PlayerArchive, PlayerFile, PlayerSaveHost, QueueCommit, SaveCtx,
-        SaveFile,
+        self, ArchiveRecords, EeUnitsPlayerSaved, PlayerArchive, PlayerFile, QueueCommit, SaveCtx, SaveFile,
     },
     player_save_members as members, upgrade_media,
 };
@@ -51,9 +50,6 @@ pub(super) fn load_player(owner: &WorldCell, player: u64, file: SaveFile) -> i32
 
 impl PlayerArchive for Driver<'_> {
     type Records<'w> = ArchiveRecords<'w>;
-    fn stream(&mut self) -> &mut impl PlayerSaveHost {
-        &mut self.archive
-    }
     fn record_phase<R>(
         &mut self,
         commit: QueueCommit,
@@ -107,9 +103,6 @@ impl PlayerArchive for Driver<'_> {
     fn save_tech(&mut self, id: Self::Technology) -> i32 {
         ee_sim::tech::nodes::save_player_tree_in(self.owner, id, SaveCtx(self.file.file))
     }
-    fn clear_patrols(&mut self) {
-        player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
-    }
     fn load_patrol(&mut self) -> i32 {
         let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file as u64);
         match self.records(|records, _| records.publish_route(route)) {
@@ -123,9 +116,10 @@ impl PlayerArchive for Driver<'_> {
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
         patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
     }
-    fn clear_wonders(&mut self) {
-        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(true));
-        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(false));
+    fn release_wonders(&mut self, mut releases: WonderReleases) {
+        while releases.run(self.owner) {
+            self.owner.update(std::panic::Location::caller(), |world| releases.advance(world));
+        }
     }
 }
 

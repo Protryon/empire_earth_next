@@ -197,6 +197,25 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
         crate::units::players::load_stances(self.owner, self.player, enemies, send_chat);
     }
+    fn clear_patrols(&mut self) {
+        let lists = self
+            .owner
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player lists");
+        lists[PlayerList::Patrols].clear();
+    }
+    fn take_wonders(&mut self) -> WonderReleases {
+        WonderReleases::take(self.owner, self.player)
+    }
+    fn forget_wonders(&mut self) {
+        let lists = self
+            .owner
+            .player_by_handle_mut(self.player)
+            .and_then(|p| p.lists.as_deref_mut())
+            .expect("live player lists");
+        lists[PlayerList::Wonders].clear();
+    }
     fn patrols(&mut self) -> Vec<PatrolSave> {
         SavedPatrols.read(self.owner, self.player)
     }
