@@ -323,13 +323,13 @@ pub(crate) mod game {
                     .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
                     .is_some_and(|p| p.player().is_human()),
             );
+            if kind == CombatGoal::AttackUnit {
+                let attack = crate::combat::goal_objects::GoalRecord::in_world(w, goal).attack();
+                record.goal_tile = attack.tile;
+                record.convert = i32::from(attack.convert != 0);
+            }
             w.shared.recording.active().then(|| w.shared.recording.clone())
         });
-        if kind == CombatGoal::AttackUnit {
-            let attack = crate::combat::goal_attack::attack_of_for(owner, goal);
-            record.goal_tile = attack.tile;
-            record.convert = i32::from(attack.convert != 0);
-        }
         let mut ctx = Context { owner, kind, unit, goal, class, event, impact: 0 };
         let out = goals::condition(kind, &mut record, &mut ctx);
         if out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT {

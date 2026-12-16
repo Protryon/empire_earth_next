@@ -159,3 +159,20 @@ fn goal_records_preserve_float_bits_signed_tiles_and_heal_status() {
     );
     check(GoalCapture::HealWork { elapsed: 100 }, Batch::Shots, &[6, 0x01020304, 8, 0xfffffffc, 100]);
 }
+
+#[test]
+fn clearing_a_ground_body_preserves_the_base_goal() {
+    let mut host = Mock::default();
+    let goal = host.session().update(|w| {
+        let key = w.goals_mut().alloc(3, false, 0);
+        w.goals_mut().get_mut(key).unwrap().path_attempts = 4;
+        key.to_raw()
+    });
+    ground_create(host.session(), goal, [1., 2., 3.]);
+    assert_eq!(host.path_attempts(goal), 4);
+    let actual = host.session().inspect(|w| GroundGoal::read(w, goal));
+    assert_eq!(actual.target, bits([1., 2., 3.]));
+    goal_drop(host.session(), goal);
+    assert_eq!(host.path_attempts(goal), 4);
+    assert_eq!(ground_of_for(host.session(), goal), GroundGoal::default());
+}
