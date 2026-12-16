@@ -411,7 +411,7 @@ use crate::gamecpp::records::g_world as world;
 #[derive(Clone, Copy)]
 struct PhysicsFrame<'t> {
     owner: &'static crate::sim_world::WorldCell,
-    token: &'t ee_sim::world::WorldRead,
+    token: &'t ee_sim::world::WorldRead<'t>,
     world: WorldView<'t>,
 }
 impl<'t> PhysicsFrame<'t> {
