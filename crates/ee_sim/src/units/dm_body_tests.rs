@@ -319,6 +319,7 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
     unregister_player(&mut w, PLAYER);
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.log, [Event::Dispose(600, false)]);
+    assert_eq!(w.scopes.get(), 2);
 }
 
 #[test]
@@ -372,4 +373,20 @@ fn runway_footprints_follow_facing_in_base_then_runway_order() {
             assert_eq!(*square, [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]);
         }
     }
+}
+
+#[test]
+fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
+    let mut w = World::with_tiles(5);
+    w.viewer.current = true;
+    let t = tile(2, 3);
+    for (handle, player, owner) in [(1, 8, 8), (2, PLAYER, 8), (3, 8, PLAYER)] {
+        w.dops.insert(handle, Image { player, owner, tile: t, size: 1, ..Default::default() });
+        w.tiles.get_mut(&t).unwrap().push(handle);
+    }
+    unregister_player(&mut w, PLAYER);
+    assert_eq!(w.tiles[&t], [1]);
+    assert_eq!(w.log, [Event::Dispose(2, false), Event::Dispose(3, false)]);
+    assert_eq!(w.removed, [(2, [2, 3], false)]);
+    assert_eq!(w.scopes.get(), 3);
 }

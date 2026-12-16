@@ -429,20 +429,35 @@ pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
     if h.seen_by(unit, player) {
         return;
     }
-    let Some(info) = h.read(|v| {
+    enum Unseen {
+        Remove(ShownTile),
+        Add { airport: bool, current: bool },
+    }
+    let Some(work) = h.read(|v| {
         let info = v.source(unit);
-        ((info.natural()
+        if !((info.natural()
             || v.land_building(unit)
                 && info.alive
                 && !info.cloakable
                 && (!v.foundation(info.complex) || info.player == player))
             && info.scaled)
-            .then_some(info)
+        {
+            return None;
+        }
+        Some(match ShownTile::prepare(v, source.tile, info.player, info.at) {
+            Some(shown) => Unseen::Remove(shown),
+            None => Unseen::Add { airport: info.kind == UNIT_TYPE_AIRPORT, current: v.viewer(player).current },
+        })
     }) else {
         return;
     };
-    tile_shown(h, source.tile, info.at.0, info.at.1, info.player);
-    let (airport, current) = h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current));
+    let (airport, current) = match work {
+        Unseen::Remove(shown) => {
+            shown.apply(h);
+            h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current))
+        }
+        Unseen::Add { airport, current } => (airport, current),
+    };
     add_doppelganger(h, unit, player, current, airport);
 }
 
@@ -509,28 +524,61 @@ pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64
     }
 }
 
-pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
-    let (current, size) = h.read(|v| (v.viewer(player).current, v.map_size()));
-    for x in 0..size {
-        for y in 0..size {
-            let tile = h.read(|v| v.tile_at(x as i32, y as i32));
-            if tile == 0 {
-                continue;
+/// Keep only the current tile and slot across image disposal. Removing an
+/// image can also remove it from subsequent tiles in the same footprint.
+struct ImageSweep {
+    current: bool,
+    size: i64,
+    x: i64,
+    y: i64,
+    tile: u64,
+    index: usize,
+}
+impl ImageSweep {
+    fn new(v: &impl Records, player: u64) -> Self {
+        Self { current: v.viewer(player).current, size: v.map_size(), x: 0, y: 0, tile: 0, index: 0 }
+    }
+
+    fn next(&mut self, v: &impl Records, player: u64) -> Option<(u64, bool, bool)> {
+        while self.x < self.size {
+            if self.tile == 0 {
+                self.tile = v.tile_at(self.x as i32, self.y as i32);
             }
-            let mut index = 0;
-            while let Some((d, image)) = h.read(|v| v.slot(tile, index).map(|d| (d, v.image(d)))) {
-                if (image.tile == 0 || image.tile == tile) && (image.player == player || image.owner == player) {
-                    let wall = image.kind == UNIT_TYPE_AIRPORT;
-                    if current && image.player == player {
-                        minimap_remove(h, d, x, y, wall);
+            if self.tile != 0 {
+                while let Some(d) = v.slot(self.tile, self.index) {
+                    let image = v.image(d);
+                    if (image.tile == 0 || image.tile == self.tile) && (image.player == player || image.owner == player)
+                    {
+                        return Some((d, image.kind == UNIT_TYPE_AIRPORT, self.current && image.player == player));
                     }
-                    tiles(h, d, x, y, wall, false);
-                    free(h, d);
-                } else {
-                    index += 1;
+                    self.index += 1;
                 }
             }
+            self.index = 0;
+            self.tile = 0;
+            self.y += 1;
+            if self.y == self.size {
+                self.y = 0;
+                self.x += 1;
+            }
         }
+        None
+    }
+}
+
+pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
+    let (mut sweep, mut next) = h.read(|v| {
+        let mut sweep = ImageSweep::new(v, player);
+        let next = sweep.next(v, player);
+        (sweep, next)
+    });
+    while let Some((image, wall, remove)) = next {
+        if remove {
+            minimap_remove(h, image, sweep.x, sweep.y, wall);
+        }
+        tiles(h, image, sweep.x, sweep.y, wall, false);
+        free(h, image);
+        next = h.read(|v| sweep.next(v, player));
     }
 }
 
