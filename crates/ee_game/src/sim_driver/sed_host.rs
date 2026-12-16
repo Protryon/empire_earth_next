@@ -766,7 +766,9 @@ pub fn hsa(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: &[i64], s: &
 
 /// A text the object holds (its bytes).
 pub fn htb_s(owner: &crate::sim_world::WorldCell, op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
-    scenario_text(owner, op, p, a).or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
+    scenario_text(owner, op, p, a)
+        .or_else(|| crate::test_fixture::sed_direct_text(owner, op, p, a, s))
+        .unwrap_or_default()
 }
 
 /// A text the object holds (its bytes).
