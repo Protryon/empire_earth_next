@@ -398,7 +398,7 @@ pub mod game {
         }
         for piece in uc_rest::linked_parts(world, unit) {
             let part = piece.as_handle();
-            if !uck_dispatch::game::part_left_out_in(world, class, part) {
+            if !uck_dispatch::part_left_out_in(world, class, part) {
                 uc_rest::game::base_ring(world, (class, part), corners, true, tiles);
             }
         }

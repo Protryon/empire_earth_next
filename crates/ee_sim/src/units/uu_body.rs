@@ -503,6 +503,7 @@ pub struct UtilityResult {
 pub trait SiteData {
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
+    fn part_left_out(&self, unit: u64) -> bool;
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
     fn attack_target(&self, goal: u64) -> u64;
@@ -533,6 +534,10 @@ impl SiteData for crate::World {
         };
         let caster = super::tech_cases::Caster::read_in(self, unit, technology)?;
         Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
+    }
+    fn part_left_out(&self, unit: u64) -> bool {
+        let class = super::rec::unit_class_handle_in(self, unit);
+        super::uck_dispatch::part_left_out_in(self, class, unit)
     }
     fn target_site(&self, unit: u64) -> TargetSite {
         TargetSite::read(self, unit)
@@ -666,7 +671,7 @@ pub trait UbHost {
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
-    fn can_target_part(&mut self, unit: u64, part_and_class: (u64, u64)) -> bool;
+    fn ignores_part(&mut self, unit: u64, part: u64) -> bool;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
@@ -1111,16 +1116,16 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
                 Some(link) => TargetSite::Linked(r.placement(link).next),
             };
             let candidate = match site {
-                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.unit_class(link).handle)),
+                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.part_left_out(link))),
                 _ => None,
             };
             (site, candidate)
         });
-        let Some((link, class)) = candidate else {
+        let Some((link, omitted)) = candidate else {
             h.search_near_old(unit, target, site);
             return;
         };
-        if h.can_target_part(unit, (link, class)) {
+        if !omitted && !h.ignores_part(unit, link) {
             let (goal, old) = h.read_site(|r| {
                 let goal = r.attack_goal(unit);
                 (goal, r.attack_target(goal))
@@ -1918,11 +1923,9 @@ pub mod game {
                 0,
             );
         }
-        fn can_target_part(&mut self, unit: u64, (part, class): (u64, u64)) -> bool {
-            use crate::units::{cu_body, cu_small, uck_dispatch};
-            let mut game = cu_body::game::Game::for_owner(self.owner);
-            !uck_dispatch::game::part_left_out(self.owner, class, part)
-                && !cu_small::is_target_ignored(&mut game, unit, part, false)
+        fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
+            use crate::units::{cu_body, cu_small};
+            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false)
         }
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;

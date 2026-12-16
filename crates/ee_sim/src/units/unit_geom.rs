@@ -139,14 +139,6 @@ pub fn complex_distance_in(world: &crate::World, a: u64, b: u64) -> Option<f32> 
     geometry_in(world, a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
 }
 
-/// Squared distance between two complex units in `owner`.
-pub fn complex_distance_for(owner: &dyn crate::world::game_hooks::GameWorld, a: u64, b: u64) -> Option<f32> {
-    if a == 0 {
-        return None;
-    }
-    owner.inspect(|world| complex_distance_in(world, a, b))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,19 +283,19 @@ mod tests {
             assert_eq!(position_of_in(w, simple_a), [4.5, 6.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_a, simple_a), 25.0);
             assert_eq!(complex_distance_in(w, cx_a, peer_a), Some(25.0));
+            assert_eq!(complex_distance_in(w, cx_a, peer_b), None);
         });
         second.inspect(|w| {
             assert_eq!(position_of_in(w, cx_b), [10.0, 20.0, 30.0]);
             assert_eq!(position_of_in(w, simple_b), [16.5, 28.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_b, simple_b), 100.0);
             assert_eq!(complex_distance_in(w, cx_b, peer_b), Some(169.0));
+            assert_eq!(complex_distance_in(w, cx_b, peer_a), None);
         });
 
         assert_eq!(position_of_for(first, UnitKey::ComplexOf(cx_a)), [1.0, 2.0, 3.0]);
         assert_eq!(position_of_for(second, UnitKey::ComplexOf(cx_b)), [10.0, 20.0, 30.0]);
         assert_eq!(distance_squared_to_unit_of_for(first, cx_a, simple_a), 25.0);
         assert_eq!(distance_squared_to_unit_of_for(second, cx_b, simple_b), 100.0);
-        assert_eq!(complex_distance_for(first, cx_a, peer_a), Some(25.0));
-        assert_eq!(complex_distance_for(second, cx_b, peer_b), Some(169.0));
     }
 }

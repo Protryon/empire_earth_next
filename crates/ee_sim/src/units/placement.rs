@@ -384,21 +384,41 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, entry: PlacementEntry) {
+struct PlacedUnit {
+    entry: PlacementEntry,
+    dot: Option<crate::app::minimap::live::UnitDot>,
+    linked: bool,
+    region: Option<u64>,
+}
+
+#[cfg(not(test))]
+impl PlacementBatch {
+    /// Resolve the queued entry and link its tiles in one borrow. The dot
+    /// and region use the resulting tile, chain insertion the original x.
+    fn place_next(&mut self, w: &mut crate::World) -> Option<PlacedUnit> {
+        while let Some(entry) = self.next(w) {
+            let PlacementEntry { unit, class, .. } = entry;
+            super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
+            let Some(u) = w.units().get_by_handle(unit) else {
+                continue;
+            };
+            let region = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| class);
+            return Some(PlacedUnit {
+                entry,
+                dot: crate::app::minimap::live::UnitDot::read(w, u),
+                linked: u.rts.mTileNode.is_some(),
+                region,
+            });
+        }
+        None
+    }
+}
+
+#[cfg(not(test))]
+fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
     use super::uck_dispatch::game;
-    let PlacementEntry { unit, class, x, anchor } = entry;
-    game::tile_membership(owner, class, unit, true);
-    // Tile membership may have moved the unit. The minimap and region
-    // both use its new tile, while chain insertion keeps the original x.
-    use crate::app::minimap::live::{Movement, UnitDot};
-    let Some((dot, linked, region)) = owner.inspect(|w| {
-        let u = w.units().get_by_handle(unit)?;
-        let cls = u.unit.mUnitClass.and_then(|id| w.class(id));
-        let region = u.rts.mTile.and_then(|pos| w.map()?.tile_at_pos(pos)).map(|_| cls.map_or(0, |c| c.as_handle()));
-        Some((UnitDot::read(w, u), u.rts.mTileNode.is_some(), region))
-    }) else {
-        return;
-    };
+    use crate::app::minimap::live::Movement;
+    let PlacedUnit { entry: PlacementEntry { unit, x, anchor, .. }, dot, linked, region } = placed;
     if let Some(dot) = dot {
         dot.apply(Movement::Show);
     }
@@ -431,7 +451,7 @@ pub(crate) fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) -> 
 fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, physics: bool) -> usize {
     let mut batch = None;
     while let Some(entry) =
-        owner.inspect(|world| batch.get_or_insert_with(|| PlacementBatch::start(world, physics)).next(world))
+        owner.update(|world| batch.get_or_insert_with(|| PlacementBatch::start(world, physics)).place_next(world))
     {
         place_entry(owner, entry);
     }

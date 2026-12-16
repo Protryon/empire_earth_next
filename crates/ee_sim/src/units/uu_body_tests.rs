@@ -148,6 +148,9 @@ impl SiteData for Mock {
         self.cast
     }
 
+    fn part_left_out(&self, unit: u64) -> bool {
+        self.excluded.contains(&unit)
+    }
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
         if site.previous == 0 && site.next == 0 {
@@ -282,8 +285,9 @@ impl UbHost for Mock {
         self.searches.push((unit, selected, tile, radius));
     }
 
-    fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
-        !self.excluded.contains(&part)
+    fn ignores_part(&mut self, _unit: u64, part: u64) -> bool {
+        assert!(!self.excluded.contains(&part));
+        false
     }
 
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
