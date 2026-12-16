@@ -237,10 +237,8 @@ pub trait PlayerHost {
         let change = ChangeLevel { player: session.player as u64, unit_type, improvement, delta };
         session.owner.update(|world| change.apply_in(world))
     }
+    #[cfg(test)]
     fn share_bonus(&mut self, remove: bool) {
-        #[cfg(not(test))]
-        super::player_units::share_bonus(self.live().owner, remove);
-        #[cfg(test)]
         panic!("unexpected share bonus {remove}");
     }
     #[cfg(test)]
