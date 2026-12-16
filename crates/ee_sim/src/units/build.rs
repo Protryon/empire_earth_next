@@ -180,6 +180,77 @@ pub struct WorkSite {
     pub can_work: bool,
 }
 
+/// The checksum and the diagnostic dump use the same identifiers. An absent
+/// target contributes zero to the checksum and all ones to the dump.
+pub struct BuildIdentity {
+    state: Build,
+    player: i32,
+    target: Option<u32>,
+    class_type: i32,
+    node: i32,
+}
+
+impl BuildIdentity {
+    pub(super) fn read(world: &crate::World, goal: u64) -> Self {
+        let state = state_in(world, goal);
+        let player = crate::world::PlayerView::from_world_handle(world, state.player).map_or(0, |p| p.id() as i32);
+        let target = match state.target {
+            Held::Object(t) => Some(crate::world::UnitView::from_world_handle(world, t).expect("a unit handle").id()),
+            _ => None,
+        };
+        let class_type =
+            crate::world::ClassView::from_world_handle(world, state.class).map_or(0, |c| c.unit_type() as i32);
+        let node =
+            crate::ids::TechNodeId::from_raw(state.node).map_or(0, |id| super::tech_cases::node_info(world, id).0);
+        Self { state, player, target, class_type, node }
+    }
+}
+
+/// Recheck the live goal and both units after computing the work amount.
+/// Mark a new farm as paid before the payment can reenter work.
+pub struct WorkPayment {
+    goal: u64,
+    worker: u64,
+    outer: u64,
+}
+impl WorkPayment {
+    fn due(state: &Build, hit_points: i32, paid: bool) -> bool {
+        matches!(state.target_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && hit_points == 1 && !paid
+    }
+}
+impl super::goal_obj::GoalMutation for WorkPayment {
+    type Pending = (Build, Option<u64>);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::cu_records::{Change, Field};
+        let state = state_in(world, self.goal);
+        let Some(outer) = crate::world::UnitView::from_world_handle(world, self.outer) else { return (state, None) };
+        if !Self::due(&state, outer.hit_points() as i32, outer.is_complex() && outer.complex_fields().mIsPaidFor) {
+            return (state, None);
+        }
+        let player = crate::world::UnitView::from_world_handle(world, self.worker)
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.handle());
+        Change::Field(Field::Paid).apply(world, self.outer);
+        (state, Some(player))
+    }
+}
+
+pub(super) struct NextWork(pub u64);
+impl super::goal_obj::GoalMutation for NextWork {
+    type Pending = Option<(u64, EeUnitsBuildUnit, u32)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let Held::Object(unit) = state_in(world, self.0).target else { return None };
+        let fields = if unit == 0 {
+            EeUnitsBuildUnit::default()
+        } else {
+            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+            super::rust_goal::build_unit_in(world, &view, false)
+        };
+        let users = if fields.unit_type == UNIT_TYPE_FARM { world.units_mut().resource_users(unit) } else { 0 };
+        Some((unit, fields, users))
+    }
+}
+
 /// The world calls of the build/repair goal (the FFI adapter; the tests' mock).
 pub trait BuildHost: GoalHost {
     /// a unit's fields the goals read (zeros for 0)
@@ -191,9 +262,7 @@ pub trait BuildHost: GoalHost {
     fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64);
     /// a node's data id, data kind and `GetBuildTime()` (zeros for none)
     fn node_info(&mut self, node: u64) -> (i32, i32, i32);
-    /// a player's `mPlayerID`, a class's `mUnitType` (0 for none)
-    fn player_id(&mut self, player: u64) -> i32;
-    fn class_type(&mut self, class: u64) -> i32;
+    fn identity(&mut self, goal: u64) -> BuildIdentity;
     /// the unit's `mNumBuilders += delta`
     fn builders_add(&mut self, unit: u64, delta: i32);
     /// `EEGetAttackPart(unit, target)`, `EEIsInWorkReach(unit, target)`
@@ -237,7 +306,7 @@ pub trait BuildHost: GoalHost {
     /// whether another goal than `goal` that is no automatic waypoint is queued in the unit's queue 0
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool;
     /// The target and, only for farms, its current worker count.
-    fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32);
+    fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)>;
     /// a new gather goal of the resource and storage
     fn new_gather(&mut self, resource: u64, storage: u64, arg: bool) -> u64;
     /// the unit's `SetGoal(goal, queue, flag)`
@@ -254,8 +323,7 @@ pub trait BuildHost: GoalHost {
     fn friendly(&mut self, player: u64, unit: u64) -> bool;
     /// Resolve the outermost complex part, hit points and cinematic state together.
     fn work_site(&mut self, target: u64) -> WorkSite;
-    /// the building's `mIsPaidFor = true`
-    fn set_paid(&mut self, outer: u64);
+    fn payment(&mut self, work: WorkPayment) -> (Build, Option<u64>);
     /// the player's `Pay(node, 0x20, fraction)`
     fn pay(&mut self, player: u64, node: u64, fraction: f32);
     /// the unit's `SetHitPoints`
@@ -529,8 +597,7 @@ fn shift_queue_next(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
 /// granary and tend a farm, build the nearest site after a wall, drop off and gather at a drop site, else help
 /// build nearby).
 fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let Held::Object(t) = state(host, goal).target else { return };
-    let (u, users) = host.work_target(t);
+    let Some((t, u, users)) = host.work_target(goal) else { return };
     let target = u.complex;
     if u.unit_type == UNIT_TYPE_FARM {
         if (users as i32) < 1 {
@@ -700,15 +767,9 @@ pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
             host.builders_add(outer, 1);
         }
         let amount = build_amount(goal, unit, false, host);
-        let b = state(host, goal);
-        let w = host.build_unit(unit);
-        let o = host.build_unit(outer);
-        if (b.target_type == UNIT_TYPE_FARM || b.target_type == UNIT_TYPE_ROBOTIC_FARM)
-            && o.hit_points == 1
-            && !o.paid_for
-        {
-            host.set_paid(outer);
-            host.pay(w.player, b.node, 1.0);
+        let (b, payer) = host.payment(WorkPayment { goal, worker: unit, outer });
+        if let Some(player) = payer {
+            host.pay(player, b.node, 1.0);
         }
         if !b.repair || host.can_afford_repair(unit, outer, amount) {
             let o = host.build_unit(outer);
@@ -764,14 +825,8 @@ fn bits(v: f32) -> i32 {
 /// The checksum after the base goal's: the site's bits, the player, the building, class and technology ids, the
 /// size, the first tick's amount and the flags.
 pub fn checksum(goal: u64, host: &mut dyn BuildHost) -> i64 {
-    let b = state(host, goal);
-    let player = host.player_id(b.player);
-    let target = match b.target {
-        Held::Object(t) => host.unit_id(t) as i32,
-        _ => 0,
-    };
-    let class_type = host.class_type(b.class);
-    let node = host.node_info(b.node).0;
+    let BuildIdentity { state: b, player, target, class_type, node } = host.identity(goal);
+    let target = target.unwrap_or(0) as i32;
     let mut sum = bits(b.location[0]);
     for v in [b.location[1], b.location[2], b.center[0]] {
         sum = sum.wrapping_add(bits(v));
@@ -796,22 +851,16 @@ pub fn checksum(goal: u64, host: &mut dyn BuildHost) -> i64 {
 
 /// The out-of-synch dump.
 pub fn dump(goal: u64, host: &mut dyn BuildHost) {
-    let b = state(host, goal);
+    let BuildIdentity { state: b, player, target, class_type, node } = host.identity(goal);
     let g = "OUT OF SYNCH DUMP:  EEUGBuildRepair";
     let [x, y, z] = b.location.map(f64::from);
     host.append(&format!("{g} Target Location ({x:6.6}, {y:6.6}, {z:6.6})\n"));
     let [x, y, z] = b.center.map(f64::from);
     host.append(&format!("{g} Target Center ({x:6.6}, {y:6.6}, {z:6.6})\n"));
-    let player = host.player_id(b.player);
     host.append(&format!("{g} Player Number {player}\n"));
-    let id = match b.target {
-        Held::Object(t) => host.unit_id(t),
-        _ => u32::MAX,
-    };
+    let id = target.unwrap_or(u32::MAX);
     host.append(&format!("{g} Target Unit ID #{}\n", hex8(id)));
-    let class_type = host.class_type(b.class);
     host.append(&format!("{g} Target Class {class_type}\n"));
-    let node = host.node_info(b.node).0;
     host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
     host.append(&format!("{g} Target Tech Tree ID {}\n", b.technology));
     host.append(&format!("{g} Target Type {}\n", b.target_type));
@@ -1238,18 +1287,18 @@ pub(crate) mod tests {
                 (0, 0, 0)
             }
         }
-        fn player_id(&mut self, p: u64) -> i32 {
-            if p == P {
-                2
-            } else {
-                0
-            }
-        }
-        fn class_type(&mut self, c: u64) -> i32 {
-            if c == CLASS {
-                11
-            } else {
-                0
+        fn identity(&mut self, goal: u64) -> BuildIdentity {
+            let state = get(goal);
+            let target = match state.target {
+                Held::Object(t) => Some(self.unit_id(t)),
+                _ => None,
+            };
+            BuildIdentity {
+                state,
+                player: if state.player == P { 2 } else { 0 },
+                target,
+                class_type: if state.class == CLASS { 11 } else { 0 },
+                node: self.node_info(state.node).0,
             }
         }
         fn builders_add(&mut self, u: u64, d: i32) {
@@ -1326,8 +1375,9 @@ pub(crate) mod tests {
         fn other_goal_queued(&mut self, _u: u64, _g: u64) -> bool {
             self.queued
         }
-        fn work_target(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
-            (self.build_unit(unit), self.users as u32)
+        fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
+            let Held::Object(unit) = get(goal).target else { return None };
+            Some((unit, self.build_unit(unit), self.users as u32))
         }
         fn new_gather(&mut self, r: u64, s: u64, a: bool) -> u64 {
             self.log.push(format!("new gather {r:x} {s:x} {a}"));
@@ -1361,9 +1411,16 @@ pub(crate) mod tests {
                 can_work: o.hit_points < o.max_hit_points && !self.cinematic,
             }
         }
-        fn set_paid(&mut self, o: u64) {
+        fn payment(&mut self, work: WorkPayment) -> (Build, Option<u64>) {
+            let state = get(work.goal);
+            let o = work.outer;
+            let outer = self.build_unit(o);
+            if !WorkPayment::due(&state, outer.hit_points, outer.paid_for) {
+                return (state, None);
+            }
             self.unit(o).paid_for = true;
             self.log.push(format!("paid {o:x}"));
+            (state, Some(self.build_unit(work.worker).player))
         }
         fn pay(&mut self, p: u64, n: u64, f: f32) {
             self.log.push(format!("pay {p:x} {n:x} {f}"));
@@ -1526,6 +1583,35 @@ pub(crate) mod tests {
         assert!(get(g).first_tick_adjusted);
         destroy(g, &mut w);
         assert_eq!(w.unit(B).builders, 0);
+    }
+
+    #[test]
+    fn farm_payment_is_committed_before_reentry_and_uses_the_live_worker_owner() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let player_id = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 7;
+        let player_handle = player.as_handle();
+        world.set_player(player_id, player);
+        let mut builder = Box::new(crate::world::Unit::new(true));
+        builder.rts.mPlayer = Some(player_id);
+        let (_, worker) = world.units_mut().insert(builder, false);
+        let mut farm = Box::new(crate::world::Unit::new(true));
+        farm.rts.mUnitID = 62;
+        farm.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        farm.unit.mHitPoints = 1;
+        let (_, outer) = world.units_mut().insert(farm, true);
+        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+        let state =
+            Build { target_type: UNIT_TYPE_FARM, target: Held::Object(outer), player: player_handle, ..Build::empty() };
+        world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(state));
+        let identity = BuildIdentity::read(&world, goal);
+        assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
+        let payment = || WorkPayment { goal, worker, outer };
+        assert_eq!(payment().prepare_in(&mut world), (state, Some(player_handle)));
+        assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
+        assert_eq!(payment().prepare_in(&mut world), (state, None));
     }
 
     #[test]
