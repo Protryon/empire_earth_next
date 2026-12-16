@@ -148,9 +148,7 @@ fn the_completions() {
 
 #[test]
 fn lan_init_does_not_need_dialogs_or_a_window() {
-    for kind in [K::Lan] {
-        assert_eq!(route(kind, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
-    }
+    assert_eq!(route(K::Lan, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
 }
 
 extern "C" fn untrack_never(_logic: *mut c_void, _op: *mut c_void) -> bool {
