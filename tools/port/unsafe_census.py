@@ -29,11 +29,13 @@ casts to raw pointers, and C types (`c_void`, `c_long`, ...). The ratchet covers
   `with_units`, `cp_world`, ee_game's `records::world_read`. Method calls (`.name(`) are not counted. A wrapper's
   own hook call is a `world_hook` site; its callers are `world_wrapped` sites. A fn that wraps a wrapper is not
   followed (one level).
+- `world_registered`: uses of the RegisteredWorld adapter, including imported aliases.
+- `world_bridge`: free calls to the read_world/write_world bridges in ee_sim.
 Shared session access is tracked separately as shared_direct and shared_wrapped.
 Both are ratcheted per crate. Like World wrappers, the latter counts callers of
 unambiguous thin free functions. This source scan cannot resolve reexports,
 macro expansions or arbitrary chains of calls.
-The three World counts are separate ratchet keys; `world_total` is their sum. A ratchet base JSON written before these keys
+The World counts are separate ratchet keys; `world_total` is their sum. A ratchet base JSON written before these keys
 existed has no baseline for them and they are not compared.
 """
 import argparse
@@ -95,7 +97,27 @@ WORLD_HOOK = re.compile(
     r"(?<![.\w])(?<!fn )(?:" + "|".join(HOOK_NAMES) + r")\s*(?:::<[^>()]*>)?\(")
 WORLD_TOKEN = re.compile(
     r"\bcell\s*\(\s*\)\s*\.\s*publication\s*\(|\bWorldRead::begin\s*\(|(?<![.\w])(?<!fn )read_token\s*\(\s*\)|\bWorldView::global\s*\(")
-WORLD = ("world_hook", "world_token", "world_wrapped", "world_total")
+WORLD = ("world_hook", "world_token", "world_wrapped", "world_registered", "world_bridge", "world_total")
+WORLD_BRIDGE = re.compile(r"(?<![.\w])(?<!fn )(?:read_world|write_world)\s*(?:::<[^>()]*>)?\(")
+
+
+def ambient_sites(text):
+    """Yield line, category and spelling. A value passed as an owner still selects the global registry."""
+    if not any(name in text for name in ("RegisteredWorld", "read_world", "write_world")):
+        return
+    code = re.sub(r"//[^\n]*", "", text)
+    names = {"RegisteredWorld"}
+    for imports in re.findall(r"\buse\s+([^;]+);", code):
+        names.update(re.findall(r"\bRegisteredWorld\s+as\s+(\w+)", imports))
+    # Keep offsets stable for multi-line imports. Skip the unit struct and its trait impl.
+    code = re.sub(r"\buse\s+[^;]+;|\bstruct\s+RegisteredWorld\b|\bfor\s+RegisteredWorld\b",
+                  lambda m: re.sub(r"[^\n]", " ", m[0]), code)
+    for m in re.finditer(r"\b(?:" + "|".join(sorted(names)) + r")\b", code):
+        yield code.count("\n", 0, m.start()) + 1, "registered", m[0]
+    for m in WORLD_BRIDGE.finditer(code):
+        yield code.count("\n", 0, m.start()) + 1, "bridge", m[0].split("(")[0].strip()
+
+
 FN_DEF = re.compile(r"\bfn\s+(\w+)\s*(?:<[^{;]*?>)?\s*\(([^{;]*?)\{", re.S)
 CFG_TEST_ITEM = re.compile(
     r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:mod|fn|impl)\b[^;{]*\{")
@@ -202,7 +224,10 @@ def world_counts(texts) -> dict:
     hook = sum(len(WORLD_HOOK.findall(t)) for t in texts if has_hook(t))
     token = sum(len(WORLD_TOKEN.findall(t)) for t in texts if has_token(t))
     wrapped = sum(len(rx.findall(t)) for t in texts) if rx else 0
-    return {"world_hook": hook, "world_token": token, "world_wrapped": wrapped, "world_total": hook + token + wrapped}
+    extra = collections.Counter(kind for t in texts for _, kind, _ in ambient_sites(t))
+    counts = {"world_hook": hook, "world_token": token, "world_wrapped": wrapped,
+              "world_registered": extra["registered"], "world_bridge": extra["bridge"]}
+    return {**counts, "world_total": sum(counts.values())}
 
 
 def census_of(files) -> dict:
@@ -308,6 +333,8 @@ def world_sites(files, only=None):
     for crate, items in sorted(by_crate.items()):
         rx = wrapper_rx(world_wrappers(t for _, t in items))
         for path, t in items:
+            for line, kind, name in ambient_sites(t):
+                yield crate, path, line, kind, name
             for kind, r in (("hook", WORLD_HOOK), ("token", WORLD_TOKEN), ("wrapped", rx)):
                 if r is None:
                     continue
@@ -364,7 +391,7 @@ def selftest() -> int:
     got = world_counts([stripped])
     checks.append((world_counts(["cell().publication(); owner.publication()"])["world_token"] == 1,
                    "count implicit game publication only"))
-    want = {"world_hook": 6, "world_token": 2, "world_wrapped": 2, "world_total": 10}
+    want = {"world_hook": 6, "world_token": 2, "world_wrapped": 2, "world_registered": 0, "world_bridge": 0, "world_total": 10}
     checks.append((got == want, f"counts {got} != {want}"))
     sites = list(world_sites([("ee_x", "src/a.rs", hooks)]))
     checks.append((len(sites) == 10 and sites[0][2] == 1, f"sites {sites}"))
@@ -386,6 +413,18 @@ def selftest() -> int:
     counts = census_of([("ee_sim", "src/a.rs", grouped)])["ee_sim"]
     checks.append((counts["shared_direct"] == 3 and counts["shared_wrapped"] == 1,
                    f"grouped imports and aliases {counts}"))
+    adapter = ("pub(crate) struct RegisteredWorld;\nimpl GameWorld for RegisteredWorld {}\n"
+               "use crate::astar::world_view::{RegisteredWorld as Fallback, other};\n"
+               "fn query() { run(&Fallback, &crate::astar::world_view::RegisteredWorld); }\n"
+               "fn read_world() { owner.read_world(); } // &RegisteredWorld\n"
+               "fn edit() { a::write_world(f); read_world(g); }\n"
+               "#[cfg(test)] fn probe() { run(&RegisteredWorld); }")
+    files = [("ee_sim", "src/a.rs", adapter), ("ee_sim", "src/tests.rs", adapter)]
+    counts = census_of(files)["ee_sim"]
+    locations = [(r[2], r[3]) for r in world_sites(files)]
+    checks.append((counts["world_registered"] == 2 and counts["world_bridge"] == 2
+                   and counts["world_total"] == 4 and locations == [(4, "registered")] * 2 + [(6, "bridge")] * 2,
+                   f"registered owners and bridges {locations}"))
     bad = [msg for ok, msg in checks if not ok]
     for msg in bad:
         print("SELFTEST FAIL:", msg)
