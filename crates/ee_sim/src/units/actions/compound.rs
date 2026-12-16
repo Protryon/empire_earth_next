@@ -302,7 +302,7 @@ impl ActionReads<'_> {
                 (attack.target != 0).then_some((id.to_raw(), attack.target))
             });
             if let Some((goal, target)) = attack {
-                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target);
+                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.owner, self.host.class, target);
                 if building != 0 {
                     crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (building, 0));
                 }

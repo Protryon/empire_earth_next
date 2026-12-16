@@ -294,15 +294,17 @@ pub mod game {
         });
     }
 
-    pub(crate) fn part_left_out(class: u64, unit: u64) -> bool {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
-            || crate::combat::cg_context::side_part(unit) == Some(true)
+    pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
+            || crate::combat::cg_context::side_part_for(Some(owner), unit) == Some(true)
         {
             return false;
         }
-        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), unit);
+        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::for_owner(owner), unit);
         const ACTION_CLOSED: u32 = 15001;
-        crate::units::unit_geom::with_unit(first, |u| u.command_type() != ACTION_CLOSED).unwrap_or(true)
+        owner.inspect(|w| {
+            crate::world::UnitView::from_world_handle(w, first).is_none_or(|u| u.command_type() != ACTION_CLOSED)
+        })
     }
 
     pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {

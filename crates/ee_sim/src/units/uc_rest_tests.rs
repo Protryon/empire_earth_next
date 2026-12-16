@@ -64,6 +64,23 @@ impl PriestPath for Mock {
     }
 }
 
+impl ContainerHost for Mock {
+    fn target_continent(&mut self, _: u64) -> u64 {
+        panic!("no target supplied")
+    }
+    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
+        self.rest.continents.push(xy);
+        7
+    }
+    fn land_continent(&mut self, _: u64) -> bool {
+        self.rest.land.pop_front().unwrap()
+    }
+    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+        self.log.push((-6, class, unit as i64, 0));
+        vec![[4, 5], [6, 7], [8, 9]]
+    }
+}
+
 impl UcRestRust for Mock {
     fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
@@ -130,16 +147,6 @@ impl UcRestRust for Mock {
     fn target_reachable(&mut self, _: u64, other: u64) -> bool {
         other == self.rest.reachable
     }
-    fn target_continent(&mut self, _: u64) -> u64 {
-        panic!("no target supplied")
-    }
-    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
-        self.rest.continents.push(xy);
-        7
-    }
-    fn land_continent(&mut self, _: u64) -> bool {
-        self.rest.land.pop_front().unwrap()
-    }
     fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
         self.rest.facing = Some((xy, tolerance));
         true
@@ -186,10 +193,6 @@ impl UcRestRust for Mock {
     }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
-    }
-    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-        self.log.push((-6, class, unit as i64, 0));
-        vec![[4, 5], [6, 7], [8, 9]]
     }
 }
 

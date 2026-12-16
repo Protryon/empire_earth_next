@@ -244,8 +244,14 @@ pub mod game {
         cls_host, uc_body::game::Game, ucb_release, uck_dispatch::game::kinds, ucs_shots, ucx_transports, upd_entry,
     };
 
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let k = kinds(objects.0);
+    pub(crate) fn collect_surrounding(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        objects: (u64, u64),
+        corners: i64,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        let k = crate::units::uck_dispatch::game::kinds_in(owner, objects.0);
         let collect = if k & EE_CLASS_KIND_GATE != 0 {
             crate::units::ucb_gate::game::collect_surrounding
         } else if k & EE_CLASS_KIND_BUILDING != 0 {
@@ -253,7 +259,7 @@ pub mod game {
         } else {
             crate::units::uc_rest::game::collect_surrounding
         };
-        collect(objects, corners as i32 as i64, append, tiles)
+        collect(owner, objects, corners as i32 as i64, append, tiles)
     }
     pub fn action_changed(class: u64, unit: u64) {
         action_in_scope(CaptureScope::default(), class, unit);

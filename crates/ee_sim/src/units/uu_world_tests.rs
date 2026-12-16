@@ -95,6 +95,10 @@ fn tile_of(tile: u64) -> (i32, i32) {
 }
 
 impl SearchHost for World {
+    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
+        Vec::new()
+    }
+
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).location
     }
@@ -196,9 +200,6 @@ impl UuHost for World {
     }
     fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
         1
-    }
-    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
-        Vec::new()
     }
     fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
         1

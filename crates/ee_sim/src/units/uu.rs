@@ -503,6 +503,9 @@ pub(super) trait PlacementRead: UuHost {
 impl<H: UuHost + ?Sized> PlacementRead for H {}
 
 pub trait SearchHost: UuHost {
+    /// `target->mUnitClass->GetSurroundingTiles(target, out, 1, false)`, through the vtable when `virtual_call`
+    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile>;
+
     /// `obj->GetPosition(out)` (virtual)
     fn position(&mut self, obj: u64) -> [f32; 3];
     /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
@@ -554,8 +557,6 @@ pub trait UuHost {
     fn can_move_on_terrain(&mut self, class: u64, unit: u64, terrain: i32) -> bool;
     /// `class->GetPassableFlags(unit)`
     fn passable_flags(&mut self, class: u64, unit: u64) -> i32;
-    /// `target->mUnitClass->GetSurroundingTiles(target, out, 1, false)`, through the vtable when `virtual_call`
-    fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile>;
     /// `gContinentManager`'s `GetContinentID(x, y)`, `GetContinentByID`, `GetContinentAt(x, y)`, the continent's
     /// `GetID()`, `AreConnected`, `AreConnectedForUnit`, `GetTileFlag`, `mTileFlags[row * mFlagsWidth + column]`
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
@@ -1800,7 +1801,7 @@ pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
 /// `std::sort` by `DistanceSquaredToTile`); the centre tile first for a small or passable target that is no tree
 /// nor farm, and with no target.
 #[allow(clippy::too_many_arguments)]
-pub fn tiles_around<H: UuHost + ?Sized>(
+pub fn tiles_around<H: SearchHost + ?Sized>(
     h: &mut H,
     obj: u64,
     target: u64,

@@ -194,17 +194,24 @@ pub fn ee_units_ucn_height_at_in(
 }
 
 /// `GetSurroundingTiles` (note 31) records the caller’s tiles before and after the body.
-pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: &mut Vec<[i32; 2]>, corners: i32, append: bool) {
-    let mut n = note(31);
-    n.c(&mut W, class).u(&mut W, unit).i(i64::from(corners)).i(i64::from(append)).ts(tiles);
-    k::game::collect_surrounding((class, unit), i64::from(corners), append, tiles);
+pub fn ee_units_ucn_surrounding_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    tiles: &mut Vec<[i32; 2]>,
+    corners: i32,
+    append: bool,
+) {
+    let mut n = class_unit_note(owner, 31, class, unit);
+    n.i(i64::from(corners)).i(i64::from(append)).ts(tiles);
+    k::game::collect_surrounding(owner, (class, unit), i64::from(corners), append, tiles);
     n.ts(tiles);
     done(n);
 }
 
 /// `HasArrived` (note 7).
 pub fn ee_units_ucn_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
-    let mut n = note(7);
+    let mut n = owner.inspect(|w| Note::for_session(7, &w.unit_diagnostics, &w.shared.recording));
     let r = k::game::has_arrived(owner, unit, value, &mut n);
     n.i(i64::from(r));
     done(n);
@@ -465,10 +472,13 @@ pub fn facing_quarter(owner: Option<&dyn crate::world::game_hooks::GameWorld>, x
 }
 
 /// `FindNearestTargetBuilding` (note 35).
-pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
-    let mut n = note(35);
-    n.c(&mut W, class).u(&mut W, unit);
-    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::GameG, class, unit);
+pub fn ee_units_ucn_nearest_target_building(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+) -> u64 {
+    let mut n = class_unit_note(owner, 35, class, unit);
+    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::OwnedGate(owner), class, unit);
     n.u(&mut W, r);
     done(n);
     r

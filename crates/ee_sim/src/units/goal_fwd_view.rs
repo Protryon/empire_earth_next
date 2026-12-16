@@ -380,7 +380,7 @@ pub(crate) fn goal_fwd(
                 }
             }
             GoalOp::SurroundingFill => {
-                let tiles = crate::units::uu_host::surrounding_tiles_of(class_of(a), a, 1);
+                let tiles = crate::units::uu_host::surrounding_tiles_of(world_owner, class_of(a), a, 1);
                 io.tiles.extend(tiles.into_iter().map(|[x, y]| (x, y)));
                 0
             }
