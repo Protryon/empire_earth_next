@@ -132,7 +132,7 @@ pub trait UcaRust: UcHost {
     fn load_at_home(&mut self, unit: u64);
     fn set_home(&mut self, unit: u64, airport: u64);
     fn take_off_carrier(&mut self, class: u64, unit: u64);
-    fn nearest_airport(&mut self, control: Option<AtcId>, unit: u64) -> u64;
+    fn nearest_airport(&mut self, unit: u64) -> u64;
     fn home(&mut self, unit: u64) -> u64 {
         self.airfield(unit).home
     }
@@ -242,8 +242,7 @@ pub(crate) fn take_off_from_carrier<H: UcaRust + ?Sized>(h: &mut H, (class, unit
     h.take_off_carrier(class, unit)
 }
 pub(crate) fn find_nearest_airport<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> u64 {
-    let control = h.airfield(unit).control;
-    h.nearest_airport(control, unit)
+    h.nearest_airport(unit)
 }
 pub(crate) fn set_home_base_found<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64), airport: u64) {
     h.set_home(unit, airport)

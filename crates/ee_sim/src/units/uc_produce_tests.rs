@@ -149,21 +149,21 @@ impl Production for Mock {
     fn production_population(&mut self, _: u64) -> i32 {
         self.population
     }
-    fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding> {
+    fn can_board(&mut self, unit: u64, _made: u64, product: &crate::units::uc_create::ClassProfile) -> Option<bool> {
         if !self.aircraft {
             return None;
         }
-        let traffic = self.class_profile(made).traffic;
-        if traffic == 0 {
-            return Some(Boarding::Local { capacity: 8, room: self.cargo_room(unit) });
-        }
-        assert_eq!((unit, traffic), (1, 2));
-        Some(Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 }))
-    }
-    fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
-        assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
-        self.free_checks += 1;
-        3
+        let boarding = if product.traffic == 0 {
+            Boarding::Local { capacity: 8, room: self.cargo_room(unit) }
+        } else {
+            assert_eq!((unit, product.traffic), (1, 2));
+            Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 })
+        };
+        Some(boarding.fits(product.weight, |control| {
+            assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
+            self.free_checks += 1;
+            3
+        }))
     }
     fn load_aircraft(&mut self, unit: u64, created: u64) {
         self.loaded.push((unit, created))

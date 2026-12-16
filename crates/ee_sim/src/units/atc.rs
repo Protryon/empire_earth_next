@@ -1095,8 +1095,8 @@ pub fn host_add_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
 pub fn host_queue_request(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
     run(owner, AtcRef(p), Request::new(airport, unit, Some(kind)))
 }
-pub fn host_free_cargo_weight(owner: &dyn GameWorld, p: AtcId, airport: Unit) -> i32 {
-    owner.inspect(|world| free_cargo_weight(world, AtcRef(p), &Planes, airport))
+pub(super) fn airport_room(world: &crate::World, p: AtcId, airport: Unit) -> i32 {
+    free_cargo_weight(world, AtcRef(p), &Planes, airport)
 }
 pub fn host_remove_from_takeoff_queues(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> bool {
     run(owner, AtcRef(p), Departures { mode: Cancel::First(unit), pending: None })
@@ -1104,8 +1104,10 @@ pub fn host_remove_from_takeoff_queues(owner: &dyn GameWorld, p: AtcId, unit: Un
 pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
     run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, kind }, pending: None })
 }
-pub fn host_queue_position(owner: &dyn GameWorld, p: AtcId, unit: Unit, queue: AirportQueue) -> i32 {
-    owner.inspect(|world| queue_position(world, AtcRef(p), &Planes, unit, queue))
+pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> bool {
+    let control = AtcRef(p);
+    queue_position(world, control, &Planes, plane, AirportQueue::Landing) >= 0
+        || queue_position(world, control, &Planes, plane, AirportQueue::Takeoff) >= 0
 }
 pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit) {
     run(owner, AtcRef(p), Request::new(airport, unit, None));
@@ -1117,8 +1119,8 @@ pub(super) fn repair_player(world: &mut crate::World, player: u64) {
         Traffic { world, control: AtcRef(id), planes: &mut Planes }.repair();
     }
 }
-pub fn host_find_nearest_airport(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> Unit {
-    owner.inspect(|world| find_nearest_airport(world, AtcRef(p), &Planes, unit))
+pub(super) fn nearest_airport(world: &crate::World, p: AtcId, unit: Unit) -> Unit {
+    find_nearest_airport(world, AtcRef(p), &Planes, unit)
 }
 pub(super) fn update_player(owner: &dyn GameWorld, player: u64) {
     PlayerTraffic::run(owner, super::player::PlayerLookup::SlotOf(player), Airports::default);

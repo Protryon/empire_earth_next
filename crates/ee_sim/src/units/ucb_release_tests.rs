@@ -43,30 +43,37 @@ impl BuildingActions for Mock {
         self.building.healing = Some((class, unit));
     }
 }
+impl Garrison for Mock {
+    fn count(&self, unit: u64) -> usize {
+        self.passenger_count(unit) as usize
+    }
+    fn occupant(&self, _: u64, index: usize) -> Option<(u64, Passenger)> {
+        Some(self.building.passengers[index])
+    }
+    fn computer(&self, _: u64) -> bool {
+        false
+    }
+    fn rally_ready(&mut self, unit: u64, queue: usize) -> bool {
+        self.first_queued_goal(unit, queue) != 0
+    }
+    fn first_rally(&self, unit: u64) -> Option<Rally> {
+        self.queued_order(unit, (1, 0)).filter(|o| o.goal != 0).map(|o| o.rally)
+    }
+}
+
 impl UcbRust for Mock {
-    fn passenger_at(&self, _: u64, index: usize) -> (u64, Passenger) {
-        self.building.passengers[index]
+    fn select_passenger(&mut self, unit: u64, naval: bool) -> Option<Departure> {
+        self.choose(unit, naval)
     }
     fn passenger(&self, cargo: u64) -> Passenger {
         self.building.passengers.iter().find(|p| p.0 == cargo).unwrap().1
     }
-    fn computer_player(&self, _: u64) -> bool {
-        false
-    }
-    fn shift_mode(&self, _: u64, _: usize) -> bool {
-        false
-    }
     fn clear_orders(&mut self, cargo: u64, refresh: bool) {
         self.building.clears.push((cargo, refresh))
     }
-    fn queue_length(&self, unit: u64, queue: usize) -> usize {
-        self.building.queues.get(&(unit, queue)).map_or(0, Vec::len)
-    }
-    fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
-        self.building.queues.get(&(unit, queue)).and_then(|v| v.get(index)).copied().unwrap_or(0)
-    }
-    fn rally(&mut self, _: u64) -> Rally {
-        self.building.kind
+    fn queued_order(&self, unit: u64, (queue, index): (usize, usize)) -> Option<RallyOrder> {
+        let orders = self.building.queues.get(&(unit, queue))?;
+        Some(RallyOrder { goal: *orders.get(index)?, rally: self.building.kind, last: index + 1 == orders.len() })
     }
     fn alive(&self, _: u64) -> bool {
         true
@@ -348,4 +355,32 @@ fn wall_pieces_name_their_parts() {
         parts,
         [(3, true), (0, false), (0, true), (3, false), (1, false), (2, false), (1, true), (1, false), (2, true)]
     );
+}
+
+#[test]
+fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
+    use crate::unit_ids::EEUnitGoalKind as K;
+    use crate::units::goals::grow_unit_goal_queues;
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(K::kGoalExplore as u8, false, 0).to_raw();
+    let mut damaged = Box::new(Unit::new(true));
+    damaged.unit.mHitPoints = 1;
+    let (damaged, _) = world.units_mut().insert(damaged, true);
+    let mut plane = Box::new(Unit::new(true));
+    plane.unit.mHitPoints = 0;
+    grow_unit_goal_queues(&mut plane, 2);
+    plane.owned_goal_queue_mut(1).unwrap().goals.push(goal);
+    let (plane_id, plane) = world.units_mut().insert(plane, true);
+    let mut base = Box::new(Unit::new(true));
+    base.complex.mCargo.extend([None, Some(damaged), Some(plane_id)]);
+    let (_, base) = world.units_mut().insert(base, true);
+    let choice = (&world).choose(base, false).unwrap();
+    assert_eq!(choice.cargo, plane);
+    assert_eq!(choice.rally, Some(Rally::Explore));
+    assert!(RallyOrder::read(&world, plane, (1, 0)).unwrap().last);
+    world.units_mut().get_mut(plane_id).unwrap().owned_goal_queue_mut(1).unwrap().goals.insert(0, 0);
+    assert!(!RallyOrder::read(&world, plane, (1, 0)).unwrap().last);
+    assert!((&world).choose(base, false).is_none());
+    assert_eq!(RallyOrder::read(&world, plane, (1, 1)).unwrap().rally, Rally::Explore);
 }

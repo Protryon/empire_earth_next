@@ -607,8 +607,15 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     fn fixture() -> (TestOwner, AtcId, Unit, Unit) {
         let mut world = crate::World::new();
         let id = world.atcs_mut().insert(EeUnitsAtc::default());
-        let (_, airport) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let (_, plane) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut airport = Box::new(crate::world::Unit::new(true));
+        airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        airport.complex.mCargoRoom = 5;
+        let (base, airport) = world.units_mut().insert(airport, false);
+        let mut plane = Box::new(crate::world::Unit::new(true));
+        plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        plane.unit.mHitPoints = 100;
+        plane.complex.mHomeBase = Some(base);
+        let (_, plane) = world.units_mut().insert(plane, false);
         (TestOwner(std::sync::Mutex::new(world)), id, airport as Unit, plane as Unit)
     }
     let (a, id, airport, plane) = fixture();
@@ -618,11 +625,21 @@ fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
     host_add_airport(&b, other, second);
     assert_eq!(host_queue_request(&a, id, airport, plane, 0), 0);
     assert_eq!(host_queue_request(&b, other, airport, plane, 0), 3);
-    let count = |owner: &dyn GameWorld| owner.inspect(|world| world.atcs().get(id).unwrap().slots[0].takeoff.len());
-    assert_eq!(count(&a), 1);
-    assert_eq!(count(&b), 0);
+    let state = |owner: &dyn GameWorld| {
+        owner.inspect(|world| {
+            let count = world.atcs().get(id).unwrap().slots[0].takeoff.len();
+            (
+                count,
+                request_queued(world, id, plane),
+                airport_room(world, id, airport),
+                nearest_airport(world, id, plane),
+            )
+        })
+    };
+    assert_eq!(state(&a), (1, true, 5, airport));
+    assert_eq!(state(&b), (0, false, -1, second));
     host_remove_plane(&a, id, airport, plane);
-    assert_eq!(count(&a), 0);
+    assert_eq!(state(&a), (0, false, 5, airport));
     ee_units_atc_remove_airport(&a, id, airport);
     ee_units_atc_remove_airport(&b, other, second);
 }
