@@ -1185,7 +1185,7 @@ pub mod game {
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size, .. } = *footprint;
-            crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
+            crate::units::uu_ffi::block_ring(self.0, 0, x, y, size, size, tiles, false, true);
         }
     }
 

@@ -73,7 +73,7 @@ mod game {
                 Some((u.tile_xy(), u.class_in(w).map_or(0, |k| k.tile_size())))
             })
             .unwrap_or_default();
-        let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(origin, x as i32, y as i32, size as i32, r, 0);
+        let ring = |r| crate::units::uu_ffi::sorted_ring_tiles(owner, origin, x as i32, y as i32, size as i32, r, 0);
         let tiles = combine_rings(origin, ring(range), ring(range.wrapping_add(1)));
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_direct::pick_tile_near(owner, &tiles, unit, target, false, &mut p);

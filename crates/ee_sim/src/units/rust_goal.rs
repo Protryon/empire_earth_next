@@ -2019,7 +2019,7 @@ impl BuildHost for OpHost<'_> {
         self.edit_unit(unit, UnitEdit::BuilderDelta(delta));
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::uu_direct::attack_part(unit, target)
+        crate::units::uu_direct::attack_part(self.owner, unit, target)
     }
     fn in_work_reach(&mut self, unit: u64, target: u64) -> bool {
         self.op(GoalOp::InWorkReach, unit, target) != 0

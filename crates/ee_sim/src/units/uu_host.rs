@@ -45,9 +45,6 @@ fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
     crate::units::rec::with_group(group, f).unwrap_or_default()
 }
 
-/// Legacy utility calls that do not yet have a session.
-pub struct Game;
-
 /// Searches and world updates borrow the caller's game session. In particular,
 /// utility callbacks must finish one arena visit before beginning the next.
 pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
@@ -93,7 +90,7 @@ impl super::uu::SearchHost for Session<'_> {
     }
 }
 
-trait PlacementSource {
+impl Session<'_> {
     fn read_map<R>(
         &self,
         source: super::rec::MapSource,
@@ -101,39 +98,14 @@ trait PlacementSource {
     ) -> Option<R> {
         self.manager(|w, _| source.select(w).map(|map| read(w, map)))
     }
-    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
-    fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R;
-    fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader));
-}
-
-impl PlacementSource for Session<'_> {
-    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        Some(self.0)
-    }
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
         self.0.inspect(|world| read(world, RegisteredManager::in_world(world)))
     }
-    fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
-        super::uu_cases::read_records_in(self.0, |view| read(view))
-    }
 }
 
-impl PlacementSource for Game {
-    fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        None
-    }
-    fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
-        // Legacy ring and map callers still use the placement records' registered read.
-        super::uu_cases::read_records(|view| read(view.0, RegisteredManager::in_world(view.0)))
-    }
-    fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
-        super::uu_cases::read_records(|view| read(view))
-    }
-}
-
-impl<T: PlacementSource> UuHost for T {
+impl UuHost for Session<'_> {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
-        self.visit(read)
+        super::uu_cases::read_records_in(self.0, |view| read(view))
     }
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
@@ -283,14 +255,14 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        crate::units::ucn_noted::facing_quarter(self.placement_owner(), x, y)
+        crate::units::ucn_noted::facing_quarter(self.0, x, y)
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
         GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
     }
     fn set_animation(&mut self, complex: u64, animation: i32) {
         crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.0),
             complex,
             animation as i64,
             -1,
@@ -298,7 +270,12 @@ impl<T: PlacementSource> UuHost for T {
         );
     }
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation) {
-        crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
+        crate::units::u12a_small::set_transformation(
+            &mut crate::units::cu_body::game::Game::for_owner(self.0),
+            complex,
+            &m.m,
+            true,
+        );
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
         self.read_map(super::rec::MapSource::Active(0), |_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
@@ -313,10 +290,16 @@ impl<T: PlacementSource> UuHost for T {
     }
     fn group_continent(&mut self, player: u64) -> u16 {
         // SAFETY: a live player
-        crate::units::group_obj::continent(&mut crate::units::group_host::GameGroups, active_group(player))
+        crate::units::group_obj::continent(
+            &mut crate::units::group_host::GameGroups::for_owner(self.0),
+            active_group(player),
+        )
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
-        crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, player)
+        crate::units::player_body::citizen_passability(
+            &mut crate::units::group_host::GameGroups::for_owner(self.0),
+            player,
+        )
     }
     fn saves_visibility(&mut self, player: u64) -> bool {
         player_read(player, |p| p.save_vis_map())
@@ -385,17 +368,17 @@ impl<T: PlacementSource> UuHost for T {
         self.manager(|_, m| m.record().is_some_and(|r| crate::astar::cm_queries::has_shore_tile(r, &pts)))
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        uu_world_ops::drop_point(&mut Ops, target)
+        uu_world_ops::drop_point(&mut super::uu_cases::OwnedOps(self.0), target)
     }
     fn part_left_out(&mut self, _piece: u64) -> bool {
         false
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        uu_world_ops::path_area_id(&mut Ops, x, y)
+        uu_world_ops::path_area_id(&mut super::uu_cases::OwnedOps(self.0), x, y)
     }
     fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
         use crate::units::uc_body::{EditTarget, UnitEdit};
-        EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::LaunchYaw(yaw));
+        EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game::for_owner(self.0), UnitEdit::LaunchYaw(yaw));
     }
 }
 
@@ -417,8 +400,6 @@ pub(crate) fn has_gather_point(owner: &dyn crate::world::game_hooks::GameWorld, 
     });
     crate::units::ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource)
 }
-
-pub(super) struct Ops;
 
 impl super::uu_world::InteractionHost for Session<'_> {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {

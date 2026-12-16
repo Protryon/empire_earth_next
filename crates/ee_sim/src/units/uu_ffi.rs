@@ -7,7 +7,7 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu::{self, PlacementReader};
-use crate::units::uu_host::{Game, Session as Scoped};
+use crate::units::uu_host::Session as Scoped;
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -28,17 +28,14 @@ fn note_in(owner: &dyn GameWorld, tag: u32) -> Note<'static> {
 
 /// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
 pub(crate) fn square_ring(
-    recording: Option<&crate::app::capture::Recording>,
+    recording: &crate::app::capture::Recording,
     x: i32,
     y: i32,
     width: i32,
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = match recording {
-        Some(source) => Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(source))),
-        None => Note::begin(if square { 20 } else { 19 }),
-    };
+    let n = Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(recording)));
     n.i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -49,16 +46,8 @@ pub(crate) fn square_ring(
 }
 
 /// `EEGetSquareRingTiles` (33).
-pub(crate) fn square_ring_tiles(
-    recording: Option<&crate::app::capture::Recording>,
-    x: i32,
-    y: i32,
-    radius: i32,
-) -> Vec<Tile> {
-    let n = match recording {
-        Some(source) => Note::for_session(33, Some(Session::borrowed(source))),
-        None => Note::begin(33),
-    };
+pub(crate) fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: i32, radius: i32) -> Vec<Tile> {
+    let n = Note::for_session(33, Some(Session::borrowed(recording)));
     n.i(x.into()).i(y.into()).i(radius.into());
     let tiles = uu_tiles::square_ring_tiles(x, y, radius);
     n.t(&tiles);
@@ -67,17 +56,14 @@ pub(crate) fn square_ring_tiles(
 
 /// `EEGetTilesInRadius` (35): appended to `tiles`.
 pub fn tiles_in_radius(
-    recording: Option<&crate::app::capture::Recording>,
+    recording: &crate::app::capture::Recording,
     x: i32,
     y: i32,
     radius: u32,
     inclusive: bool,
     tiles: &mut Vec<Tile>,
 ) {
-    let n = match recording {
-        Some(source) => Note::for_session(35, Some(Session::borrowed(source))),
-        None => Note::begin(35),
-    };
+    let n = Note::for_session(35, Some(Session::borrowed(recording)));
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
     uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
     n.t(tiles);
@@ -92,8 +78,8 @@ pub fn tiles_near_point_in(owner: &dyn GameWorld, p: [f32; 3], distance: f32, ti
 }
 
 /// `EEGetNextTile` (30).
-pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
-    let n = Note::begin(30);
+pub fn tile_in_direction(owner: &dyn GameWorld, x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
+    let n = note_in(owner, 30);
     n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
     let t = uu_tiles::tile_in_direction(x, y, direction, distance);
     n.i(t[0].into()).i(t[1].into());
@@ -116,18 +102,8 @@ pub fn move_in_direction(
 }
 
 /// `EEGetTileDirection` (14).
-pub fn ee_units_uu_tile_direction(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
-    tile_direction(None, (x1, y1), (x2, y2))
-}
-pub(super) fn tile_direction(
-    recording: Option<&crate::app::capture::Recording>,
-    (x1, y1): (i32, i32),
-    (x2, y2): (i32, i32),
-) -> i32 {
-    let n = match recording {
-        Some(source) => Note::for_session(14, Some(Session::borrowed(source))),
-        None => Note::begin(14),
-    };
+pub fn tile_direction(recording: &crate::app::capture::Recording, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
+    let n = Note::for_session(14, Some(Session::borrowed(recording)));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
     let r = uu_tiles::tile_direction(x1, y1, x2, y2);
     n.i(r.into());
@@ -135,8 +111,8 @@ pub(super) fn tile_direction(
 }
 
 /// `EEGetSlotTile` (45).
-pub fn slot_tile(x: i32, y: i32, direction: i32) -> [i32; 2] {
-    let n = Note::begin(45);
+pub fn slot_tile(owner: &dyn GameWorld, x: i32, y: i32, direction: i32) -> [i32; 2] {
+    let n = note_in(owner, 45);
     n.i(x.into()).i(y.into()).i(direction.into());
     let t = uu_tiles::slot_tile([x, y], direction);
     n.i(t[0].into()).i(t[1].into());
@@ -167,7 +143,7 @@ pub fn is_corner_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Til
 /// `EEGetBlockRing` (21; `square`: `EEGetSquareBlockRing`, 22) on `tiles` (cleared unless `append`).
 #[allow(clippy::too_many_arguments)]
 pub fn block_ring(
-    recording: Option<&crate::app::capture::Recording>,
+    owner: &dyn GameWorld,
     corners: i32,
     x: i32,
     y: i32,
@@ -177,10 +153,7 @@ pub fn block_ring(
     append: bool,
     square: bool,
 ) {
-    let n = match recording {
-        Some(source) => Note::for_session(if square { 22 } else { 21 }, Some(Session::borrowed(source))),
-        None => Note::begin(if square { 22 } else { 21 }),
-    };
+    let n = note_in(owner, if square { 22 } else { 21 });
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -189,13 +162,13 @@ pub fn block_ring(
     if !append {
         tiles.clear();
     }
-    uu::block_ring(&mut Game, corners, x, y, width, height, tiles, append);
+    uu::block_ring(&mut Scoped(owner), corners, x, y, width, height, tiles, append);
     n.t(tiles);
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
 pub(crate) fn ring_corners(
-    recording: Option<&crate::app::capture::Recording>,
+    owner: &dyn GameWorld,
     corners: i32,
     x: i32,
     y: i32,
@@ -203,24 +176,29 @@ pub(crate) fn ring_corners(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = match recording {
-        Some(source) => Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(source))),
-        None => Note::begin(if square { 25 } else { 24 }),
-    };
+    let n = note_in(owner, if square { 25 } else { 24 });
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
     }
-    let tiles = uu::ring_corners(&mut Game, corners, x, y, width, height);
+    let tiles = uu::ring_corners(&mut Scoped(owner), corners, x, y, width, height);
     n.t(&tiles);
     tiles
 }
 
 /// `EEGetSortedRingTiles` (6), noted: the tiles.
-pub(crate) fn sorted_ring_tiles(from: [f32; 3], x: i32, y: i32, size: i32, range: i32, corners: i32) -> Vec<Tile> {
-    let n = Note::begin(6);
+pub(crate) fn sorted_ring_tiles(
+    owner: &dyn GameWorld,
+    from: [f32; 3],
+    x: i32,
+    y: i32,
+    size: i32,
+    range: i32,
+    corners: i32,
+) -> Vec<Tile> {
+    let n = note_in(owner, 6);
     n.p(from).i(x.into()).i(y.into()).i(size.into()).i(range.into()).i(corners.into());
-    let tiles = uu::sorted_ring_tiles(&mut Game, from, x, y, size, range, corners);
+    let tiles = uu::sorted_ring_tiles(&mut Scoped(owner), from, x, y, size, range, corners);
     n.t(&tiles);
     tiles
 }
@@ -424,8 +402,8 @@ pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
-pub fn ee_units_uu_pick_wall_pieces(map: u64, tiles: &[Tile], out: &mut [i32]) {
-    let pieces = uu::pick_wall_pieces(&mut Game, map, tiles);
+pub fn ee_units_uu_pick_wall_pieces(owner: &dyn GameWorld, map: u64, tiles: &[Tile], out: &mut [i32]) {
+    let pieces = uu::pick_wall_pieces(&mut Scoped(owner), map, tiles);
     for (dst, &src) in out.iter_mut().zip(&pieces) {
         *dst = src;
     }
@@ -794,8 +772,8 @@ pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32
 }
 
 /// `EEGetAttackPart`.
-pub fn ee_units_uu_attack_part(unit: u64, target: u64) -> u64 {
-    uu_spots::attack_part(&mut Game, unit, target)
+pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) -> u64 {
+    uu_spots::attack_part(&mut Scoped(owner), unit, target)
 }
 
 // ---- round 2 (uu_world.rs) ----

@@ -120,11 +120,14 @@ pub(crate) struct Note<'a> {
     scope: Option<(Active<128>, Output<'a>)>,
 }
 
+#[cfg(test)]
 impl Note<'static> {
-    /// Only used by live gameplay operations whose host requires the active world.
-    /// Pure geometry with a caller-owned recorder uses a borrowed session.
-    pub(crate) fn begin(kind: u32) -> Self {
-        Self::for_session(kind, Some(super::uu_cases::read_records(|view| Session::from_world(view.0))))
+    fn begin(kind: u32) -> Self {
+        let session = notes::with(|d, shared| Session {
+            owner: Output::Owned(shared.recording.clone()),
+            stream: d.utility_host.active.then(|| shared.recording.utilities.stream()),
+        });
+        Self::for_session(kind, Some(session))
     }
 }
 

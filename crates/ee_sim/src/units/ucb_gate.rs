@@ -626,7 +626,7 @@ pub mod game {
                 let tile = rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
                 (w.shared.recording.clone(), tile)
             });
-            crate::units::uu_ffi::square_ring_tiles(Some(&recording), x, y, radius)
+            crate::units::uu_ffi::square_ring_tiles(&recording, x, y, radius)
         }
     }
 }

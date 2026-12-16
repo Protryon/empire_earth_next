@@ -41,8 +41,8 @@ pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -
 }
 
 /// `EEGetAttackPart`.
-pub fn attack_part(unit: u64, target: u64) -> u64 {
-    game!(ffi::ee_units_uu_attack_part(unit, target))
+pub fn attack_part(owner: &dyn GameWorld, unit: u64, target: u64) -> u64 {
+    game!(ffi::ee_units_uu_attack_part(owner, unit, target))
 }
 
 /// `EEDepositLoad`.

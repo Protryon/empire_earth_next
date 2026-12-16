@@ -30,8 +30,7 @@ use ee_render::gfx::ffi_mesh::{ee_gfx_volcano_build, ee_gfx_volcano_image, EeGfx
 use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit};
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
-use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
-use ee_sim::units::uu_ffi::{can_stand_on_in, ee_units_uu_tile_direction};
+use ee_sim::units::uu_ffi::{can_stand_on_in, tile_direction, tile_in_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{position, ptr, set_position, P};
@@ -182,8 +181,10 @@ pub fn ee_gamecpp_fx_storm_is_water(_: *mut c_void, x: i32, y: i32) -> bool {
 
 /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)` into `out`.
 pub fn ee_gamecpp_fx_storm_step_toward(_: *mut c_void, fx: i32, fy: i32, tx: i32, ty: i32, out: *mut i32) {
-    let direction = ee_units_uu_tile_direction(fx, fy, tx, ty);
-    let tile = ee_units_uu_next_tile(fx, fy, direction, 1);
+    let owner = effect_owner();
+    let recording = owner.shared().recording.clone();
+    let direction = tile_direction(&recording, (fx, fy), (tx, ty));
+    let tile = tile_in_direction(owner, fx, fy, direction, 1);
     *super::records::at_head_mut::<[i32; 2]>(out as P, 0) = [tile[0], tile[1]];
 }
 

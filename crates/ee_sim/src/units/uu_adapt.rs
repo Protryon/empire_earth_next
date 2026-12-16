@@ -6,10 +6,8 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
+#[cfg(test)]
 pub trait UuCalls {
-    fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]);
-    fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]);
-    #[cfg(test)]
     fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
 }
 
@@ -161,17 +159,6 @@ mod game {
     use super::*;
     use crate::units::uu_ffi as f;
 
-    pub struct Game;
-
-    impl UuCalls for Game {
-        fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]) {
-            *out = f::tile_in_direction(x, y, direction, distance);
-        }
-        fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]) {
-            *out = f::slot_tile(x, y, direction);
-        }
-    }
-
     pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl PlacementQueries for Placement<'_> {
         fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
@@ -249,14 +236,6 @@ pub(crate) fn footprint_distance_in(owner: &dyn crate::world::game_hooks::GameWo
     footprint_distance(&mut game::Placement(owner), unit, x, y, (&mut tx, &mut ty))
 }
 
-/// `EEGetNextTile(inTile, outTile, direction, distance)`
-#[cfg(not(test))]
-pub fn ee_units_uu_next_tile(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
-    let mut t = [0i32; 2];
-    game::Game.tile_in_direction(x, y, direction, distance, &mut t);
-    t
-}
-
 /// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
 pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> bool {
@@ -290,8 +269,6 @@ mod tests {
     }
 
     impl UuCalls for Mock {
-        fn tile_in_direction(&mut self, _: i32, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
-        fn slot_tile(&mut self, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
             self.log.push(format!("path {unit} {tile:?} {limit} {walls}"));
             *tile = [tile[0] + 1, tile[1] + 1];

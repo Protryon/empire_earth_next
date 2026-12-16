@@ -98,12 +98,16 @@ pub(super) fn forest_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32,
     })
 }
 
-pub(super) fn wall_line(t: &mut EeAiUnitsTiles, recording: &std::sync::Arc<crate::app::capture::Recording>) -> i64 {
+pub(super) fn wall_line(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    t: &mut EeAiUnitsTiles,
+    recording: &std::sync::Arc<crate::app::capture::Recording>,
+) -> i64 {
     let (from, to) = ([t.from[0] as i32, t.from[1] as i32], [t.to[0] as i32, t.to[1] as i32]);
     let n = crate::units::uu_note::Note::for_session(37, Some(crate::units::uu_note::Session::borrowed(recording)));
     n.i(from[0].into()).i(from[1].into()).i(to[0].into()).i(to[1].into());
     let tiles = crate::units::uu::wall_line(
-        &mut crate::units::uu_host::Game,
+        &mut crate::units::uu_host::Session(owner),
         &crate::units::uu_line::CombatCapture::new(recording),
         from,
         to,
@@ -457,7 +461,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
     for i in 0..all.len() {
         let p = all[i];
         for radius in 1..=2 {
-            all.extend(crate::units::uu_ffi::square_ring_tiles(Some(&recording), p[0], p[1], radius));
+            all.extend(crate::units::uu_ffi::square_ring_tiles(&recording, p[0], p[1], radius));
         }
     }
     // U2DPoint's order: lower y first, then larger x
