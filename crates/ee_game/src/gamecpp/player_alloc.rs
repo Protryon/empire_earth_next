@@ -9,8 +9,6 @@ pub use ee_sim::units::player_body::NewKind;
 #[cfg(not(test))]
 mod game {
     use super::{NewKind, P};
-    use ee_sim::units::player::{with_player_in, with_player_mut_in};
-    use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
     use ee_sim::world::player::Player;
 
     /// A new player: `name` (a `UWideString*`, 0 for the unnamed constructor) and `id`.
@@ -25,7 +23,6 @@ mod game {
         player.names.mHumanName = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
         player.statistics.mName = WideText::new();
-        player.events = owner.update(ee_sim::units::player_events::EeUnitsPlayerEventList::new);
         if name != 0 {
             player.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
             player.rts.mPlayerID = id;
@@ -40,20 +37,9 @@ mod game {
         if p == 0 {
             return;
         }
-        let pu = p as u64;
-        let Some(computer) = owner.inspect(|w| with_player_in(w, pu, Player::is_computer)) else {
+        let Some(mut pl) = ee_sim::units::player_body::game::destroy(owner, p as u64) else {
             return;
         };
-        if computer {
-            ee_sim::cp::player_game::destroy_in(owner, pu);
-        }
-        owner
-            .update(|w| with_player_mut_in(w, pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain))
-            .expect("registered player");
-        let Some(mut pl) = ee_sim::units::player_body::game::destroy(owner, pu) else {
-            return;
-        };
-        owner.update(|world| pl.events.shutdown(world));
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
     }
 }
