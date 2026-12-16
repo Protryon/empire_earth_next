@@ -140,6 +140,15 @@ const CATEGORY_LAND_CITIZEN: u64 = 6;
 const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 const TERRAIN_DEEP_WATER: i64 = 1;
 
+fn compatible_terrain(category: u64, resource_terrain: Option<i64>) -> bool {
+    let Some(terrain) = resource_terrain else { return false };
+    match category {
+        CATEGORY_LAND_CITIZEN => terrain != TERRAIN_DEEP_WATER,
+        CATEGORY_NAVAL_CITIZEN => terrain == TERRAIN_DEEP_WATER,
+        _ => false,
+    }
+}
+
 /// `EEGatherAccessible(unit, resource)`: a land gatherer's resource on land, a naval one's on deep water, in its
 /// continent with a gather point (`same_continent` and `gather_point` asked in that order, only when needed).
 pub fn accessible(
@@ -148,13 +157,7 @@ pub fn accessible(
     same_continent: &mut dyn FnMut() -> bool,
     gather_point: &mut dyn FnMut() -> bool,
 ) -> bool {
-    let Some(terrain) = resource_terrain else { return false };
-    let wanted = match category {
-        CATEGORY_LAND_CITIZEN => terrain != TERRAIN_DEEP_WATER,
-        CATEGORY_NAVAL_CITIZEN => terrain == TERRAIN_DEEP_WATER,
-        _ => return false,
-    };
-    wanted && same_continent() && gather_point()
+    compatible_terrain(category, resource_terrain) && same_continent() && gather_point()
 }
 
 // ------------------------------------------------------------------------------------------------ the game's world
@@ -286,36 +289,21 @@ mod game {
 
     /// The goal host's `ACCESSIBLE`.
     pub fn game_accessible(owner: Option<&dyn GameWorld>, unit: u64, resource: u64) -> bool {
-        let facts = |world: &crate::World| {
+        let reachable = |world: &crate::World| {
             let category = crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|u| u.class_in(world))
                 .map_or(0, |c| c.category());
             let terrain = crate::world::UnitView::from_world_handle(world, resource)
                 .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
-            (category, terrain)
+            compatible_terrain(category, terrain)
+                && crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
         };
-        let (category, terrain) = match owner {
-            Some(owner) => owner.inspect(facts),
-            None => crate::world::RecordRead::scope(|t| {
-                let category =
-                    crate::units::rec::unit_view(t, unit).and_then(|u| u.class()).map_or(0, |c| c.category());
-                let terrain =
-                    crate::units::rec::unit_view(t, resource).map(|r| r.tile().map_or(0, |tile| tile.terrain_type()));
-                (category, terrain)
-            }),
+        // Finding a gather point issues further queries, so release the read first.
+        let connected = match owner {
+            Some(owner) => owner.inspect(reachable),
+            None => crate::astar::world_view::with_manager(|w, _| reachable(w)),
         };
-        accessible(
-            category,
-            terrain,
-            &mut || {
-                let same = |w: &crate::World| crate::astar::cm_queries::in_same_continent(w, cm(w), unit, resource);
-                match owner {
-                    Some(owner) => owner.inspect(same),
-                    None => crate::astar::world_view::with_manager(|w, _| same(w)),
-                }
-            },
-            &mut || crate::units::uu_host::has_gather_point(owner, unit, resource),
-        )
+        connected && crate::units::uu_host::has_gather_point(owner, unit, resource)
     }
 }
 

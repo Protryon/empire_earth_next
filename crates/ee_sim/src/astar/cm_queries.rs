@@ -340,3 +340,24 @@ impl EeAStarCmRecord {
             .is_some_and(|a| self.tables_mut().remove_area(a.area.serial))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_continent_uses_the_supplied_unit_table_and_grid() {
+        let mut world = crate::World::new();
+        let mut manager = EeAStarCmRecord::new();
+        manager.width = 2;
+        manager.height = 2;
+        manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
+        let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let mut other = Box::new(crate::world::Unit::new(false));
+        other.rts.mTileX = 1;
+        let (id, second) = world.units_mut().insert(other, false);
+        assert!(!in_same_continent(&world, &manager, first, second));
+        world.units_mut().get_mut(id).unwrap().rts.mTileX = 0;
+        assert!(in_same_continent(&world, &manager, first, second));
+    }
+}
