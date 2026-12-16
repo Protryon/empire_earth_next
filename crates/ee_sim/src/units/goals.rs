@@ -1138,6 +1138,7 @@ mod tests {
     fn flight_order_samples_the_command_only_after_owner_binding() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
         world.goals_mut().enable_fixture_orders();
         let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0).to_raw();

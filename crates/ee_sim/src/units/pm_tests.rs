@@ -1124,10 +1124,12 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let mut carrier = Box::new(crate::world::Unit::new(true));
+    carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     carrier.complex.mVelocity = 2.125;
     carrier.physical_model.location.m[0][3] = 5.;
     let (id, handle) = world.units_mut().insert(carrier, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.complex.mHomeBase = Some(id);
     plane.complex.mIsClearanceGranted = true;
     plane.physical_model.location.m[1][3] = 17.;
