@@ -42,17 +42,12 @@ pub(super) fn capture_area(lists: &ScenarioLists<'_>, area: u64) -> Option<super
 /// `_SAVE_*` reads take it: the C++ forwards pass it in.
 pub type EeScenarioCapVersion = i64;
 
-/// File serializers accepted by the scenario capture host.
-#[repr(u32)]
+/// A typed save target keeps manager, element and player IDs distinct.
 #[derive(Clone, Copy)]
 pub enum CaptureSave {
-    Trigger = 30,
-    Condition = 31,
-    Effect = 32,
-    Object = 33,
-    Area = 34,
-    Manager = 35,
-    Groups = 36,
+    Element(ScenarioElementKind, ScenarioElementId),
+    Manager(ScenarioManagerId),
+    Groups(u64),
 }
 
 /// One detached sample of scene fields used together by capture records.
@@ -62,10 +57,9 @@ pub struct CaptureScene {
     pub players: usize,
 }
 
-/// The world as the records read it.
-pub trait CaptureWorld {
-    /// Unit and player snapshots must belong to the world being recorded.
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+/// In-memory stream operations run on the borrowed world. No host callbacks
+/// are needed until the complete record is delivered.
+pub trait CaptureFiles {
     /// The default capture file starts with one 1000-byte block and doubles.
     fn new_file(&mut self) -> MemoryFile {
         MemoryFile::new(EeFsMemFile::new(1000, true, 1))
@@ -73,8 +67,8 @@ pub trait CaptureWorld {
 
     fn save_file(
         &mut self,
-        kind: CaptureSave,
-        object: u64,
+        world: &mut crate::World,
+        target: CaptureSave,
         file: &mut MemoryFile,
         version: EeScenarioCapVersion,
     ) -> i64;
@@ -82,6 +76,14 @@ pub trait CaptureWorld {
     fn finish_file(&mut self, file: MemoryFile) {
         drop(file);
     }
+}
+
+/// The world as the records read it.
+pub trait CaptureWorld {
+    /// Unit and player snapshots must belong to the world being recorded.
+    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    type Files: CaptureFiles;
+    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
 
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
@@ -192,42 +194,84 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.w.scene().manager
     }
-    /// The FNV-1a of a memory file's bytes after `save(file)` (its result returned too).
-    fn saved(&mut self, save: impl FnOnce(&mut Self, &mut MemoryFile) -> i64) -> (i64, u64) {
-        let mut file = self.w.new_file();
-        let result = save(self, &mut file);
-        let hash = fnv(FNV_BASIS, file.state().contents());
-        self.w.finish_file(file);
-        (result, hash)
+    fn serialize<T>(
+        &mut self,
+        version: EeScenarioCapVersion,
+        write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
+    ) -> T {
+        let (owner, files) = self.w.files();
+        owner.update(|world| write(&mut Archive { world, files, version, record: &mut self.r }))
     }
-    /// `SavedList`: a list's count, the first error and the hash of its elements' Saves.
-    fn saved_list(&mut self, m: u64, list: ScenarioElementKind, save_op: CaptureSave, version: EeScenarioCapVersion) {
-        // Freeze only the bound. The serializer can replace a later slot.
-        let manager = ScenarioManagerId::from_raw(m);
-        let n = manager
-            .and_then(|id| store::with_manager(self.w.owner(), id, |mgr| mgr.lists.list(list).len()))
-            .unwrap_or(0);
-        let (result, hash) = self.saved(|s, file| {
-            let mut result = 0i64;
-            for i in 0..n {
+
+    /// A checksum can replace the unit. Both SMEW and SMCU must sample its
+    /// state only after that callback has returned.
+    fn checked_unit(&mut self, unit: u64) -> (super::world_views::CaptureUnit, i32) {
+        let sum = self.w.unit_checksum(unit);
+        self.i32(sum as i32);
+        self.w.owner().inspect(|world| {
+            let state = capture_unit(world, unit);
+            let index = state
+                .complex
+                .as_ref()
+                .and_then(|c| world.data.behavior_index(c.behavior as usize))
+                .map_or(-1, |index| index as i32);
+            (state, index)
+        })
+    }
+}
+
+struct Archive<'a, F> {
+    world: &'a mut crate::World,
+    files: &'a mut F,
+    version: EeScenarioCapVersion,
+    record: &'a mut Record,
+}
+
+impl<F: CaptureFiles> Archive<'_, F> {
+    fn finish(&mut self, result: i64, file: MemoryFile) {
+        let hash = fnv(FNV_BASIS, file.state().contents());
+        self.files.finish_file(file);
+        self.record.i32(result as i32);
+        self.record.u64(hash);
+    }
+
+    fn save(&mut self, target: CaptureSave) {
+        let mut file = self.files.new_file();
+        let result = self.files.save_file(self.world, target, &mut file, self.version);
+        self.finish(result, file);
+    }
+
+    fn saved_list(&mut self, manager: ScenarioManagerId, list: ScenarioElementKind) {
+        // Freeze only the bound. Each save may change the remaining slots.
+        let n = self.world.scenario().manager(manager).map_or(0, |m| m.lists.list(list).len());
+        self.record.u32(n as u32);
+        let kind = if list == ScenarioElementKind::Pending { ScenarioElementKind::Effects } else { list };
+        let mut file = self.files.new_file();
+        let mut result = 0;
+        for i in 0..n {
+            let slot = self.world.scenario().manager(manager).and_then(|m| m.lists.list(list).get(i).copied());
+            if let Some(id) = slot {
+                result = self.files.save_file(self.world, CaptureSave::Element(kind, id), &mut file, self.version);
                 if result != 0 {
                     break;
                 }
-                let slot = manager
-                    .and_then(|id| store::with_manager(s.w.owner(), id, |mgr| mgr.lists.list(list).get(i).copied()))
-                    .flatten();
-                if let Some(id) = slot {
-                    result = s.w.save_file(save_op, id.to_raw(), file, version);
-                }
             }
-            result
-        });
-        self.u32(n as u32);
-        self.i32(result as i32);
-        self.u64(hash);
+        }
+        self.finish(result, file);
     }
-    fn pending_list(&mut self, m: u64, version: EeScenarioCapVersion) {
-        self.saved_list(m, ScenarioElementKind::Pending, CaptureSave::Effect, version);
+
+    fn player(&mut self, player: u64) {
+        let state = capture_player(self.world, player, 0);
+        for v in state.resources {
+            self.record.i32(v);
+        }
+        self.record.i32(state.share);
+        self.record.i32(state.difficulty);
+        for v in state.variables.into_iter().chain(state.tributes) {
+            self.record.u32(v);
+        }
+        self.record.i32(state.mining);
+        self.save(CaptureSave::Groups(player));
     }
 }
 
@@ -488,18 +532,7 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     if u == 0 {
         return;
     }
-    let sum = r.w.unit_checksum(u);
-    r.i32(sum as i32);
-
-    let (state, index) = r.w.owner().inspect(|world| {
-        let state = capture_unit(world, u);
-        let index = state
-            .complex
-            .as_ref()
-            .and_then(|c| world.data.behavior_index(c.behavior as usize))
-            .map_or(-1, |index| index as i32);
-        (state, index)
-    });
+    let (state, index) = r.checked_unit(u);
     r.i32(state.player);
     r.i32(state.hp);
     r.i32(state.x);
@@ -551,14 +584,15 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     if m == 0 {
         return;
     }
-    let e = ScenarioElementId::from_raw(effect)
-        .and_then(|id| store::with_effect(w.owner(), id, |e| e.mFields))
-        .unwrap_or_default();
+    let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
-    r.u32(e.mID as u32);
-    let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Effect, effect, file, version));
-    r.i32(result as i32);
-    r.u64(hash);
+    let e = r.serialize(version, |archive| {
+        let fields =
+            archive.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mFields).unwrap_or_default();
+        archive.record.u32(fields.mID as u32);
+        archive.save(CaptureSave::Element(ScenarioElementKind::Effects, effect));
+        fields
+    });
     // the world's out-of-synch sums as EE-SIM's --checksum-trace reads them (reads only)
     let saved = r.w.last_checksum();
     let sum = r.w.checksum(0x1 | 0x2 | 0x10 | 0x40 | 0x100);
@@ -667,15 +701,14 @@ pub fn saved<W: CaptureWorld>(w: &mut W, m: u64, kind: i32, result: i32, version
     let mut r = R::new(w, b"SMSV");
     r.i32(kind);
     r.i32(result);
-    r.saved_list(m, ScenarioElementKind::Triggers, CaptureSave::Trigger, version);
-    r.saved_list(m, ScenarioElementKind::Conditions, CaptureSave::Condition, version);
-    r.saved_list(m, ScenarioElementKind::Effects, CaptureSave::Effect, version);
-    r.saved_list(m, ScenarioElementKind::Objects, CaptureSave::Object, version);
-    r.saved_list(m, ScenarioElementKind::Areas, CaptureSave::Area, version);
-    r.pending_list(m, version);
-    let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Manager, m, file, version));
-    r.i32(result as i32);
-    r.u64(hash);
+    let manager = ScenarioManagerId::from_raw(m).expect("live captured manager");
+    r.serialize(version, |archive| {
+        for list in ScenarioElementKind::EDITABLE {
+            archive.saved_list(manager, list);
+        }
+        archive.saved_list(manager, ScenarioElementKind::Pending);
+        archive.save(CaptureSave::Manager(manager));
+    });
     r.commit();
 }
 
@@ -732,23 +765,11 @@ pub fn player_attribute<W: CaptureWorld>(
     };
     r.u32((p != 0) as u32);
     if p != 0 {
-        let state = r.w.owner().inspect(|world| capture_player(world, p, 0));
-        for v in state.resources {
-            r.i32(v);
-        }
-        r.i32(state.share);
-        r.i32(state.difficulty);
-        for v in state.variables.into_iter().chain(state.tributes) {
-            r.u32(v);
-        }
-        r.i32(state.mining);
-        let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Groups, p, file, version));
-        r.i32(result as i32);
-        r.u64(hash);
+        r.serialize(version, |archive| archive.player(p));
     }
     let m = r.manager();
-    if m != 0 {
-        r.pending_list(m, version);
+    if let Some(manager) = ScenarioManagerId::from_raw(m) {
+        r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending));
     }
     r.commit();
 }
@@ -818,9 +839,7 @@ pub fn unit_change<W: CaptureWorld>(
             r.u32((unit != 0) as u32);
             if unit != 0 {
                 r.u32(id as u32);
-                let sum = r.w.unit_checksum(unit);
-                r.i32(sum as i32);
-                let state = r.w.owner().inspect(|world| capture_unit(world, unit));
+                let (state, _) = r.checked_unit(unit);
                 r.i32(state.hp);
                 r.i32(state.amount);
                 r.i32(state.resource);
@@ -873,8 +892,8 @@ pub fn unit_change<W: CaptureWorld>(
         }
     }
     let m = r.manager();
-    if m != 0 {
-        r.pending_list(m, version);
+    if let Some(manager) = ScenarioManagerId::from_raw(m) {
+        r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending));
     }
     r.commit();
 }

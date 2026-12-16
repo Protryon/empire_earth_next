@@ -17,15 +17,61 @@ struct Table {
     manager: u64,
     seed: u32,
     players: usize,
-    replace_next: Option<(ScenarioManagerId, ScenarioElementId)>,
-    fail_on: Option<u64>,
+    files: Files,
     links: HashMap<u64, (u32, u64)>,
     first: u64,
     clock: CaptureClock,
     last: u32,
     checksums: Vec<u32>,
+}
+
+#[derive(Default)]
+struct Files {
+    replace_next: Option<(ScenarioManagerId, ScenarioElementId)>,
+    fail_on: Option<u64>,
+    saved: Vec<CaptureSave>,
     made: usize,
     freed: usize,
+}
+
+impl CaptureFiles for Files {
+    fn new_file(&mut self) -> MemoryFile {
+        self.made += 1;
+        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
+    }
+
+    fn finish_file(&mut self, file: MemoryFile) {
+        drop(file);
+        self.freed += 1;
+    }
+
+    fn save_file(
+        &mut self,
+        world: &mut crate::World,
+        target: CaptureSave,
+        file: &mut MemoryFile,
+        _: EeScenarioCapVersion,
+    ) -> i64 {
+        self.saved.push(target);
+        let object = match target {
+            CaptureSave::Element(_, id) => id.to_raw(),
+            CaptureSave::Manager(id) => id.to_raw(),
+            CaptureSave::Groups(player) => player,
+        };
+        file.state_mut().write(&object.to_le_bytes());
+        if let Some((manager, next)) = self.replace_next.take() {
+            if let Some(m) = world.scenario_mut().manager_mut(manager) {
+                let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);
+                triggers[1] = next;
+                triggers.push(next);
+            }
+        }
+        if self.fail_on == Some(object) {
+            -7
+        } else {
+            0
+        }
+    }
 }
 
 impl CaptureWorld for Table {
@@ -40,30 +86,9 @@ impl CaptureWorld for Table {
         f(&mut self.session)
     }
 
-    fn new_file(&mut self) -> MemoryFile {
-        self.made += 1;
-        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
-    }
-
-    fn finish_file(&mut self, file: MemoryFile) {
-        drop(file);
-        self.freed += 1;
-    }
-
-    fn save_file(&mut self, _kind: CaptureSave, object: u64, file: &mut MemoryFile, _: EeScenarioCapVersion) -> i64 {
-        file.state_mut().write(&object.to_le_bytes());
-        if let Some((manager, next)) = self.replace_next.take() {
-            store::with_manager_mut(self.owner(), manager, |m| {
-                let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);
-                triggers[1] = next;
-                triggers.push(next);
-            });
-        }
-        if self.fail_on == Some(object) {
-            -7
-        } else {
-            0
-        }
+    type Files = Files;
+    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+        (crate::scenario::world_views::fixture_scene(None).owner(), &mut self.files)
     }
 
     fn seed(&mut self) -> u32 {
@@ -241,7 +266,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     let mid = store::new_manager(owner);
     let [first, second] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
-    w.fail_on = Some(first.to_raw());
+    w.files.fail_on = Some(first.to_raw());
     saved(&mut w, mid.to_raw(), 1, 0, 0);
     store::remove_manager(owner, mid);
     let r = &w.committed;
@@ -254,7 +279,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     // an empty list: no saves, the empty hash
     assert_eq!(u64::from_le_bytes(d[32..40].try_into().unwrap()), FNV_BASIS);
     // every file made was freed
-    assert_eq!((w.made, w.freed), (7, 7));
+    assert_eq!((w.files.made, w.files.freed), (7, 7));
 }
 
 #[test]
@@ -507,7 +532,8 @@ fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
     let mid = store::new_manager(owner);
     let [first, second, next] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
-    let mut w = Table { replace_next: Some((mid, next)), ..Default::default() };
+    let mut w = Table::default();
+    w.files.replace_next = Some((mid, next));
     saved(&mut w, mid.to_raw(), 1, 0, 0);
     let d = &w.committed[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
@@ -560,4 +586,27 @@ fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
     assert_eq!(&values[..3], &[2, 0, 1]);
     // Player result and flags, then one enemy word per slot precede the counts.
     assert_eq!(&values[7..9], &[2, 1]);
+}
+
+#[test]
+fn manager_archive_writes_pending_as_effects_before_the_manager() {
+    let mut w = Table::default();
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let mid = store::new_manager(owner);
+    let effect = store::new_element(owner, ScenarioElementKind::Effects);
+    let pending = store::new_element(owner, ScenarioElementKind::Effects);
+    store::with_manager_mut(owner, mid, |m| {
+        m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
+        m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
+    });
+    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    assert!(matches!(w.files.saved.as_slice(), [
+        CaptureSave::Element(ScenarioElementKind::Effects, first),
+        CaptureSave::Element(ScenarioElementKind::Effects, second),
+        CaptureSave::Manager(manager)
+    ] if (*first, *second, *manager) == (effect, pending, mid)));
+    let data = &w.committed[0].data;
+    let pending_hash = fnv(FNV_BASIS, &pending.to_raw().to_le_bytes());
+    assert_eq!(&data[96..104], &pending_hash.to_le_bytes());
+    store::remove_manager(owner, mid);
 }
