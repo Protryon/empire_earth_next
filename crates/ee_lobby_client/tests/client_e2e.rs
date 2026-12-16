@@ -80,7 +80,6 @@ fn identity() -> Identity {
 }
 
 #[tokio::test]
-#[ignore = "needs the full server (lobby lanes A-C)"]
 async fn accounts_sessions_and_refresh() {
     let Some(base) = start_server().await else { return };
     let alice = client(&base);
@@ -105,7 +104,6 @@ async fn accounts_sessions_and_refresh() {
 }
 
 #[tokio::test]
-#[ignore = "needs the full server (lobby lanes A-C)"]
 async fn rooms_chat_and_a_game_from_hosting_to_launch() {
     let Some(base) = start_server().await else { return };
     let (alice, bob) = (client(&base), client(&base));
@@ -178,7 +176,6 @@ async fn rooms_chat_and_a_game_from_hosting_to_launch() {
 }
 
 #[tokio::test]
-#[ignore = "needs the full server (lobby lanes A-C)"]
 async fn a_file_goes_up_and_comes_down() {
     let Some(base) = start_server().await else { return };
     let (alice, bob) = (client(&base), client(&base));
