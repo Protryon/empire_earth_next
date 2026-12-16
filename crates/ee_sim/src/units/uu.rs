@@ -1918,7 +1918,14 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
 /// nearest the point, and that squared distance (a one-tile unit: its tile, the ground distance... in 3D from the
 /// tile's centre at height 0).
 pub fn nearest_footprint_tile<H: UuHost + ?Sized>(h: &mut H, obj: u64, point: [f32; 3]) -> (f32, Tile) {
-    let unit = UuView(h.unit(obj));
+    nearest_footprint_tile_from(UuView(h.unit(obj)), point, |x, y| h.mesh_ground(x, y))
+}
+
+pub(super) fn nearest_footprint_tile_from(
+    unit: UuView,
+    point: [f32; 3],
+    mut ground: impl FnMut(f32, f32) -> f32,
+) -> (f32, Tile) {
     let size = unit.class().tile_size();
     let mut best = f32::MAX;
     let mut at = [unit.tile_x(), unit.tile_y()];
@@ -1930,7 +1937,7 @@ pub fn nearest_footprint_tile<H: UuHost + ?Sized>(h: &mut H, obj: u64, point: [f
             for ty in unit.tile_y()..bottom {
                 let cx = tx as f32 + 0.5;
                 let cy = ty as f32 + 0.5;
-                let c = Ge3DPoint { x: cx, y: cy, z: h.mesh_ground(cx, cy) };
+                let c = Ge3DPoint { x: cx, y: cy, z: ground(cx, cy) };
                 let d = c.distance_to_squared(p);
                 if !(d < best) {
                     continue;

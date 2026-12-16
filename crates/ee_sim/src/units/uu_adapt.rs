@@ -8,7 +8,6 @@
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
 pub trait UuCalls {
     fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
-    fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]);
     fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]);
     #[cfg(test)]
@@ -26,6 +25,7 @@ pub trait UuCalls {
 
 /// Placement involves the current world even when the free camera chooses the editor path.
 pub trait PlacementQueries {
+    fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
     fn can_place_unit_on_tile(
@@ -51,7 +51,13 @@ pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool
 }
 
 /// `EEGetFootprintDistance(unit, x, y, outX, outY)`: from the tile's centre.
-pub fn footprint_distance<U: UuCalls + ?Sized>(u: &mut U, unit: u64, x: i32, y: i32, out: (&mut i32, &mut i32)) -> f32 {
+pub fn footprint_distance<U: PlacementQueries + ?Sized>(
+    u: &mut U,
+    unit: u64,
+    x: i32,
+    y: i32,
+    out: (&mut i32, &mut i32),
+) -> f32 {
     let mut tile = [0i32; 2];
     let d = u.nearest_footprint_tile(unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0], &mut tile);
     *out.0 = tile[0] as i32;
@@ -162,11 +168,6 @@ mod game {
         fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
             f::find_free_farm(unit, free_only, ring)
         }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            let (d, at) = f::nearest_footprint_tile(unit, point);
-            *out = at;
-            d
-        }
         fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]) {
             *out = f::tile_in_direction(x, y, direction, distance);
         }
@@ -191,6 +192,11 @@ mod game {
 
     pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl PlacementQueries for Placement<'_> {
+        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
+            let (d, at) = f::nearest_footprint_tile_in(self.0, unit, point);
+            *out = at;
+            d
+        }
         fn can_place_unit_on_tile(
             &mut self,
             player: u64,
@@ -234,8 +240,9 @@ pub fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: &mut i32)
 
 /// `EEGetFootprintDistance`
 #[cfg(not(test))]
-pub fn ee_units_uu_footprint_distance(unit: u64, x: i32, y: i32, out_x: &mut i32, out_y: &mut i32) -> f32 {
-    footprint_distance(&mut game::Game, unit, x, y, (out_x, out_y))
+pub(crate) fn footprint_distance_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i32, y: i32) -> f32 {
+    let (mut tx, mut ty) = (0, 0);
+    footprint_distance(&mut game::Placement(owner), unit, x, y, (&mut tx, &mut ty))
 }
 
 /// `EEGetNextTile(inTile, outTile, direction, distance)`
@@ -292,11 +299,6 @@ mod tests {
             *ring += 1;
             0x40
         }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            self.log.push(format!("footprint {unit} {point:?}"));
-            *out = [7, 8];
-            2.5
-        }
         fn tile_in_direction(&mut self, _: i32, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn slot_tile(&mut self, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
@@ -321,6 +323,11 @@ mod tests {
     }
 
     impl PlacementQueries for Mock {
+        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
+            self.log.push(format!("footprint {unit} {point:?}"));
+            *out = [7, 8];
+            2.5
+        }
         fn can_place_unit_on_tile(
             &mut self,
             player: u64,
