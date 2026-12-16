@@ -248,28 +248,19 @@ mod live {
         fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
             self.world_owner().update(f)
         }
-        fn append_member(&mut self, group: u64, unit: u64, mode: go::Append) -> go::AddedMember {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
-                let member = go::GroupRecords::snapshot(step.world, unit);
-                step.append_member(group, &member, mode)
-            })
-        }
         fn reference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.world_owner().update(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
+            self.update_world(|w| crate::units::step::UnitStep::for_tick(w, unit).retain());
         }
         fn dereference_unit(&mut self, unit: u64) {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit);
             #[cfg(test)]
-            self.world_owner().update(|w| {
+            self.update_world(|w| {
                 let _ = crate::units::step::UnitStep::for_tick(w, unit).release(|_, _| ());
             });
-        }
-        fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change_membership(change))
         }
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
@@ -706,6 +697,15 @@ mod tests {
             assert_eq!(group.references, 2);
             assert_eq!(group.units, [unit]);
             assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, GroupId::from_raw(split));
+        });
+        // Repeating AddMember appends and retains the unit, but must not
+        // take another reference to a group it already belongs to.
+        group_obj::add_member(&mut GameGroups::for_owner(owner), split as group_obj::G, unit, false);
+        owner.inspect(|world| {
+            let group = world.groups().get_raw(split).unwrap();
+            assert_eq!(group.references, 2);
+            assert_eq!(group.units, [unit, unit]);
+            assert_eq!(world.units().holders(id), Some(3));
         });
     }
 
