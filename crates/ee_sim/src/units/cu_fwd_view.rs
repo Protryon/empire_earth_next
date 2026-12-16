@@ -417,7 +417,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn update_free_unit_power(&mut self, _unit: u64, player: u64) {
         // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
         if let Some(refs) = crate::units::player::refs_of(player) {
-            crate::units::player::with_ref(&refs, |p| p.update_free_unit_power());
+            crate::units::player::with_ref(&refs, |p| p.update_free_unit_power(self.world_owner()));
         }
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {

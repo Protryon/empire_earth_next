@@ -1479,7 +1479,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UpdateFreeUnitPower`: with the slavery power, every `mFreeUnitInterval` calls a free citizen (male
     /// or female by a draw per producer tried) at the first capitol that makes one, else the first town center; the
     /// local player hears it and the interval grows by one.
-    pub fn update_free_unit_power(&mut self) {
+    pub fn update_free_unit_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         if !self.h.civ_power(POWER_SLAVERY) {
             return;
         }
@@ -1496,7 +1496,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             while x != 0 && !created {
                 if let Some(draw) = self.h.producer_draw(x, producer) {
                     let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    created = self.h.produce(x, class as usize);
+                    created = self.h.produce(owner, x, class as usize);
                 }
                 x = self.h.next_unit(x);
             }

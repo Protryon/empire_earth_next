@@ -344,13 +344,15 @@ pub trait PlayerHost {
             panic!("unexpected payment {class} {index}");
         }
     }
-    fn produce(&mut self, source: u64, made: usize) -> bool {
-        let Some((class, complex, unit)) = self.live().read(super::player_upgrades::Production { source, made }) else {
+    fn produce(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
+        let Some((class, complex, unit)) = owner.inspect(|world| {
+            super::player_upgrades::Production { source, made }.query_in(world, self.live().player as u64)
+        }) else {
             return false;
         };
         #[cfg(not(test))]
         return super::uc_produce::produce_unit(
-            &mut super::uc_body::game::Game::for_owner(&crate::astar::world_view::RegisteredWorld),
+            &mut super::uc_body::game::Game::for_owner(owner),
             class,
             complex,
             unit,

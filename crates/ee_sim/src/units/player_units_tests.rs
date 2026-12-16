@@ -191,7 +191,7 @@ impl PlayerHost for World {
             self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
         })
     }
-    fn produce(&mut self, source: u64, made: usize) -> bool {
+    fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
         self.log.push(format!("produce {source} {made}"));
         self.produces.remove(0)
     }
@@ -634,13 +634,14 @@ fn an_improvement_rescales_the_units_of_its_type() {
 
 #[test]
 fn the_slavery_power_makes_a_citizen_every_interval() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { draws: vec![0.7, 0.2], produces: vec![false, true], ..Default::default() };
     w.units = vec![unit(TYPE_TOWN_CENTER), unit(TYPE_CAPITOL)];
     w.order = vec![1, 2];
     let mut r = Records::new();
     r.saved.mFreeUnitInterval = 2;
     // without the power nothing counts
-    r.run(&mut w, |p| p.update_free_unit_power());
+    r.run(&mut w, |p| p.update_free_unit_power(owner));
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
@@ -653,8 +654,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         fn local(&self) -> bool {
             true
         }
-        fn produce(&mut self, source: u64, made: usize) -> bool {
-            self.0.produce(source, made)
+        fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
+            self.0.produce(_owner, source, made)
         }
 
         fn play_slavery_sound(&mut self) {
@@ -678,8 +679,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
             stats: Some(&r.stats),
         },
     };
-    p.update_free_unit_power();
-    p.update_free_unit_power();
+    p.update_free_unit_power(owner);
+    p.update_free_unit_power(owner);
     *r.saved = saved.take();
     *r.fields = fields.take();
     // the capitol first (a male citizen: refused), then the town center (a female one)
