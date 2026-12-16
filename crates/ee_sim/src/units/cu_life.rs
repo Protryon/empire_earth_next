@@ -715,27 +715,97 @@ pub fn init<H: CuHost + ?Sized>(
     player: u64,
     goal_queues: i64,
 ) {
-    let s = &mut S { h, unit };
-    let mut t = placement;
-    let (x, y) = (t[0][3], t[1][3]);
-    s.h.unit_init(s.unit, (class, player as i64));
-    reset(s.h, unit, goal_queues, true);
-    s.h.initialize_collision(unit, class);
-    let tx = s.h.floor_coordinate(s.unit, x);
-    let ty = s.h.floor_coordinate(s.unit, y);
-    s.h.move_to_tile(s.unit, (tx, ty));
-    s.h.update_water_state_off(s.unit);
-    if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
-        let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
-        t[0][3] += offset;
-        t[1][3] += offset;
-    }
-    s.h.pm_set_location(unit, &t);
-    s.h.write_record(unit, Change::InitializeClass(class));
-    for i in 0..4 {
-        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
-            s.h.install_area_effect(unit, template);
+    h.unit_init(unit, (class, player as i64));
+    reset(h, unit, goal_queues, true);
+    #[cfg(not(test))]
+    super::cu_world::install_effects(h, unit, Some(InitialPlacement { class, placement, player }));
+    #[cfg(test)]
+    {
+        let s = &mut S { h, unit };
+        let mut t = placement;
+        let (x, y) = (t[0][3], t[1][3]);
+        s.h.initialize_collision(unit, class);
+        let tx = s.h.floor_coordinate(s.unit, x);
+        let ty = s.h.floor_coordinate(s.unit, y);
+        s.h.move_to_tile(s.unit, (tx, ty));
+        s.h.update_water_state_off(s.unit);
+        if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
+            let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
+            t[0][3] += offset;
+            t[1][3] += offset;
         }
+        s.h.pm_set_location(unit, &t);
+        s.h.write_record(unit, Change::InitializeClass(class));
+        for i in 0..4 {
+            if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+                s.h.install_area_effect(unit, template);
+            }
+        }
+    }
+}
+
+/// The initial placement has no callbacks until the first template's media.
+/// Later slots must see the then-current class and player upgrade.
+pub(super) struct InitialPlacement {
+    class: u64,
+    placement: [[f32; 4]; 4],
+    player: u64,
+}
+
+impl InitialPlacement {
+    pub(super) fn next(
+        &self,
+        mut step: super::step::UnitStep<'_>,
+        slots: &mut std::ops::Range<usize>,
+    ) -> Option<AreaTemplate> {
+        if slots.start == 0 {
+            initialize_collision(&mut step, self.class);
+            let mut matrix = self.placement;
+            let tile =
+                (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
+            super::eu_body::begin_move(step.world, step.handle, tile, false);
+            let domains = Query::Class(ClassField::Domains).get(step.world, step.handle);
+            let state = super::cu_misc::initial_water_state(domains, || {
+                Query::Class(ClassField::WaterKind).get(step.world, step.handle)
+            });
+            step.change(Change::Field(Field::WaterState(state)));
+            if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {
+                let offset = Query::SelectedClass(self.class, ClassField::TileSize).get(step.world, step.handle) as f32
+                    * 0.5
+                    - 0.5;
+                matrix[0][3] += offset;
+                matrix[1][3] += offset;
+            }
+            super::uc_body::UnitEdit::Transform(matrix).apply_in(step.world, step.handle);
+            step.change(Change::InitializeClass(self.class));
+        }
+        let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
+        let ty = class?.fields.mUnitType as i32 as usize;
+        let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
+        slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
+    }
+}
+
+fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
+    use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+
+    let Some(id) = step.key else { return };
+    let class = if class == 0 {
+        step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
+    } else {
+        step.world.unit_classes().by_handle(class)
+    };
+    let Some(k) = class.map(|c| &c.fields) else { return };
+    let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+    let collidable = k.mIsCollidable
+        && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+        && !k.mIsProjectile
+        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+    let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+    if let Some(unit) = step.world.units_mut().get_mut(id) {
+        unit.complex.mIsCollidable = i32::from(collidable);
+        unit.complex.mCanBeHidden = hideable;
     }
 }
 

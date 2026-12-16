@@ -3,13 +3,13 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![cfg_attr(test, allow(dead_code))] // the hooks are the game hosts' (not(test))
 
+#[cfg(test)]
+use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
 use crate::ids::{TechNodeId, TechTreeId, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
-#[cfg(not(test))]
-use crate::units::cu_body::CuHost;
 use crate::units::player::PlayerQuery;
 use crate::units::player_units::{Roster, UnitQuery};
 use crate::units::rec;
@@ -363,69 +363,6 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
     let Some(node) = owner.technology(world, T::kTechCitizen as i32) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
     world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.mUnitType as i32))
-}
-
-pub trait ResearchHost {
-    #[cfg(test)]
-    fn research_node(&mut self, unit: u64, technology: i64) -> u64;
-    #[cfg(test)]
-    fn current_node(&mut self, unit: u64) -> u64;
-    #[cfg(test)]
-    fn unload_research_media(&mut self, unit: u64);
-    #[cfg(test)]
-    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64;
-    #[cfg(test)]
-    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool);
-    #[cfg(test)]
-    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate>;
-}
-
-#[cfg(not(test))]
-impl ResearchHost for crate::units::cu_body::game::Game<'_> {
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
-        crate::units::rec::with_unit_and_class_in(self.world_owner(), unit, |world, _, class| {
-            let ty = class?.fields.mUnitType as i32 as usize;
-            let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(ty)?;
-            super::cu_body::AreaTemplate::read(world, upgrade, index)
-        })?
-    }
-}
-
-#[cfg(test)]
-use crate::units::cu_records::Trace;
-#[cfg(test)]
-impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
-    fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
-        self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4]) as u64
-    }
-
-    fn current_node(&mut self, unit: u64) -> u64 {
-        self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn unload_research_media(&mut self, unit: u64) {
-        self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-
-    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64 {
-        self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4])
-    }
-    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool) {
-        self.record(Trace::SetNodeAllowed, unit, node, i64::from(allowed), 0, &mut [0.0; 4]);
-    }
-    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64 {
-        self.record(Trace::UnitUpgrade, unit, target, 0, 0, &mut [0.0; 4]) as u64
-    }
-    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
-        super::cu_body::AreaTemplate::recorded(self.record(
-            Trace::UpgradeAreaTemplate,
-            unit,
-            player,
-            index as i64,
-            0,
-            &mut [0.0; 4],
-        ))
-    }
 }
 
 /// Resolve one completed queue entry. A unit-producing node returns its

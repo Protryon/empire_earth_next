@@ -668,18 +668,33 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-    let mut slots = 0..4;
     #[cfg(not(test))]
-    while let Some(template) =
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
-    {
-        h.install_area_effect(unit, template);
-    }
+    install_effects(h, unit, None);
+    #[cfg(test)]
+    let mut slots = 0..4;
     #[cfg(test)]
     loop {
         h.write_record(unit, count_effect(slots.start == 0));
         let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
         h.install_area_effect(unit, template);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn install_effects<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    initial: Option<super::cu_life::InitialPlacement>,
+) {
+    let mut slots = 0..4;
+    while let Some(template) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| match &initial {
+        Some(init) => init.next(step, &mut slots),
+        None => next_effect(step, &mut slots),
+    }) {
+        template.records.install_generated(h.world_owner(), template.index, unit, template.variant);
+        if initial.is_some() && slots.is_empty() {
+            break;
+        }
     }
 }
 

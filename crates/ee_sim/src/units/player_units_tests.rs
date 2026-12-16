@@ -1323,7 +1323,6 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
 
 #[test]
 fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callbacks() {
-    use crate::units::player::PlayerQuery;
     use crate::units::step::UnitStep;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
@@ -1347,7 +1346,9 @@ fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callba
     assert_eq!(note_placement(UnitStep::for_tick(&mut world, handle), player), Some((handle, true)));
     let f = &world.player_by_handle(player).unwrap().fields;
     assert_eq!((f.mNumHeroes, f.mNumTeleporters), (1, 1));
-    assert!(!NeedsWall(handle).read(&world, player));
+    assert_eq!(WallUpdate::Placed.timing(&world, handle), None);
     world.units_mut().get_mut(key).unwrap().complex.mIsFoundation = false;
-    assert!(NeedsWall(handle).read(&world, player));
+    assert_eq!(WallUpdate::Placed.timing(&world, handle), Some(false));
+    assert_eq!(WallUpdate::Completed.timing(&world, handle), Some(true));
+    assert_eq!(WallUpdate::Explicit(false).timing(&world, handle), Some(false));
 }
