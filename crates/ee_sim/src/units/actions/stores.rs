@@ -135,11 +135,10 @@ impl ActionReads<'_> {
                 if !u.is_complex() {
                     return None;
                 }
-                let graphic_effect = crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1);
-                Some((w.shared.effects, graphic_effect))
+                Some(crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1))
             });
-            if let Some((effects, graphic_effect)) = death {
-                effects.create(&EffectRequest {
+            if let Some(graphic_effect) = death {
+                self.owner.emit_effect(EffectRequest {
                     graphic_effect,
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 });

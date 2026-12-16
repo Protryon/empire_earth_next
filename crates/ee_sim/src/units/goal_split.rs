@@ -581,13 +581,13 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
         use crate::world::effects::{EffectPlace, EffectRequest};
-        let ([x, y, z], catalog, effects) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
-            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone(), world.shared.effects))
+        let ([x, y, z], catalog) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
+            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
         })
         .expect("a live unit");
         let graphic_effect =
             catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
-        effects.create(&EffectRequest {
+        self.owner.emit_effect(EffectRequest {
             graphic_effect,
             place: EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint { x, y, z }, goal_index: 0 },
         });
