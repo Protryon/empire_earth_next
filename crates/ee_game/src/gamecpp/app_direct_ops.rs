@@ -120,7 +120,7 @@ mod imp {
 
         pub(crate) use ee_base::plat_core::message::PlatMessageShow;
         pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
-        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
+        pub(crate) use ee_base::plat_winit::primary_display_logical_size;
         pub(crate) use ee_render::gx::ffi::gx_game_size;
     }
 
@@ -259,7 +259,7 @@ mod imp {
                     let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
                     let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
                     ee_render::gfx::input_views::set_mouse_bounds(
-                        ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
+                        ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
                         false,
                     );
                     0
@@ -460,7 +460,7 @@ mod imp {
         exec(AppCmd::WindowResize(w, h));
     }
     pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+        let Some(size) = sys::primary_display_logical_size() else { return 0 };
         (*w, *h) = size;
         1
     }

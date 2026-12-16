@@ -694,7 +694,7 @@ pub(crate) fn player_class_media(
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
 }
 
 /// Quits the data preloading thread.
@@ -877,16 +877,15 @@ pub(crate) fn pl_upgrade_media(
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
-        use ee_base::plat_winit::exports as platform;
-        let os = platform::token();
-        if globals::get!(gGameWindow).is_null() || os.is_null() {
+        let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
+        if globals::get!(gGameWindow).is_null() {
             return;
         }
         match op {
-            0 => platform::PlatWindowShow(os, 0),
-            1 => platform::PlatWindowRaise(os),
-            2 => platform::PlatWindowSetFixedSize(os, 1),
-            3 => platform::PlatTextInputStart(os, 0, 0, 0, 0),
+            0 => os.show(false),
+            1 => os.raise(),
+            2 => os.set_fixed_size(true),
+            3 => ee_base::plat_winit::start_text_input(),
             _ => {}
         }
     }
@@ -1058,7 +1057,10 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 }
 
 /// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> ee_base::records::Ge3DPoint {
+pub(crate) fn goal_location(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    goal: P,
+) -> ee_base::math::types::Ge3DPoint {
     let mut pt = [0.0f32; 3];
     ee_sim::units::goal_calls::goal_point_in(
         owner,
@@ -1068,7 +1070,7 @@ pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, go
         &mut pt,
         true,
     );
-    ee_base::records::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
+    ee_base::math::types::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.

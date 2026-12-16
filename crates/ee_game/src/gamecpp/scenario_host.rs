@@ -174,7 +174,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let win = g::get!(gGameWindow) as usize;
         let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
         let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
-        ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+        ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
     }
     fn post_dialog(
         owner: &dyn ee_sim::world::game_hooks::GameWorld,

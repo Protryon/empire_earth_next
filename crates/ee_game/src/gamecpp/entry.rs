@@ -191,8 +191,7 @@ fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
-    let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
-    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
+    ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -431,17 +430,13 @@ pub fn ee_gamecpp_entry_parse_command_line(
     result
 }
 
-/// The platform's window system and paths (ee_base: platform/PlatWindow.h, PlatMessage.h, PlatPath.h).
+/// The platform's window system and paths.
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
 
-    pub(crate) use ee_base::plat_core::message::PlatMessageShow;
     pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowLastError;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_winit::{set_app_name, start_window_system, stop_window_system};
 }
 
 /// The tests run no platform: a call is a bug of the test.
@@ -449,20 +444,13 @@ mod run_sys {
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod run_sys {
-    use std::ffi::c_char;
-    pub fn PlatWindowSetAppName(_: &str, _: u32) {
+    pub fn set_app_name(_: &str, _: u32) {
         panic!("no platform in the tests")
     }
-    pub fn PlatWindowSystemStart() -> i32 {
+    pub fn start_window_system() {
         panic!("no platform in the tests")
     }
-    pub fn PlatWindowSystemStop() {
-        panic!("no platform in the tests")
-    }
-    pub fn PlatWindowLastError() -> std::ffi::CString {
-        panic!("no platform in the tests")
-    }
-    pub fn PlatMessageShow(_: *const c_char, _: *const c_char, _: u32) {
+    pub fn stop_window_system() {
         panic!("no platform in the tests")
     }
     pub fn PlatPathEnterDataRoot() -> i32 {
@@ -471,8 +459,6 @@ mod run_sys {
 }
 use run_sys::*;
 
-/// `PLAT_MESSAGE_ERROR`.
-const ENTRY_MESSAGE_ERROR: u32 = 0x10;
 /// `S_OK`, `S_FALSE`.
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
@@ -522,7 +508,7 @@ struct ResourceFileObj {
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
     let lang = ee_base::util::strings::ee_util_resource_strings_language();
-    let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
+    let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
     i64::from(!ptr.is_null())
@@ -581,11 +567,8 @@ pub fn run(command_line: &str) -> i32 {
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
             // the UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
-            PlatWindowSetAppName("Empire Earth Expansion", 0x66);
-            if PlatWindowSystemStart() == 0 {
-                PlatMessageShow(c"Empire Earth".as_ptr(), PlatWindowLastError().as_ptr(), ENTRY_MESSAGE_ERROR);
-                return 1;
-            }
+            set_app_name("Empire Earth Expansion", 0x66);
+            start_window_system();
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
@@ -645,16 +628,16 @@ pub fn run(command_line: &str) -> i32 {
                     }
                     super::startup::ee_gamecpp_startup_clear_game(world);
                     shared.begin_shutdown();
-                    ee_base::util::system::ee_util_shutdown(initialized, false);
+                    ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();
                 }
             } else {
                 session.shared.begin_shutdown();
-                ee_base::util::system::ee_util_shutdown(initialized, false);
+                ee_base::util::system::shutdown(initialized);
                 super::startup::release_data_path();
             }
             com_uninitialize();
-            PlatWindowSystemStop();
+            stop_window_system();
         }
         drop(splash);
     }

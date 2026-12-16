@@ -4,8 +4,7 @@
 //! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
 //!
 //! [`EePlayerHead`] is the start of every `EEPlayer` (the vtable pointer, then the four record bases): Rust reads a
-//! player's records through it instead of registered offsets. `EEWorldLayout.cpp` checks at start-up that the
-//! compiler put the bases where the head says (`ee_world_record_bases_check`, world heads.rs).
+//! player's records through it instead of registered offsets.
 
 #![allow(non_snake_case)]
 

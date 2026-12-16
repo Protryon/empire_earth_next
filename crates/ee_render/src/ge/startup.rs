@@ -85,7 +85,7 @@ mod direct {
 
 /// The engine's own lists the start-up changes (Rust's: the shutdown list, the rasterizers).
 pub trait GeStartLists {
-    fn register_shutdown(&mut self, function: unsafe extern "C" fn(bool));
+    fn register_shutdown(&mut self, function: fn(bool));
     /// `ee_ge_rast_list`: 0 clears, 1 adds.
     fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void);
 }
@@ -95,8 +95,8 @@ struct Lists;
 
 #[cfg(not(test))]
 impl GeStartLists for Lists {
-    fn register_shutdown(&mut self, function: unsafe extern "C" fn(bool)) {
-        ee_base::util::system::ee_util_register_shutdown(function);
+    fn register_shutdown(&mut self, function: fn(bool)) {
+        ee_base::util::system::register_shutdown(function);
     }
     fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {
         ee_ge_rast_list(op, rasterizer, 0);
@@ -104,7 +104,7 @@ impl GeStartLists for Lists {
 }
 
 /// `GEShutdown`: forgets the rasterizers.
-unsafe extern "C" fn shutdown(_forced: bool) {
+fn shutdown(_forced: bool) {
     ee_ge_rast_list(0, std::ptr::null_mut(), 0);
 }
 
@@ -140,7 +140,7 @@ mod tests {
     struct FakeLists(Vec<String>);
 
     impl GeStartLists for FakeLists {
-        fn register_shutdown(&mut self, _function: unsafe extern "C" fn(bool)) {
+        fn register_shutdown(&mut self, _function: fn(bool)) {
             self.0.push("shutdown".into());
         }
         fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {

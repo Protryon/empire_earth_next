@@ -96,8 +96,8 @@ pub(crate) fn ee_ts_thread_set_name(thread: usize, name: &str) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn ee_util_register_shutdown(function: fn(bool)) -> i32 {
-    ee_base::util::register_shutdown_fn(function)
+pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
+    ee_base::util::system::register_shutdown(function);
 }
 
 #[cfg(not(test))]

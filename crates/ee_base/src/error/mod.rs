@@ -144,7 +144,7 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
 
 /// `ESInitialize`: [`ee_error_shutdown_hook`] registered with the engine's shutdown list (ee_util).
 pub fn ee_error_initialize() {
-    crate::util::system::register_shutdown_fn(ee_error_shutdown_hook);
+    crate::util::system::register_shutdown(ee_error_shutdown_hook);
 }
 
 /// `ESShutdown` (a shutdown-list function): [`ee_error_shutdown`].
