@@ -121,7 +121,7 @@ mod imp {
         pub(crate) use ee_base::plat_core::message::PlatMessageShow;
         pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
         pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
-        pub(crate) use ee_render::gx::ffi::gx_game_size;
+        pub(crate) use ee_render::gx::ffi::game_size;
     }
 
     #[inline]
@@ -223,12 +223,9 @@ mod imp {
                 }
                 AppCmd::GameSizeFromPreferences => {
                     let pr = gobj::settings();
-                    sys::gx_game_size(
-                        (*pr).mUIScale as u32,
-                        !(*pr).mFullScreen,
-                        core::ptr::addr_of_mut!((*pr).mGameWindowWidth),
-                        core::ptr::addr_of_mut!((*pr).mGameWindowHeight),
-                    );
+                    let (width, height) = sys::game_size((*pr).mUIScale as u32, !(*pr).mFullScreen);
+                    (*pr).mGameWindowWidth = width;
+                    (*pr).mGameWindowHeight = height;
                     0
                 }
                 AppCmd::DataAddArchive(archive) => {

@@ -89,30 +89,7 @@ pub struct SwapCaps {
     pub present_modes: Vec<wgpu::PresentMode>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AdapterInfo {
-    pub name: String,
-    pub vendor_id: u32,
-    pub device_id: u32,
-    pub backend: u32,
-    pub device_type: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartError {
-    NoInstance,
-    NoAdapter,
-    NoDevice,
-}
-
-/// What to bring the device up with (the `EE_WGPU_*` environment).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StartConfig {
-    pub backends: wgpu::Backends,
-    pub flags: wgpu::InstanceFlags,
-    pub dxc: bool,
-    pub force_fallback: bool,
-}
+pub use crate::renderer::gpu::{AdapterInfo, GpuConfig, GpuError};
 
 /// What the UI overlay draws into (docs/progress/iced-migration-plan.md): the device, and the back buffer's texture
 /// view, format and size in texels (`physical`) and in the game's pixels (`logical`; they differ under a render
@@ -129,7 +106,7 @@ pub struct OverlayTarget<'a> {
 
 /// Everything GX needs of a GPU. The real one is `gpu::WgpuBackend`.
 pub trait Backend {
-    fn start(&mut self, config: &StartConfig) -> Result<AdapterInfo, StartError>;
+    fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError>;
     fn create_texture(&mut self, id: SurfaceId, width: u32, height: u32, mip_levels: u32, is_z: bool) -> bool;
     fn release_surface(&mut self, id: SurfaceId);
     fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]);
@@ -307,10 +284,12 @@ impl DisplaySettings {
     }
 }
 
-/// The surface in slot `id` of the renderer's table, encoded as a 1-based opaque handle.
-pub fn surface_of_handle(handle: *mut c_void) -> SurfaceId {
-    (handle as usize).checked_sub(1).expect("a live GXSurface handle")
-}
+/// A frame about to be presented, as the test present hook sees it (`gx::ffi::read_frame` reads it back).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresentedFrame(pub(crate) SurfaceId);
+
+/// The test hook run before every presented frame (`gx::ffi::test_set_present_hook`; ee_game's fixture).
+pub type PresentHook = fn(PresentedFrame);
 
 pub struct Gx<B: Backend, P: Platform> {
     pub backend: B,
@@ -404,16 +383,13 @@ impl<B: Backend, P: Platform> Gx<B, P> {
     // ---- the object table
 
     pub fn add_surface(&mut self, surface: Surface) -> SurfaceId {
-        let id = if let Some(id) = self.free.pop() {
+        if let Some(id) = self.free.pop() {
             self.surfaces[id] = Some(surface);
             id
         } else {
             self.surfaces.push(Some(surface));
             self.surfaces.len() - 1
-        };
-        // the opaque `GXSurface*`: 1-based slot index (non-null)
-        self.m(id).handle = (id + 1) as *mut c_void;
-        id
+        }
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
@@ -497,26 +473,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         if let Some(level) = self.plat.env("EE_GX_LOG") {
             self.plat.install_wgpu_log(&level);
         }
-        let mut backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::METAL;
-        let mut flags = wgpu::InstanceFlags::empty();
-        if let Some(text) = self.plat.env("EE_WGPU_FLAGS") {
-            let bits = crate::gx::cformat::strtoul_0(&text);
-            flags = instance_flags(bits);
-        }
-        let dxc = self.plat.env("EE_WGPU_DX12_COMPILER").is_some_and(|c| c.eq_ignore_ascii_case("dxc"));
-        if let Some(backend) = self.plat.env("EE_WGPU_BACKEND") {
-            if backend.eq_ignore_ascii_case("dx12") {
-                backends = wgpu::Backends::DX12;
-            } else if backend.eq_ignore_ascii_case("vulkan") {
-                backends = wgpu::Backends::VULKAN;
-            } else if backend.eq_ignore_ascii_case("gl") {
-                backends = wgpu::Backends::GL;
-            } else if backend.eq_ignore_ascii_case("metal") {
-                backends = wgpu::Backends::METAL;
-            }
-        }
-        let force_fallback = self.plat.env("EE_WGPU_FALLBACK").is_some();
-        match self.backend.start(&StartConfig { backends, flags, dxc, force_fallback }) {
+        let config = GpuConfig::from_env(|name| self.plat.env(name));
+        match self.backend.start(&config) {
             Ok(info) => {
                 self.log(&format!("GX: adapter {} (backend {}, type {})", info.name, info.backend, info.device_type));
                 self.adapter = info;
@@ -524,16 +482,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
                 self.failed = false;
                 true
             }
-            Err(StartError::NoInstance) => {
-                self.log("GX: no wgpu instance");
-                false
-            }
-            Err(StartError::NoAdapter) => {
-                self.log("GX: no adapter");
-                false
-            }
-            Err(StartError::NoDevice) => {
-                self.log("GX: no device");
+            Err(error) => {
+                self.log(&format!("GX: {error}"));
                 false
             }
         }
@@ -800,7 +750,7 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         u.misc[0] = depth;
         u.mode[1] = u32::from(opaque);
         u.misc[1] = if opaque { self.settings.brightness() } else { 0.0 };
-        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, uniform::as_bytes(&u), 256) as u32
+        self.ring(RingKind::Uniform, UNIFORM_RING_SIZE - UNIFORM_BINDING, &u.to_bytes(), 256) as u32
     }
 
     /// `GXBlit`: a quad from a source texture (or a fill colour) into a target surface.
@@ -995,10 +945,9 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         Some(PresentRequest { primary, source, wait })
     }
 
-    /// What the hook needs: `(window, frame)` of a present.
-    pub fn hook_arguments(&self, request: &PresentRequest) -> Option<(PresentHook, *mut c_void, *mut c_void)> {
-        let hook = self.hook?;
-        Some((hook, self.s(request.primary).native.window, self.s(request.source).handle))
+    /// The hook and the frame it sees for a present.
+    pub fn hook_arguments(&self, request: &PresentRequest) -> Option<(PresentHook, PresentedFrame)> {
+        Some((self.hook?, PresentedFrame(request.source)))
     }
 
     /// The UI overlay: `draw` gets the back buffer the last present showed (the frame being built, before the
@@ -1489,8 +1438,8 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         let (pitch, bytes) = (surface.pitch as usize, (surface.format.bits / 8) as usize);
         let memory = surface.memory.as_deref_mut().unwrap();
         let start = rect.map_or(0, |r| r.top as usize * pitch + r.left as usize * bytes);
-        // SAFETY: stays inside the allocation for any rectangle inside the surface, as the C++'s pointer arithmetic did
-        Ok(unsafe { memory.as_mut_ptr().add(start) })
+        // the caller's pointer arithmetic stays inside the allocation for a rectangle inside the surface
+        Ok(memory.as_mut_ptr().wrapping_add(start))
     }
 
     pub fn unlock(&mut self, id: SurfaceId) -> GxResult {
@@ -1635,24 +1584,6 @@ impl<B: Backend, P: Platform> Gx<B, P> {
         self.for_cpu_write(target);
         GX_OK
     }
-}
-
-/// `WGPUInstanceFlag`s to wgpu's.
-pub fn instance_flags(bits: u32) -> wgpu::InstanceFlags {
-    if bits == 0 {
-        return wgpu::InstanceFlags::empty(); // WGPUInstanceFlag_Default in a release build
-    }
-    let mut flags = wgpu::InstanceFlags::empty();
-    if bits & 1 != 0 {
-        flags |= wgpu::InstanceFlags::DEBUG;
-    }
-    if bits & 2 != 0 {
-        flags |= wgpu::InstanceFlags::VALIDATION;
-    }
-    if bits & 4 != 0 {
-        flags |= wgpu::InstanceFlags::DISCARD_HAL_LABELS;
-    }
-    flags
 }
 
 /// `Present`'s no-v-sync choice: the last immediate or mailbox mode the surface lists, else FIFO.
