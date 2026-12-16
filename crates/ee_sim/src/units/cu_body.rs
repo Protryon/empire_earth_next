@@ -1645,8 +1645,14 @@ pub mod game {
                 crate::ids::StatsHandle::opt_u64(u.unit.mStats)
             })
             .unwrap_or(0);
-            let mut pitch = 0.0f32;
-            crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(unit, stats, from, to, &mut pitch) != 0
+            crate::units::uu_fill::ballistic_pitch(
+                &mut crate::units::uu_line::game::Game::for_owner(self.owner),
+                unit,
+                stats,
+                from,
+                to,
+            )
+            .0
         }
 
         fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {

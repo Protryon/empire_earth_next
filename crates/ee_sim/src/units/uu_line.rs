@@ -293,7 +293,7 @@ pub(crate) mod game {
             crate::combat::world_views::inspect_or_global(self.owner, read)
         }
         fn model(&mut self, unit: u64) -> Self::Model {
-            crate::units::host_fwd::unit_model_state(unit)
+            self.records(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)))
         }
         fn part(&mut self, model: &Self::Model, animation: usize) -> GraphicPart {
             model.assets.graphics.part(model.handle, animation, crate::geom::graphic::Tags::WeaponWithTurrets)

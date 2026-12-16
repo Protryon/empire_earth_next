@@ -637,7 +637,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
     }
     fn approach_attach(&mut self, unit: u64) {
-        crate::units::uu_fill::game::ee_units_lf_attach_point(unit, &mut [0.0; 3]);
+        crate::units::uu_fill::approach_attach_point(
+            &mut crate::units::uu_line::game::Game::for_owner(self.owner),
+            unit,
+        );
     }
     fn model_frame(&mut self, unit: u64) -> u32 {
         U(unit).frame()
