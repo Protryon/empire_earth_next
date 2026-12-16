@@ -137,15 +137,6 @@ mod live {
             UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
         }
 
-        fn next_validation(
-            &self,
-            _: &crate::world::group::Groups,
-            pending: &[u64],
-            start: usize,
-        ) -> Option<(usize, go::Validation)> {
-            go::next_validation_in(self, pending, start)
-        }
-
         fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
             self.player_by_handle(player)
                 .map(|pl| go::PlayerGroupSlots {
@@ -318,37 +309,39 @@ mod live {
             })
         }
         fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
-            use crate::units::rec::{MapSource, MapWrite};
-            self.update_world(|world| {
-                let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
-                    go::Outlines::Keep => return,
-                    go::Outlines::Clear => {
-                        MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
-                        return;
-                    }
-                    go::Outlines::Draw { areas, continents } => (areas, continents),
-                };
-                let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
-                    (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
-                }) else {
-                    MapWrite::ShowOutlines(None).edit_in(world, |_| ());
-                    return;
-                };
-                crate::terrain::raise::selection_runs(
-                    &areas,
-                    &continents,
-                    space,
-                    &mut |x, y| {
-                        crate::astar::world_view::RegisteredManager::in_world(world)
-                            .record()
-                            .expect("the continent manager's record is registered")
-                            .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
-                    },
-                    &mut runs,
-                );
-                MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
-            });
+            self.update_world(|world| refresh_outlines_in(world, group, changed));
         }
+    }
+
+    pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: G, changed: Option<u64>) {
+        use crate::units::rec::{MapSource, MapWrite};
+        let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
+            go::Outlines::Keep => return,
+            go::Outlines::Clear => {
+                MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
+                return;
+            }
+            go::Outlines::Draw { areas, continents } => (areas, continents),
+        };
+        let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
+            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+        else {
+            MapWrite::ShowOutlines(None).edit_in(world, |_| ());
+            return;
+        };
+        crate::terrain::raise::selection_runs(
+            &areas,
+            &continents,
+            space,
+            &mut |x, y| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager's record is registered")
+                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+            },
+            &mut runs,
+        );
+        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -584,6 +577,8 @@ mod live {
     pub use entry_points::*;
 }
 
+#[cfg(test)]
+pub(super) use live::refresh_outlines_in;
 #[cfg(not(test))]
 pub use live::*;
 
