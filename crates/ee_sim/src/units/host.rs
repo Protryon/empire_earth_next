@@ -524,13 +524,11 @@ pub mod game {
         }
         fn acknowledge_group(&mut self, player: HostRef, group: HostRef) {
             let mut groups = GameGroups::for_owner(self.owner);
-            // Freeze the handles directly. Converting to saved IDs and resolving
-            // them later would lose unlisted group members.
-            let (members, stream) =
-                groups.inspect(|world, _| (go::units(world, grp(group)), world.shared.random.clone()));
-            if !members.is_empty() {
-                let index = self.random(stream, 0, members.len() as i32 - 1);
-                let unit = members.get(index as usize).copied().unwrap_or(0);
+            let (count, stream) = groups.inspect(|world, _| (go::len(world, grp(group)), world.shared.random.clone()));
+            if count != 0 {
+                // The draw can run a trace observer. Resolve the chosen member afterwards.
+                let index = self.random(stream, 0, count as i32 - 1);
+                let unit = groups.inspect(|world, _| go::unit_at(world, grp(group), index as usize));
                 crate::units::selection::play_acknowledgement(&mut groups, player.0 as u64, unit);
             }
         }
