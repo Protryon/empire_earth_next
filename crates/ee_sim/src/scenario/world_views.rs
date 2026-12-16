@@ -753,20 +753,16 @@ impl ScenarioEdit<'_, '_> {
         self,
         state: &super::run_state::EeScenarioRunState,
         kind: super::calamity_effects::CalamityIndex,
-        request: super::calamity_effects::ImmediateCast,
-    ) -> bool {
-        super::calamity_effects::try_cast_in(self.world, state, kind, request)
-    }
-
-    pub(super) fn cast_member(
-        self,
-        state: &super::run_state::EeScenarioRunState,
-        kind: super::calamity_effects::CalamityIndex,
-        object: u32,
-        index: usize,
-        mode: super::calamity_effects::MemberTarget,
-    ) -> bool {
-        super::calamity_effects::cast_member(self.world, state, kind, object, index, mode)
+        scan: &mut super::calamity_effects::CastScan,
+    ) -> Option<bool> {
+        // A rejected attempt has no pending start. Keep scanning this borrowed
+        // generation until an accepted cast needs delivery or the list ends.
+        loop {
+            let result = scan.step(self.world, state, kind);
+            if result != Some(false) || matches!(scan, super::calamity_effects::CastScan::At { .. }) {
+                return result;
+            }
+        }
     }
 }
 

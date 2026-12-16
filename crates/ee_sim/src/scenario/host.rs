@@ -143,6 +143,7 @@ pub trait Host {
         Vec::new()
     }
     /// Unit handles in tile-list order, isolated from any effects created during the walk.
+    #[cfg(test)]
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
         Vec::new()
     }
@@ -282,12 +283,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode))
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.scene.records(|records| {
-            records.geography().tile(x, y).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
-        })
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {

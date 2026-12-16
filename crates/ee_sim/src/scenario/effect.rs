@@ -412,7 +412,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         EE_CALAMITY_TARGET_GLOBAL => {
-            h.try_cast(kind, ImmediateCast::At { tile: [0, 0], target: None, destination: CastTarget::Global });
+            h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global });
         }
         EE_CALAMITY_TARGET_LOCATION => {
             let area = area_state(h, e.mPlaceArea);
@@ -421,30 +421,23 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        h.try_cast(
+                        h.cast_immediate(
                             kind,
-                            ImmediateCast::At { tile: [x, y], target: None, destination: CastTarget::Location(x, y) },
+                            ImmediateCast::At { tile: [x, y], destination: CastTarget::Location(x, y) },
                         );
                     }
                 }
             } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Location);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Location });
             }
         }
         EE_CALAMITY_TARGET_UNIT => {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Unit);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Unit });
             }
             if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
                 let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
-                let mut seen = std::collections::BTreeSet::new();
-                for (x, y) in tiles {
-                    for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.try_cast(kind, ImmediateCast::Handle(unit)) {
-                            seen.insert(unit);
-                        }
-                    }
-                }
+                h.cast_immediate(kind, ImmediateCast::Area(tiles));
             }
         }
         _ => {}
