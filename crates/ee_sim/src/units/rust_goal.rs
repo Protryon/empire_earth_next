@@ -2395,8 +2395,6 @@ pub enum GoalAction {
     PatrolNewEmpty,
     /// a cast: `a` the source, `b` the target, `io.i` the tile x, y and the technology
     NewCalamity,
-    /// `io.i`: the technology, the tile x, y; the target unit (the result)
-    CalamityFields,
     /// `io.f`: where the calamity goes
     CalamityTargetLocation,
     /// the load's empty cast

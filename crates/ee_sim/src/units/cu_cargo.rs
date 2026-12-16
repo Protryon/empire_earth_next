@@ -794,6 +794,21 @@ pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, popul
     Admission::Adjust { amount: long(amount), population: long(population) }.apply(h, unit)
 }
 
+/// A replacement starts with its class garrison. Admit only the excess
+/// and clear the source even if the replacement lacks room for it.
+pub(super) fn take_over_load(mut step: UnitStep<'_>, other: u64) {
+    use super::rec;
+    let (amount, population) = rec::unit_and_class_in(step.world, step.handle)
+        .map(|(_, class)| {
+            let (count, pop) = rec::unit_in(step.world, other)
+                .map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
+            (count - class.map_or(0, |c| c.fields.mInitialGarrisonCount), pop)
+        })
+        .unwrap_or_default();
+    Admission::Adjust { amount, population }.update(&mut step);
+    UnitStep::for_tick(step.world, other).change(Change::Field(Field::ClearGarrison));
+}
+
 /// The capacity decision and its stores are atomic with respect to host
 /// callbacks. Unit references, map removal and death handling follow it.
 enum Admission {

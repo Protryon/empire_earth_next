@@ -616,3 +616,28 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), None);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
 }
+
+#[test]
+fn replacement_admits_only_the_excess_and_always_clears_the_source() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 3;
+    fields.fields.mInitialGarrisonCount = 1;
+    world.unit_classes_mut().insert(class, fields);
+    let mut receiver = Box::new(crate::world::Unit::new(true));
+    receiver.unit.mUnitClass = Some(class);
+    receiver.complex.mGarrisonCount = 1;
+    let (id, handle) = world.units_mut().insert(receiver, true);
+    let (source, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (count, pop) in [(3, 6), (2, 5)] {
+        let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
+        donor.mGarrisonCount = count;
+        donor.mGarrisonPopulation = pop;
+        take_over_load(crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        let cx = &world.units().get(id).unwrap().complex;
+        assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
+        let donor = &world.units().get(source).unwrap().complex;
+        assert_eq!((donor.mGarrisonCount, donor.mGarrisonPopulation), (0, 0));
+    }
+}
