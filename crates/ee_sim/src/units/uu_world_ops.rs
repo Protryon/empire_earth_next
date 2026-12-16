@@ -64,9 +64,8 @@ pub trait UuOps {
     fn set_hit_points(&mut self, unit: u64, amount: i32);
     fn add_unseen(&mut self, unit: u64);
     fn pay(&mut self, class: u64, player: u64);
-    fn add_construction_site(&mut self, unit: u64);
     fn space_energy_wall(&mut self, unit: u64);
-    fn ensure_paid(&mut self, unit: u64);
+    fn finish_wall(&mut self, unit: u64, foundation: bool);
     fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]>;
     fn box_top(&mut self, model: Self::Model) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
@@ -156,9 +155,6 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
                 h.add_unseen(piece);
             }
             h.pay(class, player);
-            if h.read(|r| r.is_wall_not_tower(complex)) {
-                h.add_construction_site(complex);
-            }
         }
         WallPlacement::Complete(complete) => {
             let maximum = h.read(|r| r.max_hit_points(piece));
@@ -169,7 +165,7 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
             }
         }
     }
-    h.ensure_paid(complex);
+    h.finish_wall(complex, foundation);
     piece
 }
 
