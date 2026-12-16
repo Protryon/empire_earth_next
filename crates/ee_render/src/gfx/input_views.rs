@@ -1,8 +1,8 @@
-//! Shared cursor state. The mouse owner
-//! and renderer share an Arc so neither needs a pointer into the other's fields.
+//! Shared cursor state: the game's mouse owns it (ee_game `rts::mouse::signals`, the live mouse's); the input,
+//! the screens and the pointer pass read and set it through the owner.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
@@ -103,86 +103,15 @@ impl MouseSignals {
     pub fn set_shift_mode(&self, shift: bool) {
         self.shift.store(shift, Ordering::Relaxed);
     }
-}
-
-static MOUSE: Mutex<Option<Arc<MouseSignals>>> = Mutex::new(None);
-
-pub fn register_mouse(signals: Arc<MouseSignals>) {
-    *MOUSE.lock().unwrap() = Some(signals);
-}
-
-pub fn unregister_mouse() {
-    *MOUSE.lock().unwrap() = None;
-}
-
-fn with_mouse<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
-    MOUSE.lock().unwrap().as_deref().map(f)
-}
-
-/// One frame cannot mix a position from an old mouse with replacement cursor signals.
-pub fn pointer_state() -> Option<([f32; 2], u32, u32, bool)> {
-    with_mouse(|m| {
-        let at = m.position();
-        ([at.x, at.y], m.pointer().max(0) as u32, m.overlay().max(0) as u32, m.shift_mode())
-    })
-}
-
-pub fn mouse_position() -> Option<Ge2DPoint> {
-    with_mouse(MouseSignals::position)
-}
-
-pub fn set_mouse_position(position: Ge2DPoint) {
-    with_mouse(|m| m.set_position(position));
-}
-
-/// The simulation fixture can place the pointer outside the current client area.
-pub fn restore_mouse_position(position: Ge2DPoint) {
-    with_mouse(|m| m.motion.lock().unwrap().position = position);
-}
-
-pub fn set_mouse_bounds(bounds: GeRectangle, clamp: bool) {
-    with_mouse(|m| m.set_bounds(bounds, clamp));
-}
-
-pub fn set_mouse_sensitivity(value: f32) {
-    with_mouse(|m| m.set_sensitivity(value));
-}
-
-pub fn mouse_wheel() -> Option<i32> {
-    with_mouse(MouseSignals::wheel)
-}
-
-/// `gMouse->mPointer` (the pointer picture: RTSMouse.cpp's and EEMouse.cpp's tables).
-pub fn mouse_pointer() -> Option<i32> {
-    with_mouse(MouseSignals::pointer)
-}
-
-/// `gMouse->mPointer = pointer`.
-pub fn set_mouse_pointer(pointer: i32) {
-    with_mouse(|m| m.set_pointer(pointer));
-}
-
-pub fn set_mouse_shift_mode(enabled: bool) {
-    with_mouse(|m| m.set_shift_mode(enabled));
-}
-
-pub fn set_mouse_frozen(frozen: bool) {
-    with_mouse(|m| m.set_frozen(frozen));
-}
-
-/// `gMouse->mOverlay`.
-pub fn mouse_overlay() -> Option<i32> {
-    with_mouse(MouseSignals::overlay)
-}
-
-/// `gMouse->mIsFrozen`.
-pub fn mouse_frozen() -> Option<bool> {
-    with_mouse(MouseSignals::frozen)
-}
-
-/// `gMouse->mSensitivity`.
-pub fn mouse_sensitivity() -> Option<f32> {
-    with_mouse(MouseSignals::sensitivity)
+    /// The pointer pass's reads, together: the position, the pointer and overlay pictures, the shift mode.
+    pub fn pointer_state(&self) -> ([f32; 2], u32, u32, bool) {
+        let at = self.position();
+        ([at.x, at.y], self.pointer().max(0) as u32, self.overlay().max(0) as u32, self.shift_mode())
+    }
+    /// The position put back as it was (the simulation fixture's: it may lie outside the current bounds).
+    pub fn restore_position(&self, position: Ge2DPoint) {
+        self.motion.lock().unwrap().position = position;
+    }
 }
 
 #[cfg(test)]
