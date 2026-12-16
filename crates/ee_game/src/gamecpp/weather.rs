@@ -825,13 +825,17 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_save(
+            &[c.red, c.green, c.blue],
+            &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
+        ) as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_save(
+            &[c.red, c.green, c.blue],
+            &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
+        ) as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);
