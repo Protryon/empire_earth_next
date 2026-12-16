@@ -55,14 +55,13 @@ mod direct {
     pub fn tnl_rasterizer() -> *mut c_void {
         static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         *TNL.get_or_init(|| {
-            let mut name = ee_base::ustring::EeUStringObj::from_str_bytes("Direct3D Hardware TnL");
+            let name = ee_base::ustring::UString::from_str_bytes("Direct3D Hardware TnL");
             let p = Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
-            // SAFETY: UString is one pointer to EeUString; ee_ge_game_rast_new copies the name via str_new_copy.
+            // SAFETY: ee_ge_game_rast_new copies the name (a live `UString`) via str_new_copy.
             unsafe {
                 let rust = crate::ge::game_hosts::ee_ge_game_rast_new(p.cast(), core::ptr::from_ref(&name).cast());
                 (*p).rust = rust;
                 (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);
-                name.free();
             }
             p as usize
         }) as *mut c_void

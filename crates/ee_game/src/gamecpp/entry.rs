@@ -73,7 +73,7 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)) != status::OK {
+    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)) != status::OK {
         return 0;
     }
     let excluded = entry_excluded_name();
@@ -360,7 +360,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     full.extend_from_slice(name_c.to_bytes());
     let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
     let (opened, file_bytes) = {
-        let fs_name = ee_base::ustring::OwnedUString::from_bytes(&full);
+        let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
         let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
             .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
@@ -557,7 +557,8 @@ pub fn run(command_line: &str) -> i32 {
     panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
-    // SAFETY: The instance is the current module handle on Windows or null on POSIX.
+    #[cfg_attr(not(windows), allow(unused_unsafe))]
+    #[cfg_attr(test, allow(unused_unsafe))]
     unsafe {
         #[cfg(all(windows, feature = "test_profile"))]
         windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
@@ -600,12 +601,11 @@ pub fn run(command_line: &str) -> i32 {
             // directory)
             PlatPathEnterDataRoot();
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let empty = ee_base::ustring::OwnedUString::with_capacity(0);
-            ee_base::fs::spec::ee_fs_initialize(
-                &empty,
-                &mut *ee_base::ustring::ee_ustring_startup_path(false),
-                &mut *ee_base::ustring::ee_ustring_startup_path(true),
-            );
+            let empty = ee_base::ustring::UString::with_capacity(0);
+            let (mut volume, mut directory) = (startup_path(false), startup_path(true));
+            ee_base::fs::spec::ee_fs_initialize(&empty, &mut volume, &mut directory);
+            ee_base::ustring::set_startup_path(false, volume);
+            ee_base::ustring::set_startup_path(true, directory);
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();

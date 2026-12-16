@@ -1066,19 +1066,8 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
-    let mut path = super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-        ee_base::ustring::ee_ustring_startup_path(false) as P,
-        0,
-    )
-    .bytes()
-    .to_vec();
-    path.extend_from_slice(
-        super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-            ee_base::ustring::ee_ustring_startup_path(true) as P,
-            0,
-        )
-        .bytes(),
-    );
+    let mut path = ee_base::ustring::startup_path(false).bytes().to_vec();
+    path.extend_from_slice(ee_base::ustring::startup_path(true).bytes());
     path.extend_from_slice(b"Data\\Music\\");
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);

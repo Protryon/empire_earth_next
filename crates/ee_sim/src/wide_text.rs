@@ -1,6 +1,6 @@
 //! An owned `UWideString` value ([`WideText`]): the text a sim record keeps (a player's, civilization's and
 //! statistics' names, an upgrade's name, the scenario elements' and manager's texts). It replaces the handle to a
-//! heap `EeUWideString` the records held as an integer: the text is the record's own, `Send`, cloned and dropped with
+//! heap `UWideString` record the records held as an integer: the text is the record's own, `Send`, cloned and dropped with
 //! it, and read or written only through the record.
 //!
 //! A text is unallocated (the C++'s NULL `UWideString` record: writes do nothing, reads are empty) or holds the
@@ -9,7 +9,7 @@
 
 use ee_base::fs::{FsFile, FsWrite};
 use ee_base::plat_core::utf8;
-use ee_base::ustring::{uwstring_load, uwstring_save, EeUWideString, EeUWideStringObj};
+use ee_base::ustring::UWideString;
 
 /// An owned `UWideString` value (None: unallocated).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -93,12 +93,12 @@ impl WideText {
         }
     }
 
-    /// A new `UWideString` record holding a copy of the text (an unallocated text gives a NULL one), for the
-    /// interfaces that still take one; the caller owns it and frees it.
-    pub fn to_obj(&self) -> EeUWideStringObj {
+    /// A [`UWideString`] holding a copy of the text (an unallocated text gives an unallocated one), for the
+    /// interfaces that still take one.
+    pub fn to_obj(&self) -> UWideString {
         match &self.0 {
-            Some(text) => EeUWideStringObj::from_bytes(text),
-            None => EeUWideStringObj::null(),
+            Some(text) => UWideString::from_bytes(text),
+            None => UWideString::unallocated(),
         }
     }
 
@@ -106,21 +106,17 @@ impl WideText {
     /// text is emptied. Nothing is read into an unallocated text (0).
     pub fn load(&mut self, file: &mut dyn FsFile) -> i32 {
         let Some(text) = &mut self.0 else { return 0 };
-        let mut record = EeUWideString::new();
-        let result = uwstring_load(&mut record, file);
+        let mut record = UWideString::new();
+        let result = record.load(file);
         text.clear();
-        text.extend_from_slice(record.as_bytes());
-        record.free_buffer();
+        text.extend_from_slice(record.bytes());
         result
     }
 
     /// `UWideString::Save(file)`: the byte size, then the bytes. Nothing is written for an unallocated text (0).
     pub fn save(&self, file: &mut dyn FsWrite) -> i32 {
         let Some(text) = &self.0 else { return 0 };
-        let mut record = EeUWideString::from_bytes(text);
-        let result = uwstring_save(&record, file);
-        record.free_buffer();
-        result
+        UWideString::from_bytes(text).save(file)
     }
 }
 
@@ -153,9 +149,8 @@ mod tests {
     #[test]
     fn the_checksum_is_the_records() {
         for text in [&b""[..], b"Player 1", "h\u{e9}llo".as_bytes(), b"\xff\x80"] {
-            let mut record = EeUWideString::from_bytes(text);
+            let record = UWideString::from_bytes(text);
             assert_eq!(WideText::from_bytes(text).checksum(), record.checksum(), "{text:?}");
-            record.free_buffer();
         }
     }
 

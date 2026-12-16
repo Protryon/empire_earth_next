@@ -673,12 +673,12 @@ pub(crate) fn set_volume_startup(spec: P) {
 
 /// Allocates a new `UWideString` handle.
 pub(crate) fn str_new() -> P {
-    Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::new())) as P
+    Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as P
 }
 
 /// Frees a `UWideString` handle allocated by `str_new`.
 pub(crate) fn str_free(p: P) {
-    let mut obj = take_boxed::<ee_base::ustring::EeUWideStringObj>(p);
+    let mut obj = take_boxed::<ee_base::ustring::UWideString>(p);
     wstr::free_wide(&mut obj);
 }
 
@@ -729,14 +729,14 @@ pub(crate) fn delete_cheat_codes() {
 #[repr(C)]
 struct OptPlayerObj {
     fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
-    name: ee_base::ustring::EeUWideStringObj,
+    name: ee_base::ustring::UWideString,
 }
 
 /// Allocates a default `EEGameOptionsPlayer` handle.
 pub(crate) fn options_player_new() -> P {
     let slot = Box::new(OptPlayerObj {
         fields: crate::app::game_options::player_default(),
-        name: ee_base::ustring::EeUWideStringObj::from_bytes(b""),
+        name: ee_base::ustring::UWideString::from_bytes(b""),
     });
     Box::into_raw(slot) as P
 }
@@ -1240,9 +1240,7 @@ pub(crate) fn spec_set_file(spec: P, name: &[u8]) {
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
 pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
-    let startup_dir =
-        records::at_head_mut::<ee_base::fs::spec::EeFsString>(ee_base::ustring::ee_ustring_startup_path(true) as P, 0);
-    let mut dir = startup_dir.bytes().to_vec();
+    let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
     dir.extend_from_slice(subdir);
     records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
 }
