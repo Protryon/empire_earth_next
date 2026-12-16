@@ -71,15 +71,15 @@ fn the_key_names_come_from_the_strings_and_a_missing_one_repeats() {
     let names = key_names(100);
     assert_eq!(names.len(), crate::input::devices::KEY_CODES.len());
     for (i, n) in names.iter().enumerate() {
-        assert_eq!(n.last(), Some(&0), "NUL-terminated");
+        assert!(!n.contains(&0), "no terminator");
         match crate::util::strings::resource_string_for_get(100 + i as u16) {
-            Some(text) => assert_eq!(*n, text),
+            Some(text) => assert_eq!(n[..], text[..text.len() - 1]),
             None if i > 0 => assert_eq!(*n, names[i - 1]),
-            None => assert_eq!(*n, [0]),
+            None => assert!(n.is_empty()),
         }
     }
     // past the table: every name is the empty first one
-    assert!(key_names(60000).iter().all(|n| *n == [0]));
+    assert!(key_names(60000).iter().all(|n| n.is_empty()));
 }
 
 #[test]

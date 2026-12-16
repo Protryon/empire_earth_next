@@ -89,11 +89,10 @@ impl Entity {
     }
 
     fn name(self, keyboard: Option<&Keyboard>) -> Option<&[u8]> {
-        let name = match self {
+        match self {
             Entity::Key(i) => keyboard?.name(usize::from(i)),
             Entity::Mouse(i) => Mouse::name(usize::from(i)),
-        }?;
-        Some(name.to_bytes())
+        }
     }
 }
 

@@ -14,7 +14,6 @@
 
 use super::devices::{Keyboard, Mouse};
 use super::{Device, DeviceEvent};
-use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
 
@@ -85,15 +84,18 @@ pub(crate) fn test_system() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The keys' names from the resource strings `first_id`, `first_id + 1`, ... (`ISInitialize`'s loop over
-/// `UResourceFile::GetString`): a string the table lacks records native error 1814 and keeps the name before it
-/// (the loop's one string, empty at first).
+/// The keys' names (UTF-8, up to the strings' terminator) from the resource strings `first_id`, `first_id + 1`, ...
+/// (`ISInitialize`'s loop over `UResourceFile::GetString`): a string the table lacks records native error 1814 and
+/// keeps the name before it (the loop's one string, empty at first).
 pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
-    let mut name = vec![0u8];
+    let mut name = Vec::new();
     (0..super::devices::KEY_CODES.len() as u32)
         .map(|i| {
             match crate::util::strings::resource_string_for_get((i + first_id) as u16) {
-                Some(text) => name = text,
+                Some(mut text) => {
+                    text.truncate(text.iter().position(|&b| b == 0).unwrap_or(text.len()));
+                    name = text;
+                }
                 None => {
                     crate::error::record_native_error(1814);
                 }
@@ -126,7 +128,7 @@ fn destroy_devices() {
 
 /// Creates the system keyboard on its device (`ISKeyboard`'s constructor): `names` holds one name per key code, or
 /// `None` for the English table. A second call replaces it.
-fn create_keyboard(names: Option<&[CString]>, time: u32) {
+fn create_keyboard(names: Option<&[Vec<u8>]>, time: u32) {
     let k = Keyboard::new(names, device(&KEYBOARD_DEVICE).as_ref(), time, delay());
     *keyboard_lock() = Some(k);
 }
@@ -142,9 +144,7 @@ fn create_mouse() {
 /// resource strings starting at that id ([`key_names`]; `None`: the English table); `has_window` lets the mouse take
 /// the window's pointer into relative mode. [`shutdown`] is registered to run at the game's shutdown.
 pub fn initialize(has_window: bool, key_names_from: Option<u32>, double_press_delay: u32) {
-    let names: Option<Vec<CString>> = key_names_from.map(|first_id| {
-        key_names(first_id).into_iter().map(|bytes| CString::from_vec_with_nul(bytes).unwrap_or_default()).collect()
-    });
+    let names = key_names_from.map(key_names);
     set_double_press_delay(double_press_delay);
     crate::util::system::register_shutdown(|_forced| shutdown());
     create_devices();

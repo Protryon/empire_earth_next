@@ -10,7 +10,6 @@
 //! `ISEntity*`; here they are [`super::system::Entity`] values, whose state is the system keyboard's or mouse's.
 
 use super::{Device, InputError, InputRecord, MouseState, NotAcquired, RecordsRead};
-use std::ffi::{CStr, CString};
 
 include!("keytable.rs");
 
@@ -91,7 +90,7 @@ pub enum KeyKind {
 
 /// The system keyboard (`ISKeyboard`).
 pub struct Keyboard {
-    names: Vec<Option<CString>>,
+    names: Vec<Option<Vec<u8>>>,
     pub(crate) status: [u8; 256],
     pub(crate) last: [u8; 256],
     pub(crate) modifiers: u32,
@@ -105,9 +104,9 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    /// The constructor: the keys named by `names` (in `KEY_CODES`' order; `None`: the English table), resumed (the
+    /// The constructor: the keys named by `names` (UTF-8, in `KEY_CODES`' order; `None`: the English table), resumed (the
     /// state read), then the either-side keys "<left> and <right>"; left suspended.
-    pub fn new(names: Option<&[CString]>, dev: Option<&Device>, time: u32, window: u32) -> Keyboard {
+    pub fn new(names: Option<&[Vec<u8>]>, dev: Option<&Device>, time: u32, window: u32) -> Keyboard {
         let mut k = Keyboard {
             names: vec![None; 256],
             status: [0; 256],
@@ -123,7 +122,7 @@ impl Keyboard {
         for (i, &code) in KEY_CODES.iter().enumerate() {
             let name = match names {
                 Some(n) => n.get(i).cloned().unwrap_or_default(),
-                None => CString::new(KEY_NAMES[i]).unwrap_or_default(),
+                None => KEY_NAMES[i].as_bytes().to_vec(),
             };
             k.names[code as usize] = Some(name);
         }
@@ -131,10 +130,10 @@ impl Keyboard {
         k.status = [0; 256];
         k.last = [0; 256];
         for (index, left, right) in EXTENDED {
-            let mut name = k.names[left].as_ref().map(|n| n.as_bytes().to_vec()).unwrap_or_default();
+            let mut name = k.names[left].clone().unwrap_or_default();
             name.extend_from_slice(b" and ");
-            name.extend_from_slice(k.names[right].as_ref().map(|n| n.as_bytes()).unwrap_or_default());
-            k.names[index] = Some(CString::new(name).unwrap_or_default());
+            name.extend_from_slice(k.names[right].as_deref().unwrap_or_default());
+            k.names[index] = Some(name);
         }
         k.overflowed = false;
         k.suspend(dev);
@@ -149,7 +148,8 @@ impl Keyboard {
         }
     }
 
-    pub fn name(&self, index: usize) -> Option<&CStr> {
+    /// A key's name (UTF-8).
+    pub fn name(&self, index: usize) -> Option<&[u8]> {
         self.names.get(index)?.as_deref()
     }
 
@@ -333,8 +333,8 @@ impl Keyboard {
 
 /// The mouse's entities: the X, Y, Z axes, then the left, right, middle and side buttons.
 pub(crate) const MOUSE_ENTITY_COUNT: usize = 7;
-const MOUSE_NAMES: [&CStr; MOUSE_ENTITY_COUNT] =
-    [c"X Axis", c"Y Axis", c"Z Axis", c"Left button", c"Right button", c"Middle button", c"Other button"];
+const MOUSE_NAMES: [&str; MOUSE_ENTITY_COUNT] =
+    ["X Axis", "Y Axis", "Z Axis", "Left button", "Right button", "Middle button", "Other button"];
 /// The axes' granularity (DirectInput's: 1 for X and Y, `WHEEL_DELTA` for the wheel).
 const AXIS_GRANULARITY: [i32; 3] = [1, 1, 120];
 
@@ -373,8 +373,8 @@ impl Mouse {
         m
     }
 
-    pub fn name(index: usize) -> Option<&'static CStr> {
-        MOUSE_NAMES.get(index).copied()
+    pub fn name(index: usize) -> Option<&'static [u8]> {
+        MOUSE_NAMES.get(index).map(|n| n.as_bytes())
     }
 
     /// `GetEntity`: every index in range is an axis or a button.
@@ -557,8 +557,8 @@ mod tests {
             assert!(!(0xe0..=0xe2).contains(&c));
         }
         let k = Keyboard::new(None, None, 0, 250);
-        assert_eq!(k.name(0x1e).unwrap().to_str().unwrap(), "A key");
-        assert_eq!(k.name(0xe1).unwrap().to_str().unwrap(), "SHIFT key (left) and SHIFT key (right)");
+        assert_eq!(k.name(0x1e).unwrap(), b"A key");
+        assert_eq!(k.name(0xe1).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
         assert!(k.name(0).is_none());
         assert_eq!(k.entity(0), Ok(false));
         assert_eq!(k.entity(256), Err(InputError::BeyondEnd));
@@ -568,10 +568,10 @@ mod tests {
 
     #[test]
     fn resource_names_and_either_side_keys() {
-        let names: Vec<CString> = (0..KEY_CODES.len()).map(|i| CString::new(format!("k{i}")).unwrap()).collect();
+        let names: Vec<Vec<u8>> = (0..KEY_CODES.len()).map(|i| format!("k{i}").into_bytes()).collect();
         let k = Keyboard::new(Some(&names), None, 0, 250);
-        assert_eq!(k.name(0x01).unwrap().to_str().unwrap(), "k0");
-        assert_eq!(k.name(0xe0).unwrap().to_str().unwrap(), "k28 and k102");
+        assert_eq!(k.name(0x01).unwrap(), b"k0");
+        assert_eq!(k.name(0xe0).unwrap(), b"k28 and k102");
     }
 
     #[test]

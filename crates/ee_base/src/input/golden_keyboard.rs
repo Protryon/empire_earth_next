@@ -108,7 +108,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
             "name" => {
                 let i: usize = num(f[2]);
                 let name = if f[1] == "k" { names.name(i) } else { Mouse::name(i) };
-                Some(format!("name {} {i} {}", f[1], name.map_or("?".into(), |n| n.to_string_lossy())))
+                Some(format!("name {} {i} {}", f[1], name.map_or("?".into(), String::from_utf8_lossy)))
             }
             "seq" => {
                 window = num(f[2]);
