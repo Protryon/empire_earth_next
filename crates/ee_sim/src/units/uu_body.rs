@@ -1628,7 +1628,7 @@ pub mod game {
         }
 
         fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
-            let series = crate::units::player_rest::game::ee_units_dead_unit_statistic(unit);
+            let series = crate::units::player_rest::game::ee_units_dead_unit_statistic(self.owner, unit);
             if series == 0 {
                 return None;
             }

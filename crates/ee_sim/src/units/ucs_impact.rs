@@ -242,7 +242,8 @@ mod game {
             crate::terrain::ground::project(self.records.owner, 0, p)[2]
         }
         fn tile_height(&mut self, unit: u64) -> f32 {
-            crate::world::RecordRead::scope(|t| Some(rec::unit_view(t, unit)?.tile()?.height())).unwrap_or_default()
+            crate::world::RecordRead::scope_for(self.records.owner, |t| Some(rec::unit_view(t, unit)?.tile()?.height()))
+                .unwrap_or_default()
         }
         fn attack_target(&mut self, unit: u64) -> u64 {
             crate::combat::goal_attack::attack_of_for(self.records.owner, self.current_goal(unit)).target
@@ -277,7 +278,7 @@ mod game {
                 .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
-            crate::world::RecordRead::scope(|t| {
+            crate::world::RecordRead::scope_for(self.records.owner, |t| {
                 let me = rec::unit_view(t, unit)?;
                 let terrain = me.tile()?.terrain_type();
                 let stats = me.stats();

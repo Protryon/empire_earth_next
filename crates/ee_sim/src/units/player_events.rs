@@ -589,7 +589,7 @@ impl EventHost for LiveEvents<'_> {
         #[cfg(not(test))]
         if let Some((tile, publication)) = _sight {
             use crate::units::tile_sight_host::{player_change, OwnedGame};
-            let token = publication.read();
+            let token = publication.read_for(self.session);
             player_change(
                 &mut OwnedGame { owner: self.session, token: &token },
                 self.player,

@@ -29,10 +29,10 @@ pub(crate) fn addr<T>(v: &T) -> usize {
     v as *const T as usize
 }
 
-fn read_token() -> WorldRead {
+fn read_token() -> WorldRead<'static> {
     // SAFETY: tests construct live owned fixtures on the current thread
     {
-        WorldRead::unpublished()
+        WorldRead::unpublished_for(&crate::units::atc::Fixture)
     }
 }
 
@@ -244,13 +244,33 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
 }
 
 #[test]
+fn tokens_resolve_matching_unit_keys_in_their_own_arenas() {
+    let session = |saved| {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = saved;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        (crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)), id, handle)
+    };
+    let (first, id, handle) = session(101);
+    let (second, other_id, other_handle) = session(202);
+    assert_eq!(id, other_id);
+    let a = WorldRead::unpublished_for(&first);
+    let b = WorldRead::unpublished_for(&second);
+    assert_eq!(UnitView::of(&a, id).unwrap().id(), 101);
+    assert_eq!(UnitView::of(&b, id).unwrap().id(), 202);
+    assert!(UnitView::of(&a, other_handle).is_none());
+    assert!(UnitView::of(&b, handle).is_none());
+}
+
+#[test]
 fn reading_handles_and_following_links_does_not_require_a_published_world() {
     let f = fixture();
     let published = read_token();
     assert!(published.view().is_none());
     let handle = UnitView::of(&published, f.soldier_id).unwrap().handle();
     drop(published);
-    super::view::RecordRead::scope(|records| {
+    super::view::RecordRead::scope_for(&crate::units::atc::Fixture, |records| {
         let soldier = UnitView::of(records, handle).unwrap();
         assert_eq!(soldier.id(), 0x0100_0002);
         assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
