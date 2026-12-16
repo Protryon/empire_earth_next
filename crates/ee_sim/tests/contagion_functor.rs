@@ -148,9 +148,9 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
                                 world.units_mut().get_by_handle_mut(self.unit).unwrap().complex.mPreviousPart =
                                     Some(carrier);
                             });
-                            let nested = owner.create_effect(request);
+                            let nested = owner.update(|w| w.create_effect(request));
                             assert_eq!(nested.handle, EffectHandle(2));
-                            owner.destroy_effect(nested.handle);
+                            owner.update(|w| w.destroy_effect(nested.handle));
                         }
                     }
                     Output::DestroyEffect(handle) | Output::FinishFire(handle) => {

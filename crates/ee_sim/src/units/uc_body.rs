@@ -924,10 +924,11 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
-                self.action_owner().emit_effect(EffectRequest {
+                crate::world::outputs::MediaRequest::effect(EffectRequest {
                     graphic_effect: ripple.handle,
                     place: EffectPlace::Transformation(*at),
-                });
+                })
+                .submit(self.action_owner());
             }
         }
         #[cfg(test)]
@@ -1375,20 +1376,8 @@ pub trait UcHost {
         panic!("unexpected path drop on unit {unit}");
     }
 
-    fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
-        let (graphic, effects) =
-            crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, _, class| {
-                let graphic = class?.links.mHealEffect.raw() as u64;
-                (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone()))
-            })??;
-        let fields = effects.active_fields(graphic).unwrap_or_default();
-        Some((graphic, fields.mKind as u32))
-    }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        self.action_owner().create_effect(request)
-    }
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
-        self.action_owner().emit_effect(request);
+        crate::world::outputs::MediaRequest::effect(request).submit(self.action_owner());
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| EffectHandle(u.complex.mHealEffect.mValue))
@@ -1488,6 +1477,22 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+            let healer = step.world.units().get(step.key?)?;
+            let graphic = step.world.class(healer.unit.mUnitClass?)?.links.mHealEffect.raw() as u64;
+            if graphic == 0 {
+                return None;
+            }
+            let fields = step.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
+            let request =
+                heal_request(unit, (graphic, fields.mKind as u32), || match step.world.goals().kind_state(goal) {
+                    Some(crate::world::GoalKind::Heal(h)) => h.target,
+                    _ => 0,
+                });
+            Some(request.map_or_else(EffectCreated::default, |req| step.world.create_effect(req)))
+        })
+    }
     fn transfer_passengers(&mut self, from: u64, to: u64) {
         #[cfg(not(test))]
         {
@@ -1603,27 +1608,27 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         return;
     }
     h.play_animation(unit, 3);
-    let Some((graphic_effect, kind)) = h.healing_graphic(unit) else { return };
-    // Starting the animation can re-enter the simulation. Resolve the target again.
-    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
-        Some(EffectPlace::BetweenUnits { from: unit, to: h.heal_target(goal) })
-    } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
-        Some(EffectPlace::Unit { unit: h.heal_target(goal), keeps_unit: false, tag_point: 0, goal_index: 0 })
-    } else {
-        None
-    };
-    let handle = if let Some(place) = place {
-        let created = h.create_effect_at(EffectRequest { graphic_effect, place });
-        if created.result != 0 {
-            return;
-        }
-        created.handle
-    } else {
-        EffectHandle::NONE
-    };
-    if h.active_heal_effect(unit) != handle {
-        h.edit_unit(unit, UnitEdit::HealEffect(handle.0));
+    // The animation may have replaced either participant. Resolve the
+    // graphic and target again before reserving the effect.
+    let Some(created) = h.start_heal_effect(unit, goal) else { return };
+    if created.result == 0 && h.active_heal_effect(unit) != created.handle {
+        h.edit_unit(unit, UnitEdit::HealEffect(created.handle.0));
     }
+}
+
+fn heal_request(
+    unit: u64,
+    (graphic_effect, kind): (u64, u32),
+    target: impl FnOnce() -> u64,
+) -> Option<EffectRequest<'static>> {
+    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
+        EffectPlace::BetweenUnits { from: unit, to: target() }
+    } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
+        EffectPlace::Unit { unit: target(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+    } else {
+        return None;
+    };
+    Some(EffectRequest { graphic_effect, place })
 }
 
 impl super::step::UnitStep<'_> {

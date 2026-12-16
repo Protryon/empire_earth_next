@@ -353,13 +353,14 @@ impl Attachment {
     }
 
     #[cfg(not(test))]
-    pub(super) fn create(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    pub(super) fn reserve(
+        step: super::step::UnitStep<'_>,
         id: crate::game_ids::EEGraphicEffectID,
-        keep: bool,
-    ) -> crate::world::effects::EffectCreated {
-        super::host_fwd::create_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep)
+    ) -> (Self, crate::world::effects::EffectCreated) {
+        let target =
+            Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
+        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        (target, step.world.create_effect(request))
     }
 
     pub(super) fn commit(self, records: &mut impl super::eu_more::UnitRecords, change: super::uc_body::UnitEdit) {
