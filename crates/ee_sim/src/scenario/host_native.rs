@@ -3,7 +3,6 @@
 
 use crate::scenario::entry::{pick_object_type, EeScenarioHostContext};
 use crate::scenario::host::ScenarioRead;
-use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_views::unit_id_in;
 use crate::units::goal_calls as gc;
@@ -20,8 +19,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     ctx: &EeScenarioHostContext,
     op: ScenarioRead,
 ) -> i64 {
-    use crate::scenario::entry::current_element;
-    use crate::scenario::entry::{area_contains_tile, evaluate_object};
+    use crate::scenario::entry::{area_contains_tile, evaluate_indexed};
     use crate::scenario::host::*;
 
     match op {
@@ -58,9 +56,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ObjectPick(a) => pick_object_type::<G>(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
-            let object = current_element(scene, ScenarioElementKind::Objects, a as u32 as usize)
-                .expect("live scenario element id");
-            i64::from(evaluate_object::<G>(scene, object, b != 0))
+            i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }
         ScenarioRead::UnitAttribute(a, b, c) => scene
             .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),

@@ -28,6 +28,35 @@ pub enum ObjectEdit<'a> {
 /// are dead (the dead are included).
 const EE_SCENARIO_DEAD_STATES: [u32; 4] = [6001, 6002, 6003, 6004];
 
+/// Only the inputs read before evaluation cross the first callback.
+/// Later filters resolve the element again, including after recursion.
+pub(crate) struct Start {
+    pub id: crate::ids::ScenarioElementId,
+    pub fields: EeScenarioObjectFields,
+    pub before: Option<super::sm_capture::EeScenarioCapObjectBefore>,
+}
+
+impl Start {
+    pub(super) fn at(lists: &super::store::ScenarioLists<'_>, index: u32, seed: Option<u32>) -> Option<Self> {
+        let id = *lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize)?;
+        Some(Self::read(lists, id, seed))
+    }
+
+    pub(super) fn read(
+        lists: &super::store::ScenarioLists<'_>,
+        id: crate::ids::ScenarioElementId,
+        seed: Option<u32>,
+    ) -> Self {
+        let object = lists.object_by_id(id);
+        let fields = object.map(|o| o.mFields).unwrap_or_default();
+        let before = seed.map(|seed| {
+            let units = object.map_or(&[][..], |o| o.mUnits.items.as_slice());
+            super::sm_capture::object_before(units, seed)
+        });
+        Self { id, fields, before }
+    }
+}
+
 /// Each read resolves the active object again after any nested evaluation.
 pub trait ObjectHost: Host {
     fn fields(&mut self) -> EeScenarioObjectFields;

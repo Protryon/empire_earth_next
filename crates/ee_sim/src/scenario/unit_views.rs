@@ -29,7 +29,7 @@ pub(super) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioR
     match op {
         ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
         | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
-            scene.owner().inspect(|world| class_read(world, op))
+            scene.records(|records| records.catalog().query(op))
         }
         _ => None,
     }

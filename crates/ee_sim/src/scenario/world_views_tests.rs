@@ -476,6 +476,13 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(SOLDIER as u32)
     });
     assert_eq!(pick(0), Some(0x2e7));
+    fixture_scene(Some(view)).records(|records| {
+        use crate::scenario::{effect_types::Favorite, placement::PlacementSource};
+        assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
+        assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
+        assert_eq!(records.attribute(u32::MAX, 0, false), 0);
+        assert!(!records.catalog().can_favor(Favorite::Air, -1));
+    });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(pick(0), Some(-1));
