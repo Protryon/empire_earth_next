@@ -1503,12 +1503,12 @@ pub mod game {
                 fn restore_off_map(&mut self, player: u64, unit: u64) {
                     let entry = self.world_owner().inspect(|w| OldSaveOffMap(unit).query_in(w, player));
                     if let Some(entry) = entry {
-                        player_lists::player_off_map(player, entry);
+                        player_lists::player_off_map_in(self.world_owner(), player, entry);
                     }
                 }
                 fn line_of_sight(&mut self, unit: u64) -> f32 {
                     use crate::units::cu_records::{FloatField, RecordQuery};
-                    FloatField::LineOfSight.live(unit)
+                    FloatField::LineOfSight.live_in(self.world_owner(),unit)
                 }
                 fn complex_sight_off(&mut self, unit: u64) {
                     vc::game::sight_here(self.complex_of(unit), false);

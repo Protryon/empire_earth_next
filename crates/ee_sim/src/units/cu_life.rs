@@ -599,13 +599,23 @@ impl PendingModelRelease {
 }
 
 #[cfg(not(test))]
-fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
+fn reset_model(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    input: EeUnitsComplexResetIn,
+    has_class: bool,
+    queues: usize,
+) {
     use super::step::UnitStep;
-    let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
+    let Some(reset) = UnitStep::for_owner(owner, unit, |step| PendingModelRelease::begin(step, input, has_class))
+    else {
+        return;
+    };
     let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
-    let cleanup =
-        UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key));
-    cleanup.release(unit, reset.key, true);
+    let cleanup = UnitStep::for_owner(owner, unit, |step| {
+        reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key)
+    });
+    cleanup.release(owner, unit, reset.key, true);
 }
 
 #[derive(Clone, Copy)]
@@ -653,7 +663,7 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
     #[cfg(not(test))]
-    reset_model(unit, input, has_class, goal_queues as usize);
+    reset_model(s.h.world_owner(), unit, input, has_class, goal_queues as usize);
     #[cfg(test)]
     {
         s.h.update_life(unit, LifeUpdate::ResetRecord(input));
@@ -1201,7 +1211,13 @@ impl QueueCleanup {
     /// The original generation, never the reusable address, identifies the
     /// next queue after a destructor reenters the simulation.
     #[cfg(not(test))]
-    pub(super) fn release(mut self, unit: u64, id: crate::ids::UnitId, reset: bool) {
+    pub(super) fn release(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        id: crate::ids::UnitId,
+        reset: bool,
+    ) {
         loop {
             match self {
                 Self::Done => return,
@@ -1216,7 +1232,7 @@ impl QueueCleanup {
                     if count == 0 && !reset {
                         return;
                     }
-                    self = super::step::UnitStep::live(unit, |step| {
+                    self = super::step::UnitStep::for_owner(owner, unit, |step| {
                         let Some(owner) = step.world.units_mut().get_mut(id) else { return Self::Done };
                         let next = if count == 0 { Self::Done } else { Self::pop(owner, count) };
                         if reset {
@@ -1226,7 +1242,7 @@ impl QueueCleanup {
                         }
                     });
                 }
-                Self::Held(held) => return held.run(unit, true),
+                Self::Held(held) => return held.run_in(owner, unit, true),
             }
         }
     }

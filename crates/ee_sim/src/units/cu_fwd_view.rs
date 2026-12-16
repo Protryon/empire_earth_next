@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 
@@ -61,9 +62,13 @@ pub(crate) fn release_and_read_in<R>(
     match UnitStep::for_owner(owner, unit, |step| step.release(inspect))? {
         Release::Retained(snapshot) => return Some(snapshot),
         Release::Complex(pending) => {
-            crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit, pending);
+            crate::units::cu_small::last_dereference(
+                &mut crate::units::cu_body::game::Game::for_owner(owner),
+                unit,
+                pending,
+            );
         }
-        Release::Simple => eu_more::last_dereference(&mut Simple, unit),
+        Release::Simple => eu_more::last_dereference(&mut Simple::for_owner(owner), unit),
     }
     None
 }
@@ -100,7 +105,10 @@ pub(crate) fn class(unit: u64) -> u64 {
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
 pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |step| {
+    mark_dying_for(&crate::astar::world_view::RegisteredWorld, unit)
+}
+fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    UnitStep::for_owner(owner, unit, |step| {
         let Some(id) = step.key else { return false };
         let units = step.world.units_mut();
         units.mark_dying(id);
@@ -123,11 +131,6 @@ fn sight_here_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, on
         return;
     };
     crate::units::sight_host::ee_units_sight(unit, x, y, u8::from(on));
-}
-
-/// `SightOn`/`SightOff` at the unit's own tile.
-fn sight_here(unit: u64, on: bool) {
-    sight_here_for(&crate::astar::world_view::RegisteredWorld, unit, on);
 }
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
@@ -200,7 +203,7 @@ pub(crate) fn transport_class(unit: u64) -> u64 {
     })
 }
 
-impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
+impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn set_land_planet(&mut self, unit: u64) {
         crate::units::uu_cloak::game::set_land_planet(unit);
     }
@@ -246,14 +249,18 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         })
     }
     fn transport_domains(&mut self, unit: u64) -> u8 {
-        with_registered(|w| rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mDomains))
+        self.world_owner()
+            .inspect(|w| rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mDomains))
     }
     fn transport_unload_range(&mut self, unit: u64) -> f32 {
-        with_registered(|w| rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map_or(0.0, |c| c.fields.mUnloadRange))
+        self.world_owner()
+            .inspect(|w| rec::unit_and_class_in(w, unit).and_then(|(_, c)| c).map_or(0.0, |c| c.fields.mUnloadRange))
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
-        let tag = with_registered(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint as u64 as u32));
+        let tag = self
+            .world_owner()
+            .inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint as u64 as u32));
         crate::combat::cg_query::ee_combat_capture_read_of(
             0,
             crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
@@ -298,28 +305,28 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         sight(unit, x, y, false);
     }
     fn kill_part(&mut self, part: u64, killed: bool) {
-        if mark_dying_is_complex(part) {
-            crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), part, killed, false, false);
+        if mark_dying_for(self.world_owner(), part) {
+            crate::units::cu_body::kill(self, part, killed, false, false);
         } else {
-            crate::units::eu_body::game::kill(part, killed, false, false);
+            crate::units::eu_body::game::kill_in(self.world_owner(), part, killed, false, false);
         }
     }
     fn kill_unit(&mut self, other: u64) {
-        if mark_dying_is_complex(other) {
-            crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), other, false, false, false);
+        if mark_dying_for(self.world_owner(), other) {
+            crate::units::cu_body::kill(self, other, false, false, false);
         } else {
-            crate::units::eu_body::game::kill(other, false, false, false);
+            crate::units::eu_body::game::kill_in(self.world_owner(), other, false, false, false);
         }
     }
     fn unit_kill(&mut self, unit: u64, flags: i64) {
-        crate::units::eu_body::game::kill(unit, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
+        crate::units::eu_body::game::kill_in(self.world_owner(), unit, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
     }
     fn unit_remove(&mut self, unit: u64) {
-        let foundation = with_registered(|w| rec::unit_in(w, unit).is_some_and(|u| u.complex.mIsFoundation));
-        eu_more::remove(&mut Simple, unit, foundation);
+        let foundation = self.world_owner().inspect(|w| rec::unit_in(w, unit).is_some_and(|u| u.complex.mIsFoundation));
+        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, foundation);
     }
     fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        eu_more::load_media(&mut Simple, unit, foundation);
+        eu_more::load_media(&mut Simple::for_owner(self.world_owner()), unit, foundation);
     }
     fn remove_cloak_effect(&mut self, unit: u64) {
         crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Game, unit);
@@ -332,19 +339,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         r
     }
     fn part_set_away(&mut self, part: u64) {
-        let z = super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, part, |step| {
+        let z = super::step::UnitStep::for_owner(self.world_owner(), part, |step| {
             super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, part);
             step.key.and_then(|id| step.world.units().get(id)).map_or(0., |u| u.complex.mLastMapPosition.z)
         });
         crate::units::u12a_small::game::cu_set_location(part, -10000.0, -10000.0, z, true);
     }
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool {
-        crate::units::u12a_small::is_in_reach(
-            Default::default(),
-            &mut crate::units::cu_body::game::Game::default(),
-            other,
-            unit,
-        )
+        crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
     fn get_position(&mut self, unit: u64, position: &mut [f32; 4]) {
         let l = location(unit);
@@ -352,21 +354,23 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     }
     fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32 {
         let (x, y) = tile;
-        let m = with_registered(|w| rec::unit_in(w, unit).map_or([[0.0; 4]; 4], |u| u.physical_model.location.m));
+        let m = self
+            .world_owner()
+            .inspect(|w| rec::unit_in(w, unit).map_or([[0.0; 4]; 4], |u| u.physical_model.location.m));
         crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32)
     }
     fn unit_container_dereference(&mut self, other: u64) {
         let link = crate::units::cu_records::Query::Container.live(other) as u64;
-        unit_dereference(link);
+        release_unit_ref_in(self.world_owner(), link);
     }
     fn holder_release(&mut self, unit: u64) {
         let holder = crate::units::cu_records::Query::Holder.live(unit) as u64;
-        crate::units::cu_world::release_held(&mut crate::units::cu_body::game::Game::default(), holder, unit);
+        crate::units::cu_world::release_held(self, holder, unit);
     }
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
         let class = if kind != 0 { kind } else { class(unit) };
-        eu_more::init_complex(&mut Simple, unit, class, player as u64);
+        eu_more::init_complex(&mut Simple::for_owner(self.world_owner()), unit, class, player as u64);
     }
     // The base EEUnit contributes zero for all checksum flags.
     fn unit_checksum(&mut self, _flags: i64) -> i32 {
@@ -377,25 +381,25 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::uck_dispatch::game::ee_units_uck_sound(p(class(unit)), p(unit), p(sound), v, pa, pi);
     }
     fn has_swim_animation(&mut self, unit: u64) -> bool {
-        crate::units::pm_host::has_swim_animation(unit)
+        self.world_owner().inspect(|w| crate::units::pm_host::has_swim_animation_in(w, unit))
     }
     fn is_swimming(&mut self, unit: u64) -> bool {
-        crate::units::pm_host::is_swimming(unit)
+        self.world_owner().inspect(|w| crate::units::pm_host::is_swimming_in(w, unit))
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
-        unit_reference(other);
+        add_unit_ref_in(self.world_owner(), other);
     }
     fn reset_complex(&mut self, unit: u64) {
-        crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false);
+        crate::units::cu_life::reset(self, unit, 1, false);
     }
     fn reset_rts(&mut self, unit: u64) {
-        eu_more::Lifecycle::rts_reset(&mut Simple, unit);
+        eu_more::Lifecycle::rts_reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn generated_count(&mut self, unit: u64) -> usize {
-        with_registered(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAreaEffects.len()))
+        self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAreaEffects.len()))
     }
     fn reset_unit(&mut self, unit: u64) {
-        eu_more::reset(&mut Simple, unit);
+        eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn action_changed(&mut self, unit: u64) {
         crate::units::uck_kinds::game::action_changed(class(unit), unit);
@@ -404,7 +408,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::uck_kinds::game::action_changed(class(other), other);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
-        eu_more::copy_from(&mut Simple, unit, other);
+        eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);
     }
 
     fn unit_taken(&mut self, unit: u64, suppress: bool) {
@@ -456,7 +460,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::cls_dispatch::class_is_land_building(class(part))
     }
     fn affecting_count(&mut self, unit: u64) -> usize {
-        with_registered(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAffectingAreaEffects.len()))
+        self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAffectingAreaEffects.len()))
     }
 
     fn transport_class(&mut self, unit: u64) -> u64 {
@@ -490,16 +494,16 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         }
     }
     fn reference_unit(&mut self, unit: u64) {
-        unit_reference(unit);
+        add_unit_ref_in(self.world_owner(), unit);
     }
     fn sight_on_here(&mut self, unit: u64) {
-        sight_here(unit, true);
+        sight_here_for(self.world_owner(), unit, true);
     }
     fn part_sight_off(&mut self, _unit: u64, part: u64) {
-        sight_here(part, false);
+        sight_here_for(self.world_owner(), part, false);
     }
     fn part_sight_on(&mut self, _unit: u64, part: u64) {
-        sight_here(part, true);
+        sight_here_for(self.world_owner(), part, true);
     }
     fn other_is_foundation(&mut self, _unit: u64, other: u64) -> bool {
         is_foundation(other) != 0
@@ -511,7 +515,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::units::player_rest::game::ee_units_dead_unit_statistic(cargo)
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
-        unit_dereference(other);
+        release_unit_ref_in(self.world_owner(), other);
     }
     fn floor_coordinate(&mut self, _unit: u64, value: f32) -> i32 {
         ee_base::math::um::floor(value)

@@ -1,6 +1,7 @@
 //! Typed complex-unit services and shared reads for goals, classes and combat.
 
 use crate::units::atc;
+use crate::units::cu_body::CuHost;
 use crate::units::cu_records::Query;
 use crate::units::cu_records::RecordQuery;
 
@@ -338,7 +339,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
 }
 
-impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game {
+impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game<'_> {
     fn keep_strongest(&mut self, unit: u64) {
         use crate::tech::area_effect::{EeAreaEffectList, UnitEffectList};
         use crate::tech::area_records::AreaLinks;
@@ -354,27 +355,28 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
                 (links, kept)
             }
         }
-        let (links, kept) = Strongest.live(unit);
+        let (links, kept) = Strongest.live_in(self.world_owner(), unit);
         links.replace_affecting(&kept);
-        crate::units::step::UnitStep::live(unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change(Change::Field(Field::ReplaceAffecting(kept))));
     }
     fn release_container(&mut self, unit: u64) {
-        let target = crate::units::cu_records::Query::Container.live(unit) as u64;
-        crate::units::cu_cargo::release_cargo(&mut crate::units::cu_body::game::Game::default(), target, unit);
+        let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
+        crate::units::cu_cargo::release_cargo(self, target, unit);
     }
     fn build_target_dereference(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::BuildTarget(index as usize).live(unit) as u64;
-        crate::units::cu_fwd_view::unit_dereference(target);
+        let target =
+            crate::units::cu_records::Query::BuildTarget(index as usize).live_in(self.world_owner(), unit) as u64;
+        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
     }
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
-        crate::units::step::UnitStep::live(unit, |u| u.build_queue(step))
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |u| u.build_queue(step))
     }
     fn citizen_front_dereference(&mut self, _unit: u64, target: u64) {
-        crate::units::cu_fwd_view::unit_dereference(target);
+        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
     }
     fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::Cargo(index as usize).live(unit) as u64;
-        crate::units::cu_fwd_view::unit_dereference(target);
+        let target = crate::units::cu_records::Query::Cargo(index as usize).live_in(self.world_owner(), unit) as u64;
+        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
     }
     fn first_queue_len(&mut self, unit: u64) -> usize {
         goals::queue_len(unit, 0).unwrap_or(0)
@@ -439,23 +441,14 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         });
     }
     fn add_contact(&mut self, owner: u64, other: u64) {
-        crate::units::cu_cargo::add_contact(&mut crate::units::cu_body::game::Game::default(), owner, other);
+        crate::units::cu_cargo::add_contact(self, owner, other);
     }
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
         let (container, other) = replacement;
-        crate::units::cu_cargo::replace_cargo(
-            &mut crate::units::cu_body::game::Game::default(),
-            container,
-            other,
-            unit,
-        );
+        crate::units::cu_cargo::replace_cargo(self, container, other, unit);
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
-        crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::default(),
-            other,
-            action as i32 as i64,
-        );
+        crate::units::cu_body::start_action(self, other, action as i32 as i64);
     }
     fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64)) {
         let (player, traffic) = controller;
@@ -483,11 +476,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32)) {
         let (x, y) = tile;
-        crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false);
+        crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), false);
     }
     fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32)) {
         let (x, y) = tile;
-        crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), update);
+        crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), update);
     }
     fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
         let tile = map_tile(x, y);
@@ -498,13 +491,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         }
     }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
-        crate::units::cu_world::move_to_location(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            point[0],
-            point[1],
-            update,
-        );
+        crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
 
     fn command_type(&mut self, unit: u64) -> u32 {
@@ -524,128 +511,98 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         );
     }
     fn start_action(&mut self, unit: u64, action: i64) {
-        crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            action as i32 as i64,
-        );
+        crate::units::cu_body::start_action(self, unit, action as i32 as i64);
     }
     fn play_effect(&mut self, unit: u64, technology: i64) {
-        crate::units::cu_misc::play_effect(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            technology as i32 as i64,
-        );
+        crate::units::cu_misc::play_effect(self, unit, technology as i32 as i64);
     }
     fn clear_goals(&mut self, unit: u64) {
-        crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        crate::units::cu_life::clear_goals(self, unit, 0);
     }
     fn update_jit(&mut self, unit: u64) {
-        crate::units::cu_cargo::update_jit(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_cargo::update_jit(self, unit);
     }
     fn kill_cargo(&mut self, unit: u64) {
-        crate::units::cu_cargo::kill_cargo(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_cargo::kill_cargo(self, unit);
     }
     fn cancel_queued_production(&mut self, unit: u64) {
-        crate::units::cu_cargo::cancel_queued_production(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_cargo::cancel_queued_production(self, unit);
     }
     fn release_fire_effect(&mut self, unit: u64) {
-        crate::units::cu_misc::release_fire_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_misc::release_fire_effect(self, unit);
     }
     fn release_conversion_effect(&mut self, unit: u64) {
-        crate::units::cu_world::release_conversion_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_world::release_conversion_effect(self, unit);
     }
     fn update_camouflage(&mut self, unit: u64, action: i64) {
         crate::units::cu_misc::update_camouflage(
-            &mut crate::units::cu_body::game::Game::default(),
+            self,
             unit,
             crate::units::cu_misc::CamouflageCommand::Requested(action as u32),
         );
     }
     fn update_camouflage_command(&mut self, unit: u64) {
-        crate::units::cu_misc::update_camouflage(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            crate::units::cu_misc::CamouflageCommand::Current,
-        );
+        crate::units::cu_misc::update_camouflage(self, unit, crate::units::cu_misc::CamouflageCommand::Current);
     }
     fn relink_inactive_part(&mut self, unit: u64, part: u64) {
         crate::units::cu_misc::unlink_previous(self, unit);
-        crate::units::step::UnitStep::live(unit, |mut step| {
+        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
             crate::units::cu_misc::attach_part(&mut step, part);
             crate::app::active_ffi::queue_unit_in(step.world, unit, false);
         });
     }
     fn add_build_target_unit(&mut self, unit: u64, target: u64) {
-        crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+        crate::units::cu_cargo::add_build_target(self, unit, target);
     }
     fn release_cargo(&mut self, unit: u64, cargo: u64) {
-        crate::units::cu_cargo::release_cargo(&mut crate::units::cu_body::game::Game::default(), unit, cargo);
+        crate::units::cu_cargo::release_cargo(self, unit, cargo);
     }
     fn take_off_map(&mut self, _unit: u64, other: u64) {
-        crate::units::cu_misc::take_off_map(&mut crate::units::cu_body::game::Game::default(), other);
+        crate::units::cu_misc::take_off_map(self, other);
     }
     fn set_animation_state(&mut self, unit: u64, animation: i64) {
-        crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            animation as i32 as i64,
-            -1,
-            false,
-        );
+        crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
     }
     fn update_water_state_off(&mut self, unit: u64) {
-        crate::units::cu_misc::update_water_state(&mut crate::units::cu_body::game::Game::default(), unit, false);
+        crate::units::cu_misc::update_water_state(self, unit, false);
     }
     fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
-        crate::units::eu_body::game::set_hit_points(unit, hit_points as i32 as i64);
+        crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, hit_points as i32 as i64);
     }
     fn clear_gathered_resource(&mut self, unit: u64) {
-        crate::units::cu_misc::set_gathered_resource(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        crate::units::cu_misc::set_gathered_resource(self, unit, 0);
     }
     fn clear_goal_queue(&mut self, unit: u64, index: usize) {
-        crate::units::cu_misc::clear_goal_queue(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            index as u32 as i64,
-        );
+        crate::units::cu_misc::clear_goal_queue(self, unit, index as u32 as i64);
     }
     fn pay_insurance(&mut self, unit: u64, amount: f32) {
-        crate::units::cu_body::pay_insurance(&mut crate::units::cu_body::game::Game::default(), unit, amount);
+        crate::units::cu_body::pay_insurance(self, unit, amount);
     }
     fn copy_animation(&mut self, unit: u64, other: u64) {
         let anim = with_unit(other, |x| x.complex.mAnimation as i32 as i64).unwrap_or(0);
-        crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), unit, anim, -1, false);
+        crate::units::cu_body::set_animation(self, unit, anim, -1, false);
     }
     fn clear_holder(&mut self, unit: u64) {
-        crate::units::u12a_small::clear_holder(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::u12a_small::clear_holder(self, unit);
     }
     fn set_owner(&mut self, unit: u64, owner: u64) {
-        crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), unit, owner);
+        crate::units::u12a_small::set_owner(self, unit, owner);
     }
     fn release_heal_effect(&mut self, unit: u64) {
-        crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_small::release_heal_effect(self, unit);
     }
     fn release_sound(&mut self, unit: u64) {
-        crate::units::cu_small::release_sound(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_small::release_sound(self, unit);
     }
     fn copy_sound(&mut self, unit: u64, other: u64) {
         let sound = with_unit(other, |u| crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)).unwrap_or(0);
-        crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, sound as u64);
+        crate::units::cu_small::set_sound(self, unit, sound as u64);
     }
     fn set_animation_frame(&mut self, unit: u64, frame: i64) {
-        crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            frame as u32 as i64,
-        );
+        crate::units::cu_small::set_animation_frame(self, unit, frame as u32 as i64);
     }
     fn copy_animation_frame(&mut self, unit: u64, other: u64) {
-        crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::default(),
-            unit,
-            ulong(U(other).frame()),
-        );
+        crate::units::cu_small::set_animation_frame(self, unit, ulong(U(other).frame()));
     }
     fn patrol_remove(&mut self, unit: u64, group: u64) {
         crate::units::patrol_group::game_remove(group, unit);
@@ -697,7 +654,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::uu_reads::cloaked_enemy(unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
-        let Ownership { viewer, owner } = LocalOwnership.live(unit);
+        let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);
         viewer.is_some_and(|player| player != owner)
     }
     fn drop_path(&mut self, unit: u64) {

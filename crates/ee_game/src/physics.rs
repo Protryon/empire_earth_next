@@ -905,7 +905,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     let mut next = read_unit_in(owner, UnitKey::FirstPlaced, UnitDump::first);
     while let Some(report) = next {
         let id = report.id();
-        let text = report.render(crate::gamecpp::unit_ai_host::goal_dump);
+        let text = report.render_in(owner, crate::gamecpp::unit_ai_host::goal_dump);
         put(file, &text);
         next = read_unit_in(owner, UnitKey::Id(id), UnitDump::following);
     }

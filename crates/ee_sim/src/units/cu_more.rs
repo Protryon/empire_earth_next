@@ -192,7 +192,7 @@ pub mod game {
     use crate::units::cu_body::game::Game;
 
     use crate::units::host_fwd::{unit_model_state, unit_transform};
-    impl CuMoreHost for Game {
+    impl CuMoreHost for Game<'_> {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
             let model = unit_model_state(unit);
             let frame = if current_frame { model.frame } else { 0 };

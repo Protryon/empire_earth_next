@@ -214,10 +214,10 @@ pub fn hold_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     }
     #[cfg(not(test))]
     if let Some(transfer) =
-        super::step::UnitStep::for_optional_owner(h.world_owner(), other, |step| HoldTransfer::begin(step, unit))
+        super::step::UnitStep::for_owner(h.world_owner(), other, |step| HoldTransfer::begin(step, unit))
     {
         h.dereference(other, transfer.previous);
-        super::step::UnitStep::for_optional_owner(h.world_owner(), other, |step| transfer.finish(step));
+        super::step::UnitStep::for_owner(h.world_owner(), other, |step| transfer.finish(step));
     }
 }
 

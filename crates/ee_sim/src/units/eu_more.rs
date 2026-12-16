@@ -399,7 +399,7 @@ pub(super) fn unlink_unit(
 
 #[derive(Clone, Copy)]
 pub(crate) struct OwnedGame<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
 impl UnitRecords for OwnedGame<'_> {
@@ -446,10 +446,10 @@ pub mod game {
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
         fn reset_complex(&mut self, unit: u64) {
-            crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
+            crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, 1, false)
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
-            crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)
+            crate::units::eu_body::game::move_to_in(self.owner, unit, (i64::from(x), i64::from(y)), false)
         }
         fn free_node(&mut self, unit: u64) {
             crate::units::unit_calls::game::free_node(unit)
@@ -470,10 +470,10 @@ pub mod game {
             crate::units::player_roster::invalidate(unit);
         }
         fn release(&mut self, unit: u64) {
-            fwd::unit_dereference(unit)
+            fwd::release_unit_ref_in(self.owner, unit)
         }
         fn reference(&mut self, unit: u64) {
-            fwd::unit_reference(unit);
+            fwd::add_unit_ref_in(self.owner, unit);
         }
     }
     impl Lifecycle for Game {
