@@ -628,7 +628,6 @@ impl Op {
     }
 }
 
-
 fn with<R>(f: impl FnOnce(&mut Standin) -> R) -> R {
     S.with(|s| f(&mut s.borrow_mut()))
 }

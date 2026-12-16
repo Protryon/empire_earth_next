@@ -12,14 +12,11 @@
 use crate::account_data::with_fields;
 use crate::logics::EeWonLogicOp as Op;
 use crate::resource::EeWonLobbyRes as Res;
-use crate::routelogic::EeWonRouteLogicOp as ROp;
 
 use crate::lobbyconf::{self, EeWonLobbyConfList as Cl};
 
 /// The calls out: the op through the same dispatch the moved op came by.
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize) -> isize;
-/// RoutingLogic's calls out (`a`..`e`).
-pub(crate) type ROut<'a> = &'a dyn Fn(ROp, &[isize]) -> isize;
 
 const HTTPDOC_MOTD: isize = 0;
 const HTTPDOC_TOU: isize = 1;
@@ -503,153 +500,6 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
     Some(r)
 }
 
-// ---- RoutingLogic's (RoutingLogic.cpp), in its model mode (the game's)
-
-/// The routing connection's notices: the op type and `RoutingOpCompletion`'s code (routelogic.rs N_*), in the
-/// original's order.
-const NOTICES: [(isize, isize); 20] = [
-    (8, 1),
-    (10, 2),
-    (7, 3),
-    (9, 4),
-    (39, 5),
-    (40, 6),
-    (6, 7),
-    (36, 8),
-    (24, 9),
-    (25, 10),
-    (23, 11),
-    (13, 12),
-    (14, 13),
-    (27, 14),
-    (28, 15),
-    (58, 16),
-    (59, 17),
-    (48, 18),
-    (50, 19),
-    (49, 20),
-];
-
-/// RoutingLogic's moved op `op` with its arguments `g` (`a`..`e`), answered here (`None`: the host's). `out` is the
-/// logic's own dispatch (its model's answers, then the host).
-pub(crate) fn route_op(op: ROp, g: [isize; 5], out: ROut) -> Option<isize> {
-    let [a, b, c, d, e] = g;
-    let r = match op {
-        // the config's reads (lobbyconf.rs)
-        ROp::HasConfig => lobbyconf::current().is_some() as isize,
-        ROp::ConfigPingCeiling => lobbyconf::current().map_or(-1, |c| c.ping_ceiling as isize),
-        ROp::ConnDo => match b {
-            1 => {
-                out(ROp::ConnSetAuth, &[a, c]);
-                0
-            }
-            2 => {
-                for (kind, code) in NOTICES {
-                    out(ROp::ConnSetNotice, &[a, kind, code]);
-                }
-                0
-            }
-            3 => {
-                out(ROp::ConnSetClose, &[a]);
-                0
-            }
-            4 => {
-                out(ROp::ConnSubscribeGames, &[a]);
-                0
-            }
-            5 => out(ROp::ConnIsConnected, &[a]),
-            _ => return None,
-        },
-        ROp::ConnAdvertise => {
-            let buffer = out(ROp::BufNew, &[]);
-            out(ROp::GameWriteSummary, &[b, buffer]);
-            out(ROp::ConnCreateGameObject, &[a, buffer, c]);
-            out(ROp::BufFree, &[buffer]);
-            0
-        }
-        ROp::StatusOpSetMap => {
-            // the requested ids as the original's std::map (sorted, once each, status 0), set over the cleared map
-            let ids: std::collections::BTreeSet<u32> = if b == 0 || c <= 0 {
-                Default::default()
-            } else {
-                // SAFETY: the logic passes `c` ids at `b`, live for the call
-                unsafe { std::slice::from_raw_parts(b as *const u32, c as usize) }.iter().copied().collect()
-            };
-            let status = out(ROp::StatusOpRust, &[a]) as *mut ee_won_net::userstatus::EeWonUserStatus;
-            // SAFETY: the op's own Rust object, live while the op is
-            unsafe {
-                ee_won_net::userstatus::ee_won_userstatus_clear(status);
-                for id in ids {
-                    ee_won_net::userstatus::ee_won_userstatus_put(status, id as u64, 0);
-                }
-            }
-            0
-        }
-        ROp::StatusOpMap => {
-            // the map's copy (std::map: sorted, the last status of an id kept), each id then its status pushed
-            let status = out(ROp::StatusOpRust, &[a]) as *const ee_won_net::userstatus::EeWonUserStatus;
-            let mut map: std::collections::BTreeMap<u32, u8> = Default::default();
-            unsafe extern "C" fn take(ctx: *mut std::ffi::c_void, id: u64, status: u8) {
-                // SAFETY: the map below, for the call
-                unsafe { (*(ctx as *mut std::collections::BTreeMap<u32, u8>)).insert(id as u32, status) };
-            }
-            // SAFETY: the op's own Rust object; the sink writes the local map
-            unsafe {
-                ee_won_net::userstatus::ee_won_userstatus_each(
-                    status,
-                    take,
-                    &mut map as *mut _ as *mut std::ffi::c_void,
-                )
-            };
-            for (id, s) in map {
-                // SAFETY: the logic's sink, live for the call
-                unsafe {
-                    crate::routelogic::ee_won_routelogic_push(b as *mut std::ffi::c_void, id as u64);
-                    crate::routelogic::ee_won_routelogic_push(b as *mut std::ffi::c_void, s as u64);
-                }
-            }
-            0
-        }
-        ROp::EvModerated => {
-            let kind = if d & 0x100 != 0 { ROp::EvModeratedGroup } else { ROp::EvModeratedServer };
-            out(kind, &[a, b, c, d & 0xff, e]);
-            0
-        }
-        ROp::ListFree => {
-            out(if b == 2 { ROp::DirListFree } else { ROp::IterFree }, &[a]);
-            0
-        }
-        ROp::EvAlert => {
-            out(if a == 1 { ROp::EvAlertTimed } else { ROp::EvAlertPlain }, &[a, b]);
-            0
-        }
-        ROp::DirEntities => {
-            let list = out(ROp::DirEntitiesNew, &[a]);
-            let empty = out(ROp::DirListEmpty, &[list]);
-            // SAFETY: the logic's slot, live for the call
-            unsafe { *(b as *mut isize) = empty };
-            list
-        }
-        ROp::GroupQueryRun => {
-            let op = out(ROp::GroupQueryNew, &[a]);
-            out(ROp::RunTrackedGroups, &[op]);
-            out(ROp::Release, &[op]);
-            0
-        }
-        ROp::Pref => match a {
-            8 => out(ROp::OnInternetScreen, &[]),
-            9 => out(ROp::UserCanceledLast, &[]),
-            _ => 0,
-        },
-        _ => return None,
-    };
-    Some(r)
-}
-
-/// [`route_op`] for the drivers (won_lobbyops_test): the moved op `op` of the logic `obj` composed over `host`;
-/// an op not answered here goes to `host` as it is.
-///
-/// # Safety
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,24 +540,6 @@ mod tests {
         assert!(log[12..].iter().all(|x| x.0 == Op::Release));
         let (_, log) = run(Op::StartDocuments, 0, 0);
         assert!(log.is_empty());
-    }
-
-    #[test]
-    fn the_routing_notices_and_the_alerts() {
-        let log = RefCell::new(Vec::new());
-        let out = |o: ROp, v: &[isize]| {
-            log.borrow_mut().push((o, v.to_vec()));
-            0
-        };
-        assert_eq!(route_op(ROp::ConnDo, [5, 2, 0, 0, 0], &out), Some(0));
-        assert_eq!(log.borrow().len(), 20);
-        assert_eq!(log.borrow()[0], (ROp::ConnSetNotice, vec![5, 8, 1]));
-        assert_eq!(log.borrow()[19], (ROp::ConnSetNotice, vec![5, 49, 20]));
-        log.borrow_mut().clear();
-        assert_eq!(route_op(ROp::ConnDo, [5, 6, 0, 0, 0], &out), None);
-        route_op(ROp::EvAlert, [1, 9, 0, 0, 0], &out);
-        route_op(ROp::EvModerated, [1, 2, 3, 0x105, 7], &out);
-        assert_eq!(*log.borrow(), [(ROp::EvAlertTimed, vec![1, 9]), (ROp::EvModeratedGroup, vec![1, 2, 3, 5, 7])]);
     }
 
     #[test]

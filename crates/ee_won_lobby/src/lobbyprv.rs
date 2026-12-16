@@ -96,8 +96,6 @@ pub enum EeWonLobbyPrvOp {
     DialogLogicNew,
     /// `p->mInitLogic = new InitLogic`.
     InitLogicNew,
-    /// `p->mRoutingLogic = new RoutingLogic`.
-    RoutingLogicNew,
     /// `p->mStagingLogic = new StagingLogic`.
     StagingLogicNew,
     /// `p->mLanLogic = new LanLogic`.
@@ -114,8 +112,6 @@ pub enum EeWonLobbyPrvOp {
     AddInitLogic,
     /// `p->mLogicMgr.AddLogic(p->mLanLogic.get())`.
     AddLanLogic,
-    /// `p->mLogicMgr.AddLogic(p->mRoutingLogic.get())`.
-    AddRoutingLogic,
     /// `p->mLogicMgr.AddLogic(p->mPingLogic.get())`.
     AddPingLogic,
     /// `p->mInitError = GUIString(PrvText(a))` (a config error's text: its bytes and length; R6 WON round 54).
@@ -245,12 +241,6 @@ pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
     (p != 0).then_some(p as *mut c_void)
 }
 
-/// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
-pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize) -> Option<isize> {
-    let p = logic(Logic::Dialog)?;
-    Some(crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a))
-}
-
 /// The lobby's DialogLogic (None without a lobby).
 pub(crate) fn dialog_logic() -> Option<std::sync::Arc<crate::dlglogic::EeWonDlgLogic>> {
     logic(Logic::Dialog).and_then(|p| crate::dlglogic::dlg_logic(p.addr()))
@@ -272,13 +262,6 @@ pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize
 pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, b: isize, c: isize) -> Option<isize> {
     let p = logic(Logic::Staging)?;
     Some(crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0))
-}
-
-/// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
-pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
-    let p = logic(Logic::Routing)?;
-    let obj = crate::logicshell::made_route(p)?;
-    Some(obj.call(call, a, b))
 }
 
 /// `gLobbyData->mLanLogic->Call(call, 0, 0, c, 0)` (None: no lobby). The LAN logic's Rust object hangs on its
@@ -323,12 +306,6 @@ pub(crate) fn my_game() -> Option<isize> {
 /// `GetMyLobbyClient()`: our own client in the current game (None: the host's).
 pub(crate) fn my_client() -> Option<isize> {
     staging_slot(1)
-}
-
-/// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
-pub(crate) fn server_list() -> Option<isize> {
-    let p = logic(Logic::Routing)?;
-    Some(crate::logicshell::slot(p, 0) as isize)
 }
 
 /// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
@@ -618,7 +595,6 @@ const CONSTRUCT: &[Op] = &[
     Op::AccountLogicNew,
     Op::DialogLogicNew,
     Op::InitLogicNew,
-    Op::RoutingLogicNew,
     Op::StagingLogicNew,
     Op::LanLogicNew,
     Op::PingLogicNew,
@@ -627,7 +603,6 @@ const CONSTRUCT: &[Op] = &[
     Op::AddStagingLogic,
     Op::AddInitLogic,
     Op::AddLanLogic,
-    Op::AddRoutingLogic,
     Op::AddPingLogic,
 ];
 
@@ -807,7 +782,7 @@ pub(crate) mod tests {
         // no config: no CD key check (lobbyconf.rs)
         assert_eq!(log, ["CommunitySet 7", "AuthSetCommunity 0"]);
         let (_, log) = run(EeWonLobbyPrvCall::Construct, 0, 0, &|_| 0);
-        assert_eq!((log.len(), log[0].as_str(), log[28].as_str()), (29, "CurGameTypeClear 0", "AddPingLogic 0"));
+        assert_eq!((log.len(), log[0].as_str(), log[26].as_str()), (27, "CurGameTypeClear 0", "AddPingLogic 0"));
     }
 
     #[test]

@@ -10,7 +10,6 @@ pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
 pub(crate) mod chatobj;
-pub(crate) mod dirread;
 pub(crate) mod dlglogic;
 pub mod eegame;
 pub mod eeglue;
@@ -52,8 +51,6 @@ pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
 pub mod resource;
-pub(crate) mod routelogic;
-pub(crate) mod routing;
 pub mod server_filter;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;
@@ -61,7 +58,6 @@ pub mod statusstr;
 mod text_handle;
 // R6 WON round 34 (the dialog lane)
 pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
-pub(crate) mod dlgsplit;
 pub(crate) mod eesplit;
 pub(crate) mod logicmgr;
 // R6 WON lobby and network round 36 (the logic fork)
