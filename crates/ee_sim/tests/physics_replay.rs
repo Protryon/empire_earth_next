@@ -4,14 +4,20 @@
 use ee_base::random::RandomStream;
 use ee_data::tables::{EeDataWorldEntry, SimulationData};
 use ee_data::world_constants::EEWorldConstant;
-use ee_sim::ids::{ClassId, PlayerId, TechNodeId};
+use ee_sim::app::{
+    active::{update_active_units, StepList},
+    active_ffi::{active_list_in, active_set_list_in, queue_unit_in},
+};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerId, TechNodeId};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::pricing::PreparedCost;
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
 use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
+use ee_sim::units::{player, script};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
 use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
@@ -23,12 +29,15 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 const TICKS: u32 = 66;
+const AMBIENT: [u32; 2] = [0x0100_0065, 0x0100_0066];
+const DECAY_MS: [i32; 2] = [40_000, 75_000];
 
 struct Driver {
     store: WorldStore,
     delivered: Mutex<Vec<Output>>,
     player: u64,
     passengers: [u64; 2],
+    ambient: [u64; 2],
     technology: TechNodeId,
     effects: EffectStore,
     time_of_day: f32,
@@ -68,6 +77,9 @@ struct Frame {
     stock: i32,
     passengers: [(i32, bool, u32); 2],
     events: Vec<Event>,
+    order: Vec<u32>,
+    timers: [i32; 2],
+    holders: [u32; 2],
 }
 
 impl Driver {
@@ -88,10 +100,12 @@ impl Driver {
         world.set_player(slot, pl);
         world.initialize_player_groups(slot);
         let tree = world.tech_mut().new_tree();
-        let technology = world.tech_mut().new_node(false);
-        let data = world.tech_mut().new_data();
-        world.tech_mut().fields_mut(technology).mTree = Some(tree);
-        world.tech_mut().fields_mut(technology).mData = Some(data);
+        world.player_mut(slot).unwrap().objects.mTechnologies = Some(tree);
+        let epoch = world.tech_mut().prepare_epoch(tree, 0);
+        let technology = world.tech_mut().prepare_node(epoch);
+        world.tech_mut().node_data_mut(technology).unwrap().fields.mID =
+            ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32;
+        world.tech_mut().index_database_node(epoch, 0, technology);
         world.tech_mut().node_data_mut(technology).unwrap().fields.mCosts[2] = 12;
 
         let class_id = ClassId::new(3);
@@ -113,6 +127,29 @@ impl Driver {
             handle
         });
 
+        let action = EEUnitActionID::kActionUnitRotting as u32;
+        let mut script = Box::<script::Script>::default();
+        script.actions.insert(action as i32, Box::new(script::Action::new(action)));
+        let mut ambient_class = UnitClass::new();
+        ambient_class.fields.mCategory = EEUnitCategory::kUnitCategoryAmbient as u32;
+        ambient_class.links.mAIScript = script.install(&mut world, b"ambient");
+        let command = ActionHandle::from_u64(script::class_action(&world, &ambient_class, action as i32)).unwrap();
+        let ambient_id = ClassId::new(4);
+        world.unit_classes_mut().insert(ambient_id, ambient_class);
+        let ambient = [0, 1].map(|i| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = AMBIENT[i];
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = 1;
+            unit.rts.mPlayer = Some(slot);
+            unit.unit.mUnitClass = Some(ambient_id);
+            unit.complex.mCommand = Some(command);
+            unit.complex.mRottingAwayTime = DECAY_MS[i];
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            handle
+        });
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
@@ -132,8 +169,14 @@ impl Driver {
             s.mResourceTimerPending = true;
         });
         shared.clock.publish();
+        let store = WorldStore::new(world);
+        let refs = player::refs_of(&store, player).unwrap();
+        for unit in ambient {
+            player::with_ref(&refs, |p| p.add_unit(&store, unit, true));
+        }
         Self {
-            store: WorldStore::new(world),
+            store,
+            ambient,
             delivered: Mutex::default(),
             player,
             passengers,
@@ -149,6 +192,11 @@ impl Driver {
         let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
         let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
+        // Restart the first unit at the back of the active list. This
+        // differs from creation order across the mid-fire checkpoint.
+        if n == 6 || n == 9 {
+            owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
+        }
         let start = n * 1000;
         let tick = PhysicsTick::begin(owner, start).unwrap();
         let civ = tick.civilization(true, true, true);
@@ -224,6 +272,9 @@ impl Driver {
                 (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
             }),
             events,
+            order: active_list_in(world, StepList::Update),
+            holders: self.ambient.map(|handle| world.unit_holders(world.unit_id_of_handle(handle).unwrap()).unwrap()),
+            timers: self.ambient.map(|handle| world.units().get_by_handle(handle).unwrap().complex.mRottingAwayTime),
         })
     }
 
@@ -233,6 +284,13 @@ impl Driver {
         // Fixture-specific payload. The production clock codec above omits
         // shift polling debt, so checkpoint at a complete polling interval.
         assert_eq!(frame.clock.mShiftModeClock, 0.);
+        assert_eq!(frame.order.len(), self.ambient.len());
+        for &id in &frame.order {
+            archive.write_ulong(id);
+        }
+        for timer in frame.timers {
+            archive.write_long(timer);
+        }
         archive.write_float(self.time_of_day);
         archive.write_float(self.yaw);
         archive.write_ulong(self.next_environment);
@@ -253,6 +311,19 @@ impl Driver {
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().random.set_seed(archive.seed);
+        // Both ambient units are active at this checkpoint. Transfer
+        // their registration references before restoring the saved order.
+        update_active_units(&driver.store);
+        driver.store.update(|world| {
+            let mut ids = [0; 2];
+            for id in &mut ids {
+                archive.read_ulong(id);
+            }
+            active_set_list_in(world, StepList::Update, &ids);
+            for handle in driver.ambient {
+                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.mRottingAwayTime);
+            }
+        });
         archive.read_float(&mut driver.time_of_day);
         archive.read_float(&mut driver.yaw);
         archive.read_ulong(&mut driver.next_environment);
@@ -318,6 +389,8 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     draws.set_seed(123);
     let mut yaw = 0.;
     let mut stock = 0;
+    let [first, second] = AMBIENT;
+    let mut remaining = DECAY_MS;
     for n in 1..=TICKS {
         let expected = connected.step(true);
         let other = unrelated.step(false);
@@ -325,6 +398,18 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         let actual = standalone.step(false);
         assert_eq!(actual, expected, "tick {n}");
         assert_eq!(actual.clock.mNumTicksDone, n);
+        let paused = (6..9).contains(&n);
+        if paused {
+            assert_eq!(actual.order, [second]);
+        } else {
+            assert_eq!(actual.order, if n < 6 { AMBIENT } else { [second, first] });
+            remaining[0] = (remaining[0] - 1000).max(0);
+        }
+        remaining[1] -= 1000;
+        assert_eq!(actual.timers, remaining);
+        // Arena and player always retain the unit. The active set and
+        // update list each retain it once more while it is stepping.
+        assert_eq!(actual.holders, [if paused { 2 } else { 4 }, 4]);
         assert_eq!(actual.heal_ms, 10_000. - (n % 10) as f32 * 1000.);
         assert_eq!(actual.weather.environment_ms, (n % 7 == 2).then_some(238_000 + n * 1000));
         if n == 1 {
@@ -359,4 +444,53 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         }
     }
     assert!(PhysicsTick::begin(&standalone.store, 99_000).is_none());
+}
+
+#[test]
+fn restored_units_step_backwards_through_the_saved_order() {
+    use std::fs::{self, File};
+    use std::io::BufWriter;
+    struct TraceFile(std::path::PathBuf);
+    impl Drop for TraceFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let path = std::env::temp_dir().join(format!("ee-physics-{}-ustm", std::process::id()));
+    let file = File::create_new(&path).unwrap();
+    let trace = TraceFile(path);
+    let mut original = Driver::new(123);
+    for _ in 1..24 {
+        original.step(true);
+    }
+    let checkpoint = original.step(true);
+    assert_eq!(checkpoint.order, [AMBIENT[1], AMBIENT[0]]);
+    let mut restored = Driver::restore(original.checkpoint(&checkpoint));
+    // Finish the saved fire before tracing a tick with only unit updates.
+    let before = restored.step(false);
+
+    // The USTM digest exposes actual call order even though independent
+    // timers would end with the same values in either traversal direction.
+    let tag = u32::from_le_bytes(*b"USTM");
+    let shared = restored.store.shared();
+    shared.recording.attach(BufWriter::new(file), &[]).unwrap();
+    shared.recording.only(&[tag]);
+    let frame = restored.step(false);
+    shared.recording.flush().unwrap();
+    drop(shared);
+    drop(restored);
+    let bytes = fs::read(&trace.0).unwrap();
+
+    // The rotting leaf records kind, unit ID, previous time, tick and new time.
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for (i, id) in AMBIENT.into_iter().enumerate() {
+        let words = [5, id, before.timers[i] as u32, 1000, frame.timers[i] as u32];
+        for byte in words.into_iter().flat_map(u32::to_le_bytes) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    let mut payload = Vec::from(before.clock.mNumTicksDone.to_le_bytes());
+    payload.extend(2_u32.to_le_bytes());
+    payload.extend(hash.to_le_bytes());
+    assert_eq!(bytes, ee_sim::app::capture::record_bytes(tag, &payload));
 }
