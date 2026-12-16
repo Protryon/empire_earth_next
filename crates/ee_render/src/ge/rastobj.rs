@@ -143,8 +143,9 @@ pub trait RasterizerHost: Sync {
     fn lock_create(&self) -> usize;
     /// `TSScheduler::DestroyCriticalSection(lock)`.
     fn lock_destroy(&self, lock: usize);
-    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status.
-    fn activate(&self, owner: usize) -> isize;
+    /// The plug-in's `ActivateRasterizer()` of the rasterizer `owner`: its status and the screens it found valid
+    /// (`AddValidScreen`'s), in their order.
+    fn activate(&self, owner: usize) -> (isize, Vec<*mut c_void>);
     /// `surface->Dereference()`.
     fn surface_release(&self, surface: usize);
     /// `texture->Dereference()` (GETexture's own).
@@ -172,16 +173,12 @@ impl RasterizerHost for GameRasterizerHost {
         // SAFETY: the lock `lock_create` made, at its last use
         unsafe { ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection) }
     }
-    fn activate(&self, owner: usize) -> isize {
-        // SAFETY: `owner` is a `GERasterizer` record: the Rust rasterizer, then the DX7 one (lle/GERasterizer.h)
-        unsafe {
-            let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
-            if dx7.is_null() {
-                0
-            } else {
-                crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
-            }
-        }
+    fn activate(&self, owner: usize) -> (isize, Vec<*mut c_void>) {
+        let Some(game) = crate::ge::startup::game_rasterizer(owner).filter(|g| !g.dx7.is_null()) else {
+            return (0, Vec::new());
+        };
+        // SAFETY: the start-up's DX7 rasterizer, not borrowed elsewhere during its activation
+        unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(game.dx7) }
     }
     fn surface_release(&self, surface: usize) {
         // SAFETY: a surface a screen record holds referenced
@@ -369,16 +366,16 @@ impl EeGeRasterizer {
         })
     }
 
-    /// `Activate()`: the plug-in's `ActivateRasterizer`, then activated (and the active rasterizer) on success.
-    ///
-    /// # Safety
-    /// `p` is live and not borrowed: the plug-in's activation reaches the rasterizer again.
-    pub unsafe fn activate(p: *mut Self) -> isize {
-        let (host, owner) = ((*p).host, (*p).owner);
-        let result = host.activate(owner);
+    /// `Activate()`: the plug-in's `ActivateRasterizer`, its valid screens added, then activated (and the active
+    /// rasterizer) on success.
+    pub fn activate(&mut self) -> isize {
+        let (result, screens) = self.host.activate(self.owner);
+        for screen in screens {
+            self.add_screen(screen);
+        }
         let activated = result == ERROR_OK;
-        (*p).is_activated = activated;
-        ACTIVE.store(if activated { owner } else { 0 }, Ordering::SeqCst);
+        self.is_activated = activated;
+        ACTIVE.store(if activated { self.owner } else { 0 }, Ordering::SeqCst);
         result
     }
 

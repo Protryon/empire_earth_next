@@ -73,8 +73,8 @@ mod direct {
     }
 
     pub fn activate(rasterizer: *mut c_void) -> i32 {
-        // SAFETY: the rasterizer's Rust object
-        unsafe { EeGeRasterizer::activate(of(rasterizer).ge) as i32 }
+        // SAFETY: the rasterizer's Rust object, not borrowed elsewhere
+        unsafe { (*of(rasterizer).ge).activate() as i32 }
     }
 
     pub fn screen_count(rasterizer: *mut c_void) -> u32 {

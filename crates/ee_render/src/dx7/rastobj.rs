@@ -188,20 +188,22 @@ impl EeDx7Rasterizer {
 
     // ---- activation -------------------------------------------------------------------------------------------------
 
-    /// `ActivateRasterizer`: the DirectDraw devices enumerated into screens, then the active rasterizer.
+    /// `ActivateRasterizer`: the DirectDraw devices enumerated into screens, then the active rasterizer: the status
+    /// and the screens found valid (the base adds them).
     ///
     /// # Safety
     /// `p` is live and not borrowed elsewhere during the enumeration (it is the enumeration callback's context).
-    pub unsafe fn activate_rasterizer(p: *mut Self) -> i32 {
+    pub unsafe fn activate_rasterizer(p: *mut Self) -> (isize, Vec<H>) {
+        let before = (*p).screens.len();
         let status = direct_draw_enumerate(device_enumerated, p.cast());
-        raster::finish_activation(&mut RawHost, &mut Enumeration(&mut *p), status)
+        let this = &mut *p;
+        let status = raster::finish_activation(&mut RawHost, &mut Enumeration(this), status);
+        (status as isize, this.screens[before..].iter().map(|s| s.screen).collect())
     }
 
-    /// `AddValidScreen`: a fresh DX7 record, then the base's.
+    /// `AddValidScreen`: a fresh DX7 record (the base adds its own when the activation returns).
     fn add_valid_screen(&mut self, screen: H) {
         self.screens.push(ScreenState { screen, ..Default::default() });
-        // SAFETY: `self.base` is live
-        unsafe { (*self.base).add_screen(screen) };
     }
 
     /// `ActivateScreen(screen, manager, window, ...)`: `width`, `height` are the window's.

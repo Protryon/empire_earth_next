@@ -149,8 +149,7 @@ impl Rast {
     }
     /// `Activate`.
     pub(crate) fn activate(self) -> i64 {
-        // SAFETY: `gRasterizer`'s GE object (as `with_base`)
-        self.with_base(|base| unsafe { EeGeRasterizer::activate(base) }) as i64
+        self.with_base(EeGeRasterizer::activate) as i64
     }
     /// `EndScene`.
     #[cfg(not(test))]

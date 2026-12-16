@@ -51,9 +51,9 @@ impl RasterizerHost for Log {
     fn lock_destroy(&self, _lock: usize) {
         log(Call::LockDestroy);
     }
-    fn activate(&self, _owner: usize) -> isize {
+    fn activate(&self, _owner: usize) -> (isize, Vec<*mut c_void>) {
         log(Call::Activate);
-        ACTIVATION.with(Cell::get)
+        (ACTIVATION.with(Cell::get), vec![0x50 as *mut c_void])
     }
     fn surface_release(&self, _surface: usize) {
         log(Call::SurfaceRelease);
@@ -128,23 +128,21 @@ fn the_setters_record_each_state_and_the_fog_range_its_scale() {
 #[test]
 fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    let p = Box::into_raw(rasterizer(0x10));
-    let q = Box::into_raw(rasterizer(0x11));
-    // SAFETY: the rasterizers just made, not borrowed
-    unsafe {
-        ee_ge_rast_set_active(0x99 as *mut c_void);
-        ACTIVATION.with(|a| a.set(9));
-        assert_eq!(EeGeRasterizer::activate(p), 9);
-        assert!(active().is_null());
-        assert!(!(*p).is_activated());
-        ACTIVATION.with(|a| a.set(0));
-        assert_eq!(EeGeRasterizer::activate(q), 0);
-        assert_eq!(active() as usize, 0x11);
-        (*q).deactivate();
-        assert!(active().is_null());
-        drop(Box::from_raw(p));
-        drop(Box::from_raw(q));
-    }
+    let mut p = rasterizer(0x10);
+    let mut q = rasterizer(0x11);
+    ee_ge_rast_set_active(0x99 as *mut c_void);
+    ACTIVATION.with(|a| a.set(9));
+    assert_eq!(p.activate(), 9);
+    assert!(active().is_null());
+    assert!(!p.is_activated());
+    ACTIVATION.with(|a| a.set(0));
+    assert_eq!(q.activate(), 0);
+    assert_eq!(active() as usize, 0x11);
+    // the screens the plug-in found valid are the rasterizer's
+    assert_eq!((q.screen_count(), q.screen(0).screen as usize), (1, 0x50));
+    q.deactivate();
+    assert!(active().is_null());
+    drop((p, q));
     calls();
 }
 
