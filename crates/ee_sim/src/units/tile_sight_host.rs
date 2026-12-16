@@ -4,7 +4,7 @@
 
 use crate::app::sight_capture::{map_recording, Scope, Sight};
 use crate::units::dm_body;
-use crate::units::rec::{MapSource, MapWrite};
+use crate::units::rec::MapSource;
 use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
 use crate::world::game_hooks::GameWorld;
 use crate::world::{PlayerView, WorldRead};
@@ -34,20 +34,18 @@ impl OwnedGame<'_> {
 
     fn show(&self, source: MapSource, x: i32, y: i32, on: bool) {
         self.notify_minimap(x, y, on);
-        self.owner
-            .update(|w| {
-                MapWrite::Plain(source).edit_in(w, |m| {
-                    if on {
-                        m.terrain.reference_tile(x as u32, y as u32);
-                    } else {
-                        m.terrain.dereference_tile(x as u32, y as u32);
-                    }
-                })
+        source
+            .edit(self.owner, |m| {
+                if on {
+                    m.terrain.reference_tile(x as u32, y as u32);
+                } else {
+                    m.terrain.dereference_tile(x as u32, y as u32);
+                }
             })
             .expect("sight terrain");
     }
 
-    /// Duplicates are intentional: the manager sees every contributing
+    /// Duplicates are intentional: count sight for every contributing
     /// player, even when the tile was already visible.
     fn apply(&self, mut change: Change, mut sweep: Option<&mut SweepView>) {
         let mut display = false;
@@ -57,9 +55,19 @@ impl OwnedGame<'_> {
             if let Some(viewer) = sweep.take() {
                 display = viewer.visible(w, view);
             }
-            change.advance(w, view)
+            loop {
+                let (tile, player) = change.advance(w, view)?;
+                applied = true;
+                // Showing a tile without images cannot trigger a callback.
+                // Count every ally in this borrow until an image needs removal.
+                if !change.on || dm_body::Records::slot(w, tile, 0).is_some() {
+                    return Some((tile, player));
+                }
+                if change.done() {
+                    return None;
+                }
+            }
         }) {
-            applied = true;
             let mut manager = dm_body::game::Game::for_owner(self.owner);
             if change.on {
                 let [x, y] = change.at;
@@ -88,13 +96,21 @@ impl OwnedGame<'_> {
     }
 }
 
-/// Retain the publishing game for the whole change, including changes to
-/// allies' visibility. No player reference crosses the callbacks.
-pub(super) fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(&mut OwnedGame<'_>)) {
-    let publication = owner.inspect(|world| {
+pub(super) struct SightPublication;
+
+impl super::player::PlayerQuery for SightPublication {
+    type Output = crate::world::view::WorldPublication;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let p = world.player_by_handle(player).map(PlayerView::from_player);
         crate::world::view::WorldPublication::for_player(p)
-    });
+    }
+}
+
+/// Retain the publishing game for the whole change, including changes to
+/// allies' visibility. No player reference crosses the callbacks.
+fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(&mut OwnedGame<'_>)) {
+    let publication = super::player::refs_of(owner, player)
+        .map_or_else(|| crate::world::view::WorldPublication::for_player(None), |refs| refs.read(SightPublication));
     let token = publication.read_for(owner);
     f(&mut OwnedGame { owner, token: &token });
 }
@@ -245,13 +261,15 @@ mod tests {
     use std::panic::Location;
     use std::sync::Mutex;
 
-    struct TestOwner(Mutex<WorldAccess>);
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct TestOwner(Mutex<WorldAccess>, AtomicUsize);
 
     impl GameWorld for TestOwner {
         fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
             self.0.try_lock().expect("non-reentrant World read").read(caller, f);
         }
         fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
             self.0.try_lock().expect("non-reentrant World write").write(caller, f);
         }
     }
@@ -306,7 +324,18 @@ mod tests {
         map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
         world.install_map(map);
 
-        (TestOwner(Mutex::new(WorldAccess::new(world))), SightFixture { unit_id, unit, tile, player })
+        (
+            TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
+            SightFixture { unit_id, unit, tile, player },
+        )
+    }
+
+    #[test]
+    fn shared_reveal_without_images_finishes_in_one_write() {
+        let (owner, a) = build_sight_world(150);
+        player_sight_in(&owner, a.player, a.tile, [0, 0], true, true);
+        assert_eq!(owner.1.load(Ordering::Relaxed), 1);
+        assert_eq!(dm_body::game::Game::for_owner(&owner).read(|w| w.visibility(a.tile, 1)), 2);
     }
 
     #[test]

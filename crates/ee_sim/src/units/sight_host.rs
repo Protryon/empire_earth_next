@@ -17,6 +17,10 @@ pub(super) struct PreparedSight {
 impl PreparedSight {
     pub(super) fn read(world: &crate::World, u: u64) -> Self {
         let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
+        Self::from_view(world, view)
+    }
+
+    fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
         let class = view.class_in(world).expect("ee_units::sight: the unit's class");
         let stats: f32 = view.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
         let player = view.player_in(world).and_then(|p| PlayerView::from_world_handle(world, p.handle()));
@@ -127,35 +131,20 @@ impl SightHost for OwnedGame<'_> {
     }
 }
 
-/// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
-pub fn ee_units_sight(owner: &dyn GameWorld, unit: u64, x: u32, y: u32, on: bool) {
-    sight_for(owner, unit, SightLocation::Known((x, y)), on)
-}
-
+/// A complex unit can change kind or disappear during off-map removal.
+/// Resolve its identity, coordinates and entire sight input in one read.
 pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
-    sight_for(owner, unit, SightLocation::Complex(at), on)
-}
-
-enum SightLocation {
-    Known((u32, u32)),
-    Complex(Option<(u32, u32)>),
-}
-
-fn sight_for(owner: &dyn GameWorld, unit: u64, at: SightLocation, on: bool) {
-    let Some((prepared, (x, y))) = owner.inspect(|w| {
-        let point = match at {
-            SightLocation::Known(point) => point,
-            SightLocation::Complex(at) => {
-                let u = super::rec::unit_in(w, unit)?;
-                if u.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    return None;
-                }
-                at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32))
-            }
-        };
-        Some((PreparedSight::read(w, unit), point))
+    let source = super::unit_queries::UnitQueries { unit, class: 0 };
+    let Some((prepared, point)) = source.inspect_target_for(owner, |target| {
+        let view = target.view()?;
+        let fields = view.rts_fields();
+        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
+        Some((PreparedSight::from_view(target.world, view), [x, y]))
     }) else {
         return;
     };
-    prepared.run(owner, [x, y], on);
+    prepared.run(owner, point, on);
 }
