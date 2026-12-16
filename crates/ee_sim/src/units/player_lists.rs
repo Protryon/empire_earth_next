@@ -528,29 +528,20 @@ pub(super) fn first_town_patrol(
     owner.inspect(|w| FirstPatrol.read(w, player))
 }
 
-/// Take a copy of the group handle before any operation that can re-enter the world.
-pub fn active_group(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-) -> super::player_objects::SelectedGroupHandle {
-    owner
-        .inspect(|w| super::player::with_player_in(w, p, |pl| pl.objects.mActiveGroup))
+/// Resolve a published group through the player table, including staged players.
+pub fn active_group(world: &crate::World, player: u64) -> super::player_objects::SelectedGroupHandle {
+    super::player::with_player_in(world, player, |pl| pl.objects.mActiveGroup)
         .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
 /// The owner can be staged during reload. Resolve the unit and the most
 /// recent matching record using the same generation of the player table.
-pub(super) fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
+pub fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
     let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
     let player = world.player_handle(id);
     let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
     lists.off_map_find(unit)?.mReason = reason;
     Some(())
-}
-
-#[cfg(not(test))]
-pub fn set_off_map_reason(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
-    owner.update(|w| set_reason_in(w, unit, reason));
 }
 
 /// One exclusive borrow covers the saved ID walk, arena retains and list

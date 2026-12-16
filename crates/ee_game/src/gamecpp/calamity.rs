@@ -291,7 +291,9 @@ fn set_target(owner: &dyn ee_sim::world::game_hooks::GameWorld, c: P, u: P) {
 
 fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
     ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    ee_sim::units::player_lists::set_off_map_reason(owner, cx as u64, reason as i32);
+    owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_lists::set_reason_in(world, cx as u64, reason as i32);
+    });
 }
 
 /// Transformation for the warp or teleport near the requested tile.

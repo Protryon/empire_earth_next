@@ -1150,21 +1150,12 @@ pub(crate) trait PlayerQuery: Sized {
 
 /// Resolve the published player, including a staged player during load,
 /// together with the class and its corresponding upgrade.
-pub fn current_upgrade_name(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    key: super::rec::ClassRef,
-) -> Option<Vec<u8>> {
-    struct Name(super::rec::ClassRef);
-    impl PlayerQuery for Name {
-        type Output = Option<Vec<u8>>;
-        fn read(self, world: &crate::World, handle: u64) -> Self::Output {
-            let player = world.player_by_handle(handle)?;
-            let class = self.0.resolve(world)?;
-            let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
-            Some(world.upgrade(upgrade)?.name().bytes_vec())
-        }
-    }
-    owner.inspect(|w| Name(key).query_in(w, super::player_units::Roster::Current))
+pub fn current_upgrade_name(world: &crate::World, key: super::rec::ClassRef) -> Option<Vec<u8>> {
+    let handle = super::player_units::Roster::Current.resolve(world);
+    let player = world.player_by_handle(handle)?;
+    let class = key.resolve(world)?;
+    let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;
+    Some(world.upgrade(upgrade)?.name().bytes_vec())
 }
 
 /// Like PlayerQuery, an edit returns owned data. This lets the next phase
