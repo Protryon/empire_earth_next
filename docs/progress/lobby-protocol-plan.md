@@ -199,13 +199,22 @@ Each phase is its own merge, with tests; nothing changes LAN play.
 - Don't delete the WON Internet code (owner's decision); stop reaching it from the menus.
 - Don't change the Internet screens' look: they keep the original's (iced parity rule).
 
-## Open questions for the owner
+## The owner's decisions (2026-12-16)
 
-1. Accounts only, or also guest play (a name without an account, no friends or bans)?
-2. Who runs the default server, and is its URL in the shipped `config.yaml` or empty by default?
-3. Email for password reset: wanted, or no email at all (then a lost password is a lost account)?
-4. Skill: keep the original's self-reported skill level column, or add rankings (a ladder) later?
-5. The ping column: the round trip to the relay (what the traffic actually pays), or leave it out?
-6. A direct peer-to-peer path as an option when the host is reachable, or strictly everything through the relay?
-7. Lockstep input order (C2's open question): the relay keeps the host's arrival order; change it here or not?
-8. Data retention: how long the server keeps accounts without logins, chat (not stored by default), files.
+1. **No guest play.** Accounts only.
+2. **No default server yet.** The shipped `config.yaml` leaves `lobby.server` empty (LAN only) until a deployment
+   exists (P7).
+3. **Email is required** on every account. SMTP is optional in the server: with it, the server verifies addresses
+   and sends password resets; without it, addresses are stored unverified and an admin resets passwords with the
+   server's command line.
+4. **Skill stays self-reported** (the original's column). No ladder.
+5. **Everything through the relay**; the ping column is the round trip to the relay. Direct play stays where it is
+   needed: LAN and direct-IP games keep their own path, and a direct mode may come back to the Internet lobby later.
+6. **Lockstep input order: the host's arrival order**, for now (C2's question stays open).
+7. **Data retention:** chat is never stored; accounts are kept until their owner deletes them (a delete endpoint
+   joins the spec); reports are purged after 90 days; files 30 days after their last use.
+8. **TLS at a reverse proxy**, most likely Cloudflare in front. So: the client address comes from
+   `CF-Connecting-IP` only when the server is told it is behind a trusted proxy; the event stream and the relay keep
+   their keep-alives well under Cloudflare's 100-second idle timeout; file uploads stay under its body limit (100 MB
+   on the free plan); the event stream is sent unbuffered (`Cache-Control: no-cache`).
+9. **One server process.** Rooms, staging and the relay stay in memory.
