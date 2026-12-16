@@ -778,14 +778,17 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.published_rts = Some(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::from(handle);
-    let read = || player.read_world(|t| t.view().unwrap().num_players());
-    assert_eq!(read(), 3);
+    use crate::world::game_hooks::TestOwner;
+    let mut first = TestOwner(std::sync::Mutex::new(first));
+    let mut second = TestOwner(std::sync::Mutex::new(second));
+    let read = |owner: &TestOwner| player.read_world(owner, |t| t.view().unwrap().num_players());
+    assert_eq!(read(&first), 3);
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    first.install_player_from_handle(slot, handle);
-    assert_eq!(read(), 3);
-    second.set_player(slot, first.take_player(slot).unwrap());
-    assert_eq!(read(), 8);
-    assert!(crate::ai::CpHandle::default().read_world(|t| t.view().is_none()));
+    first.0.get_mut().unwrap().install_player_from_handle(slot, handle);
+    assert_eq!(read(&first), 3);
+    second.0.get_mut().unwrap().set_player(slot, first.0.get_mut().unwrap().take_player(slot).unwrap());
+    assert_eq!(read(&second), 8);
+    assert!(crate::ai::CpHandle::default().read_world(&first, |t| t.view().is_none()));
 }
 
 #[test]

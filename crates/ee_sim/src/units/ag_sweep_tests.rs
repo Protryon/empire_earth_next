@@ -46,14 +46,17 @@ fn a_record_draws_once_after_the_pending_groups() {
     expected.set_seed(37);
     let draw = expected.generate_int(0, 0x3fff_ffff);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-    record_call(
-        &crate::units::group_host::GameGroups::for_owner(&owner),
-        &mut h,
-        &mut r,
-        11,
-        &[],
-        &world.shared.random,
-    );
+    RecordRead::scope_for(&owner, |t| {
+        record_call(
+            t,
+            &crate::units::group_host::GameGroups::for_owner(&owner),
+            &mut h,
+            &mut r,
+            11,
+            &[],
+            &world.shared.random,
+        )
+    });
     assert!(h.0.is_empty());
     assert_eq!(&r.data[pending_end..], &draw.to_le_bytes());
     assert_eq!(world.shared.random.seed(), expected.seed());

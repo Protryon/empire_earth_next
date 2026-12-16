@@ -1234,9 +1234,6 @@ pub mod game {
     }
 
     impl<C> UnitRecords for Game<'_, C> {
-        fn session_owner(&self) -> Option<&dyn GameWorld> {
-            Some(self.owner)
-        }
         fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
             self.edit_world(change)
         }
@@ -1992,9 +1989,7 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {
-        move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| {
-            board(owner, unit, cargo, false)
-        });
+        move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
     }
 
     pub fn host(owner: &dyn GameWorld) -> impl UbHost + '_ {
