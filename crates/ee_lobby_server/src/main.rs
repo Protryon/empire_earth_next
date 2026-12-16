@@ -7,9 +7,8 @@ use std::sync::Arc;
 
 use ee_lobby_server::accounts::admin::{self, AdminError, Command};
 use ee_lobby_server::mail::SmtpMailer;
-use ee_lobby_server::{app, AppState, ServerConfig, MIGRATOR};
+use ee_lobby_server::{app, lifecycle, AppState, ServerConfig, MIGRATOR};
 use sqlx::postgres::PgPoolOptions;
-use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
@@ -23,10 +22,6 @@ async fn main() -> std::process::ExitCode {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(EnvFilter::from_default_env().add_directive("info".parse()?))
-        .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let admin_command = match args.split_first() {
         None => None,
@@ -35,6 +30,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some(_) => return Err(AdminError::Usage(admin::USAGE.to_owned()).into()),
     };
     let config = ServerConfig::from_env()?;
+    lifecycle::init_logging(config.log_json);
     let db = PgPoolOptions::new().max_connections(16).connect(&config.database_url).await?;
     MIGRATOR.run(&db).await?;
 
@@ -52,9 +48,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         tracing::info!("mail off (no EE_LOBBY_SMTP_URL): emails stay unverified; an admin resets passwords");
     }
+    lifecycle::start(&state).await?;
     let listener = tokio::net::TcpListener::bind(state.config.listen).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");
-    axum::serve(listener, app(state))
+    axum::serve(listener, app(state).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

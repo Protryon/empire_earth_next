@@ -6,6 +6,11 @@ use std::time::Duration;
 
 use url::Url;
 
+use crate::limits::{Rate, RateLimitConfig};
+use crate::maintenance::MaintenanceConfig;
+use crate::metrics::MetricsExposure;
+use crate::net::TrustedProxies;
+
 /// Everything the server is told at start-up.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -36,7 +41,8 @@ pub struct ServerConfig {
     pub public_url: Url,
     /// `EE_LOBBY_FILES_DIR`: where uploaded scenarios and saved games are stored, named by their SHA-256.
     pub files_dir: PathBuf,
-    /// `EE_LOBBY_MAX_FILE_BYTES`: the largest uploaded file.
+    /// `EE_LOBBY_MAX_FILE_BYTES`: the largest uploaded file. Behind Cloudflare it must stay under its body limit
+    /// (100 MB on the free plan, [`crate::lifecycle::CLOUDFLARE_BODY_LIMIT`]).
     pub max_file_bytes: u64,
     /// `EE_LOBBY_SMTP_URL` and `EE_LOBBY_MAIL_FROM`: mail, optional ([`crate::mail`]). Without it addresses stay
     /// unverified and an admin resets passwords.
@@ -45,6 +51,17 @@ pub struct ServerConfig {
     pub mail_interval: Duration,
     /// How long a mailed token (verification, password reset) lives.
     pub mail_token_ttl: Duration,
+    /// `EE_LOBBY_TRUSTED_PROXY`: the reverse proxies whose client-address headers are believed (comma-separated
+    /// networks, `cloudflare` for Cloudflare's ranges; none by default). See [`crate::net`].
+    pub trusted_proxies: TrustedProxies,
+    /// `EE_LOBBY_RATE_*`: the rate limits ([`crate::limits`]).
+    pub rate_limits: RateLimitConfig,
+    /// Retention and the maintenance task ([`crate::maintenance`]).
+    pub maintenance: MaintenanceConfig,
+    /// `EE_LOBBY_METRICS`: where `/metrics` is served (`off`, `main` or an admin address).
+    pub metrics: MetricsExposure,
+    /// `EE_LOBBY_LOG_FORMAT=json`: one JSON object per log line.
+    pub log_json: bool,
 }
 
 /// The terms of use and their version (`ServerInfo.termsOfUse`, `termsVersion`).
@@ -74,6 +91,11 @@ impl Default for ServerConfig {
             mail: None,
             mail_interval: Duration::from_secs(60),
             mail_token_ttl: Duration::from_secs(24 * 60 * 60),
+            trusted_proxies: TrustedProxies::none(),
+            rate_limits: RateLimitConfig::default(),
+            maintenance: MaintenanceConfig::default(),
+            metrics: MetricsExposure::Off,
+            log_json: false,
         }
     }
 }
@@ -134,6 +156,67 @@ impl ServerConfig {
             (Err(_), Err(_)) => {}
             _ => return Err(ConfigError("EE_LOBBY_SMTP_URL and EE_LOBBY_MAIL_FROM go together".to_owned())),
         }
+        config.read_ops_env()?;
         Ok(config)
+    }
+
+    /// The hardening and operations settings ([`crate::net`], [`crate::limits`], [`crate::maintenance`],
+    /// [`crate::metrics`], logging) from the environment.
+    fn read_ops_env(&mut self) -> Result<(), ConfigError> {
+        if let Some(proxies) = parsed_env::<TrustedProxies>("EE_LOBBY_TRUSTED_PROXY")? {
+            self.trusted_proxies = proxies;
+        }
+        if let Ok(value) = std::env::var("EE_LOBBY_RATE_LIMITS") {
+            self.rate_limits.enabled = match value.trim() {
+                "on" | "" => true,
+                "off" => false,
+                other => return Err(ConfigError(format!("EE_LOBBY_RATE_LIMITS {other:?}: expected on or off"))),
+            };
+        }
+        let rates = &mut self.rate_limits;
+        for (name, rate) in [
+            ("EE_LOBBY_RATE_GLOBAL", &mut rates.global),
+            ("EE_LOBBY_RATE_SIGN_IN", &mut rates.sign_in),
+            ("EE_LOBBY_RATE_ROOMS", &mut rates.rooms),
+            ("EE_LOBBY_RATE_REPORTS", &mut rates.reports),
+            ("EE_LOBBY_RATE_GAME_CHAT", &mut rates.game_chat),
+            ("EE_LOBBY_RATE_UPLOADS", &mut rates.uploads),
+        ] {
+            if let Some(value) = parsed_env::<Rate>(name)? {
+                *rate = value;
+            }
+        }
+        let maintenance = &mut self.maintenance;
+        if let Some(seconds) = parsed_env::<u64>("EE_LOBBY_SWEEP_INTERVAL_SECS")? {
+            maintenance.sweep_interval = Duration::from_secs(seconds.max(1));
+        }
+        if let Some(days) = parsed_env::<u64>("EE_LOBBY_REPORT_RETENTION_DAYS")? {
+            maintenance.report_retention = MaintenanceConfig::days(days);
+        }
+        if let Some(days) = parsed_env::<u64>("EE_LOBBY_FILE_RETENTION_DAYS")? {
+            maintenance.file_retention = MaintenanceConfig::days(days);
+        }
+        if let Some(metrics) = parsed_env::<MetricsExposure>("EE_LOBBY_METRICS")? {
+            self.metrics = metrics;
+        }
+        if let Ok(format) = std::env::var("EE_LOBBY_LOG_FORMAT") {
+            self.log_json = match format.trim() {
+                "json" => true,
+                "text" | "" => false,
+                other => return Err(ConfigError(format!("EE_LOBBY_LOG_FORMAT {other:?}: expected text or json"))),
+            };
+        }
+        Ok(())
+    }
+}
+
+/// The variable `name` parsed, if set.
+fn parsed_env<T: std::str::FromStr>(name: &str) -> Result<Option<T>, ConfigError>
+where
+    T::Err: std::fmt::Display,
+{
+    match std::env::var(name) {
+        Ok(value) => value.parse().map(Some).map_err(|error| ConfigError(format!("{name} {value:?}: {error}"))),
+        Err(_) => Ok(None),
     }
 }

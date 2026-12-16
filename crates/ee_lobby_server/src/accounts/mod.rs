@@ -160,8 +160,9 @@ async fn delete_me(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes `account`; its tokens, friends, ignore lists and reports go with it (`ON DELETE CASCADE`).
+/// Deletes `account` (its games, rooms and streams end first); its tokens, friends, ignore lists and reports go with it (`ON DELETE CASCADE`).
 pub async fn delete_account(state: &AppState, account: &Id) -> ApiResult<()> {
+    crate::lifecycle::on_session_ended(state, account).await;
     sqlx::query("DELETE FROM accounts WHERE id = $1").bind(account.as_str()).execute(&state.db).await?;
     tracing::info!(%account, "account deleted");
     Ok(())
@@ -210,10 +211,13 @@ async fn sign_out(State(state): State<AppState>, caller: Caller) -> ApiResult<St
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Ends every session of `account`: all its refresh and access tokens.
+/// Ends every session of `account`: all its refresh and access tokens, then its place in games, rooms and presence
+/// and its open event streams ([`crate::lifecycle::on_session_ended`]).
 pub async fn end_sessions(state: &AppState, account: &Id) -> ApiResult<()> {
     refresh::revoke_all(state, account).await?;
-    revoke_access_tokens(state, account).await
+    revoke_access_tokens(state, account).await?;
+    crate::lifecycle::on_session_ended(state, account).await;
+    Ok(())
 }
 
 /// A new access token and a refresh token (in `family`, or a new family) for `account`.

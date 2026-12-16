@@ -7,7 +7,9 @@ use sqlx::PgPool;
 use crate::config::ServerConfig;
 use crate::events::EventHub;
 use crate::games::GameStore;
+use crate::limits::Limits;
 use crate::mail::{MailLimiter, Mailer};
+use crate::metrics::Metrics;
 use crate::relay::RelayHub;
 use crate::social::SocialStore;
 
@@ -28,11 +30,16 @@ pub struct AppState {
     pub mailer: Option<Arc<dyn Mailer>>,
     /// How often mail may go to one address.
     pub mail_limits: MailLimiter,
+    /// The rate limiters ([`crate::limits`]).
+    pub limits: Limits,
+    /// Request counters and gauges ([`crate::metrics`]).
+    pub metrics: Metrics,
 }
 
 impl AppState {
     pub fn new(config: ServerConfig, db: PgPool) -> Self {
         let mail_limits = MailLimiter::new(config.mail_interval);
+        let limits = Limits::new(&config.rate_limits);
         Self {
             config: Arc::new(config),
             db,
@@ -42,6 +49,8 @@ impl AppState {
             relay: RelayHub::default(),
             mailer: None,
             mail_limits,
+            limits,
+            metrics: Metrics::default(),
         }
     }
 

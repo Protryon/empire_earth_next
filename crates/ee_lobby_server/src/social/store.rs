@@ -322,6 +322,18 @@ impl Social<'_> {
         }
     }
 
+    /// The account's session ended (sign-out, a ban): it leaves its room and goes offline now, without the grace,
+    /// whether or not a stream is still open (one closing later changes nothing).
+    pub fn end_session(&self, account: &Id) {
+        let mut inner = self.lock();
+        self.leave_locked(&mut inner, account);
+        inner.buckets.remove(account);
+        if let Some(user) = inner.users.remove(account) {
+            let summary = offline(account, &user.name);
+            self.publish(Audience::Everyone, Event::Presence(PresenceEvent { user: summary }));
+        }
+    }
+
     /// Sets (or clears) the user's place in a game: their presence becomes `in_staging` or `in_game`.
     pub fn set_game(&self, account: &Id, name: &str, place: Option<GamePlace>) {
         let mut inner = self.lock();

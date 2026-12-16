@@ -10,10 +10,12 @@ use reqwest::Method;
 use serde_json::{json, Value};
 use sha2::Digest;
 
-/// A server whose files go to a directory of its own.
+/// A server whose files go to a directory of its own and are deleted as soon as no game uses them (no retention).
 async fn start(max_file_bytes: u64) -> Option<TestServer> {
     let files_dir = std::env::temp_dir().join(format!("ee-lobby-files-{}", ids::new_id()));
-    TestServer::start_with(ServerConfig { files_dir, max_file_bytes, ..ServerConfig::default() }).await
+    let mut config = ServerConfig { files_dir, max_file_bytes, ..ServerConfig::default() };
+    config.maintenance.file_retention = std::time::Duration::ZERO;
+    TestServer::start_with(config).await
 }
 
 fn sha256(bytes: &[u8]) -> Sha256 {

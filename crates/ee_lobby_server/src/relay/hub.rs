@@ -233,6 +233,11 @@ impl RelayHub {
     pub fn connection_count(&self, game: &Id) -> usize {
         self.lock().games.get(game).map_or(0, |game| game.connections.len())
     }
+
+    /// The number of connections attached over every game (metrics).
+    pub fn total_connections(&self) -> usize {
+        self.lock().games.values().map(|game| game.connections.len()).sum()
+    }
 }
 
 #[cfg(test)]
