@@ -349,7 +349,6 @@ pub fn active_tab() -> LanTab {
 pub(crate) struct LanBrowser {
     selected: std::cell::Cell<LanTab>,
     help: std::cell::RefCell<Option<String>>,
-    documents: std::cell::RefCell<Option<std::sync::Arc<InternetDocuments>>>,
 }
 
 impl LanBrowser {
@@ -401,18 +400,6 @@ pub fn on_login_screen() -> bool {
     is_open() && crate::gameprv::ee_won_lobby_on_login_screen()
 }
 
-/// The WON online initialization failed (`gLobbyData->mInitFailed` or `InitLogic` has active start-up errors).
-pub fn internet_init_failed() -> bool {
-    if !is_open() {
-        return false;
-    }
-    if crate::gameprv::init_failed() {
-        return true;
-    }
-    crate::lobbyprv::logic_call(crate::lobbyprv::Logic::Init, crate::logics::EeWonLogicCall::InitField, 0, 0, 0)
-        .is_some_and(|errors| errors != 0)
-}
-
 /// Startup warnings that support the original Ignore action. A mixed failure
 /// that also affects required services can only be retried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,76 +407,6 @@ pub enum InitWarning {
     NoConnection,
     MissingAccountServer,
     Both,
-}
-
-fn login_init() -> Option<crate::logics::LogicRef> {
-    if !on_login_screen() || crate::gameprv::init_failed() {
-        return None;
-    }
-    crate::logicshell::made_logic(crate::lobbyprv::logic(crate::lobbyprv::Logic::Init)?)
-}
-
-pub fn internet_init_warning() -> Option<InitWarning> {
-    login_init()?.init_warning()
-}
-
-pub fn internet_ignore_warning(warning: InitWarning) -> bool {
-    login_init().is_some_and(|logic| logic.ignore_warning(warning))
-}
-
-/// Retries WON online initialization (`InitLogic::Start(true)`, same as `InitFailedCtrl.RetryButton`).
-pub fn internet_retry_init() -> bool {
-    if !is_open() {
-        return false;
-    }
-    crate::lobbyprv::logic_call(crate::lobbyprv::Logic::Init, crate::logics::EeWonLogicCall::InitStart, 1, 0, 0)
-        .is_some()
-}
-
-/// TEST ONLY: completes WON online initialization without contacting remote Sierra servers (enables `LoginCtrl`).
-#[cfg(feature = "test_profile")]
-pub fn internet_simulate_init_complete() -> bool {
-    if !is_open() {
-        return false;
-    }
-    crate::gameprv::clear_init_failed();
-    crate::lobbyprv::logic_call(
-        crate::lobbyprv::Logic::Init,
-        crate::logics::EeWonLogicCall::InitSimulateComplete,
-        0,
-        0,
-        0,
-    )
-    .is_some()
-}
-
-/// Whether `LoginScreen`'s right panel is currently showing `CreateAccountCtrl`.
-pub fn internet_on_create_account() -> bool {
-    is_open() && crate::gameprv::login_page() == crate::gameprv::LoginPage::CreateAccount
-}
-
-/// TEST ONLY: switches `LoginScreen`'s right panel (`0` = MOTD, `1` = Create Account, `2` = Lost Password, `3` = Lost Username).
-#[cfg(feature = "test_profile")]
-pub fn internet_show_login_page(page: i32) {
-    if is_open() {
-        crate::gameprv::ee_won_lobby_show_login_page(page);
-    }
-}
-
-/// TEST ONLY: switches `LobbyContainer` to `InternetScreen` (Lobby & Rooms tab).
-#[cfg(feature = "test_profile")]
-pub fn internet_show_internet_screen() {
-    if is_open() {
-        crate::gameprv::ee_won_lobby_show_internet_screen();
-    }
-}
-
-/// TEST ONLY: switches `LobbyContainer` to `LoginScreen`.
-#[cfg(feature = "test_profile")]
-pub fn internet_show_login_screen() {
-    if is_open() {
-        crate::gameprv::ee_won_lobby_show_login_screen();
-    }
 }
 
 /// Enter through LAN logic so it loads saved games and starts discovery before showing the screen.
@@ -513,69 +430,6 @@ pub fn return_to_internet() {
     }
 }
 
-/// Route through AccountLogic so the session requests terms before creating an account.
-pub fn open_create_account() {
-    account::show_panel(account::AccountPanel::Create);
-}
-
-/// LoginHelpCtrl is a local page, available even if the lobby failed to initialize.
-pub fn open_login_help() {
-    if on_login_screen() {
-        crate::gameprv::open_login_help(document("help/loginhelp.html"));
-    }
-}
-
-/// Opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
-pub fn open_tou() {
-    if is_open() {
-        crate::lobbyprv::logic_call(
-            crate::lobbyprv::Logic::Account,
-            crate::logics::EeWonLogicCall::AcctShowTOU,
-            0,
-            0,
-            0,
-        );
-    }
-}
-
-/// Opens the modal Credits dialog (`AccountLogic::ShowCredits`).
-pub fn open_credits() {
-    if is_open() {
-        crate::lobbyprv::logic_call(
-            crate::lobbyprv::Logic::Account,
-            crate::logics::EeWonLogicCall::AcctCredits,
-            0,
-            0,
-            0,
-        );
-    }
-}
-
-/// TEST ONLY: opens the modal Terms of Use dialog (`AccountLogic::ShowTOU`).
-#[cfg(feature = "test_profile")]
-pub fn internet_show_tou() {
-    open_tou();
-}
-
-/// TEST ONLY: opens the modal Credits dialog (`AccountLogic::ShowCredits`).
-#[cfg(feature = "test_profile")]
-pub fn internet_show_credits() {
-    open_credits();
-}
-
-/// TEST ONLY: opens the modal Add Friend dialog (`RoutingLogic` `ID_AddFriend`).
-#[cfg(feature = "test_profile")]
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_show_add_friend() {}
-
-/// Whether this player is a moderator in the current Internet routing room.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_is_moderator() -> bool {
-    false
-}
-
 /// The latest routing event directed at a form in the Internet lobby. Keep it in the
 /// snapshot until superseded so a coalesced pump cannot lose the request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -584,12 +438,6 @@ pub enum InternetPrompt {
     CreateRoom,
     Moderate { id: ClientId, name: String, kind: ModerationKind },
     Restrictions,
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_prompt() -> Option<(u64, InternetPrompt)> {
-    None
 }
 
 /// A row belongs to one server response and one list. WON names need not be unique.
@@ -609,20 +457,6 @@ pub struct InternetRestriction {
     pub remaining_mins: u32,
 }
 
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_restrictions() -> Vec<InternetRestriction> {
-    Vec::new()
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_refresh_restrictions() {}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_remove_restriction(key: RestrictionKey) {}
-
 /// The routing server indexes games by group, independent of the LAN address list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetGame {
@@ -639,17 +473,6 @@ pub struct InternetGame {
     pub password: bool,
     pub ping: Option<u16>,
 }
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_games() -> Vec<InternetGame> {
-    Vec::new()
-}
-
-/// Re-resolve the row before joining. The game may have filled, started or been replaced since the last frame.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_join_game(id: u32, name: &str) {}
 
 fn join_staged_game(game: isize) {
     // Retain the game until staging copies it, even if callbacks change the list.
@@ -687,58 +510,6 @@ pub enum QuickPlaySkill {
     Expert = 4,
 }
 
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_quick_play(skill: QuickPlaySkill) {}
-
-/// The persisted tab is the translated caption, as on the LAN screen.
-pub fn internet_prefers_quick_play() -> bool {
-    let selected = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
-    !selected.is_empty() && selected == crate::lobbystrings::text("LobbyGlobal", "QuickPlay")
-}
-
-pub fn internet_user_name() -> String {
-    use crate::persistobj::{self, EeWonPersistCall};
-    let user = persistobj::game_num(EeWonPersistCall::CurrentUser, 0, 0);
-    let t = persistobj::user_text(user, 0);
-    let name = text(t);
-    crate::lobbytext::release(t);
-    name
-}
-
-/// The accepted room, independent of a pending choice in the browser.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_current_room() -> Option<RoomId> {
-    None
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_refresh_rooms() {}
-
-/// Validate the server row against the current directory before requesting its chat groups.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_preview_server(id: RoomId, name: &str) {}
-
-/// Existing rooms first, followed by the available routing servers. When automatic
-/// join fails, the player can still select a server without an active connection.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_rooms() -> Vec<InternetRoom> {
-    Vec::new()
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_create_room(name: &str, password: Option<&str>) {}
-
-/// Ignore a click if the group disappeared or its id was reused after the snapshot.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_join_room(id: RoomId, name: &str) {}
-
 /// Account-wide friend status. Anonymous accounts expose no location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FriendStatus {
@@ -766,16 +537,6 @@ pub enum InternetFriendAction {
     Remove(u32),
     JoinRoom(u32),
 }
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_friends() -> Vec<InternetFriend> {
-    Vec::new()
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_friend_action(action: InternetFriendAction) {}
 
 /// Capabilities and public status for the selected user's options menu.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -810,13 +571,6 @@ pub struct InternetPlayer {
     pub moderator: bool,
 }
 
-/// The players in the current Internet routing room, in list order.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_players() -> Vec<InternetPlayer> {
-    Vec::new()
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InternetPlayerAction {
     Menu { user_id: u32, command: PlayerCommand },
@@ -840,11 +594,6 @@ pub struct Moderation {
     pub duration_mins: u32,
     pub comment: String,
 }
-
-/// Only resolve the selected player on the lobby thread. The list may have changed since the click.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_player_action(id: ClientId, name: &str, user_id: u32, action: InternetPlayerAction) {}
 
 /// Identity captured when a private message arrives. The routing client id can be
 /// reassigned after a disconnect.
@@ -882,16 +631,6 @@ pub fn send_game_whisper(target: &WhisperTarget, text: &str) {
         lan.send_whisper(&text.encode_utf16().collect::<Vec<_>>(), target.id);
     }
 }
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn reply_target() -> Option<WhisperTarget> {
-    None
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn reply_to_whisper(target: &WhisperTarget, text: &str) {}
 
 /// Only an outgoing whisper needs a recipient name for the lobby's chat templates.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -961,42 +700,11 @@ pub fn chat_command(field: ChatField, line: &str) {
     chatobj::with_parser_mut(parser, |p| p.finish_command());
 }
 
-/// Clear only the visible chat buffer. This is local to the current session.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn clear_room_chat() {}
-
 pub fn clear_game_chat(team: bool) {
     if !on_internet_screen() {
         if let Some(lan) = crate::gameprv::lan_logic() {
             lan.clear_game_chat(team);
         }
-    }
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_chat_lines() -> Vec<InternetChatLine> {
-    Vec::new()
-}
-
-/// The target may have left since the input was composed. Never turn a failed whisper into room chat.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_send_chat(text: &str, target: Option<&WhisperTarget>) {}
-
-/// Logs out of the Internet routing server and returns to the login screen.
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn internet_logout() {}
-
-/// Refreshes the Internet game list via RoutingLogic (or LAN games when not on Internet).
-pub fn internet_refresh_games() {
-    if !is_open() {
-        return;
-    }
-    if !on_internet_screen() {
-        crate::gameprv::lan_refresh_games();
     }
 }
 
@@ -1160,16 +868,6 @@ pub struct JoinRequest {
     pub player: String,
     pub comment: String,
 }
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn join_requests() -> Vec<JoinRequest> {
-    Vec::new()
-}
-
-/// Shim: removed with the WON Internet stack; delete with the old Internet screens (lane K's iced_ui).
-#[allow(unused_variables)]
-pub fn answer_join_request(key: u64, accept: bool) {}
 
 /// The chat lines of the current game, oldest first.
 pub fn chat() -> Vec<LanChatLine> {
@@ -1467,41 +1165,6 @@ pub enum InternetOptionFlag {
     AnonymousToFriends,
 }
 
-/// An Internet options check box set as a person's click does (the lobby's own handler, as
-/// [`set_lobby_option_flag`]).
-pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
-    if !is_open() {
-        return;
-    }
-    use crate::prefsobj::EeWonPrefsFlag as F;
-    let pref = match flag {
-        InternetOptionFlag::AutoAfk => F::DoAutoAfk,
-        InternetOptionFlag::AutoPingGames => F::AutoPingGames,
-        InternetOptionFlag::FilterDirtyWords => F::FilterDirtyWords,
-        InternetOptionFlag::AnonymousToFriends => F::AnonymousToFriends,
-    };
-    crate::lobby_options::set(pref, value);
-}
-
-/// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
-pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 4] {
-    use crate::prefsobj::EeWonPrefsFlag as F;
-    if !is_open() {
-        return [
-            (InternetOptionFlag::AutoAfk, false),
-            (InternetOptionFlag::AutoPingGames, false),
-            (InternetOptionFlag::FilterDirtyWords, false),
-            (InternetOptionFlag::AnonymousToFriends, false),
-        ];
-    }
-    [
-        (InternetOptionFlag::AutoAfk, prefs_flag(F::DoAutoAfk)),
-        (InternetOptionFlag::AutoPingGames, prefs_flag(F::AutoPingGames)),
-        (InternetOptionFlag::FilterDirtyWords, prefs_flag(F::FilterDirtyWords)),
-        (InternetOptionFlag::AnonymousToFriends, prefs_flag(F::AnonymousToFriends)),
-    ]
-}
-
 /// Updates the `Default Tab` preference (`TabSelect`).
 pub fn set_default_tab(name: &str) {
     if !is_open() {
@@ -1597,45 +1260,6 @@ fn location_from<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<&'a str
 pub struct InternetDocuments {
     pub news: HelpBrowserState,
     pub help: HelpBrowserState,
-}
-
-fn tab_home<'a>(config: &'a str, tab: &str) -> Option<&'a str> {
-    let mut lines = config.lines();
-    lines.find(|line| {
-        let mut words = line.split_whitespace();
-        words.next() == Some("GameBrowserCtrl") && words.next() == Some(tab)
-    })?;
-    location_from(lines.take_while(|line| !line.trim_start().starts_with('}')))
-}
-
-fn read_documents() -> InternetDocuments {
-    let config = read_local(crate::lobby_data::resource_file(b"InternetScreen.cfg"))
-        .map(|b| crate::lobbystrings::decode(&b))
-        .unwrap_or_default();
-    let load = |location: &str| {
-        let address = location
-            .strip_prefix('@')
-            .and_then(|name| crate::lobbystrings::strings().get("LobbyGlobal", name))
-            .unwrap_or(location);
-        HelpBrowserState { text: document(address), ..Default::default() }
-    };
-    InternetDocuments {
-        news: load(tab_home(&config, "NewsTab").unwrap_or("@CommunityURL")),
-        help: load(tab_home(&config, "HelpTab").unwrap_or("help/HelpRoot.html")),
-    }
-}
-
-/// Share decoded pages between UI snapshots until Home or Refresh.
-pub fn internet_documents() -> std::sync::Arc<InternetDocuments> {
-    crate::gameprv::with_lan(|browser| {
-        browser.documents.borrow_mut().get_or_insert_with(|| std::sync::Arc::new(read_documents())).clone()
-    })
-}
-
-pub fn reload_internet_documents() {
-    crate::gameprv::with_lan(|browser| {
-        browser.documents.borrow_mut().take();
-    });
 }
 
 fn help_page() -> String {
@@ -2122,12 +1746,6 @@ fn submit_dialog_text(expected: LobbyDialogKind, value: &str) -> bool {
     answer_dialog(expected, DialogAnswer::ok(vec![value.to_owned()]))
 }
 
-/// Submits the entered friend name to the active `AddFriendDialog`.
-/// Returns `false` if no `AddFriendDialog` is active.
-pub fn submit_add_friend(name: &str) -> bool {
-    submit_dialog_text(LobbyDialogKind::AddFriend, name)
-}
-
 /// Answers the active `LANNameDialog` with OK and the name (the lobby saves it as after its own OK). Returns
 /// `false` if no `LANNameDialog` is active.
 pub fn submit_lan_name(name: &str) -> bool {
@@ -2171,19 +1789,7 @@ mod tests {
     }
 
     #[test]
-    fn internet_browser_resolves_home_within_each_tab_only() {
-        let config = r#"//         GameBrowserCtrl HelpTab
-        GameBrowserCtrl NewsTab
-        {
-            HomeLocation: @CommunityURL
-        }
-        GameBrowserCtrl HelpTab
-        {
-            HomeLocation: "https://example.invalid/Help" // default HelpRoot.html
-        }"#;
-        assert_eq!(tab_home(config, "NewsTab"), Some("@CommunityURL"));
-        assert_eq!(tab_home(config, "HelpTab"), Some("https://example.invalid/Help"));
-        assert_eq!(tab_home(config, "OtherTab"), None);
+    fn documents_are_never_fetched() {
         let page = document("https://example.invalid/Help");
         assert!(page.starts_with("https://example.invalid/Help"));
         assert!(page.contains("the lobby shows no web pages"));
@@ -2235,8 +1841,6 @@ mod tests {
         assert!(!is_open());
         assert!(!in_game());
         assert!(games().is_empty());
-        assert!(internet_games().is_empty());
-        internet_join_game(14, "Match");
         assert!(clients().is_empty());
         assert!(slots().is_empty());
         assert_eq!(options(), None);
@@ -2246,13 +1850,6 @@ mod tests {
         }
         assert!(!send_chat("hi", false));
         assert!(!on_login_screen());
-        assert!(!internet_init_failed());
-        assert!(!internet_retry_init());
-        assert!(!internet_is_moderator());
-        assert!(internet_players().is_empty());
-        assert!(internet_chat_lines().is_empty());
-        internet_send_chat("test", None);
-        internet_send_chat("test", Some(&WhisperTarget { id: ClientId(7), user_id: 42, name: "someone".into() }));
     }
 
     #[test]
@@ -2494,15 +2091,9 @@ mod tests {
     }
 
     #[test]
-    fn routing_inputs_do_not_need_a_toolkit_shell() {
+    fn password_input_does_not_need_a_toolkit_shell() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let friend = tx.clone();
-        ask_input(LobbyDialogKind::AddFriend, move |answer| friend.send(answer).unwrap());
-        assert!(!submit_password("wrong-dialog"));
-        assert!(submit_add_friend("Alice"));
-        assert_eq!(rx.try_recv().unwrap(), DialogAnswer::ok(vec!["Alice".into()]));
         ask_input(LobbyDialogKind::Password, move |answer| tx.send(answer).unwrap());
-        assert!(!submit_add_friend("wrong-dialog"));
         end_dialog(false);
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());
         assert!(!submit_password("late"));

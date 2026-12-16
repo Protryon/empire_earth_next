@@ -1561,16 +1561,6 @@ pub(crate) fn game_text_out(call: EeWonPersistCall, a: i64, t: isize) -> Option<
     Some(crate::lobbytext::held_units(&units))
 }
 
-/// `LobbyUserText(user, which)`: a held text.
-pub(crate) fn user_text(user: isize, which: i32) -> isize {
-    if user == 0 {
-        return crate::lobbytext::held_units(&[]);
-    }
-    // SAFETY: a saved user's record (alive while saved)
-    let u = unsafe { &*(user as *const EeWonPersistUser) };
-    crate::lobbytext::held_units(if which == 0 { &u.name } else { &u.password })
-}
-
 /// `LobbyPC2(c, Txt(t1), Txt(t2), a)`.
 fn text_call(p: Option<&PersistRef>, call: EeWonPersistCall, t1: isize, t2: isize, a: i64) -> isize {
     call_on(p, call, crate::lobbytext::units(t1), crate::lobbytext::units(t2), a, 0).0
