@@ -434,7 +434,7 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
     let at = target_location(c);
     let v = host_tiles(host);
     ee_sim::units::uu_ffi::tiles_in_radius(
-        Some(run.recording),
+        run.recording,
         floor(at.x),
         floor(at.y),
         klass(kl).mRadiusTiles as u32,
@@ -585,7 +585,7 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
         // (EETileDistanceLess: the order of tiles at one distance is the introsort's)
         let tv = &mut ch(host).tiles;
         ee_sim::units::uu_ffi::block_ring(
-            Some(run.recording),
+            run.owner,
             0,
             left as i32,
             top as i32,

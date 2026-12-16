@@ -517,7 +517,7 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
             j += 1;
         }
     }
-    let corners = pick_wall_pieces(world.map as u64, &tiles);
+    let corners = pick_wall_pieces(world.owner, world.map as u64, &tiles);
     let mut units: Vec<u64> = Vec::new();
     let mut placed: Vec<Tile> = Vec::new();
     for (k, &[x, y]) in tiles.iter().enumerate() {
@@ -549,7 +549,7 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
             shape_wall(world.owner, complex as u64, corners.get(k).copied().unwrap_or(0), raised);
         }
     }
-    make_wall_junctions(&units, &placed, player as u64, world.map as u64);
+    make_wall_junctions(world.owner, &units, &placed, player as u64, world.map as u64);
 }
 
 /// The unit utilities PlaceWall calls (their world is the game's): `EEPickWallPieces`, `EEMakeWallJunctions` and
@@ -557,14 +557,20 @@ fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Po
 #[cfg(not(test))]
 mod walls {
     use crate::units::uu;
-    use crate::units::uu_host::Game;
+    use crate::units::uu_host::Session;
     use crate::units::uu_tiles::Tile;
 
-    pub fn pick_wall_pieces(map: u64, tiles: &[Tile]) -> Vec<i32> {
-        uu::pick_wall_pieces(&mut Game, map, tiles)
+    pub fn pick_wall_pieces(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, tiles: &[Tile]) -> Vec<i32> {
+        uu::pick_wall_pieces(&mut Session(owner), map, tiles)
     }
-    pub fn make_wall_junctions(units: &[u64], placed: &[Tile], player: u64, map: u64) {
-        uu::make_wall_junctions(&mut Game, units, placed, player, map)
+    pub fn make_wall_junctions(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        units: &[u64],
+        placed: &[Tile],
+        player: u64,
+        map: u64,
+    ) {
+        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map)
     }
     pub fn shape_wall(owner: &dyn crate::world::game_hooks::GameWorld, complex: u64, corner: i32, raised: i32) {
         crate::units::uu_ffi::shape_wall_in(owner, complex, (corner, raised));
@@ -576,10 +582,10 @@ mod walls {
 mod walls {
     use crate::units::uu_tiles::Tile;
 
-    pub fn pick_wall_pieces(_: u64, _: &[Tile]) -> Vec<i32> {
+    pub fn pick_wall_pieces(_: &dyn crate::world::game_hooks::GameWorld, _: u64, _: &[Tile]) -> Vec<i32> {
         panic!("no C++ in the tests (pick_wall_pieces)")
     }
-    pub fn make_wall_junctions(_: &[u64], _: &[Tile], _: u64, _: u64) {
+    pub fn make_wall_junctions(_: &dyn crate::world::game_hooks::GameWorld, _: &[u64], _: &[Tile], _: u64, _: u64) {
         panic!("no C++ in the tests (make_wall_junctions)")
     }
     pub fn shape_wall(_: &dyn crate::world::game_hooks::GameWorld, _: u64, _: i32, _: i32) {

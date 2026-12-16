@@ -1683,9 +1683,9 @@ pub mod game {
                     (target.world.shared.recording.clone(), bounds)
                 });
             *out = if corners {
-                crate::units::uu_ffi::ring_corners(Some(&recording), 0, x, y, size, size, true)
+                crate::units::uu_ffi::ring_corners(self.world_owner(), 0, x, y, size, size, true)
             } else {
-                crate::units::uu_ffi::square_ring(Some(&recording), x, y, size, size, true)
+                crate::units::uu_ffi::square_ring(&recording, x, y, size, size, true)
             };
         }
     }

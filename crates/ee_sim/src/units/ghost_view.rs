@@ -223,7 +223,7 @@ mod live {
             crate::units::cls_dispatch::class_is_land_building(class.handle)
         }
         fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-            crate::units::uu_ffi::slot_tile(tile[0], tile[1], direction)
+            crate::units::uu_ffi::slot_tile(self.owner, tile[0], tile[1], direction)
         }
         fn locate(&mut self, g: u64, position: [f32; 3]) {
             let Some(id) = ghost_id(g) else { return };

@@ -141,7 +141,7 @@ impl MoveHost for ClsGame<'_> {
             let tile = |unit| rec::unit_in(reader.0, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             (tile(from), tile(to))
         });
-        uu_ffi::tile_direction(Some(recording), a, b)
+        uu_ffi::tile_direction(recording, a, b)
     }
     fn path_stride(&mut self, unit: u64) -> mv::PathStride {
         rec::with_unit_and_class_in(self.owner, unit, |w, u, class| {

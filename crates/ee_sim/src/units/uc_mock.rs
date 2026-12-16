@@ -404,6 +404,10 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
+    fn set_land_planet(&mut self, unit: u64) {
+        self.planet_units.push(unit);
+    }
+
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
     }
@@ -732,9 +736,6 @@ impl UcHost for Mock {
     }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation
-    }
-    fn set_land_planet(&mut self, unit: u64) {
-        self.planet_units.push(unit);
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         self.tile_queries.push(xy);

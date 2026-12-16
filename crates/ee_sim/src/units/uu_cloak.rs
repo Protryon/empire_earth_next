@@ -546,12 +546,11 @@ pub mod game {
     }
 
     /// Commit to the original generation after the recorded region query.
-    pub(crate) fn set_land_planet(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> Option<u16> {
+    pub(crate) fn set_land_planet(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u16> {
         use std::ops::ControlFlow::{Break, Continue};
         if unit == 0 {
             return None;
         }
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         let mut previous = None;
         loop {
             match crate::units::step::UnitStep::for_owner(owner, unit, |step| {

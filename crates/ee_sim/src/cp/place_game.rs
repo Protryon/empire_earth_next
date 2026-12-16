@@ -584,76 +584,39 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(
-                Some(&self.ctx.session.shared.recording),
-                t[0],
-                t[1],
-                radius,
-            );
+            return crate::units::uu_ffi::square_ring_tiles(&self.ctx.session.shared.recording, t[0], t[1], radius);
         }
         crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
         if self.capture() {
-            crate::units::uu_ffi::block_ring(
-                Some(&self.ctx.session.shared.recording),
-                1,
-                t[0],
-                t[1],
-                size,
-                size,
-                tiles,
-                false,
-                true,
-            );
+            crate::units::uu_ffi::block_ring(self.owner, 1, t[0], t[1], size, size, tiles, false, true);
             return;
         }
         *tiles = super::place_host::square_block_ring_all(t[0], t[1], size);
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(
-                Some(&self.ctx.session.shared.recording),
-                t[0],
-                t[1],
-                w,
-                h,
-                false,
-            );
+            return crate::units::uu_ffi::square_ring(&self.ctx.session.shared.recording, t[0], t[1], w, h, false);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], w, h)
     }
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(
-                Some(&self.ctx.session.shared.recording),
-                t[0],
-                t[1],
-                size,
-                size,
-                true,
-            );
+            return crate::units::uu_ffi::square_ring(&self.ctx.session.shared.recording, t[0], t[1], size, size, true);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::ring_corners(
-                Some(&self.ctx.session.shared.recording),
-                1,
-                t[0],
-                t[1],
-                size,
-                size,
-                true,
-            );
+            return crate::units::uu_ffi::ring_corners(self.owner, 1, t[0], t[1], size, size, true);
         }
         super::place_host::corner_tiles_all(t[0], t[1], size)
     }
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
         if self.capture() {
             crate::units::uu_ffi::tiles_in_radius(
-                Some(&self.ctx.session.shared.recording),
+                &self.ctx.session.shared.recording,
                 t[0],
                 t[1],
                 radius,

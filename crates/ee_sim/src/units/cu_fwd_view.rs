@@ -165,7 +165,7 @@ pub(crate) fn transport_class(owner: &dyn crate::world::game_hooks::GameWorld, u
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
     fn set_land_planet(&mut self, unit: u64) {
-        crate::units::uu_cloak::game::set_land_planet(Some(self.world_owner()), unit);
+        crate::units::uu_cloak::game::set_land_planet(self.world_owner(), unit);
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(self.world_owner(), unit);

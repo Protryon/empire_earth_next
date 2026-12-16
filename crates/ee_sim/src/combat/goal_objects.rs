@@ -239,14 +239,19 @@ pub trait GoalHost {
                 return Attacker::default();
             };
             // The host call may reenter the simulation after the read ends.
-            let human = crate::units::uu::UuHost::is_human(&mut crate::units::uu_host::Game, player);
+            let human = crate::units::uu::UuHost::is_human(&mut crate::units::uu_host::Session(self.session()), player);
             Attacker { human, projectile, priest }
         }
         #[cfg(test)]
         panic!("unexpected attacker {unit}")
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::uu_direct::attack_part(unit, target)
+        #[cfg(not(test))]
+        {
+            crate::units::uu_direct::attack_part(self.session(), unit, target)
+        }
+        #[cfg(test)]
+        panic!("unexpected attack part {unit} {target}")
     }
     fn attack_position(&mut self, attacker: u64, target: u64, firing: bool, point: &mut [f32; 3]) {
         #[cfg(not(test))]

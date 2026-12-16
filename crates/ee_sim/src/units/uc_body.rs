@@ -837,16 +837,6 @@ pub trait UcHost {
             panic!("unexpected can_attack_target {unit:?} {target:?}")
         }
     }
-    fn transfer_passengers(&mut self, from: u64, to: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_body::game::transfer_passengers(self.session_owner(), to, from);
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected transfer_passengers {from:?} {to:?}")
-        }
-    }
     fn stray_distance(&mut self) -> f32 {
         #[cfg(not(test))]
         {
@@ -1067,14 +1057,6 @@ pub trait UcHost {
     }
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
         self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
-    }
-    fn set_land_planet(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_cloak::game::set_land_planet(self.session_owner(), unit);
-        }
-        #[cfg(test)]
-        panic!("unexpected planet assignment for unit {unit}");
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         #[cfg(not(test))]
@@ -1532,6 +1514,26 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn transfer_passengers(&mut self, from: u64, to: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uu_body::game::transfer_passengers(self.action_owner(), to, from);
+        }
+        #[cfg(test)]
+        {
+            panic!("unexpected transfer_passengers {from:?} {to:?}")
+        }
+    }
+
+    fn set_land_planet(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::units::uu_cloak::game::set_land_planet(self.action_owner(), unit);
+        }
+        #[cfg(test)]
+        panic!("unexpected planet assignment for unit {unit}");
+    }
+
     #[cfg(not(test))]
     fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn update_horse_breath(&mut self, unit: u64, state: u32) {

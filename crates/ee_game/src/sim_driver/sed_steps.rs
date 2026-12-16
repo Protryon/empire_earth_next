@@ -347,7 +347,7 @@ fn put_ghosts(
         };
         // Keep the recorded farm-slot calculation outside the arena borrow.
         let [gx, gy] = if matches!(class.kind, 0x2a | 0x33a) && multiple {
-            let slot = ee_sim::units::uu_ffi::slot_tile(tx, ty, i as i32);
+            let slot = ee_sim::units::uu_ffi::slot_tile(owner, tx, ty, i as i32);
             owner.update(std::panic::Location::caller(), |world| {
                 if let Some(ghost) = world.ghost_mut(id) {
                     (ghost.fields.mTileX, ghost.fields.mTileY) = (slot[0], slot[1]);
