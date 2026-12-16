@@ -563,25 +563,14 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
         if cx == 0 || !ee_sim::units::uu_ffi::is_unit_movable_in(run.owner, cx as u64) {
             continue;
         }
-        let mut moved = false;
-        use ee_sim::units::waypoints::{advance_waypoint_in, with_list_in};
-        if with_list_in(run.owner, cx as u64, |path| !path.is_empty()).unwrap_or(false) {
-            while advance_waypoint_in(run.owner, cx as u64) {
-                let Some(([wx, wy, wz], _)) = with_list_in(run.owner, cx as u64, |path| path.path_start()).flatten()
-                else {
-                    continue;
-                };
-                if wx >= area.left && wx <= area.right && wy >= area.top && wy <= area.bottom {
-                    continue;
-                }
-                let mut t = location(cx);
-                set_position(&mut t, wx, wy, wz);
-                set_transformation(cx, &t);
-                moved = true;
-                break;
-            }
-        }
-        if moved {
+        let escape = run.owner.update(std::panic::Location::caller(), |world| {
+            let unit = ee_sim::units::rec::unit_mut_in(world, cx as u64)?;
+            ee_sim::units::waypoints::advance_outside(unit, [area.left, area.top, area.right, area.bottom])
+        });
+        if let Some([wx, wy, wz]) = escape {
+            let mut t = location(cx);
+            set_position(&mut t, wx, wy, wz);
+            set_transformation(cx, &t);
             continue;
         }
         // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort

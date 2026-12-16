@@ -714,7 +714,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
         point[..3].fill(0.0);
         if let Some((start, _)) =
-            crate::units::waypoints::with_list_in(self.world_owner(), unit, |w| w.path_start()).flatten()
+            self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit)?.path_start())
         {
             point[..3].copy_from_slice(&start);
         }
@@ -1013,7 +1013,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
     }
     fn waypoint_count(&mut self, unit: u64) -> usize {
-        crate::units::waypoints::with_list_in(self.world_owner(), unit, |w| w.len()).unwrap_or(0)
+        self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit).map_or(0, |l| l.len()))
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)

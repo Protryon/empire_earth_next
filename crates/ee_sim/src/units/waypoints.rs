@@ -311,20 +311,19 @@ impl UnitStep<'_> {
 #[cfg(not(test))]
 pub use game::*;
 
-/// Scan the contiguous on-map part of the path. Stop at the first point
-/// needing a closest-tile callback, which must run outside the map borrow.
-fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map: impl Fn(i64, i64) -> bool) -> bool {
-    while let Some(point) = points.get(*index) {
-        let tile = (i64::from(um::floor(point[0])), i64::from(um::floor(point[1])));
-        if !on_map(tile.0, tile.1) {
-            break;
-        }
-        if tile == target {
-            return true;
-        }
-        *index += 1;
+/// Discard the current waypoint and subsequent points within the blocked
+/// area. Leave the first escape point at the front for normal movement.
+pub fn advance_outside(unit: &mut crate::world::Unit, [left, top, right, bottom]: [f32; 4]) -> Option<[f32; 3]> {
+    if unit.waypoints.as_deref()?.is_empty() {
+        return None;
     }
-    false
+    while take_waypoints(unit, PathRemoval::Next) {
+        let [x, y, z] = unit.waypoints.as_deref()?.front()?.location;
+        if !(x >= left && x <= right && y >= top && y <= bottom) {
+            return Some([x, y, z]);
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy)]
@@ -522,9 +521,7 @@ mod game {
             let path = request.to_raw();
             pm::call(owner, PathCall::CompleteAutoPath { request: path });
             // Completion can replace or clear the path.
-            owner.inspect(|w| {
-                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
-            })
+            owner.inspect(|w| list_in(w, unit).map_or(0, EeUnitsWaypoints::len))
         } else {
             count
         };
@@ -559,7 +556,7 @@ mod game {
     impl RecordQuery for CanAdvance {
         type Value = bool;
         fn resolve(self, world: &crate::World, unit: u64) -> bool {
-            let Some(list) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
+            let Some(list) = list_in(world, unit) else {
                 return false;
             };
             // The archived region size can differ from the live influence map.
@@ -591,11 +588,7 @@ mod game {
         check: crate::units::cls_condition::WaypointCheck,
     ) -> bool {
         use crate::units::cls_condition::WaypointCheck;
-        let len = || {
-            owner.inspect(|w| {
-                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
-            })
-        };
+        let len = || owner.inspect(|w| list_in(w, unit).map_or(0, EeUnitsWaypoints::len));
         let flag = match check {
             WaypointCheck::Empty => {
                 let mut f = len() == 0;
@@ -621,27 +614,6 @@ mod game {
         UnitStep::for_owner(owner, unit, |mut step| {
             step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
         })
-    }
-
-    /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
-    pub fn at_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i64, y: i64) -> Option<usize> {
-        let points = rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(|l| l.locations()))??;
-        let mut i = 0;
-        while i < points.len() {
-            if crate::units::rec::MapSource::Active(0)
-                .read(owner, |_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
-                .unwrap_or(false)
-            {
-                return Some(i);
-            }
-            let point = *points.get(i)?;
-            let (_, qx, qy) = crate::terrain::ground::closest_tile(owner, point);
-            if (i64::from(qx), i64::from(qy)) == (x, y) {
-                return Some(i);
-            }
-            i += 1;
-        }
-        None
     }
 
     /// The landing aircraft's path check: a next waypoint it cannot reach (unless
@@ -719,13 +691,8 @@ mod game {
         }
     }
 
-    /// External callers only inspect the deque. The mutable path lives in the unit.
-    pub fn with_list_in<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        f: impl FnOnce(&EeUnitsWaypoints) -> R,
-    ) -> Option<R> {
-        rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(f)).flatten()
+    pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
+        rec::unit_in(world, unit)?.waypoints.as_deref()
     }
 
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
@@ -769,38 +736,6 @@ mod game {
         }
     }
 
-    /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
-    pub fn adjust_path(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        path: &mut Vec<[f32; 3]>,
-        smooth: bool,
-    ) {
-        let Some((kinds, sphere, class)) = owner.inspect(|world| {
-            let u = crate::world::UnitView::from_world_handle(world, unit)?;
-            let c = u.class_in(world)?;
-            Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
-        }) else {
-            return;
-        };
-        if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
-            crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
-        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-            let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
-            if smooth {
-                *path = kept.iter().map(|&i| path[i as usize]).collect();
-            }
-        } else if smooth
-            && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL) != 0
-        {
-            let mut step = um::lrintf(sphere);
-            if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
-                step = 1;
-            }
-            *path = thin_path(path, step);
-        }
-    }
-
     /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
     /// start (and the unit's own tile).
     pub fn take_path(
@@ -809,29 +744,41 @@ mod game {
         path: &mut Vec<[f32; 3]>,
         smooth: bool,
     ) {
-        let tile = owner
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy()));
+        // Read the starting tile and class together. Naval adjustments can
+        // invoke the path manager, so release the borrow before running them.
+        let (tile, class_info) = owner.inspect(|world| {
+            let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return ((0, 0), None) };
+            let class = u.class_in(world).map(|c| {
+                (class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle())
+            });
+            (u.tile_xy(), class)
+        });
         let skip = take_path_skip(tile, path);
-        adjust_path(owner, unit, path, smooth);
+        if let Some((kinds, sphere, class)) = class_info {
+            if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+                crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
+            } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+                let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
+                if smooth {
+                    *path = kept.iter().map(|&i| path[i as usize]).collect();
+                }
+            } else if smooth
+                && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
+                    != 0
+            {
+                let mut step = um::lrintf(sphere);
+                if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                    step = 1;
+                }
+                *path = thin_path(path, step);
+            }
+        }
+
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
             UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
         }
     }
-}
-
-// ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
-
-/// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
-#[cfg(not(test))]
-pub fn waypoint_at_tile(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    x: i32,
-    y: i32,
-) -> Option<EeUnitsWaypoint> {
-    let i = at_tile(owner, unit, x as i64, y as i64)?;
-    crate::units::rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref()?.get(i).copied()).flatten()
 }
 
 /// Safe read-only lookup of a complex unit's waypoint at tile `(x, y)` inside an already-held `&World`.
