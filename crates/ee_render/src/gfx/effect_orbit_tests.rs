@@ -3,11 +3,12 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::random_seed;
+use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     orbitals: Vec<EeGfxOrbital>,
@@ -15,6 +16,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -132,10 +136,9 @@ fn projectile(h: &mut Host) -> EeGfxEffectRecord {
 #[test]
 fn the_projectile_flies_from_one_point_to_the_other() {
     let mut h = host();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     let mut r = projectile(&mut h);
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    assert_eq!(h.rng.random_seed(), expected.next_in_series());
     assert_eq!(r.shot.path.direction, GeVector { x: 4.0, y: 0.0, z: -2.0 });
     assert_eq!((r.shot.location, r.bounding_radius), (Ge3DPoint::default(), 1.5));
     assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (1.0, 2.0, 3.0));
@@ -147,6 +150,10 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     let o = list(&r);
     assert_eq!((o.list.len(), o.angles.as_slice()), (2, [0.0, 0.0].as_slice()));
     assert!(o.list.iter().all(|o| o.angle >= 0.0 && o.angle < TWO_PI && o.angle != 0.5));
+    for orbital in &o.list {
+        assert_eq!(orbital.angle, expected.generate() * TWO_PI);
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     // a step turns them and moves along the path
     r.shot.speed = 0.002;
     let before = list(&r).list[0].angle;
@@ -261,10 +268,13 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     assert_eq!(m.0.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     h.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    expected.generate(); // projectile speed
+    for orbital in &list(&back).list {
+        assert_eq!(orbital.angle, expected.generate() * TWO_PI);
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     assert_eq!(h.calls, ["media"]);
     assert_eq!((back.shot.position, back.shot.speed, back.shot.path), (0.25, r.shot.speed, r.shot.path));
     assert_eq!((back.orbit.count, list(&back).list.len()), (2, 2));

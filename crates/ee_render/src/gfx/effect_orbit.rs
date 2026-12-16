@@ -23,7 +23,7 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, random, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY};
 use ee_base::math::um::lrintf;
@@ -127,6 +127,7 @@ fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
 /// As `orbit`.
 pub(crate) fn copy_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, turn: bool) {
     let count = h.orbital_count();
+    let rng = (turn && count > 0).then(|| h.effect_random());
     // SAFETY (every access below): the function's contract; the host's orbital calls do not reach the record
     {
         r.orbit.count = count as i32;
@@ -135,8 +136,8 @@ pub(crate) fn copy_orbitals<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut 
         for i in 0..count {
             let orbital = h.orbital(i);
             o.list.push(orbital);
-            if turn {
-                o.list[i as usize].angle = random() * TWO_PI;
+            if let Some(rng) = &rng {
+                o.list[i as usize].angle = rng.random() * TWO_PI;
             }
         }
     }
@@ -234,7 +235,7 @@ pub(crate) fn orbit<H: Effect3DHost>(
             let duration = g.duration as f32;
             {
                 r.bounding_radius = g.size;
-                r.shot.speed = 1000.0 / (((random() - 0.5) * duration) * 0.25 + duration) / 1000.0;
+                r.shot.speed = 1000.0 / (((h.effect_random().random() - 0.5) * duration) * 0.25 + duration) / 1000.0;
             }
             0
         }
