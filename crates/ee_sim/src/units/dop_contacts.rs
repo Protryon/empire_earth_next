@@ -8,8 +8,6 @@
 //! ClearContacts also removes the unit from its contacts' lists, so a unit-by-unit rebuild would undo its
 //! neighbours'.
 
-#[cfg(not(test))]
-use super::dop_file::restore_loaded_contacts;
 use super::step::UnitStep;
 #[cfg(not(test))]
 use crate::world::game_hooks;
@@ -40,20 +38,9 @@ pub(crate) fn register_live_state(
         (fixups, staged)
     });
     if first {
-        fixups.queue(game_hooks::WorldFixup::Then(Box::new(|world| {
-            // Detach before clearing peers: releases may re-enter the world.
-            let saved = std::mem::take(&mut world.dop_contacts_loaded);
-            Some(Box::new(move |owner| {
-                for &(unit, id, _) in &saved {
-                    super::cu_world::clear_loaded_contacts(owner, unit, id);
-                }
-                // Every release (and any destructor it triggered) has completed.
-                // Return to the fixup's borrowed phase for the entire rebuild.
-                Some(Box::new(move |world| restore_loaded_contacts(world, saved)))
-            }))
-        })));
+        fixups.queue(game_hooks::WorldFixup::ReleaseContacts);
     }
-    fixups.queue(super::dop_load::restore_state(unit, id, state));
+    fixups.queue(game_hooks::WorldFixup::Unit { unit, saved_id: id, state: Box::new(state) });
 }
 
 #[test]

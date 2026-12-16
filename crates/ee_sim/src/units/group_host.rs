@@ -658,12 +658,7 @@ mod live {
                 Err(e) => e as i32,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |_| {
-                        Some(Box::new(move |owner| {
-                            go::restore_all(&mut GameGroups::for_owner(owner), &mut { lists });
-                            None
-                        }))
-                    })));
+                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(lists));
                     0
                 }
             }

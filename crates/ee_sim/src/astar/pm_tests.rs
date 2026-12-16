@@ -448,7 +448,7 @@ fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
     with_manager(owner, |_, _| assert!(owner.update(prepare_graph_restore).is_none())).unwrap();
     let next = owner.update(prepare_graph_restore).unwrap();
     assert!(!*called.lock().unwrap());
-    assert!(next(owner).is_none());
+    next.resolve(owner);
     assert!(*called.lock().unwrap());
     assert!(with_manager(owner, |_, _| ()).is_some());
 }
@@ -465,22 +465,9 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
     }
     call(other, PathCall::AddPending { unit: 42, tile: (8, 9) });
     let fixups = owner.inspect(|world| world.shared.fixups.clone());
-    let run_fixups = || {
-        fixups.run(|edit| {
-            if let Some(next) = owner.update(|w| edit.apply(w)) {
-                if let Some(f) = next(owner) {
-                    owner.update(f);
-                }
-            }
-        })
-    };
+    let run_fixups = || fixups.run_for(owner, |_| unreachable!());
     request::queue_resolve(owner, None);
-    fixups.queue(WorldFixup::Then(Box::new(|_| {
-        Some(Box::new(|owner| {
-            call(owner, PathCall::AddPending { unit: 3, tile: (1, 2) });
-            None
-        }))
-    })));
+    fixups.queue(WorldFixup::Path(PathCall::AddPending { unit: 3, tile: (1, 2) }));
     crate::astar::request::await_request(
         owner,
         27,

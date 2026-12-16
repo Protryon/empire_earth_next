@@ -219,32 +219,7 @@ impl dyn GameWorld + '_ {
     }
 }
 
-/// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
-pub(crate) type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
-
-/// Work that must run without the World borrow, before the next queued
-/// restore. A caller can return a final edit after this work re-enters gameplay.
-/// Supply the owner at execution so queued work never needs to retain it.
-pub(crate) type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
-pub(crate) type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
-
-/// A single first-tick queue entry. Pure edits need no continuation.
-pub(crate) enum WorldFixup {
-    Apply(AfterLoadWorldFn),
-    Then(WorldStep),
-}
-
-impl WorldFixup {
-    pub fn apply(self, world: &mut crate::World) -> Option<AfterWorld> {
-        match self {
-            Self::Apply(f) => {
-                f(world);
-                None
-            }
-            Self::Then(f) => f(world),
-        }
-    }
-}
+pub(crate) use load_queue::WorldFixup;
 
 /// Owners must restore their saved requests before graph searches attach to them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

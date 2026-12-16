@@ -64,7 +64,7 @@ pub(super) struct LoadedPlayer {
     pub live: bool,
 }
 
-struct Favorites {
+pub(crate) struct Favorites {
     types: [u32; 4],
     history: Vec<(u32, i32)>,
 }
@@ -98,25 +98,40 @@ impl super::Change for LoadedPlayer {
     }
 }
 
-impl Restore {
-    pub(super) fn enqueue(self) {
-        let Self { fixups, slot, player, favorites, running } = self;
-        if let Some(saved) = favorites {
-            fixups.after_load_world(Box::new(move |w| {
+pub(crate) enum PlayerRestore {
+    Favorites { slot: Option<crate::ids::PlayerId>, player: u64, saved: Favorites },
+    Running { slot: Option<crate::ids::PlayerId>, player: u64, loaded: EeCpLoaded },
+}
+
+impl PlayerRestore {
+    pub(crate) fn apply(self, w: &mut crate::World) {
+        match self {
+            Self::Favorites { slot, player, saved } => {
                 let Some(f) = restored_fields(w, slot, player) else { return };
                 [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType] = saved.types;
                 f.lists_mut().history = saved.history;
-            }));
-        }
-        if let Some(loaded) = running {
-            fixups.after_load_world(Box::new(move |w| {
+            }
+            Self::Running { slot, player, loaded } => {
                 let Some(f) = restored_fields(w, slot, player) else { return };
                 f.mPopulationCap = loaded.population_cap as _;
                 f.mIsEnableTimeSet = loaded.enable_time_set;
                 f.mRegroupPending = loaded.regroup_pending;
                 f.mNextPopulationTime = loaded.next_population_time as _;
                 f.mLastDamagedTime = loaded.last_damaged_time as _;
-            }));
+            }
+        }
+    }
+}
+
+impl Restore {
+    pub(super) fn enqueue(self) {
+        use crate::world::game_hooks::WorldFixup;
+        let Self { fixups, slot, player, favorites, running } = self;
+        if let Some(saved) = favorites {
+            fixups.queue(WorldFixup::Player(PlayerRestore::Favorites { slot, player, saved }));
+        }
+        if let Some(loaded) = running {
+            fixups.queue(WorldFixup::Player(PlayerRestore::Running { slot, player, loaded }));
         }
     }
 }

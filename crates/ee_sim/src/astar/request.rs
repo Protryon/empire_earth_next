@@ -183,14 +183,13 @@ pub(super) fn queue_resolve(owner: &dyn GameWorld, mut waiting: Option<(i64, Att
     drop(_replaced);
     if let Some(fixups) = fixups {
         use crate::world::game_hooks::{LoadPhase, WorldFixup};
-        fixups.queue_at(
-            LoadPhase::Resolve,
-            WorldFixup::Then(Box::new(|world| {
-                world.path_waits.queued = false;
-                super::pm::prepare_graph_restore(world)
-            })),
-        );
+        fixups.queue_at(LoadPhase::Resolve, WorldFixup::ResolveGraphs);
     }
+}
+
+pub(crate) fn resolve_saved(world: &mut crate::World) -> Option<Box<super::pm::GraphRestore>> {
+    world.path_waits.queued = false;
+    super::pm::prepare_graph_restore(world)
 }
 
 /// Transfer this load's waiting owners before invoking any callbacks. Owners

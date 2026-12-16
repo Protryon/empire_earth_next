@@ -1864,16 +1864,26 @@ pub(crate) fn with_manager<R>(
 /// The resolve fixup already owns the world. Take the manager and its
 /// waiting owners together, leaving the wait list alone if no manager is
 /// available. References and group callbacks run only in the continuation.
-pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<crate::world::game_hooks::AfterWorld> {
+pub(crate) struct GraphRestore {
+    running: Running,
+    closest_tile: ClosestTile,
+    recording: Arc<crate::app::capture::Recording>,
+    waiting: std::collections::BTreeMap<i64, request::Attach>,
+}
+
+pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<Box<GraphRestore>> {
     let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
     let manager = slot.lock().unwrap().take()?;
-    let mut running = Running { slot, manager };
+    let running = Running { slot, manager };
     let waiting = request::begin_resolve(world);
-    Some(Box::new(move |owner| {
-        let mut host = PathServices { owner, closest_tile, recording };
-        running.manager.resolve_graphs(owner, &mut host, waiting);
-        None
-    }))
+    Some(Box::new(GraphRestore { running, closest_tile, recording, waiting }))
+}
+
+impl GraphRestore {
+    pub(crate) fn resolve(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let mut host = PathServices { owner, closest_tile: self.closest_tile, recording: self.recording };
+        self.running.manager.resolve_graphs(owner, &mut host, self.waiting);
+    }
 }
 
 /// The physics tick supplies its own world. Take only the manager and
@@ -2083,12 +2093,7 @@ pub fn load_part(
         SavedPart::Searches => PathCall::RestoreSearches,
         SavedPart::GraphSearches => return Ok(()),
     };
-    fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |_| {
-        Some(Box::new(move |owner| {
-            call(owner, restore);
-            None
-        }))
-    })));
+    fixups.queue(crate::world::game_hooks::WorldFixup::Path(restore));
     Ok(())
 }
 

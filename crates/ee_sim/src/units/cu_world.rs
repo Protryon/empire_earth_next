@@ -1110,7 +1110,7 @@ pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
+pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, saved_id: u32) {
     let drain = crate::units::step::UnitStep::for_owner(owner, unit, |step| step.detach_loaded_contacts(saved_id));
     release_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, drain);
 }
