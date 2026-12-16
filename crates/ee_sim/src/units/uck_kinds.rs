@@ -225,6 +225,36 @@ fn arrival_for(k: u64, landing: impl FnOnce(bool) -> bool, base: impl FnOnce() -
     }
 }
 
+/// All three bodies read the path start. Surface ships accept a slow
+/// request immediately, whereas a submarine at its final tile tests its
+/// radius first. An unordered radius comparison counts as arrival.
+fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, value: f32) -> bool {
+    use ee_base::math::um::floor;
+    let slow = value <= 0.05;
+    if u.complex.mCollisionState == 8 || (kind != Arrival::Submerged && slow) {
+        return true;
+    }
+    let path = u.waypoints.as_deref();
+    let point = path.and_then(|l| l.path_start()).map(|v| v.0).unwrap_or_default();
+    let at_tile = [u.rts.mTileX, u.rts.mTileY] == [floor(point[0]), floor(point[1])];
+    if kind == Arrival::OffshoreBuilding {
+        return at_tile;
+    }
+    let radius = u.complex.mCollisionRadius;
+    if at_tile
+        && (path.is_some_and(|l| l.len() > 1)
+            || (kind == Arrival::Naval && radius >= 2.)
+            || (u.owned_goal_queue(0).is_some_and(|q| q.goal(1).is_some())
+                && u.complex
+                    .mGoalState
+                    .and_then(|id| world.goals().get(id))
+                    .is_some_and(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8)))
+    {
+        return radius.partial_cmp(&value) != Some(std::cmp::Ordering::Less);
+    }
+    slow
+}
+
 fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
     if k & EE_CLASS_KIND_FORTRESS != 0 {
         return fortress();
@@ -367,15 +397,14 @@ pub mod game {
         }
     }
 
-    /// Read the class, path and goal together. Naval variants can invoke other
-    /// host operations and run only after releasing the unit and class borrow.
+    /// Resolve arrival from the same class, path and goal as the capture inputs.
     pub(crate) fn has_arrived(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         value: f32,
         note: &mut crate::units::ucbd_note::Note,
     ) -> bool {
-        let (class, arrival) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, c| {
+        crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, c| {
             let class = c.map_or(0, |c| c.as_handle());
             let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
             note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
@@ -391,26 +420,18 @@ pub mod game {
                     )
                 },
             );
-            (class, check)
+            match check {
+                Arrival::Decided(result) => result,
+                Arrival::Transport => cls_host::naval_transport_arrived(world, unit, value),
+                Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => {
+                    water_arrival(world, u, check, value)
+                }
+            }
         })
         .unwrap_or_else(|| {
             note.i(-2).i(if unit == 0 { -2 } else { 0 }).f(value);
-            (0, Arrival::Decided(false))
-        });
-        match arrival {
-            Arrival::Decided(result) => result,
-            Arrival::OffshoreBuilding => crate::units::ucb_gate::space_arrived(
-                &mut crate::units::ucb_gate::game::OwnedGate(owner),
-                class,
-                unit,
-                value,
-            ),
-            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(owner, unit, value),
-            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::for_owner(owner), class, unit, value),
-            Arrival::Submerged => {
-                crate::units::ucg_sea::submerged_has_arrived(&mut Game::for_owner(owner), class, unit, value)
-            }
-        }
+            false
+        })
     }
     pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
         room_for(crate::units::uck_dispatch::game::kinds_in(owner, class), || {

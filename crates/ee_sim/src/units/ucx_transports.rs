@@ -10,7 +10,6 @@
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::ucg_ground::UcgRust;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor_unsigned, lrintf};
 
@@ -44,7 +43,7 @@ pub trait TransportCargo: UcRust {
     fn fortress(&self, unit: u64) -> Fortress;
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
 }
-pub trait UcxRust: UcHost + UcgRust {
+pub trait UcxRust: UcHost {
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
     fn total_population(&self, unit: u64) -> i32;
@@ -165,6 +164,7 @@ pub fn space_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
 /// tile only.
+#[cfg(test)]
 pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _class: u64, unit: u64, add: bool) {
     let complex = h.complex_handle(unit);
     let ([x, y], _) = h.tile_status(unit);

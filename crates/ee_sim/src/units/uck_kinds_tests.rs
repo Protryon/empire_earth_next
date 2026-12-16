@@ -157,3 +157,25 @@ fn unclassified_units_use_the_base_action_without_a_frame_update() {
         assert_eq!(update_for(mask), Update::None);
     }
 }
+
+#[test]
+fn water_arrival_preserves_submerged_radius_priority_and_unordered_comparisons() {
+    let world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 2;
+    u.rts.mTileY = 3;
+    u.complex.mCollisionRadius = 0.01;
+    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+    path.add([2.5, 3.5, 0.], [0.; 3]);
+    path.add([4., 4., 0.], [0.; 3]);
+    u.waypoints = Some(Box::new(path));
+    assert!(water_arrival(&world, &u, Arrival::Naval, 0.025));
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 0.025));
+    assert!(water_arrival(&world, &u, Arrival::OffshoreBuilding, 1.));
+    u.complex.mCollisionRadius = f32::NAN;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.rts.mTileX = 0;
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.complex.mCollisionState = 8;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+}

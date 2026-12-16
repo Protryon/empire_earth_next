@@ -349,6 +349,7 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
+#[cfg(test)]
 pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit: u64, add: bool) {
     let tile = h.unit_tile(unit);
     if tile != 0 {

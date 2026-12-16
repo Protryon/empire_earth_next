@@ -583,9 +583,8 @@ pub fn tr_filter_loadable_list(
 }
 
 /// `EEUnitClass::HasArrived` of the naval transport.
-pub fn ee_units_tr_naval_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, value: f32) -> bool {
-    let mut h = ClsGame::new(owner);
-    h.survey(|view| tr::naval_has_arrived(view, unit, value))
+pub(super) fn naval_transport_arrived(world: &crate::World, unit: u64, value: f32) -> bool {
+    tr::naval_has_arrived(&mut TransportView::new(world), unit, value)
 }
 
 fn class_fields(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> EeUnitsUnitClassFields {
