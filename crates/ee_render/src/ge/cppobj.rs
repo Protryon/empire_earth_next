@@ -1,11 +1,10 @@
 //! The C++ objects of the Graphics Engine's classes, read in place (R4.3, seventeenth part).
 //!
-//! Every class whose state is a Rust object (`GEModel`, `GEFont`, `GETexture`, `GEBitmap`,
-//! `GEFontBitmap`, `GEText`, `GEWindow`, the primitives) keeps one member, that object. The reference-counted ones
+//! Every class whose state is a Rust object (`GETexture`, `GEWindow`, the screen line) keeps one member, that
+//! object. The reference-counted ones
 //! derive from `UReferenceCounter`: a vtable pointer, the count, then the object; the others are the object alone.
 //! A Rust object handed a C++ pointer of one of them reads its Rust object here instead of asking its host, and
-//! the hosts lose the operations that only crossed back into Rust. The C++ asserts the layouts
-//! (GEBitmap.cpp, "the layouts Rust reads in place").
+//! the hosts lose the operations that only crossed back into Rust.
 //!
 //! Each `UString` and `UWideString` holds a pointer to a Rust-owned record. String operations borrow the handle
 //! for the duration of the call. The text pointers remain valid only until the string changes or is freed.
@@ -48,8 +47,7 @@ pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     (&*s.counted.rust.cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(set, s.logical_shift, height)
 }
 
-/// The Rust object of a reference-counted C++ object (`GEModel*`, `GEFont*`, `GETexture*`,
-/// `GEBitmap*`, `GEFontBitmap*`); NULL for NULL.
+/// The Rust object of a reference-counted shell (`GETexture*`, `GESurface*`, `GEScreen*`); NULL for NULL.
 ///
 /// # Safety
 /// `cpp` is NULL or a live object of one of those classes.
@@ -85,7 +83,7 @@ pub unsafe fn reference_count(cpp: usize) -> u32 {
     (*(cpp as *const CppCounted)).count
 }
 
-/// The Rust object of a C++ object that is its Rust object alone (`GEText*`, `GEWindow*`, a primitive).
+/// The Rust object of a shell that is its Rust object alone (`GEWindow*`, `GETextureManager*`).
 ///
 /// # Safety
 /// `cpp` is NULL or a live object of one of those classes.
@@ -322,31 +320,11 @@ pub mod owned {
     }
 }
 
-/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
-/// destructor). A bitmap is a [`CppCounted`] of kind `GeBitmap` over its Rust bitmap (its last `Dereference` frees it
-/// through [`bitmap_free`], registered with the kind); a text is its Rust text's pointer in a box. The owner the
-/// game's hosts are handed is unused by them, so it is the C++ object.
+/// The GE shells Rust allocates: vertex arrays, textures, surfaces and screens.
 pub mod made {
     use super::*;
-    use crate::ge::bmpobj::EeGeBitmap;
-    use crate::ge::game_hosts::ee_ge_game_bmp_new;
+    #[cfg(not(test))]
     use ee_base::util::refcount::{ee_ref_kind_rust, EeRefKind};
-
-    /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
-    unsafe fn bitmap_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::bmpobj::EeGeBitmap::destroy(b.rust.cast::<EeGeBitmap>());
-    }
-
-    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
-    pub fn ee_ge_bitmap_make() -> *mut c_void {
-        // SAFETY: the deletion frees exactly what this makes
-        let kind = unsafe { ee_ref_kind_rust(EeRefKind::GeBitmap, bitmap_free) };
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        // SAFETY: the box is live until its last reference
-        unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
-        b.cast()
-    }
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
 
@@ -373,42 +351,34 @@ pub mod made {
         crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
     }
 
+    #[cfg(not(test))]
     unsafe fn texture_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());
     }
 
-    unsafe fn noop_tex_host(
-        _: *mut c_void,
-        _: crate::ge::texobj_tex::EeGeTexOp,
-        _: *mut c_void,
-        _: isize,
-        _: isize,
-        _: isize,
-    ) -> isize {
-        0
-    }
-
-    /// `new GETexture(manager)`.
-    ///
-    /// # Safety
-    /// `manager` is a live `GETextureManager*`.
-    pub unsafe fn texture_make(manager: *mut c_void) -> *mut c_void {
-        let kind = ee_ref_kind_rust(EeRefKind::GeTextureRust, texture_free);
+    /// `new GETexture(manager)`: a texture shell (one reference) over its object, served by the game's host.
+    #[cfg(not(test))]
+    pub fn texture_make(manager: *mut c_void) -> *mut c_void {
+        use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
+        // SAFETY: the deletion frees exactly what this makes
+        let kind = unsafe { ee_ref_kind_rust(EeRefKind::GeTextureRust, texture_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        (*b).rust = crate::ge::texobj_tex::ee_ge_tex_new(noop_tex_host, b.cast(), manager).cast();
+        let texture = EeGeTexture::new(&GameTextureHost, b as usize, manager as usize);
+        // SAFETY: the shell was just made; its object is freed by its last reference (`texture_free`)
+        unsafe { (*b).rust = Box::into_raw(texture).cast() };
         b.cast()
     }
 
     /// `new GETexture(surface, manager)`.
     ///
     /// # Safety
-    /// `surface` and `manager` are live C++ objects.
+    /// `surface` is a live `GESurface*`.
+    #[cfg(not(test))]
     pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
-        let kind = ee_ref_kind_rust(EeRefKind::GeTextureRust, texture_free);
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        (*b).rust = crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast();
-        b.cast()
+        let b = texture_make(manager);
+        (*counted::<crate::ge::texobj_tex::EeGeTexture>(b as usize)).construct_on_surface(surface as usize);
+        b
     }
 
     #[cfg(not(test))]
