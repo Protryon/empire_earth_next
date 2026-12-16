@@ -2,6 +2,9 @@
 //! and unit orders remain in ee_sim.
 
 use std::ffi::c_void;
+use std::sync::{mpsc, Mutex};
+
+use ee_sim::ai::llm::{LlmRequestId, LlmResponse};
 
 use ee_sim::ai::next_game::next_state_set_ai;
 
@@ -74,4 +77,78 @@ pub fn units_on_attack_player(
         0,
         0,
     );
+}
+
+/// Only the game owns the network receiver. A map reset may replace a pending request.
+/// Its old sender cannot reach the next request or keep the simulation alive.
+#[derive(Default)]
+pub(crate) struct LlmInbox {
+    pending: Mutex<Option<(LlmRequestId, mpsc::Receiver<String>)>>,
+}
+
+impl LlmInbox {
+    #[cfg(not(test))]
+    pub(crate) fn dispatch(&self, request: ee_sim::ai::llm::LlmRequest) -> bool {
+        let post = ee_net::llm::LlmPostRequest {
+            url: request.url,
+            api_key: request.api_key,
+            body: request.body,
+            timeout: std::time::Duration::from_secs(request.timeout_s),
+        };
+        let (send, receive) = mpsc::channel();
+        if !ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
+            let _ = send.send(answer);
+        }) {
+            return false;
+        }
+        *self.pending.lock().unwrap() = Some((request.id, receive));
+        true
+    }
+
+    pub(crate) fn take_response(&self) -> Option<LlmResponse> {
+        let mut pending = self.pending.lock().unwrap();
+        let (id, receive) = pending.as_ref()?;
+        let answer = match receive.try_recv() {
+            Ok(answer) => answer.into_bytes(),
+            Err(mpsc::TryRecvError::Empty) => return None,
+            // A cancelled network task must also release the in-flight slot.
+            Err(mpsc::TryRecvError::Disconnected) => Vec::new(),
+        };
+        let response = LlmResponse { id: *id, answer };
+        *pending = None;
+        Some(response)
+    }
+}
+
+#[test]
+fn a_late_llm_reply_cannot_reach_another_map_or_session() {
+    let first = LlmInbox::default();
+    let second = LlmInbox::default();
+    let old = LlmRequestId { generation: 1, seq: 2, player: 3 };
+    let fresh = LlmRequestId { generation: 2, ..old };
+    let (stale, receiver) = mpsc::channel();
+    *first.pending.lock().unwrap() = Some((old, receiver));
+    let (send, receiver) = mpsc::channel();
+    *first.pending.lock().unwrap() = Some((fresh, receiver));
+    assert!(stale.send("stale".to_owned()).is_err());
+    assert!(first.take_response().is_none());
+    send.send("fresh".to_owned()).unwrap();
+    assert!(second.take_response().is_none());
+    let reply = first.take_response().unwrap();
+    assert_eq!(reply.id, fresh);
+    assert_eq!(reply.answer, b"fresh");
+    assert!(first.take_response().is_none());
+}
+
+#[test]
+fn cancellation_completes_the_request_once_without_an_answer() {
+    let inbox = LlmInbox::default();
+    let id = LlmRequestId { generation: 1, seq: 2, player: 3 };
+    let (send, receiver) = mpsc::channel();
+    *inbox.pending.lock().unwrap() = Some((id, receiver));
+    drop(send);
+    let response = inbox.take_response().unwrap();
+    assert_eq!(response.id, id);
+    assert!(response.answer.is_empty());
+    assert!(inbox.take_response().is_none());
 }

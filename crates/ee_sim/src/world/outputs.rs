@@ -21,6 +21,7 @@ impl UnitSwap {
 
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    Llm { request: crate::ai::llm::LlmRequest, accepted: std::sync::Arc<std::sync::OnceLock<bool>> },
     Effect { request: EffectRequest<'static>, reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>> },
     DestroyEffect(EffectHandle),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
@@ -36,6 +37,14 @@ pub enum Output {
 }
 
 impl crate::World {
+    pub(crate) fn request_llm(
+        &mut self,
+        request: crate::ai::llm::LlmRequest,
+        accepted: std::sync::Arc<std::sync::OnceLock<bool>>,
+    ) {
+        self.outputs.push(Output::Llm { request, accepted });
+    }
+
     #[cfg(not(test))]
     pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
         if crate::units::player_units::Roster::Current.resolve(self) == player {

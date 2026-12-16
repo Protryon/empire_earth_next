@@ -972,7 +972,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = crate::ai::llm::request(&crate::ai::lua_host::session(l), player, system, prompt);
+        let seq = crate::ai::llm::request(input.owner, &crate::ai::lua_host::session(l), player, system, prompt);
         if seq == 0 {
             l.push_nil();
         } else {
