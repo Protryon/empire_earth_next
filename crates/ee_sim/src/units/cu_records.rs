@@ -16,6 +16,7 @@ pub(super) enum Release<R> {
 
 /// Decrement during the edit which found the link. Only the last holder
 /// needs a callback, and the link remains observable until that callback ends.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct FinalRelease {
     pub unit: u64,
     pub release: Release<()>,
