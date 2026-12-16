@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 119, 2026-12-16. Code checkpoint `1e5ed76448`. Fetch `origin/rust`
+Round 120, 2026-12-16. Code checkpoint `f4d910dd47`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -121,6 +121,7 @@ removed from the count before measuring round 65.
 | 117 (`79d37d77cb`) | 0 | 0 | 0 | 0 | 0 |
 | 118 (`a35997918f`) | 0 | 0 | 0 | 0 | 0 |
 | 119 (`1e5ed76448`) | 0 | 0 | 0 | 0 | 0 |
+| 120 (`f4d910dd47`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -542,6 +543,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 117 | 16 | 15 | 31 | 1,061 |
 | 118 | 16 | 15 | 31 | 1,039 |
 | 119 | 15 | 15 | 30 | 1,035 |
+| 120 | 14 | 15 | 29 | 1,032 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -857,6 +859,10 @@ Saved groups restore in the first tick and suspend for pending paths and destruc
 
 The last action plan read is gone. Group updates rose from 52 to 53 while group reads fell from 61 to 57. Target reads fell from 123 to 116 and utility reads from 73 to 67. UnitStep uses rose from 263 to 265. Spatial audio now projects visibility and queues playback inside the initiating edit. Dock launch reads terrain and commits yaw in one step. Group validation resumes with the current membership after each removal.
 
+## Round 120
+
+All 11 unit_model_state clients now use their live model and the last UnitQuery::read_for callers are gone. Removal resolves preload data in the lifecycle edit. After foundation unload the game makes one fresh read to recover the new class and player. Combat goals retain placement and target data across each borrowed phase. UnitStep sites fell from 265 to 254, target queries from 116 to 103 and computer selections from 43 to 35. Goal commits rose from 41 to 43.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -917,6 +923,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 120 evidence.** The focused suite passed 4,390 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
 **Round 119 evidence.** The focused suite passed 4,372 tests after fixing the type of a group member fixture. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
