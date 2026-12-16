@@ -198,17 +198,13 @@ pub trait CivHost {
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
     fn hit_points(&mut self, player: i32, unit: i64, value: f32);
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
-    fn conversion(&mut self, player: i32) -> f32;
-    fn set_conversion(&mut self, player: i32, value: f32);
-    fn high_ground(&mut self, player: i32) -> f32;
-    fn set_high_ground(&mut self, player: i32, value: f32);
-    fn share_bonus(&mut self, player: i32) -> i32;
-    fn set_share_bonus(&mut self, player: i32, value: i32);
+    fn update_conversion(&mut self, player: i32, change: impl FnOnce(f32) -> f32);
+    fn update_high_ground(&mut self, player: i32, change: impl FnOnce(f32) -> f32);
+    fn update_share_bonus(&mut self, player: i32, change: impl FnOnce(i32) -> i32);
     fn population_limit(&mut self, player: i32) -> i32;
     fn area_effects(&mut self, player: i32);
     fn research(&mut self, player: i32, tech: i64);
-    fn researched(&mut self, player: i32, tech: i64) -> Option<bool>;
-    fn research_node(&mut self, player: i32, tech: i64);
+    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32);
     fn load_sound(&mut self, player: i32, id: i64);
     fn load_effect(&mut self, player: i32, id: i64);
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32);
@@ -428,9 +424,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             UpgradeChange::BuildTime(s.up_build_time_scale)
         }
         K_CIV_STAT_CONVERSION => {
-            let factor = h.conversion(player);
-            let factor = if share { factor * value } else { mode_f32(factor, mode, value) };
-            h.set_conversion(player, factor);
+            h.update_conversion(player, |factor| if share { factor * value } else { mode_f32(factor, mode, value) });
             return;
         }
         K_CIV_STAT_REPAIR_RATE => {
@@ -454,9 +448,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             return;
         }
         K_CIV_STAT_HIGH_GROUND => {
-            let bonus = h.high_ground(player);
-            let bonus = if share { bonus + value } else { mode_f32(bonus, mode, value) };
-            h.set_high_ground(player, bonus);
+            h.update_high_ground(player, |bonus| if share { bonus + value } else { mode_f32(bonus, mode, value) });
             return;
         }
         K_CIV_STAT_POPULATION => {
@@ -464,11 +456,9 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             if share {
                 // `mShareBonus += (long)(GetPopulationLimit(0) * value + 0.5f)`: the right side first
                 let add = to_long(h.population_limit(player) as f32 * value + 0.5f32);
-                let bonus = h.share_bonus(player);
-                h.set_share_bonus(player, bonus.wrapping_add(add));
+                h.update_share_bonus(player, |bonus| bonus.wrapping_add(add));
             } else {
-                let bonus = h.share_bonus(player);
-                h.set_share_bonus(player, mode_long(bonus, mode, value));
+                h.update_share_bonus(player, |bonus| mode_long(bonus, mode, value));
             }
             h.population_limit(player);
             return;
@@ -493,9 +483,7 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant) {
     for e in &rule.effects {
         match e.action {
             K_POWER_RESEARCH_IF_RESEARCHED => {
-                if h.researched(player, e.if_tech as i64) == Some(true) {
-                    h.research_node(player, e.tech as i64);
-                }
+                h.research_if(player, e.if_tech, e.tech);
             }
             K_POWER_LOAD_SOUND => {
                 h.load_sound(player, e.sound as i64);
