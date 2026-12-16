@@ -428,7 +428,7 @@ impl StormHost for Host<'_> {
     fn move_to(&mut self, goal: bool) {
         let t = target(self.storm, goal);
         let mut bounds = area(self.storm);
-        super::ro_views::ee_gamecpp_fx_storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
+        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
         sm(self.storm).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
@@ -473,11 +473,11 @@ fn end_effect(s: P) {
     r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
 }
 
-/// The storm's area from its effect's tiles (`ee_gamecpp_fx_storm_bounds`).
+/// The storm's area from its effect's tiles (`storm_bounds`).
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     let mut bounds = area(s);
-    super::ro_views::ee_gamecpp_fx_storm_bounds(record, &mut bounds);
+    super::ro_views::storm_bounds(record, &mut bounds);
     sm(s).area.set(bounds);
 }
 
@@ -739,16 +739,14 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
         ef(m).mC24.red = c[0];
         ef(m).mC24.green = c[1];
         ef(m).mC24.blue = c[2];
         r == 0
     } && {
         let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
         ef(m).mC18.red = c[0];
         ef(m).mC18.green = c[1];
         ef(m).mC18.blue = c[2];
@@ -808,14 +806,14 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_render::geval::values::ee_ge_color_save(
+        r = ee_data::value_codecs::color_save(
             &[c.red, c.green, c.blue],
             &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
         ) as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_render::geval::values::ee_ge_color_save(
+        r = ee_data::value_codecs::color_save(
             &[c.red, c.green, c.blue],
             &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
         ) as _;

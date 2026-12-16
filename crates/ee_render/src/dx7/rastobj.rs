@@ -1,320 +1,165 @@
-//! `DX7Rasterizer` whole (`Common/DX7Rasterizer*.cpp`; `DX7TnLRasterizer` is its T&L flavour): the per-screen DX7
-//! records, the debug colour, the light slots and the water clock, and every method of the class, over the GERasterizer
-//! base's Rust object (`ee_ge::rastobj`: its screen records, colours, lock and statics are read and written here
-//! directly). The C++ class keeps its vtable (the game calls it through `GERasterizer`) and one member, the object; every
-//! call on another C++ object (screens, surfaces, textures, windows, lights, the lock) is one host operation
-//! ([`EeDx7RastOp`]).
+//! `DX7Rasterizer` (`Common/DX7Rasterizer*.cpp`; `DX7TnLRasterizer` is its T&L flavour): the per-screen DX7 records
+//! and what the game still asks of the class (the screens' activation and deactivation, the scene's begin and end,
+//! the clears, the render target and viewport, the presentation, the video memory and the card's quirks), over the
+//! GERasterizer base's Rust object (`ge::rastobj`: its screen records and statics are read and written here
+//! directly). The screens, surfaces and windows it holds are handles to their Rust objects (`ge::cppobj`), called
+//! through the typed functions of [`objects`].
 //!
-//! No reference to the object lives across a host call: each method works on the raw pointer and re-reads what a call
-//! may have changed (a host call can re-enter the rasterizer: a texture's `Promote`, a screen's `CreateSurface`).
+//! No reference to the object lives across a call on another object: each method works on the raw pointer and
+//! re-reads what a call may have changed.
 #![allow(clippy::missing_safety_doc, clippy::unnecessary_cast)]
 
 use core::ffi::{c_char, c_void};
+use std::ffi::CString;
 
-use crate::ge::rastobj::{
-    ee_ge_rast_get, ee_ge_rast_set, ee_ge_rast_set_active, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal,
-    EeGeRasterizer,
-};
+use crate::ge::rastobj::{ee_ge_rast_set_active, EeGeRastScreen, EeGeRasterizer};
 use crate::ge::viewport::GeViewport;
 
 use crate::dx7::api::*;
-use crate::dx7::gx::{direct_draw_enumerate, RawDevice, RawGx, RawHost};
-use crate::dx7::raster::{self, view_and_projection, EnumerationHost, Flavor, FrameStats, RasterHost};
+use crate::dx7::gx::{direct_draw_enumerate, RawGx, RawHost};
+use crate::dx7::raster::{self, EnumerationHost, Flavor, FrameStats, RasterHost};
 use crate::dx7::screen::VideoMode;
-use crate::dx7::state::{self, ScreenState, StageView};
-
-/// The calls the rasterizer makes on other C++ objects. `obj` is the object called; `a`, `b` as each says.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeDx7RastOp {
-    /// `new DX7Screen(NULL, (GXDirectDraw*)obj, (const char*)a, b & 1, b & 2)`, as its `GEScreen*`.
-    ScreenNew = 1,
-    /// `delete (DX7Screen*)obj`.
-    ScreenDelete,
-    /// `((DX7Screen*)obj)->mDirectDraw`.
-    ScreenDirectDraw,
-    /// `obj->GetIsFullScreen()`.
-    ScreenIsFullScreen,
-    /// `*(GEVideoMode*)a = obj->GetCurrentMode()`.
-    ScreenCurrentMode,
-    /// `obj->GetModeCount()`.
-    ScreenModeCount,
-    /// `*(GEVideoMode*)b = obj->GetMode(a)`.
-    ScreenMode,
-    /// `obj->CreateSurface(*(GESurfaceDescription*)a, (GESurface**)b)`.
-    ScreenCreateSurface,
-    /// `obj->SetTextureManager((GETextureManager*)a)`.
-    ScreenSetTextureManager,
-    /// `((GETextureManager*)obj)->SetScreen((GEScreen*)a)`.
-    ManagerSetScreen,
-    /// `obj->GetAttachedSurface(0)`.
-    SurfaceAttached,
-    /// `obj->AttachSurface((GESurface*)a)`.
-    SurfaceAttach,
-    /// `obj->Reference()` (a surface).
-    SurfaceReference,
-    /// `obj->Dereference()` (a surface).
-    SurfaceDereference,
-    /// `(GXSurface*)*static_cast<DX7Surface*>(obj)`.
-    SurfaceGx,
-    /// `(GXSurface*)*dynamic_cast<DX7Surface*>(obj)`.
-    SurfaceGxChecked,
-    /// `obj->GetWidth()` (a surface).
-    SurfaceWidth,
-    /// `obj->GetHeight()` (a surface).
-    SurfaceHeight,
-    /// `obj->Flip(a != 0)`.
-    SurfaceFlip,
-    /// `obj->HasChanged()` (a texture).
-    TextureHasChanged,
-    /// `obj->Reference()` (a texture).
-    TextureReference,
-    /// `obj->Dereference()` (a texture).
-    TextureDereference,
-    /// `obj->Promote()`.
-    TexturePromote,
-    /// `obj->GetStage()` (the texture's `GETStage`, an `EeGeTStage`).
-    TextureStage,
-    /// `(GXSurface*)*static_cast<DX7Surface*>(obj->GetStageTexture(0)->GetFrameSurface())`.
-    TextureStageSurface,
-    /// `obj->ValidateChanges()`.
-    TextureValidate,
-    /// `*(GE2DPoint*)a = obj->GetClientOrigin()` (a window).
-    WindowOrigin,
-    /// `obj->Enter()` (the drawing lock).
-    LockEnter,
-    /// `obj->Leave()`.
-    LockLeave,
-    /// `TMGetTime()`.
-    Time,
-    /// `ESVERIFY_AT(a != 0, b)`.
-    Verify,
-}
-
-/// The host: `owner` is the C++ `DX7Rasterizer` of the object calling.
-pub type EeDx7RastHostFn =
-    unsafe fn(owner: *mut c_void, op: EeDx7RastOp, obj: *mut c_void, a: isize, b: isize) -> isize;
+use crate::dx7::state::ScreenState;
 
 /// The rasterizer.
 pub struct EeDx7Rasterizer {
-    host: EeDx7RastHostFn,
-    /// The C++ rasterizer (`this`).
+    /// The C++ rasterizer (`this`): the active rasterizer once activated.
     owner: usize,
     /// The `GERasterizer` base's object.
     base: *mut EeGeRasterizer,
     flavor: Flavor,
-    /// `mDX7ScreenStates`: each record boxed (the draws hold its address for one call).
-    #[allow(clippy::vec_box)]
-    screens: Vec<Box<ScreenState>>,
+    /// `mDX7ScreenStates`.
+    screens: Vec<ScreenState>,
     /// The activation in progress (`ActivateScreen`/`ActivateRenderingSurface`): screen, manager, window.
     activation: (u32, usize, usize),
 }
 
-/// `kAlphaTestingRefValue`'s "force" seed: 2^32 (`4294967296.0f`).
-const FORCE_REF_VALUE: f32 = 4_294_967_296.0;
-/// `-16` of the `unsigned long` caches: the next set is sent.
-const FORCE: u32 = (-16_i64) as u32;
+/// The rasterizer's calls on the screens, surfaces and windows it holds: each handle is its Rust object's
+/// (`ge::cppobj`: a `GEScreen` is a [`CppScreen`](crate::ge::cppobj::CppScreen), a `GESurface` a reference-counted
+/// [`EeDx7Surface`](crate::dx7::surfobj::EeDx7Surface), a `GEWindow` an `EeGeWin`). The surfaces' logical sizes
+/// are the reference-counted object's.
+mod objects {
+    use core::ffi::CStr;
 
-/// # Safety
-/// `p` is live; the reference is not held across a host call.
-unsafe fn rs<'a>(p: *mut EeDx7Rasterizer) -> &'a mut EeDx7Rasterizer {
-    &mut *p
-}
-
-/// `GERScreenState` of the base: the record of screen `screen` (NULL past the records).
-///
-/// # Safety
-/// `p` is live.
-unsafe fn ge<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut EeGeRastScreen {
-    (*rs(p).base).screen_mut(screen)
-}
-
-/// The DX7 record of screen `screen`.
-///
-/// # Safety
-/// `p` is live; `screen` is one of its screens.
-unsafe fn dx<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut ScreenState {
-    &mut rs(p).screens[screen as usize]
-}
-
-/// The rasterizer's calls on its screens, surfaces and texture managers, each one call of their Rust objects (a
-/// `GEScreen` is `cppobj::CppScreen`, a `GESurface` a reference-counted object over its Rust surface, a
-/// `GETextureManager` its Rust manager alone: `cppobj.rs`), made here rather than through the C++ host (a test's
-/// fake host answers them instead). The surfaces' logical sizes stay the host's (the C++ surface holds them).
-///
-/// # Safety
-/// The operation's objects and arguments are as [`EeDx7RastOp`] describes.
-#[cfg(not(test))]
-unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize> {
+    use super::H;
+    use crate::dx7::api::SurfaceDescription;
+    use crate::dx7::gx::{RawGx, RawHost};
+    use crate::dx7::screen::VideoMode;
+    use crate::dx7::scrobj::EeDx7Screen;
     use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, CppScreen};
-    let cpp_screen = || &mut *obj.cast::<CppScreen>();
-    let screen = || (*obj.cast::<CppScreen>()).dx7.as_deref().expect("screen initialized");
-    let surface = || cppobj::counted::<EeDx7Surface>(obj as usize);
-    Some(match op {
-        EeDx7RastOp::SurfaceWidth => cppobj::surface_logical_size(obj as usize, false) as isize,
-        EeDx7RastOp::SurfaceHeight => cppobj::surface_logical_size(obj as usize, true) as isize,
-        EeDx7RastOp::ScreenDirectDraw => screen().dd as isize,
-        EeDx7RastOp::ScreenIsFullScreen => screen().full_screen as isize,
-        EeDx7RastOp::ScreenCurrentMode => {
-            *(a as *mut VideoMode) = screen().current_video_mode();
-            0
-        }
-        EeDx7RastOp::ScreenModeCount => screen().mode_count() as isize,
-        EeDx7RastOp::ScreenMode => {
-            *(b as *mut VideoMode) = screen().video_mode(a as u32);
-            0
-        }
-        EeDx7RastOp::ScreenCreateSurface => {
-            screen().create_surface(&mut RawGx, &mut RawHost, &mut *(a as *mut SurfaceDescription), &mut *(b as *mut H))
-                as isize
-        }
-        EeDx7RastOp::ScreenSetTextureManager => {
-            cpp_screen().texture_manager = a as *mut c_void;
-            0
-        }
-        EeDx7RastOp::ManagerSetScreen => {
-            crate::ge::texobj::ee_ge_texman_set_screen(cppobj::plain(obj as usize), a as *mut c_void);
-            0
-        }
-        EeDx7RastOp::SurfaceAttached => (*surface()).first_attached() as isize,
-        EeDx7RastOp::SurfaceAttach => {
-            EeDx7Surface::attach(surface(), &mut RawGx, &mut RawHost, a as *mut c_void) as isize
-        }
-        EeDx7RastOp::SurfaceGx | EeDx7RastOp::SurfaceGxChecked => (*surface()).gx as isize,
-        EeDx7RastOp::SurfaceFlip => (*surface()).flip(&mut RawGx, &mut RawHost, a != 0) as isize,
-        // (GXSurface*)*obj->GetStageTexture(0)->GetFrameSurface()
-        EeDx7RastOp::TextureStageSurface => {
-            use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture};
-            let stage = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(obj as usize));
-            let frame = ee_ge_tex_get(cppobj::counted::<EeGeTexture>(stage.texture as usize), EeGeTexVal::FrameSurface);
-            (*cppobj::counted::<EeDx7Surface>(frame as usize)).gx as isize
-        }
-        EeDx7RastOp::WindowOrigin => {
-            use crate::ge::smallobj::{ee_ge_win_origin, EeGeWin};
-            *(a as *mut ee_base::math::types::Ge2DPoint) = *ee_ge_win_origin(cppobj::plain::<EeGeWin>(obj as usize));
-            0
-        }
-        _ => return None,
-    })
-}
 
-#[cfg(test)]
-unsafe fn object_op(_op: EeDx7RastOp, _obj: H, _a: isize, _b: isize) -> Option<isize> {
-    None
+    /// # Safety
+    /// `screen` is a live `CppScreen`, not borrowed elsewhere for the call.
+    unsafe fn cpp_screen<'a>(screen: H) -> &'a mut CppScreen {
+        &mut *screen.cast::<CppScreen>()
+    }
+
+    /// # Safety
+    /// As [`cpp_screen`].
+    unsafe fn display<'a>(screen: H) -> &'a EeDx7Screen {
+        cpp_screen(screen).dx7.as_deref().expect("screen initialized")
+    }
+
+    /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen*`.
+    pub(super) unsafe fn screen_new(dd: H, name: &CStr, attached: bool, shares_primary: bool) -> H {
+        cppobj::made::screen_make(crate::dx7::surfobj::game_obj_host(), dd, name.as_ptr(), attached, shares_primary)
+    }
+
+    /// `delete (DX7Screen*)screen`.
+    pub(super) unsafe fn screen_delete(screen: H) {
+        cppobj::made::screen_free(screen);
+    }
+
+    /// `((DX7Screen*)screen)->mDirectDraw`.
+    pub(super) unsafe fn screen_direct_draw(screen: H) -> H {
+        display(screen).dd
+    }
+
+    /// `screen->GetIsFullScreen()`.
+    pub(super) unsafe fn screen_is_full_screen(screen: H) -> bool {
+        display(screen).full_screen
+    }
+
+    /// `screen->GetCurrentMode()`.
+    pub(super) unsafe fn screen_current_mode(screen: H) -> VideoMode {
+        display(screen).current_video_mode()
+    }
+
+    /// `screen->GetModeCount()`.
+    pub(super) unsafe fn screen_mode_count(screen: H) -> u32 {
+        display(screen).mode_count()
+    }
+
+    /// `screen->GetMode(index)`.
+    pub(super) unsafe fn screen_mode(screen: H, index: u32) -> VideoMode {
+        display(screen).video_mode(index)
+    }
+
+    /// `screen->CreateSurface(description, &surface)`: the result and the surface.
+    pub(super) unsafe fn screen_create_surface(screen: H, description: &mut SurfaceDescription) -> (i32, H) {
+        let mut surface = core::ptr::null_mut();
+        let result = display(screen).create_surface(&mut RawGx, &mut RawHost, description, &mut surface);
+        (result as i32, surface)
+    }
+
+    /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
+    pub(super) unsafe fn join_texture_manager(screen: H, manager: H) {
+        cpp_screen(screen).texture_manager = manager;
+        crate::ge::texobj::ee_ge_texman_set_screen(cppobj::plain(manager as usize), screen);
+    }
+
+    unsafe fn surface(surface: H) -> *mut EeDx7Surface {
+        cppobj::counted::<EeDx7Surface>(surface as usize)
+    }
+
+    /// `surface->GetAttachedSurface(0)`.
+    pub(super) unsafe fn surface_attached(s: H) -> H {
+        (*surface(s)).first_attached()
+    }
+
+    /// `surface->AttachSurface(attached)`.
+    pub(super) unsafe fn surface_attach(s: H, attached: H) -> i32 {
+        EeDx7Surface::attach(surface(s), &mut RawGx, &mut RawHost, attached) as i32
+    }
+
+    /// `surface->Reference()`.
+    pub(super) unsafe fn surface_reference(s: H) {
+        cppobj::reference(s as usize);
+    }
+
+    /// `surface->Dereference()`.
+    pub(super) unsafe fn surface_dereference(s: H) {
+        cppobj::release(s as usize);
+    }
+
+    /// `(GXSurface*)*(DX7Surface*)surface`.
+    pub(super) unsafe fn surface_gx(s: H) -> H {
+        (*surface(s)).gx
+    }
+
+    /// `surface->GetWidth()`, `GetHeight()`.
+    pub(super) unsafe fn surface_size(s: H) -> (u32, u32) {
+        (cppobj::surface_logical_size(s as usize, false), cppobj::surface_logical_size(s as usize, true))
+    }
+
+    /// `surface->Flip(wait)`.
+    pub(super) unsafe fn surface_flip(s: H, wait: bool) -> i32 {
+        (*surface(s)).flip(&mut RawGx, &mut RawHost, wait) as i32
+    }
+
+    /// `window->GetClientOrigin()`.
+    pub(super) unsafe fn window_origin(window: H) -> [f32; 2] {
+        use crate::ge::smallobj::{ee_ge_win_origin, EeGeWin};
+        let origin = *ee_ge_win_origin(cppobj::plain::<EeGeWin>(window as usize));
+        [origin.x, origin.y]
+    }
 }
 
 impl EeDx7Rasterizer {
-    /// A host call made by rasterizer `p`.
-    ///
-    /// # Safety
-    /// `p` is live; the operation's arguments are as [`EeDx7RastOp`] describes.
-    pub(crate) unsafe fn op(p: *mut Self, op: EeDx7RastOp, obj: H, a: isize, b: isize) -> isize {
-        // the drawing lock's calls and the clock end in ee_base, a texture's and a surface's reference count and a
-        // texture's change flag, promotion and stage in their Rust objects (read in place: ge cppobj.rs): made here
-        // (a test's fake host answers them instead)
-        if let Some(r) = object_op(op, obj, a, b) {
-            return r;
-        }
-        if !cfg!(test) {
-            use crate::ge::cppobj;
-            use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal};
-            use ee_base::ts::ReentrantMutex;
-            let texture = || cppobj::counted::<crate::ge::texobj_tex::EeGeTexture>(obj as usize);
-            match op {
-                EeDx7RastOp::TextureReference | EeDx7RastOp::SurfaceReference => {
-                    cppobj::reference(obj as usize);
-                    return 0;
-                }
-                EeDx7RastOp::TextureHasChanged => {
-                    return (ee_ge_tex_get(texture(), EeGeTexVal::HasChanged) != 0) as isize
-                }
-                EeDx7RastOp::TexturePromote => {
-                    crate::ge::texobj_tex::EeGeTexture::promote(texture());
-                    return 0;
-                }
-                EeDx7RastOp::TextureStage => return ee_ge_tex_stage(texture()) as isize,
-                EeDx7RastOp::TextureValidate => {
-                    crate::ge::texobj_tex::EeGeTexture::set(texture(), EeGeTexVal::HasChanged, 0);
-                    return 0;
-                }
-                EeDx7RastOp::LockEnter => {
-                    (*obj.cast::<ReentrantMutex>()).enter();
-                    return 0;
-                }
-                EeDx7RastOp::LockLeave => {
-                    (*obj.cast::<ReentrantMutex>()).leave();
-                    return 0;
-                }
-                EeDx7RastOp::ScreenNew => {
-                    return cppobj::made::screen_make(
-                        crate::dx7::surfobj::game_obj_host(),
-                        obj,
-                        a as *const std::ffi::c_char,
-                        (b & 1) != 0,
-                        (b & 2) != 0,
-                    ) as isize;
-                }
-                EeDx7RastOp::ScreenDelete => {
-                    cppobj::made::screen_free(obj);
-                    return 0;
-                }
-                EeDx7RastOp::SurfaceDereference => {
-                    cppobj::release(obj as usize);
-                    return 0;
-                }
-                EeDx7RastOp::TextureDereference => {
-                    crate::ge::texobj_tex::ee_ge_tex_dereference(texture());
-                    return 0;
-                }
-                EeDx7RastOp::Verify => {
-                    if a == 0 {
-                        ee_base::error::verify("DX7Rasterizer", b as u32, "a != 0");
-                    }
-                    return 0;
-                }
-                EeDx7RastOp::Time => return ee_base::time::current_time() as isize,
-                _ => {}
-            }
-        }
-        let (host, owner) = (rs(p).host, rs(p).owner);
-        host(owner as *mut c_void, op, obj, a, b)
-    }
-
-    /// The base's object.
-    pub(crate) fn base(&self) -> *mut EeGeRasterizer {
-        self.base
-    }
-
-    /// The DX7 record of screen `screen`, for one draw call.
-    pub(crate) fn record(&mut self, screen: u32) -> *mut ScreenState {
-        self.screens[screen as usize].as_mut()
-    }
-
-    fn ge_screen(&self, screen: u32) -> &EeGeRastScreen {
-        // SAFETY: `self.base` is live and `screen` is one of its screens
-        unsafe { (*self.base).screen(screen) }
-    }
-
-    fn ge_screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
-        // SAFETY: `self.base` is live and `screen` is one of its screens
-        unsafe { (*self.base).screen_mut(screen) }
-    }
-
-    fn set_ge_state(&self, screen: u32, state: EeGeRastState, value: isize) {
-        // SAFETY: `self.base` is live
-        unsafe { (*self.base).screen_mut(screen).set_state(state, value) };
-    }
-
-    pub(crate) fn device_of(&self, screen: u32) -> H {
-        self.screens[screen as usize].mDevice
-    }
-
-    /// `DX7Rasterizer(inName)` (after the base's constructor): the dark blue debug colour; `tnl` makes it the
-    /// `DX7TnLRasterizer`.
-    pub fn create(host: EeDx7RastHostFn, owner: usize, base: *mut EeGeRasterizer, tnl: bool) -> *mut Self {
+    /// `DX7Rasterizer(inName)` (after the base's constructor); `tnl` makes it the `DX7TnLRasterizer`.
+    pub fn create(owner: usize, base: *mut EeGeRasterizer, tnl: bool) -> *mut Self {
         Box::into_raw(Box::new(EeDx7Rasterizer {
-            host,
             owner,
             base,
             flavor: if tnl { Flavor::Tnl } else { Flavor::Hal },
@@ -323,12 +168,22 @@ impl EeDx7Rasterizer {
         }))
     }
 
-    /// `~DX7Rasterizer()`: the records are freed (the original's vector freed only its array of pointers).
+    /// `~DX7Rasterizer()`.
     ///
     /// # Safety
-    /// `p` is live; it is freed.
+    /// `p` came from [`EeDx7Rasterizer::create`] and is not used after.
     pub unsafe fn destroy(p: *mut Self) {
         drop(Box::from_raw(p));
+    }
+
+    /// The base's record of screen `screen`, borrowed with the rasterizer.
+    fn ge(&mut self, screen: u32) -> &mut EeGeRastScreen {
+        // SAFETY: `self.base` is the live base object this rasterizer was made with; `screen` is one of its screens
+        unsafe { (*self.base).screen_mut(screen) }
+    }
+
+    fn device_of(&self, screen: u32) -> H {
+        self.screens[screen as usize].device
     }
 
     // ---- activation -------------------------------------------------------------------------------------------------
@@ -336,162 +191,93 @@ impl EeDx7Rasterizer {
     /// `ActivateRasterizer`: the DirectDraw devices enumerated into screens, then the active rasterizer.
     ///
     /// # Safety
-    /// `p` is live.
+    /// `p` is live and not borrowed elsewhere during the enumeration (it is the enumeration callback's context).
     pub unsafe fn activate_rasterizer(p: *mut Self) -> i32 {
         let status = direct_draw_enumerate(device_enumerated, p.cast());
-        raster::finish_activation(&mut RawHost, &mut Enumeration(p), status)
+        raster::finish_activation(&mut RawHost, &mut Enumeration(&mut *p), status)
     }
 
     /// `AddValidScreen`: a fresh DX7 record, then the base's.
     fn add_valid_screen(&mut self, screen: H) {
-        let state = ScreenState { mScreen: screen, mViewportChanged: true, ..Default::default() };
-        self.screens.push(Box::new(state));
+        self.screens.push(ScreenState { screen, ..Default::default() });
         // SAFETY: `self.base` is live
         unsafe { (*self.base).add_screen(screen) };
     }
 
-    /// `ActivateScreen`/`ActivateRenderingSurface`'s context.
-    pub fn begin_activation(&mut self, screen: u32, manager: H, window: H) {
+    /// `ActivateScreen(screen, manager, window, ...)`: `width`, `height` are the window's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn activate_screen(
+        &mut self,
+        screen: u32,
+        manager: H,
+        window: H,
+        width: u32,
+        height: u32,
+        back_buffers: u32,
+        z_buffer: bool,
+        z_format: u32,
+    ) -> i32 {
         self.activation = (screen, manager as usize, window as usize);
-    }
-
-    /// `ActivateScreen`.
-    ///
-    /// # Safety
-    /// `p` is live; `begin_activation` named the screen.
-    pub unsafe fn activate_screen(p: *mut Self, width: u32, height: u32, back: u32, z: bool, z_format: u32) -> i32 {
-        raster::activate_screen(&mut Activation(p), width, height, back, z, z_format)
-    }
-
-    /// `ActivateRenderingSurface`.
-    ///
-    /// # Safety
-    /// As `activate_screen`.
-    pub unsafe fn activate_rendering_surface(p: *mut Self, width: u32, height: u32) -> i32 {
-        raster::activate_rendering_surface(&mut Activation(p), width, height)
+        raster::activate_screen(&mut Activation(self), width, height, back_buffers, z_buffer, z_format)
     }
 
     /// `ActivateTheScreen`: the device on the secondary surface (a `DX7Surface`).
-    ///
-    /// # Safety
-    /// `p` is live; `screen` is one of its screens.
-    pub unsafe fn activate_the_screen(p: *mut Self, screen: u32, secondary: H) -> i32 {
-        let target = Self::op(p, EeDx7RastOp::SurfaceGxChecked, secondary, 0, 0) as H;
-        let dd = Self::op(p, EeDx7RastOp::ScreenDirectDraw, dx(p, screen).mScreen, 0, 0) as H;
-        let (width, height) = Self::surface_size(p, secondary);
-        let mut local = *dx(p, screen);
-        let flavor = rs(p).flavor;
-        let result =
-            raster::activate_the_screen(&mut RawGx, &mut RawHost, &mut local, dd, target, width, height, flavor);
-        *dx(p, screen) = local;
-        result
-    }
-
-    /// A surface's `GetWidth()`, `GetHeight()`.
-    ///
-    /// # Safety
-    /// `p` is live; `surface` is a C++ surface.
-    unsafe fn surface_size(p: *mut Self, surface: H) -> (u32, u32) {
-        let width = Self::op(p, EeDx7RastOp::SurfaceWidth, surface, 0, 0) as u32;
-        (width, Self::op(p, EeDx7RastOp::SurfaceHeight, surface, 0, 0) as u32)
+    fn activate_the_screen(&mut self, screen: u32, secondary: H) -> i32 {
+        let flavor = self.flavor;
+        let state = &mut self.screens[screen as usize];
+        // SAFETY: the screen and the surface are the activation's own, live through it
+        let (target, dd, (width, height)) = unsafe {
+            (
+                objects::surface_gx(secondary),
+                objects::screen_direct_draw(state.screen),
+                objects::surface_size(secondary),
+            )
+        };
+        raster::activate_the_screen(&mut RawGx, &mut RawHost, state, dd, target, width, height, flavor)
     }
 
     /// The activation's commit: the texture manager and the screen joined, the base record's surfaces and window, the
     /// render target (referenced).
-    ///
-    /// # Safety
-    /// `p` is live, in an activation.
-    unsafe fn commit_activation(p: *mut Self, primary: H, secondary: H) {
-        let (screen, manager, window) = rs(p).activation;
-        let gscreen = ge(p, screen).screen;
-        Self::op(p, EeDx7RastOp::ScreenSetTextureManager, gscreen, manager as isize, 0);
-        Self::op(p, EeDx7RastOp::ManagerSetScreen, manager as H, gscreen as isize, 0);
-        let g = ge(p, screen);
+    fn commit_activation(&mut self, primary: H, secondary: H) {
+        let (screen, manager, window) = self.activation;
+        let gscreen = self.ge(screen).screen;
+        // SAFETY: the activation's screen and texture manager are live
+        unsafe { objects::join_texture_manager(gscreen, manager as H) };
+        let g = self.ge(screen);
         g.primary_surface = primary;
         g.texture = NULL;
         g.render_target = NULL;
         g.secondary_surface = secondary;
         g.window = window as H;
         g.is_screen_activated = true;
-        Self::set_render_target(p, secondary, screen);
-        Self::op(p, EeDx7RastOp::SurfaceReference, secondary, 0, 0);
+        // SAFETY: the screen's live secondary surface
+        unsafe {
+            self.set_render_target(secondary, screen);
+            objects::surface_reference(secondary);
+        }
     }
 
-    /// `ActivateScreen`'s defaults: every cached state forced, then sent, and the 3D transforms.
-    fn apply_defaults(&mut self) {
-        let s = self.activation.0;
-        self.ge_screen_mut(s).alpha_testing = FORCE;
-        self.set_alpha_testing(0, s);
-        self.ge_screen_mut(s).alpha_testing_compare_state = FORCE;
-        self.set_alpha_testing_compare_state(0, s);
-        self.ge_screen_mut(s).alpha_testing_ref_value = FORCE_REF_VALUE;
-        self.set_alpha_testing_ref_value(0.0, s);
-        self.ge_screen_mut(s).anti_aliasing = FORCE;
-        self.set_anti_aliasing(0, s);
-        self.ge_screen_mut(s).blend_source = FORCE;
-        self.ge_screen_mut(s).blend_destination = FORCE;
-        self.set_blending(1, 0, s);
-        self.ge_screen_mut(s).color_keying = FORCE;
-        self.set_color_keying(0, s);
-        // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_set(self.base, EeGeRastVal::Culling, FORCE as isize) };
-        self.set_culling(0);
-        self.ge_screen_mut(s).dithering = FORCE;
-        self.set_dithering(0, s);
-        self.ge_screen_mut(s).draw_style = FORCE;
-        self.set_draw_style(0, s);
-        self.ge_screen_mut(s).fog_state = FORCE;
-        self.set_fog(0, s);
-        self.ge_screen_mut(s).lighting = FORCE;
-        self.set_lighting(0, s);
-        self.ge_screen_mut(s).projection_mode = FORCE;
-        self.set_ge_state(s, EeGeRastState::ProjectionMode, 1);
-        self.ge_screen_mut(s).shading = FORCE;
-        self.set_shading(1, s);
-        self.ge_screen_mut(s).shading_color_source = FORCE;
-        self.set_shading_color_source(1, s);
-        self.ge_screen_mut(s).specular = FORCE;
-        self.set_specular(0, s);
-        self.ge_screen_mut(s).z_buffer = FORCE;
-        self.set_z_buffer(0, s);
-        self.ge_screen_mut(s).z_compare = FORCE;
-        self.set_z_compare(0, s);
-        self.screens[s as usize].mIs3DMode = false;
-        self.set_3d_mode(s);
-    }
-
-    /// `Deactivate`: each screen's texture, vertex buffer, lights, device and Direct3D released and its screen deleted,
-    /// then the base's.
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn deactivate(p: *mut Self) {
-        let count = rs(p).screens.len();
-        for i in 0..count {
-            let screen = i as u32;
-            Self::set_texture(p, NULL, screen);
-            let state = dx(p, screen);
-            if !state.mVertexBuffer.is_null() {
-                RawGx.vb_release(state.mVertexBuffer);
-                dx(p, screen).mVertexBuffer = NULL;
-            }
-            if !dx(p, screen).mDevice.is_null() {
+    /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
+    pub fn deactivate(&mut self) {
+        for state in &mut self.screens {
+            if !state.device.is_null() {
                 // the device's lights (`RemoveAllLights`): the renderer's scene lights
                 crate::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
-                RawGx.device_release(dx(p, screen).mDevice);
-                dx(p, screen).mDevice = NULL;
+                RawGx.device_release(state.device);
+                state.device = NULL;
             }
-            if !dx(p, screen).mDirect3D.is_null() {
-                RawGx.dd_release(dx(p, screen).mDirect3D);
-                dx(p, screen).mDirect3D = NULL;
+            if !state.direct3d.is_null() {
+                RawGx.dd_release(state.direct3d);
+                state.direct3d = NULL;
             }
-            let gscreen = dx(p, screen).mScreen;
-            if !gscreen.is_null() {
-                Self::op(p, EeDx7RastOp::ScreenDelete, gscreen, 0, 0);
+            if !state.screen.is_null() {
+                // SAFETY: the screen this rasterizer made (`screen_new`), deleted once
+                unsafe { objects::screen_delete(state.screen) };
             }
         }
-        rs(p).screens.clear();
-        crate::ge::rastobj::EeGeRasterizer::deactivate(rs(p).base);
+        self.screens.clear();
+        // SAFETY: `self.base` is live
+        unsafe { (*self.base).deactivate() };
     }
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------
@@ -499,10 +285,11 @@ impl EeDx7Rasterizer {
     /// `BeginScene`: the render target, then the scene (9 when the surface is lost).
     ///
     /// # Safety
-    /// `p` is live; `screen` is one of its screens.
-    pub unsafe fn begin_scene(p: *mut Self, target: H, screen: u32) -> i32 {
-        Self::set_render_target(p, target, screen);
-        raster::begin_scene(&mut RawGx, &mut RawHost, rs(p).device_of(screen))
+    /// `target` is a live surface of this screen.
+    pub unsafe fn begin_scene(&mut self, target: H, screen: u32) -> i32 {
+        // SAFETY: the caller's contract
+        unsafe { self.set_render_target(target, screen) };
+        raster::begin_scene(&mut RawGx, &mut RawHost, self.device_of(screen))
     }
 
     /// Finish the active scene on this screen's device.
@@ -520,58 +307,47 @@ impl EeDx7Rasterizer {
         raster::clear_z(&mut RawGx, &mut RawHost, self.device_of(screen), rect, z)
     }
 
-    /// `GetVideoMemory`: (result, total, free).
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn video_memory(p: *mut Self, screen: u32) -> (i32, u32, u32) {
-        let dd = Self::op(p, EeDx7RastOp::ScreenDirectDraw, dx(p, screen).mScreen, 0, 0) as H;
-        raster::video_memory(&mut RawGx, dd)
+    /// `GetTotalVideoMemory`: the bytes, or the error when the card's memory cannot be read.
+    pub fn total_video_memory(&self, screen: u32) -> Result<u32, i32> {
+        // SAFETY: the screen's record names its live screen
+        let dd = unsafe { objects::screen_direct_draw(self.screens[screen as usize].screen) };
+        match raster::video_memory(&mut RawGx, dd) {
+            (K_OK, total, _) => Ok(total),
+            (error, _, _) => Err(error),
+        }
     }
 
-    /// `GetCanModulateTextureAlpha`, `GetDirtyRectangleSupport`.
-    pub fn card_flags(&self, screen: u32) -> (bool, bool) {
-        let state = &self.screens[screen as usize];
-        (state.mCanModulateTextureAlpha, state.mDirtyRectangleSupport)
+    /// `GetCanModulateTextureAlpha`.
+    pub fn can_modulate_texture_alpha(&self, screen: u32) -> bool {
+        self.screens[screen as usize].can_modulate_texture_alpha
     }
 
-    // ---- transforms, target, viewport ----------------------------------------------------------------------------------
-
-    /// `Set2DMode`.
-    pub(crate) fn set_2d_mode(&mut self, screen: u32) -> i32 {
-        raster::set_2d_mode(&mut RawGx, &mut self.screens[screen as usize])
-    }
-
-    /// `Set3DMode`: the camera view (y and z swapped after the camera's inverse) and the perspective or orthographic
-    /// projection of the screen's viewport.
-    pub(crate) fn set_3d_mode(&mut self, screen: u32) -> i32 {
-        let g = self.ge_screen(screen);
-        let (view, projection) = view_and_projection(&g.viewport, g.projection_mode);
-        raster::set_3d_mode(&mut RawGx, &mut self.screens[screen as usize], view.m, projection.m)
-    }
+    // ---- target, viewport ------------------------------------------------------------------------------------------
 
     /// `SetRenderTarget`: the target referenced (the previous one dereferenced), the device target and viewport size.
-    ///
+    /// `target` is a surface handle (a reference-counted `DX7Surface`).
     /// # Safety
-    /// As `begin_scene`; `target` is a C++ `DX7Surface`.
-    pub unsafe fn set_render_target(p: *mut Self, target: H, screen: u32) {
-        let current = ge(p, screen).render_target;
+    /// `target` is a live surface of this screen.
+    unsafe fn set_render_target(&mut self, target: H, screen: u32) {
+        let current = self.ge(screen).render_target;
         if target == current {
             return;
         }
         if !current.is_null() {
-            Self::op(p, EeDx7RastOp::SurfaceDereference, current, 0, 0);
+            // SAFETY: the current target, referenced when it was set
+            unsafe { objects::surface_dereference(current) };
         }
-        ge(p, screen).render_target = target;
-        Self::op(p, EeDx7RastOp::SurfaceReference, target, 0, 0);
-        let gx_target = Self::op(p, EeDx7RastOp::SurfaceGx, target, 0, 0) as H;
-        let (width, height) = Self::surface_size(p, target);
-        raster::set_render_target(&mut RawGx, dx(p, screen), gx_target, width, height);
+        self.ge(screen).render_target = target;
+        // SAFETY: the caller's live surface
+        unsafe { objects::surface_reference(target) };
+        // SAFETY: the target is live (referenced above)
+        let (gx_target, (width, height)) = unsafe { (objects::surface_gx(target), objects::surface_size(target)) };
+        raster::set_render_target(&mut RawGx, &mut self.screens[screen as usize], gx_target, width, height);
     }
 
     /// `SetViewport`: the base's, then the device viewport and depth range.
     pub fn set_viewport(&mut self, viewport: &GeViewport, screen: u32) {
-        self.ge_screen_mut(screen).viewport = *viewport;
+        self.ge(screen).viewport = *viewport;
         let r = viewport.view_rectangle;
         raster::set_viewport(
             &mut RawGx,
@@ -582,223 +358,12 @@ impl EeDx7Rasterizer {
         );
     }
 
-    // ---- the cached render states ------------------------------------------------------------------------------------
-
-    /// `SetAlphaTesting`.
-    pub fn set_alpha_testing(&self, value: u32, screen: u32) {
-        if state::set_alpha_testing(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).alpha_testing)
-        {
-            self.set_ge_state(screen, EeGeRastState::AlphaTesting, value as isize);
-        }
-    }
-
-    /// `SetAlphaTestingCompareState`.
-    pub fn set_alpha_testing_compare_state(&self, value: u32, screen: u32) {
-        let current = self.ge_screen(screen).alpha_testing_compare_state;
-        if state::set_alpha_testing_compare_state(&mut RawDevice(self.device_of(screen)), value, current) {
-            self.set_ge_state(screen, EeGeRastState::AlphaTestingCompareState, value as isize);
-        }
-    }
-
-    /// `SetAlphaTestingRefValue`.
-    pub fn set_alpha_testing_ref_value(&self, value: f32, screen: u32) {
-        let current = self.ge_screen(screen).alpha_testing_ref_value;
-        if state::set_alpha_testing_ref_value(&mut RawDevice(self.device_of(screen)), value, current) {
-            self.set_ge_state(screen, EeGeRastState::AlphaTestingRefValue, value.to_bits() as isize);
-        }
-    }
-
-    /// `SetAmbientColor` (`color` is a `GEColor`) / `SetAmbientIntensity` (`color` None): the base's, then the
-    /// computed ambient colour sent.
-    pub fn set_ambient(&self, color: Option<&EeGeRastColor>, intensity: f32, screen: u32) {
-        // SAFETY: `self.base` is live
-        let c = unsafe { (*self.base).set_ambient(color.copied(), intensity) };
-        state::set_ambient(&mut RawDevice(self.device_of(screen)), [c.red, c.green, c.blue]);
-    }
-
-    /// `SetAntiAliasing`.
-    pub fn set_anti_aliasing(&self, value: u32, screen: u32) {
-        if state::set_anti_aliasing(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).anti_aliasing)
-        {
-            self.set_ge_state(screen, EeGeRastState::AntiAliasing, value as isize);
-        }
-    }
-
-    /// `SetBlending`.
-    pub fn set_blending(&mut self, source: u32, destination: u32, screen: u32) {
-        let (cs, cd) = (self.ge_screen(screen).blend_source, self.ge_screen(screen).blend_destination);
-        let state = &mut self.screens[screen as usize];
-        let mut device = RawDevice(state.mDevice);
-        if state::set_blending(state, &mut device, source, destination, cs, cd) {
-            self.ge_screen_mut(screen).set_blending(source, destination);
-        }
-    }
-
-    /// `SetColorKeying`.
-    pub fn set_color_keying(&self, value: u32, screen: u32) {
-        if state::set_color_keying(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).color_keying) {
-            self.set_ge_state(screen, EeGeRastState::ColorKeying, value as isize);
-        }
-    }
-
-    /// `SetCulling`: every screen's device, when it changes.
-    pub fn set_culling(&self, value: u32) {
-        // SAFETY: `self.base` is live
-        if value as isize == unsafe { ee_ge_rast_get(self.base, EeGeRastVal::Culling) } {
-            return;
-        }
-        for s in &self.screens {
-            let device = s.mDevice;
-            if !device.is_null() {
-                state::set_cull_mode(&mut RawDevice(device), value);
-            }
-        }
-        // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_set(self.base, EeGeRastVal::Culling, value as isize) };
-    }
-
-    /// `SetDithering`.
-    pub fn set_dithering(&self, value: u32, screen: u32) {
-        if state::set_dithering(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).dithering) {
-            self.set_ge_state(screen, EeGeRastState::Dithering, value as isize);
-        }
-    }
-
-    /// `SetDrawStyle`.
-    pub fn set_draw_style(&self, value: u32, screen: u32) {
-        if state::set_draw_style(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).draw_style) {
-            self.set_ge_state(screen, EeGeRastState::DrawStyle, value as isize);
-        }
-    }
-
-    /// `SetFog`.
-    pub fn set_fog(&self, value: u32, screen: u32) {
-        if state::set_fog(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).fog_state) {
-            self.set_ge_state(screen, EeGeRastState::FogState, value as isize);
-        }
-    }
-
-    /// `SetFogColor` (`color` is a `GEColor`).
-    pub fn set_fog_color(&mut self, color: &EeGeRastColor, screen: u32) {
-        let f = self.ge_screen(screen).fog.color;
-        let equal = f.red == color.red && f.green == color.green && f.blue == color.blue;
-        if state::set_fog_color(&mut RawDevice(self.device_of(screen)), [color.red, color.green, color.blue], equal) {
-            self.ge_screen_mut(screen).fog.color = *color;
-        }
-    }
-
-    /// `SetFogRange`.
-    pub fn set_fog_range(&mut self, start: f32, end: f32, screen: u32) {
-        let f = self.ge_screen(screen).fog;
-        state::set_fog_range(&mut RawDevice(self.device_of(screen)), start, end, f.start, f.end);
-        self.ge_screen_mut(screen).set_fog_range(start, end);
-    }
-
-    /// `SetLighting`.
-    pub fn set_lighting(&self, value: u32, screen: u32) {
-        if state::set_lighting(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).lighting) {
-            self.set_ge_state(screen, EeGeRastState::Lighting, value as isize);
-        }
-    }
-
-    /// `SetShading`.
-    pub fn set_shading(&self, value: u32, screen: u32) {
-        if state::set_shading(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).shading) {
-            self.set_ge_state(screen, EeGeRastState::Shading, value as isize);
-        }
-    }
-
-    /// `SetShadingColorSource`.
-    pub fn set_shading_color_source(&self, value: u32, screen: u32) {
-        let current = self.ge_screen(screen).shading_color_source;
-        if state::set_shading_color_source(&mut RawDevice(self.device_of(screen)), value, current) {
-            self.set_ge_state(screen, EeGeRastState::ShadingColorSource, value as isize);
-        }
-    }
-
-    /// `SetSpecular`.
-    pub fn set_specular(&self, value: u32, screen: u32) {
-        if state::set_specular(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).specular) {
-            self.set_ge_state(screen, EeGeRastState::Specular, value as isize);
-        }
-    }
-
-    /// `SetZBuffer`.
-    pub fn set_z_buffer(&mut self, value: u32, screen: u32) {
-        let current = self.ge_screen(screen).z_buffer;
-        let state = &mut self.screens[screen as usize];
-        let mut device = RawDevice(state.mDevice);
-        if state::set_z_buffer(state, &mut device, value, current) {
-            self.set_ge_state(screen, EeGeRastState::ZBuffer, value as isize);
-        }
-    }
-
-    /// `SetZCompare`.
-    pub fn set_z_compare(&self, value: u32, screen: u32) {
-        if state::set_z_compare(&mut RawDevice(self.device_of(screen)), value, self.ge_screen(screen).z_compare) {
-            self.set_ge_state(screen, EeGeRastState::ZCompare, value as isize);
-        }
-    }
-
-    /// `SetTexture`: the texture referenced (the previous one dereferenced) and promoted, the texture-change count,
-    /// then stage 0 from its stage settings (NULL: texturing off).
-    ///
-    /// # Safety
-    /// As `begin_scene`; `texture` is NULL or a C++ `GETexture`.
-    pub unsafe fn set_texture(p: *mut Self, texture: H, screen: u32) {
-        let current = ge(p, screen).texture;
-        if texture == current && (texture.is_null() || Self::op(p, EeDx7RastOp::TextureHasChanged, texture, 0, 0) == 0)
-        {
-            return;
-        }
-        let has = !texture.is_null();
-        if has != ge(p, screen).has_texture {
-            ge(p, screen).has_texture = has;
-        }
-        let current = ge(p, screen).texture;
-        if !current.is_null() {
-            Self::op(p, EeDx7RastOp::TextureDereference, current, 0, 0);
-        }
-        ge(p, screen).texture = texture;
-        if has {
-            Self::op(p, EeDx7RastOp::TextureReference, texture, 0, 0);
-            Self::op(p, EeDx7RastOp::TexturePromote, texture, 0, 0);
-        }
-        let g = ge(p, screen);
-        g.counters[3] = g.counters[3].wrapping_add(1);
-        if !has {
-            let state = dx(p, screen);
-            let mut device = RawDevice(state.mDevice);
-            state::clear_texture(state, &mut device);
-            return;
-        }
-        let stage =
-            &*(Self::op(p, EeDx7RastOp::TextureStage, texture, 0, 0) as *const crate::ge::texobj_tex::EeGeTStage);
-        let view = StageView {
-            surface: Self::op(p, EeDx7RastOp::TextureStageSurface, texture, 0, 0) as H,
-            mColorMode: stage.color_mode,
-            mAlphaMode: stage.alpha_mode,
-            mTextureAddressingMode: stage.texture_addressing_mode,
-            mMinFilterMode: stage.min_filter_mode,
-            mMagFilterMode: stage.mag_filter_mode,
-            mMipFilterMode: stage.mip_filter_mode,
-            mMipMapBias: stage.mip_map_bias,
-        };
-        let state = dx(p, screen);
-        let mut device = RawDevice(state.mDevice);
-        state::apply_texture_stage(state, &mut device, &view);
-        Self::op(p, EeDx7RastOp::TextureValidate, texture, 0, 0);
-    }
-
     // ---- presentation ---------------------------------------------------------------------------------------------------
 
     /// `ShowScene`: the frame statistics (the clock read every 12 frames), then the flip (full screen) or the blit to
     /// the window's client area.
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn show_scene(p: *mut Self, screen: u32) -> i32 {
-        let g = ge(p, screen);
+    pub fn show_scene(&mut self, screen: u32) -> i32 {
+        let g = self.ge(screen);
         let mut stats = FrameStats {
             frame_counter: g.counters[0] as u32,
             scene_polys: g.counters[1] as u32,
@@ -815,13 +380,8 @@ impl EeDx7Rasterizer {
             scene_polys_per_second: g.scene_polys_per_second,
             texture_changes_per_frame: g.total_texture_changes_per_frame,
         };
-        let time = if stats.frame_counter.wrapping_add(1) == 12 {
-            Self::op(p, EeDx7RastOp::Time, NULL, 0, 0) as u32
-        } else {
-            0
-        };
+        let time = if stats.frame_counter.wrapping_add(1) == 12 { ee_base::time::current_time() } else { 0 };
         raster::update_frame_stats(&mut stats, time);
-        let g = ge(p, screen);
         g.counters = [
             stats.frame_counter as u32,
             stats.scene_polys as u32,
@@ -839,120 +399,108 @@ impl EeDx7Rasterizer {
         g.scene_polys_per_second = stats.scene_polys_per_second;
         g.total_texture_changes_per_frame = stats.texture_changes_per_frame;
 
-        let (primary_surface, gscreen) = (g.primary_surface, g.screen);
-        let primary = Self::op(p, EeDx7RastOp::SurfaceGx, primary_surface, 0, 0) as H;
-        let full_screen = Self::op(p, EeDx7RastOp::ScreenIsFullScreen, gscreen, 0, 0) != 0;
-        let (mut secondary, mut width, mut height, mut origin) = (NULL, 0, 0, [0.0f32; 2]);
-        if !full_screen {
-            let (secondary_surface, window) = (ge(p, screen).secondary_surface, ge(p, screen).window);
-            secondary = Self::op(p, EeDx7RastOp::SurfaceGx, secondary_surface, 0, 0) as H;
-            (width, height) = Self::surface_size(p, secondary_surface);
-            Self::op(p, EeDx7RastOp::WindowOrigin, window, origin.as_mut_ptr() as isize, 0);
+        let (primary_surface, gscreen, secondary_surface, window, wait) =
+            (g.primary_surface, g.screen, g.secondary_surface, g.window, g.wait_for_vsync);
+        // SAFETY: the activated screen's own screen, surfaces and window
+        unsafe {
+            let primary = objects::surface_gx(primary_surface);
+            let full_screen = objects::screen_is_full_screen(gscreen);
+            let (mut secondary, mut width, mut height, mut origin) = (NULL, 0, 0, [0.0f32; 2]);
+            if !full_screen {
+                secondary = objects::surface_gx(secondary_surface);
+                (width, height) = objects::surface_size(secondary_surface);
+                origin = objects::window_origin(window);
+            }
+            raster::show_scene(&mut RawGx, &mut RawHost, full_screen, primary, secondary, width, height, origin, || {
+                objects::surface_flip(primary_surface, wait)
+            })
         }
-        let wait = ge(p, screen).wait_for_vsync;
-        raster::show_scene(&mut RawGx, &mut RawHost, full_screen, primary, secondary, width, height, origin, || {
-            Self::op(p, EeDx7RastOp::SurfaceFlip, primary_surface, wait as isize, 0) as i32
-        })
     }
 }
 
-/// `ActivateScreen`'s host: the base record's screen and the activation's surfaces.
-struct Activation(*mut EeDx7Rasterizer);
+/// `ActivateScreen`'s host: the rasterizer in its activation.
+struct Activation<'a>(&'a mut EeDx7Rasterizer);
 
-impl Activation {
-    fn screen(&self) -> H {
-        // SAFETY: the object is live during its activation
-        unsafe { ge(self.0, rs(self.0).activation.0).screen }
-    }
-    fn call(&self, op: EeDx7RastOp, obj: H, a: isize, b: isize) -> isize {
-        // SAFETY: the object is live during its activation; the host's contract
-        unsafe { EeDx7Rasterizer::op(self.0, op, obj, a, b) }
+impl Activation<'_> {
+    fn screen(&mut self) -> H {
+        let screen = self.0.activation.0;
+        self.0.ge(screen).screen
     }
 }
 
-impl RasterHost for Activation {
+// SAFETY (every call below): the activation's screen and the surfaces it makes are live through the activation.
+impl RasterHost for Activation<'_> {
     fn is_full_screen(&mut self) -> bool {
-        self.call(EeDx7RastOp::ScreenIsFullScreen, self.screen(), 0, 0) != 0
+        let screen = self.screen();
+        unsafe { objects::screen_is_full_screen(screen) }
     }
     fn current_mode(&mut self) -> VideoMode {
-        let mut m = VideoMode::default();
-        self.call(EeDx7RastOp::ScreenCurrentMode, self.screen(), &mut m as *mut VideoMode as isize, 0);
-        m
+        let screen = self.screen();
+        unsafe { objects::screen_current_mode(screen) }
     }
     fn mode_count(&mut self) -> u32 {
-        self.call(EeDx7RastOp::ScreenModeCount, self.screen(), 0, 0) as u32
+        let screen = self.screen();
+        unsafe { objects::screen_mode_count(screen) }
     }
     fn mode(&mut self, index: u32) -> VideoMode {
-        let mut m = VideoMode::default();
-        self.call(EeDx7RastOp::ScreenMode, self.screen(), index as isize, &mut m as *mut VideoMode as isize);
-        m
+        let screen = self.screen();
+        unsafe { objects::screen_mode(screen, index) }
     }
     fn create_surface(&mut self, description: &mut SurfaceDescription) -> (i32, H) {
-        let mut out = NULL;
-        let d = core::ptr::from_mut(description) as isize;
-        let r = self.call(EeDx7RastOp::ScreenCreateSurface, self.screen(), d, core::ptr::from_mut(&mut out) as isize);
-        (r as i32, out)
+        let screen = self.screen();
+        unsafe { objects::screen_create_surface(screen, description) }
     }
     fn attached_surface(&mut self, surface: H) -> H {
-        self.call(EeDx7RastOp::SurfaceAttached, surface, 0, 0) as H
+        unsafe { objects::surface_attached(surface) }
     }
     fn attach_surface(&mut self, surface: H, attached: H) -> i32 {
-        self.call(EeDx7RastOp::SurfaceAttach, surface, attached as isize, 0) as i32
+        unsafe { objects::surface_attach(surface, attached) }
     }
     fn dereference(&mut self, surface: H) {
-        self.call(EeDx7RastOp::SurfaceDereference, surface, 0, 0);
+        // SAFETY: a surface the activation referenced
+        unsafe { objects::surface_dereference(surface) };
     }
     fn activate_the_screen(&mut self, _primary: H, secondary: H) -> i32 {
-        // SAFETY: the object is live during its activation
-        unsafe { EeDx7Rasterizer::activate_the_screen(self.0, rs(self.0).activation.0, secondary) }
+        let screen = self.0.activation.0;
+        self.0.activate_the_screen(screen, secondary)
     }
     fn commit_activation(&mut self, primary: H, secondary: H) {
-        // SAFETY: as above
-        unsafe { EeDx7Rasterizer::commit_activation(self.0, primary, secondary) }
-    }
-    fn apply_defaults(&mut self) {
-        // SAFETY: as above
-        unsafe { (&mut *self.0).apply_defaults() }
+        self.0.commit_activation(primary, secondary);
     }
     fn verify(&mut self, ok: bool, line: u32) {
-        self.call(EeDx7RastOp::Verify, NULL, ok as isize, line as isize);
+        if !ok {
+            ee_base::error::verify("DX7Rasterizer", line, "a != 0");
+        }
     }
 }
 
 /// `ActivateRasterizer`'s enumeration host.
-struct Enumeration(*mut EeDx7Rasterizer);
+struct Enumeration<'a>(&'a mut EeDx7Rasterizer);
 
-impl EnumerationHost for Enumeration {
+impl EnumerationHost for Enumeration<'_> {
     fn new_screen(&mut self, dd: H, description: &[u8], attached: bool, primary: bool) -> H {
-        let mut name = description.to_vec();
-        name.push(0);
-        let flags = attached as isize | (primary as isize) << 1;
-        let name = name.as_ptr() as *const c_char as isize;
-        // SAFETY: the object is live; the host's contract
-        let screen = unsafe { EeDx7Rasterizer::op(self.0, EeDx7RastOp::ScreenNew, dd, name, flags) };
-        screen as H
+        let name = CString::new(description).unwrap_or_default();
+        // SAFETY: `dd` is the enumerated DirectDraw
+        unsafe { objects::screen_new(dd, &name, attached, primary) }
     }
     fn screen_is_valid(&mut self, screen: H) -> bool {
-        // SAFETY: as above
-        unsafe {
-            let dd = EeDx7Rasterizer::op(self.0, EeDx7RastOp::ScreenDirectDraw, screen, 0, 0) as H;
-            raster::is_screen_valid(&mut RawGx, &mut RawHost, dd, rs(self.0).flavor)
-        }
+        // SAFETY: the screen `new_screen` made
+        let dd = unsafe { objects::screen_direct_draw(screen) };
+        raster::is_screen_valid(&mut RawGx, &mut RawHost, dd, self.0.flavor)
     }
     fn add_valid_screen(&mut self, screen: H) {
-        // SAFETY: as above
-        unsafe { (&mut *self.0).add_valid_screen(screen) }
+        self.0.add_valid_screen(screen);
     }
     fn delete_screen(&mut self, screen: H) {
-        // SAFETY: as above
-        unsafe { EeDx7Rasterizer::op(self.0, EeDx7RastOp::ScreenDelete, screen, 0, 0) };
+        // SAFETY: the screen `new_screen` made, not kept
+        unsafe { objects::screen_delete(screen) };
     }
     fn set_active(&mut self) {
-        // SAFETY: as above
-        unsafe { ee_ge_rast_set_active(rs(self.0).owner as *mut c_void) }
+        ee_ge_rast_set_active(self.0.owner as *mut c_void)
     }
 }
 
+/// `DX7DirectDrawEnumerateExCallback`: `context` is the rasterizer [`EeDx7Rasterizer::activate_rasterizer`] enumerates for.
 unsafe extern "C" fn device_enumerated(
     guid: *mut c_void,
     description: *mut c_char,
@@ -964,67 +512,10 @@ unsafe extern "C" fn device_enumerated(
     raster::on_device_enumerated(
         &mut RawGx,
         &mut RawHost,
-        &mut Enumeration(context.cast::<EeDx7Rasterizer>()),
+        &mut Enumeration(&mut *context.cast::<EeDx7Rasterizer>()),
         guid.is_null(),
         monitor.is_null(),
         &bytes,
     );
     1 // TRUE: keep enumerating
-}
-
-// ---- the C ABI: DX7Rasterizer's forwarders ----------------------------------------------------------------------------
-
-/// `DX7Rasterizer(inName)`: `base` is the `GERasterizer`'s object.
-pub unsafe fn ee_dx7r_new(
-    host: EeDx7RastHostFn,
-    owner: *mut c_void,
-    base: *mut EeGeRasterizer,
-    tnl: bool,
-) -> *mut EeDx7Rasterizer {
-    EeDx7Rasterizer::create(host, owner as usize, base, tnl)
-}
-
-/// `ActivateScreen`: `width`, `height` are the window's.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_dx7r_activate_screen(
-    p: *mut EeDx7Rasterizer,
-    screen: u32,
-    manager: *mut c_void,
-    window: *mut c_void,
-    width: u32,
-    height: u32,
-    back_buffers: u32,
-    z_buffer: bool,
-    z_format: u32,
-) -> i32 {
-    (&mut *p).begin_activation(screen, manager, window);
-    EeDx7Rasterizer::activate_screen(p, width, height, back_buffers, z_buffer, z_format)
-}
-
-pub unsafe fn ee_dx7r_deactivate(p: *mut EeDx7Rasterizer) -> i32 {
-    EeDx7Rasterizer::deactivate(p);
-    K_OK
-}
-
-/// `GetTotalVideoMemory` (`total`) or `GetAvailableVideoMemory`: `out` is written on success only.
-pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: u32, total: bool, out: *mut u32) -> i32 {
-    let (result, t, f) = EeDx7Rasterizer::video_memory(p, screen);
-    if result == K_OK {
-        *out = if total { t } else { f };
-    }
-    result
-}
-
-/// `GetDirtyRectangleSupport` (`dirty`) or `GetCanModulateTextureAlpha`.
-pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: u32, dirty: bool) -> bool {
-    let (modulate, dirty_rectangles) = (&*p).card_flags(screen);
-    if dirty {
-        dirty_rectangles
-    } else {
-        modulate
-    }
-}
-
-pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: u32, destination: u32, screen: u32) {
-    (&mut *p).set_blending(source, destination, screen)
 }

@@ -188,5 +188,6 @@ pub(crate) fn rasterizer_screen_count() -> u32 {
     crate::gamecpp::rast::rast().screen_count() as u32
 }
 pub(crate) fn rasterizer_deactivate() -> i32 {
-    crate::gamecpp::rast::rast().deactivate()
+    crate::gamecpp::rast::rast().deactivate();
+    0 // kErrorOK
 }

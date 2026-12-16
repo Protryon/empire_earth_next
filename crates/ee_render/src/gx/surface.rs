@@ -10,8 +10,6 @@ pub type SurfaceId = usize;
 
 /// `GXSurfaceData`.
 pub struct Surface {
-    /// the `GXSurface*` the present hook hands out; null for GX's own temporaries
-    pub handle: *mut c_void,
     pub references: u32,
     pub caps: u32,
     pub caps2: u32,
@@ -41,11 +39,6 @@ pub struct Surface {
     pub depth: Option<SurfaceId>,
     pub has_key: bool,
     pub key: u32,
-    pub swap_created: bool,
-    pub swap_width: u32,
-    pub swap_height: u32,
-    pub swap_format: Option<wgpu::TextureFormat>,
-    pub swap_mode: wgpu::PresentMode,
     pub last_frame: Option<SurfaceId>,
     pub window_image: Option<SurfaceId>,
     pub window_image_current: bool,
@@ -56,7 +49,6 @@ pub struct Surface {
 impl Default for Surface {
     fn default() -> Self {
         Surface {
-            handle: std::ptr::null_mut(),
             references: 1,
             caps: 0,
             caps2: 0,
@@ -86,11 +78,6 @@ impl Default for Surface {
             depth: None,
             has_key: false,
             key: 0,
-            swap_created: false,
-            swap_width: 0,
-            swap_height: 0,
-            swap_format: None,
-            swap_mode: wgpu::PresentMode::Fifo,
             last_frame: None,
             window_image: None,
             window_image_current: false,

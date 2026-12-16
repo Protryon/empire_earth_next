@@ -459,8 +459,6 @@ use crate::gamecpp::persist_save;
 #[cfg(not(test))]
 use crate::iced_ui::hud_model;
 #[cfg(not(test))]
-use crate::rts::mouse_pointer;
-#[cfg(not(test))]
 use crate::screens::ae_direct;
 #[cfg(not(test))]
 use crate::screens::civ_direct;
@@ -784,11 +782,8 @@ shims! {
     fn gfx_post_pause() = gfx_direct::post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
     fn sleep(milliseconds: u32) = obj_direct::sleep;
-    fn pointer_shown() -> bool = mouse_pointer::shown;
     fn game_window_width() -> u32 = obj_direct::game_window_width;
     fn game_window_height() -> u32 = obj_direct::game_window_height;
-    fn pointer_post(message: u32) = mouse_pointer::post_message;
-    fn pointer_post_surface(message: u32) = ui15a_direct::pointer_post_surface;
     fn change_game_screen(width: u32, height: u32, flag: bool) = crate::screens::ui_manager_ffi::ee_screens_change_game_screen;
     fn manager_relayout_all() = input_direct::manager_relayout_all;
     fn mini_map() -> bool = crate::rts::minimap::installed;
@@ -869,7 +864,6 @@ shims! {
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
-    fn ui_has_pointer() -> bool = mouse_pointer::exists;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
     fn ui_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
     fn ui_lobby_shutdown() = crate::won_glue::entry::lobby_shutdown;
@@ -877,8 +871,6 @@ shims! {
     fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = tk_direct::ui_mute;
     fn ui_center_mouse() = tk_direct::ui_center_mouse;
-    fn ui_pointer_post(message: u32) = mouse_pointer::post_message;
-    fn ui_pointer_shown() -> bool = mouse_pointer::shown;
     fn ui_mute_in_background() -> bool = uit_direct::ui_mute_in_background;
     fn ui_full_screen() -> bool = obj_direct::ui_full_screen;
     fn ui_minimize() = tk_direct::ui_minimize;
