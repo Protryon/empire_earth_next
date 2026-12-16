@@ -157,10 +157,6 @@ impl TechHost for World {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
         None
     }
-    fn player_index(&mut self) -> i32 {
-        self.log.push("player index".into());
-        2
-    }
     fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>) -> i32 {
         let id = self.node_id(n);
         self.log.push(format!("research {id}"));
@@ -405,6 +401,29 @@ fn obsolete_nodes_unload_their_media_unless_kept() {
     w.rec(2000).f.mObsoleteEpoch = 0;
     tree_obsolete_outdated(&mut w, t);
     assert!(w.rec(2000).f.mIsObsolete);
+}
+
+#[test]
+fn restoring_editor_flags_and_counters_respects_duplicates_and_missing_epochs() {
+    let mut w = game();
+    w.rec(1000).d.mObsoletedByDefault = true;
+    w.rec(1000).f.mScenEditorObsoleted = true;
+    w.with_tree_mut(|tree| {
+        tree.mSaved = Some(Box::new(EeTechTreeSaved {
+            editor_obsoleted: vec![2000, 9999],
+            sols: vec![(-1, 42), (1, 5), (3, 42), (1, 9), (2, 7)],
+            ..Default::default()
+        }))
+    });
+    let t = w.t();
+    tree_apply_saved_editor_obsoleted(&mut w, t);
+    assert!(!w.rec(1000).f.mScenEditorObsoleted);
+    assert!(w.rec(2000).f.mScenEditorObsoleted);
+    assert_eq!(w.write_store(|s| s.restore_counters(t.0)), 3);
+    assert_eq!(w.rec(0).f.mCurrentSOL, 0);
+    assert_eq!(w.rec(1).f.mCurrentSOL, 9);
+    assert_eq!(w.rec(2).f.mCurrentSOL, 7);
+    assert!(w.log.is_empty());
 }
 
 #[test]
