@@ -301,7 +301,7 @@ mod live {
             let goal = location(self.scene.owner(), tile.map(|v| v as f32), true);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal = goal;
-            plan_group::<G>(self.scene.owner(), state, kActionPrepareToMove as i32);
+            plan_group(self.scene.owner(), state, kActionPrepareToMove as i32);
         }
         fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool) {
             let scene = self.scene;

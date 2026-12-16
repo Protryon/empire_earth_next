@@ -88,7 +88,6 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
 
 pub(crate) struct Game;
 impl ee_sim::scenario::entry::ScenarioGame for Game {
-    const GROUP_MARKER: ee_sim::units::ag::MarkerSender = super::message::group_marker;
     fn last_checksum() -> u32 {
         let physics = g::get!(gPhysics);
         if physics.is_null() {
@@ -212,9 +211,6 @@ fn sme_sound_path() -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
-    fn unit_action(action: ee_sim::units::uu_body::UnitAction) {
-        super::unit_ai_host::apply_unit_action(action);
-    }
     fn play_creation_sound(sound: u64) {
         crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);
     }

@@ -185,7 +185,7 @@ mod sys {
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
     pub(crate) fn update_after_ai(owner: &crate::sim_world::WorldCell, unit: u64) {
-        ee_sim::units::uck_kinds::game::update_after_ai(owner, unit, crate::gamecpp::unit_ai_host::apply_unit_action);
+        ee_sim::units::uck_kinds::game::update_after_ai(owner, unit);
     }
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {

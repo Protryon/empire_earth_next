@@ -251,7 +251,6 @@ fn replace_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, playe
     ee_sim::units::uu_body::game::replace_for_owner(
         owner,
         ee_sim::units::uu_body::Replacement { unit: unit as u64, class: class as u64, player: player as u32 as i64 },
-        super::unit_ai_host::apply_unit_action,
     ) as P
 }
 

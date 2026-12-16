@@ -25,8 +25,6 @@ pub struct GroupMarker {
     pub queue: i32,
 }
 
-pub type MarkerSender = fn(GroupMarker);
-
 // ---- the original's constants (checked against the headers by header_consts.rs)
 const ACTION_IDLE: i32 = 5000;
 const ACTION_DISBAND: i32 = 7001;

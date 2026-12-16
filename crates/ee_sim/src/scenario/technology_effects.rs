@@ -222,7 +222,7 @@ mod live {
             });
             if let Some(class) = class {
                 crate::units::uu_body::replace_queued_technology(
-                    &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner(), ()),
+                    &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
                     player,
                     class,
                     100000,

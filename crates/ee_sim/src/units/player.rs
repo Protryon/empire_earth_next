@@ -260,7 +260,7 @@ pub trait PlayerHost {
         let (up, kind) = self.live().read(super::player_upgrades::UpgradeLink(index));
         #[cfg(not(test))]
         super::uu_body::upgrade_hit_points(
-            &mut super::uu_body::game::Game::for_owner(self.live().owner, ()),
+            &mut super::uu_body::game::Game::for_owner(self.live().owner),
             up,
             kind.map_or(0, |id| i64::from(id.raw())),
             value,

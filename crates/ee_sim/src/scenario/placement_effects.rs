@@ -373,18 +373,11 @@ mod live {
         })
     }
 
-    fn finish_building<G: ScenarioGame>(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        units::cu_body::game::set_built_with_input(owner, unit, true, false, true, |unit_id| {
-            G::unit_action(units::uu_body::UnitAction::Replant { unit_id });
-        });
+    fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        units::cu_body::game::complete_building(owner, unit, false, true);
     }
 
-    fn create_wall<G: ScenarioGame>(
-        scene: views::ScenarioContext<'_>,
-        run: &mut EeScenarioRun,
-        class: u64,
-        player: i32,
-    ) -> u64 {
+    fn create_wall(scene: views::ScenarioContext<'_>, run: &mut EeScenarioRun, class: u64, player: i32) -> u64 {
         let point = &mut run.state.mCreateLocation;
         point.x += 0.5;
         point.y += 0.5;
@@ -392,7 +385,7 @@ mod live {
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
             (class, scene.player(player as usize).unwrap_or_default()),
-            units::uu_world::WallPlacement::Complete(&mut |u| finish_building::<G>(scene.owner(), u)),
+            units::uu_world::WallPlacement::Complete(&mut |u| finish_building(scene.owner(), u)),
             true,
             &mut run.wall_pieces,
         );
@@ -494,7 +487,7 @@ mod live {
             return;
         }
         let unit = if is_wall(host.scene, player, class) {
-            create_wall::<G>(host.scene, run, class, player)
+            create_wall(host.scene, run, class, player)
         } else {
             units::uck_dispatch::game::create_unit(
                 host.scene.owner(),
@@ -512,7 +505,7 @@ mod live {
             Some(views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle))
         });
         if let Some(complex) = initial {
-            finish_building::<G>(scene.owner(), complex);
+            finish_building(scene.owner(), complex);
         }
         let air = scene.owner().inspect(|world| {
             let class =

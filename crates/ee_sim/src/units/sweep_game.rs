@@ -99,12 +99,12 @@ impl ActiveGroups for UnitSweepHost<'_> {
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups::for_owner(self.0), group as go::G, goal, queued);
     }
-    fn enqueue_and_plan(&mut self, group: u64, markers: super::ag::MarkerSender) {
+    fn enqueue_and_plan(&mut self, group: u64) {
         use super::group_obj::GroupHost;
         let mut groups = GameGroups::for_owner(self.0);
         let player = groups.inspect(|w, _| go::player_of_in(w, group));
         groups.player_groups_push(player, go::GroupList::Pending, group);
-        crate::units::ag_host::ee_units_ag_plan(self.0, markers, group);
+        crate::units::ag_host::ee_units_ag_plan(self.0, group);
     }
     fn tell(&mut self, group: u64, unit: u64) {
         let at = position(self.0, unit);

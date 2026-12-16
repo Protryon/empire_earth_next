@@ -28,8 +28,6 @@ pub trait ScenarioServices {
 }
 
 pub trait EffectBindings {
-    /// Submit grants and farm replants synchronously, before the effect continues.
-    fn unit_action(action: crate::units::uu_body::UnitAction);
     fn play_creation_sound(sound: u64);
     fn scenario_sound(index: u32) -> usize;
     fn play_scenario_sound(sound: usize);

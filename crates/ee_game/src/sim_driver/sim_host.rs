@@ -782,7 +782,7 @@ pub(super) fn end_sweep(
     if arg & 4 != 0 {
         // the active groups' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, crate::gamecpp::message::group_marker, recording);
+        ee_sim::units::ag_sweep::ee_units_ag_sweep(arena, recording);
         recording.flush_combat();
         recording.close();
         return;

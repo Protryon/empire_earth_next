@@ -187,13 +187,13 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     }
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32) {
         crate::units::uu_body::replace_queued_technology(
-            &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner(), ()),
+            &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
             player,
             class,
             i64::from(technology),
         );
     }
     fn replace_unit(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
-        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request, &mut C::unit_action)
+        crate::units::uu_body::game::replace_for_owner(self.scene.owner(), request)
     }
 }

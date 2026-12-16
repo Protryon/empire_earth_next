@@ -1476,7 +1476,7 @@ pub mod game {
                 }
                 fn plan_patrol(&mut self, group: u64) {
                     // Restoring a patrol enqueues patrol goals, never local order markers.
-                    crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:None}, group);
+                    crate::units::ag::plan(&mut crate::units::ag_host::AgGame{owner:self.world_owner(),markers:false}, group);
                 }
                 fn kill_stranded(&mut self, unit: u64) {
                     vc::game::kill_for(self.world_owner(),unit, false, false, false);

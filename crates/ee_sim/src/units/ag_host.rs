@@ -16,7 +16,7 @@ use super::{cu_body::game::Game as ComplexUnitGame, cu_misc, cu_world, goals};
 /// The game's world for the active group bodies.
 pub(crate) struct AgGame<'a> {
     pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub(crate) markers: Option<ag::MarkerSender>,
+    pub(crate) markers: bool,
 }
 
 impl AgHost for AgGame<'_> {
@@ -70,10 +70,18 @@ impl AgHost for AgGame<'_> {
         go::request_paths(&mut GameGroups::for_owner(self.owner), g as go::G, units);
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
-        if let Some(send) = self.markers {
-            let id = GameGroups::for_owner(self.owner)
-                .inspect(|w, _| w.player_by_handle(go::player_of_in(w, g)).map_or(0, crate::world::Player::raw_id));
-            send(ag::GroupMarker { group: g, target, player_id: id, command: command as i32, queue: 0 });
+        if self.markers {
+            self.owner.update(|world| {
+                let player_id =
+                    world.player_by_handle(go::player_of_in(world, g)).map_or(0, crate::world::Player::raw_id);
+                world.show_group_marker(ag::GroupMarker {
+                    group: g,
+                    target,
+                    player_id,
+                    command: command as i32,
+                    queue: 0,
+                });
+            });
         }
     }
     fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
@@ -436,52 +444,45 @@ fn goal_call(
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
 
 /// `EEActiveGroup::Plan`.
-pub fn ee_units_ag_plan(owner: &dyn crate::world::game_hooks::GameWorld, send: ag::MarkerSender, group: u64) {
-    ag::plan(&mut AgGame { owner, markers: Some(send) }, group)
+pub fn ee_units_ag_plan(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
+    ag::plan(&mut AgGame { owner, markers: true }, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.
 pub fn ee_units_ag_keep_attackers(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
-    ag::keep_attackers(&mut AgGame { owner, markers: None }, group)
+    ag::keep_attackers(&mut AgGame { owner, markers: false }, group)
 }
 
 /// `EEActiveGroup::KeepMobileUnits`.
 pub fn ee_units_ag_keep_mobile(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) {
-    ag::keep_mobile(&mut AgGame { owner, markers: None }, group)
+    ag::keep_mobile(&mut AgGame { owner, markers: false }, group)
 }
 
 /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`.
 pub fn ee_units_ag_spread_around_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    send: ag::MarkerSender,
     group: u64,
     target: u64,
     x: i32,
     y: i32,
 ) {
-    ag::spread_around_unit(&mut AgGame { owner, markers: Some(send) }, group, target, x, y)
+    ag::spread_around_unit(&mut AgGame { owner, markers: true }, group, target, x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.
-pub fn ee_units_ag_spread_around_resource(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    send: ag::MarkerSender,
-    group: u64,
-    target: u64,
-) {
-    ag::spread_around_resource(&mut AgGame { owner, markers: Some(send) }, group, target)
+pub fn ee_units_ag_spread_around_resource(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, target: u64) {
+    ag::spread_around_resource(&mut AgGame { owner, markers: true }, group, target)
 }
 
 /// `EEActiveGroup::SpreadAroundTile(x, y)` (`for_unload` 0) and `SpreadForUnload(x, y)` (1).
 pub fn ee_units_ag_spread_around_tile(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    send: ag::MarkerSender,
     group: u64,
     x: i32,
     y: i32,
     for_unload: u8,
 ) {
-    ag::spread_around_tile(&mut AgGame { owner, markers: Some(send) }, group, x, y, for_unload != 0)
+    ag::spread_around_tile(&mut AgGame { owner, markers: true }, group, x, y, for_unload != 0)
 }
 
 /// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)

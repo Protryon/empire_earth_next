@@ -237,7 +237,7 @@ pub(super) trait SweepReads: Host {
 }
 
 #[cfg(not(test))]
-impl SweepReads for crate::units::host::GameHost<(), &dyn crate::world::game_hooks::GameWorld> {
+impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::GameWorld> {
     fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32> {
         if ids.is_empty() {
             return Vec::new();

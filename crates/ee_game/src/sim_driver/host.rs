@@ -214,14 +214,7 @@ impl Game for CppGame {
         world: Option<ee_sim::world::WorldView<'_>>,
     ) {
         sweep.run(owner, world, |unit| {
-            ee_sim::units::cu_body::game::set_built_with_input(
-                owner,
-                unit,
-                true,
-                false,
-                true,
-                crate::gamecpp::unit_ai_host::replant,
-            );
+            ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true);
         });
     }
     fn capture_five_minutes(

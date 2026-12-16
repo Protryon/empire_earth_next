@@ -98,7 +98,7 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::SpaceWall => {
                 crate::units::uu_body::space_energy_wall(
-                    &mut crate::units::uu_body::game::Game::for_owner(world_owner, ()),
+                    &mut crate::units::uu_body::game::Game::for_owner(world_owner),
                     a,
                     false,
                 );

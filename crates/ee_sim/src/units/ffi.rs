@@ -214,11 +214,9 @@ pub fn unit_order(
     player: u64,
     group: u64,
     order: Order,
-    commands: impl FnMut(crate::units::uu_body::UnitAction),
-    markers: super::ag::MarkerSender,
 ) -> OrderResult {
     use crate::units::{boarding, commands, group, hack, rally, research};
-    let h = &mut GameHost::orders(owner, commands, markers);
+    let h = &mut GameHost::orders(owner);
     use Order::*;
     let p = HostRef(core::ptr::with_exposed_provenance_mut(player as usize));
     let g = HostRef(core::ptr::with_exposed_provenance_mut(group as usize));

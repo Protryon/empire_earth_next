@@ -331,8 +331,7 @@ pub trait Host {
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64);
 }
 
-/// Commands that can complete a building need access to the initiating input
-/// stream. Query-only hosts and ordinary selection commands need no such access.
+/// Construction commands can create foundations and complete buildings.
 pub trait ConstructionHost: Host {
     /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
     fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32;
@@ -354,37 +353,20 @@ pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 
 /// The sweep records patrol decisions as part of USGC. Its town hull queries
 /// still run, but only the live host emits independent geometry records.
-pub(super) struct GameHost<C = (), A = ()> {
+pub(super) struct GameHost<A = ()> {
     pub(super) owner: A,
-    commands: C,
     /// Only a live order host can present markers. Dry sweeps record the orders themselves.
-    pub(super) markers: Option<super::ag::MarkerSender>,
+    pub(super) markers: bool,
     pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
 }
 
 impl GameHost {
-    pub(super) fn orders<C, A>(owner: A, commands: C, send: super::ag::MarkerSender) -> GameHost<C, A> {
-        GameHost {
-            owner,
-            commands,
-            markers: Some(send),
-            town_capture: crate::astar::area_ops::GeometryCapture::TopLevel,
-        }
+    pub(super) fn orders<A>(owner: A) -> GameHost<A> {
+        GameHost { owner, markers: true, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
-    pub(super) fn for_sweep<A>(owner: A) -> GameHost<(), A> {
-        GameHost {
-            owner,
-            commands: (),
-            markers: None,
-            town_capture: crate::astar::area_ops::GeometryCapture::Suppressed,
-        }
-    }
-}
-
-impl<C: FnMut(crate::units::uu_body::UnitAction), A> GameHost<C, A> {
-    fn replant(&mut self, unit_id: u32) {
-        (self.commands)(crate::units::uu_body::UnitAction::Replant { unit_id });
+    pub(super) fn for_sweep<A>(owner: A) -> GameHost<A> {
+        GameHost { owner, markers: false, town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
     }
 }
 
@@ -415,7 +397,7 @@ pub mod game {
         group.0.cast()
     }
 
-    impl<C> GameHost<C, &dyn GameWorld> {
+    impl GameHost<&dyn GameWorld> {
         fn with_player<R>(&self, player: HostRef, f: impl FnOnce(crate::world::PlayerView<'_>) -> R) -> Option<R> {
             self.owner.inspect(|world| crate::world::PlayerView::from_world_handle(world, player.0 as u64).map(f))
         }
@@ -444,7 +426,7 @@ pub mod game {
 
     use crate::units::uh_body::{self as uh, game::UhGame};
 
-    impl<C> Host for GameHost<C, &dyn GameWorld> {
+    impl Host for GameHost<&dyn GameWorld> {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
             self.owner.inspect(|world| world.unit_record(id))
         }
@@ -537,13 +519,18 @@ pub mod game {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 1)
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            if let Some(send) = self.markers {
-                send(crate::units::ag::GroupMarker {
-                    group: group.0 as u64,
-                    target: self.by_id(target),
-                    player_id: self.player_id(player),
-                    command,
-                    queue,
+            if self.markers {
+                self.owner.update(|world| {
+                    let target = crate::units::ffi::UnitLookup::Live.resolve_in(world, target) as u64;
+                    let player_id = crate::world::PlayerView::from_world_handle(world, player.0 as u64)
+                        .map_or(0, |player| player.id());
+                    world.show_group_marker(crate::units::ag::GroupMarker {
+                        group: group.0 as u64,
+                        target,
+                        player_id,
+                        command,
+                        queue,
+                    });
                 });
             }
         }
@@ -790,7 +777,7 @@ pub mod game {
             // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
             // SAFETY: registered units are live
             crate::units::uu_body::work_farm(
-                &mut crate::units::uu_body::game::Game::for_owner(self.owner, ()),
+                &mut crate::units::uu_body::game::Game::for_owner(self.owner),
                 self.by_id(farm),
                 self.by_id(unit),
             );
@@ -1172,14 +1159,13 @@ pub mod game {
         }
     }
 
-    impl<C: FnMut(crate::units::uu_body::UnitAction)> ConstructionHost for GameHost<C, &dyn GameWorld> {
+    impl ConstructionHost for GameHost<&dyn GameWorld> {
         fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
             let building = crate::units::uu_body::game::place(
                 self.owner,
                 player.0 as usize as u64,
                 unit_type,
                 [x as i32, y as i32],
-                &mut self.commands,
             );
             uh::building_id(&mut UhGame(self.owner), building)
         }
@@ -1189,9 +1175,7 @@ pub mod game {
                 let complex = self.owner.inspect(|w| {
                     crate::units::rec::UnitKey::ComplexOf(unit).resolve(w).map_or(0, |(_, u)| u.as_handle())
                 });
-                crate::units::cu_body::game::set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
-                    self.replant(unit_id);
-                });
+                crate::units::cu_body::game::complete_building(self.owner, complex, false, true);
             })
         }
     }
@@ -1201,24 +1185,6 @@ pub mod game {
 pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
-
-    #[test]
-    fn construction_routes_replants_to_the_active_sender() {
-        use crate::units::uu_body::UnitAction;
-        let id = |action: UnitAction<'_>| {
-            let UnitAction::Replant { unit_id } = action else { panic!("expected replant") };
-            unit_id
-        };
-        let mut sent = Vec::new();
-        let mut first = GameHost::orders((), |action: UnitAction<'_>| sent.push(id(action)), |_| unreachable!());
-        let mut other = Vec::new();
-        let mut second = GameHost::orders((), |action: UnitAction<'_>| other.push(id(action)), |_| unreachable!());
-        first.replant(17);
-        second.replant(9);
-        first.replant(42);
-        assert_eq!(other, [9]);
-        assert_eq!(sent, [17, 42]);
-    }
 
     /// A host call as the mock saw it (goals by kind)
     #[derive(Debug, PartialEq)]
