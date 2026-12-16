@@ -90,7 +90,7 @@ fn read_hud(
 
 /// Read the HUD layout before registering the game's hotkeys.
 /// Always close the file, including when a record or its count fails.
-pub(crate) fn hud_layout(file: &mut ee_base::fs::CppFile, id: u32) -> Result<Option<FormSpec>, i32> {
+pub(crate) fn hud_layout(file: &mut ee_base::fs::GameFile, id: u32) -> Result<Option<FormSpec>, i32> {
     use ee_base::fs::FsFile;
     const READ: u32 = 1;
     file.open(READ);
@@ -167,11 +167,11 @@ mod tests {
     }
 
     fn from_memory(bytes: Vec<u8>) -> Result<Option<FormSpec>, i32> {
-        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, CppFile, EeFsMemFile};
+        use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, EeFsMemFile, GameFile};
         let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
-        let mut file = CppFile::of_spec(&mut spec.0);
-        let result = hud_layout(&mut file, 11);
+        let file = GameFile::of_temp(&mut spec);
+        let result = hud_layout(file, 11);
         let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().is_open());
         assert!(closed);
         result

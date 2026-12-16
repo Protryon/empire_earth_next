@@ -17,7 +17,7 @@ use crate::units::unit_save::*;
 use crate::units::unit_save_views::{self as views, Collection, RetainedLink};
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::FsFile;
 use ee_base::math::types::GeTransformation;
 
 struct OwnerRecords<'a>(&'a dyn GameWorld);
@@ -225,7 +225,7 @@ impl Writer for Context<'_> {
             let p = ctx.read(|u| u.waypoints.as_deref().map(|v| v[i])).flatten().unwrap_or_default();
             let [x, y, z] = p.location;
             let pt = ee_base::math::types::Ge3DPoint { x, y, z };
-            (ee_data::value_codecs::point_3d_save(&pt, unsafe { CppFile::from_raw(ctx.file.as_ptr()) }), p)
+            (ee_data::value_codecs::point_3d_save(&pt, &mut ctx.file.file()), p)
         })
     }
     fn save_turret_angles(&mut self) -> i32 {
@@ -247,12 +247,7 @@ impl Writer for Context<'_> {
                 .read(|u| u.owned_goal_queue(i).cloned())
                 .flatten()
                 .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-            crate::units::goals::save_queue_in(
-                ctx.owner,
-                &q,
-                unsafe { ee_base::fs::CppFile::from_raw(ctx.file.as_ptr()) },
-                (ctx.major, ctx.minor),
-            )
+            crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
         })
     }
     fn save_ignored_targets(&mut self) -> i32 {
@@ -269,32 +264,32 @@ impl Writer for Context<'_> {
             return r;
         }
         let (x, y) = goal.unwrap_or_default();
-        ee_base::math::u2d::point_io_long(&mut unsafe { CppFile::from_raw(self.file.as_ptr()) }, &mut [x, y], true)
+        ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
     fn save_projectile_start(&mut self) -> i32 {
         let pt = self.read(|u| u.complex.mProjectileStart).unwrap_or_default();
-        ee_data::value_codecs::point_3d_save(&pt, unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
     fn save_location(&mut self) -> i32 {
         let loc = self.read(|u| u.physical_model.location).unwrap_or_default();
-        ee_data::value_codecs::transform_save(&loc, unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::transform_save(&loc, &mut self.file.file())
     }
     fn save_angular_velocity(&mut self) -> i32 {
         let v = self.read(|u| u.complex.mAngularVelocity).unwrap_or_default();
-        ee_data::value_codecs::orientation_save(&v, unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
     fn save_orientation(&mut self) -> i32 {
         let v = self.read(|u| u.complex.mOrientation).unwrap_or_default();
-        ee_data::value_codecs::orientation_save(&v, unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
     fn save_pair(&mut self) -> i32 {
         let p = self.read(|u| u.complex.mU0DC).unwrap_or_default();
         let mut pair = [p.x, p.y];
-        ee_base::math::u2d::point_io_float(&mut unsafe { CppFile::from_raw(self.file.as_ptr()) }, &mut pair, true)
+        ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, true)
     }
     fn save_color(&mut self) -> i32 {
         let c = self.read(|u| u.complex.mColor).unwrap_or_default();
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.file.file())
     }
     fn save_fire_effect(&mut self) -> i32 {
         let v = self.read(|u| u.complex.mFireEffect.mValue).unwrap_or(0);
@@ -302,7 +297,7 @@ impl Writer for Context<'_> {
     }
     fn save_last_map_position(&mut self) -> i32 {
         let pt = self.read(|u| u.complex.mLastMapPosition).unwrap_or_default();
-        ee_data::value_codecs::point_3d_save(&pt, unsafe { CppFile::from_raw(self.file.as_ptr()) })
+        ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
 }
 impl Restore for Context<'_> {
@@ -343,7 +338,7 @@ impl Loader for Context<'_> {
         crate::units::cu_more::resize_turret_angles(&mut Game::for_owner(self.owner), self.unit, count);
     }
     fn path(&mut self) -> i32 {
-        let mut f = unsafe { CppFile::from_raw(self.file.as_ptr()) };
+        let mut f = self.file.file();
         let (r, pending) = pending_path(self, || {
             let mut pair = [0, 0];
             let r = ee_base::math::u2d::point_io_long(&mut f, &mut pair, false);
@@ -357,7 +352,7 @@ impl Loader for Context<'_> {
     }
     fn location(&mut self) -> i32 {
         let mut t = GeTransformation::IDENTITY;
-        let r = ee_data::value_codecs::transform_load(&mut t, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::transform_load(&mut t, &mut self.file.file());
         if r == 0 {
             self.edit(UnitEdit::Location(t));
         }
@@ -372,7 +367,7 @@ impl Loader for Context<'_> {
                 break;
             }
             let mut point = ee_base::math::types::Ge3DPoint::default();
-            r = ee_data::value_codecs::point_3d_load(&mut point, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+            r = ee_data::value_codecs::point_3d_load(&mut point, &mut self.file.file());
             if r != 0 {
                 break;
             }
@@ -392,22 +387,12 @@ impl Loader for Context<'_> {
     }
     fn goal_queues(&mut self) -> i32 {
         let mut r = load_queues(self, |ctx, index| {
-            let file = ctx.file.as_ptr();
+            let file = ctx.file.file();
             let Some(mut q) = ctx.apply(TakeSavedQueue(index as usize)) else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
-                return crate::units::goals::load_queue_in(
-                    ctx.owner,
-                    q,
-                    unsafe { ee_base::fs::CppFile::from_raw(file) },
-                    (ctx.major, ctx.minor),
-                );
+                return crate::units::goals::load_queue_in(ctx.owner, q, file, (ctx.major, ctx.minor));
             };
-            let r = crate::units::goals::load_queue_in(
-                ctx.owner,
-                &mut q,
-                unsafe { ee_base::fs::CppFile::from_raw(file) },
-                (ctx.major, ctx.minor),
-            );
+            let r = crate::units::goals::load_queue_in(ctx.owner, &mut q, file, (ctx.major, ctx.minor));
             ctx.apply(crate::units::goals::QueueChange::Restore(index as usize, q));
             r
         });
@@ -425,70 +410,69 @@ impl Loader for Context<'_> {
     }
     fn turret(&mut self, index: usize) -> i32 {
         let mut v = self.read(|u| u.complex.mTurretAngles[index]).unwrap_or(0.0);
-        let r = unsafe { CppFile::from_raw(self.file.as_ptr()) }.read_f32(&mut v);
+        let r = self.file.file().read_f32(&mut v);
         self.edit(UnitEdit::TurretAngle(index, v));
         r
     }
     fn projectile_start(&mut self) -> i32 {
         let mut pt = self.read(|u| u.complex.mProjectileStart).unwrap_or_default();
-        let r = ee_data::value_codecs::point_3d_load(&mut pt, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::point_3d_load(&mut pt, &mut self.file.file());
         self.edit(UnitEdit::ProjectileStart(pt));
         r
     }
     fn angular_velocity(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mAngularVelocity).unwrap_or_default();
-        let r = ee_data::value_codecs::orientation_load(&mut v, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::orientation_load(&mut v, &mut self.file.file());
         self.edit(UnitEdit::AngularVelocity(v));
         r
     }
     fn orientation(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mOrientation).unwrap_or_default();
-        let r = ee_data::value_codecs::orientation_load(&mut v, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::orientation_load(&mut v, &mut self.file.file());
         self.edit(UnitEdit::Orientation(v));
         r
     }
     fn pair(&mut self) -> i32 {
         let p = self.read(|u| u.complex.mU0DC).unwrap_or_default();
         let mut pair = [p.x, p.y];
-        let r =
-            ee_base::math::u2d::point_io_float(&mut unsafe { CppFile::from_raw(self.file.as_ptr()) }, &mut pair, false);
+        let r = ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, false);
         self.edit(UnitEdit::Pair(pair));
         r
     }
     fn color(&mut self) -> i32 {
         let c = self.read(|u| u.complex.mColor).unwrap_or_default();
         let mut rgb = [c.red, c.green, c.blue];
-        let r = ee_data::value_codecs::color_load(&mut rgb, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::color_load(&mut rgb, &mut self.file.file());
         self.edit(UnitEdit::Color(rgb));
         r
     }
     fn fire_effect(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mFireEffect.mValue).unwrap_or(0);
-        let r = unsafe { CppFile::from_raw(self.file.as_ptr()) }.read_u32(&mut v);
+        let r = self.file.file().read_u32(&mut v);
         self.edit(UnitEdit::FireEffect(v));
         r
     }
     fn last_map_position(&mut self) -> i32 {
         let mut pt = self.read(|u| u.complex.mLastMapPosition).unwrap_or_default();
-        let r = ee_data::value_codecs::point_3d_load(&mut pt, unsafe { CppFile::from_raw(self.file.as_ptr()) });
+        let r = ee_data::value_codecs::point_3d_load(&mut pt, &mut self.file.file());
         self.edit(UnitEdit::LastMapPosition(pt));
         r
     }
     fn contact_x(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
-        let r = unsafe { CppFile::from_raw(self.file.as_ptr()) }.read_f32(&mut v);
+        let r = self.file.file().read_f32(&mut v);
         self.edit(UnitEdit::ContactX(v));
         r
     }
     fn contact_y(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
-        let r = unsafe { CppFile::from_raw(self.file.as_ptr()) }.read_f32(&mut v);
+        let r = self.file.file().read_f32(&mut v);
         self.edit(UnitEdit::ContactY(v));
         r
     }
     fn contact_z(&mut self) -> i32 {
         let mut v = self.read(|u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
-        let r = unsafe { CppFile::from_raw(self.file.as_ptr()) }.read_f32(&mut v);
+        let r = self.file.file().read_f32(&mut v);
         self.edit(UnitEdit::ContactZ(v));
         r
     }

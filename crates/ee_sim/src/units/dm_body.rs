@@ -424,12 +424,11 @@ impl<F: ee_base::fs::field_io::FieldIo> DmFile<F> {
 pub mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{field_io::CppFileIo, status, CppFile};
-    use std::os::raw::c_void;
+    use ee_base::fs::{field_io::FileFieldIo, status, FileHandle};
 
     pub struct Game<'a> {
         owner: &'a dyn GameWorld,
-        saved: Option<DmFile<CppFileIo>>,
+        saved: Option<DmFile<FileFieldIo<FileHandle>>>,
     }
 
     impl<'a> Game<'a> {
@@ -455,8 +454,8 @@ pub mod game {
         fn load_image(&mut self, image: u64, (major, minor): (i64, i64)) {
             // A nested load advances the same file but has separate scratch values.
             if let Some(saved) = &self.saved {
-                let CppFileIo(file) = &saved.file;
-                crate::units::dop_file::game::load_in(self.owner, image, unsafe { file.duplicate() }, (major, minor));
+                let FileFieldIo(file) = saved.file;
+                crate::units::dop_file::game::load_in(self.owner, image, file, (major, minor));
             }
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
@@ -537,7 +536,7 @@ pub mod game {
                 self.saved = None;
                 return i64::from(status::FAILED);
             }
-            self.saved = Some(DmFile::new(CppFileIo(unsafe { CppFile::from_raw(file as *mut c_void) })));
+            self.saved = Some(DmFile::new(FileFieldIo(FileHandle::from_raw(file as usize))));
             0
         }
         fn read_value(&mut self) -> u32 {

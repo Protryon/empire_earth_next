@@ -11,9 +11,6 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use core::ffi::c_void;
-
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
 
@@ -639,22 +636,10 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
                 .map_or(std::ptr::null_mut(), |id| core::ptr::without_provenance_mut(id.to_raw() as usize));
             if op == EE_SCREENS_SEFMX_SM_SAVE {
                 // SAFETY: p0 is the open file the caller passed for the save.
-                ee_scenario_en_manager_save(
-                    owner,
-                    m,
-                    unsafe { ee_base::fs::CppFile::from_raw(p[0] as *mut c_void) },
-                    major,
-                    minor,
-                );
+                ee_scenario_en_manager_save(owner, m, ee_base::fs::FileHandle::from_raw(p[0] as usize), major, minor);
             } else {
                 // SAFETY: p0 is the open file the caller passed for the load.
-                ee_scenario_en_manager_load(
-                    owner,
-                    m,
-                    unsafe { ee_base::fs::CppFile::from_raw(p[0] as *mut c_void) },
-                    major,
-                    minor,
-                );
+                ee_scenario_en_manager_load(owner, m, ee_base::fs::FileHandle::from_raw(p[0] as usize), major, minor);
             }
         }
         EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),

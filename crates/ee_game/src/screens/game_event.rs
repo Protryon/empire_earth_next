@@ -197,7 +197,7 @@ pub(crate) mod shortcuts {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn load(file: &mut ee_base::fs::CppFile) {
+    pub(crate) fn load(file: &mut ee_base::fs::GameFile) {
         hotkeyobj::create_all(file, &Bindings);
     }
 

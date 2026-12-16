@@ -13,7 +13,7 @@
 use crate::gamecpp::pobj;
 use std::ffi::c_void;
 
-use ee_base::fs::CppFile;
+use ee_base::fs::FileHandle;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active::StepList;
 use ee_sim::app::active_ffi;
@@ -395,9 +395,11 @@ impl WorldBlock {
 fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
-            i64::from(load_part(ctx.owner(), part, unsafe { CppFile::from_raw(file) }, ctx.fixups()).err().unwrap_or(0))
+            i64::from(
+                load_part(ctx.owner(), part, FileHandle::from_raw(file as usize), ctx.fixups()).err().unwrap_or(0),
+            )
         } else {
-            save_part(ctx.owner(), part, unsafe { CppFile::from_raw(file) });
+            save_part(ctx.owner(), part, FileHandle::from_raw(file as usize));
             0
         }
     };
@@ -408,12 +410,12 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
         WorldPart::GraphSearches => path(SavedPart::GraphSearches),
         WorldPart::ContinentRegions if !load => {
             let bytes = ctx.owner().inspect(std::panic::Location::caller(), cm_file::encode_regions);
-            cm_file::save(&mut unsafe { CppFile::from_raw(file) }, &bytes);
+            cm_file::save(&mut FileHandle::from_raw(file as usize), &bytes);
             0
         }
         WorldPart::ContinentRegions => {
             // A short read still replaces the old block with an empty one.
-            let (status, bytes) = cm_file::load(&mut unsafe { CppFile::from_raw(file) });
+            let (status, bytes) = cm_file::load(&mut FileHandle::from_raw(file as usize));
             WorldBlock::Regions(bytes).transfer(ctx);
             i64::from(status)
         }
@@ -430,9 +432,11 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
                 0
             }
         }
-        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(ctx.owner(), file, ctx.fixups()) }) as i64,
+        WorldPart::ActiveGroups if load => {
+            ({ ee_units_groups_load_active(ctx.owner(), FileHandle::from_raw(file as usize), ctx.fixups()) }) as i64
+        }
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(ctx.owner(), file);
+            ee_units_groups_save_active(ctx.owner(), FileHandle::from_raw(file as usize));
             0
         }
         _ => return None,

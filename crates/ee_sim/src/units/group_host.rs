@@ -569,11 +569,11 @@ mod live {
         /// requests.
         struct SaveFile<'a> {
             owner: &'a dyn crate::world::game_hooks::GameWorld,
-            file: *mut c_void,
+            file: ee_base::fs::FileHandle,
         }
         impl SaveIo for SaveFile<'_> {
             fn transfer(&mut self, field: Primitive<'_>) -> i32 {
-                crate::units::player_save::SaveCtx::from_ptr(self.file).transfer(field)
+                crate::units::player_save::SaveCtx::of(self.file).transfer(field)
             }
         }
 
@@ -689,7 +689,7 @@ mod live {
             owner: &dyn crate::world::game_hooks::GameWorld,
             g: *mut EeUnitsGroup,
             save: bool,
-            file: *mut c_void,
+            file: ee_base::fs::FileHandle,
         ) -> i32 {
             let mut s = SaveFile { owner, file };
             if save {
@@ -715,20 +715,17 @@ mod live {
         }
 
         /// `EESaveActiveGroups(file)` using the active save file.
-        ///
-        /// # Safety
-        /// `file` the primitive's open file.
-        pub fn ee_units_groups_save_active(owner: &dyn crate::world::game_hooks::GameWorld, file: *mut c_void) {
+        pub fn ee_units_groups_save_active(
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            file: ee_base::fs::FileHandle,
+        ) {
             go::save_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file })
         }
 
         /// `EELoadActiveGroups(file)`: the first read error; the groups come back at the loaded game's first tick.
-        ///
-        /// # Safety
-        /// As [`ee_units_groups_save_active`].
         pub fn ee_units_groups_load_active(
             owner: &dyn crate::world::game_hooks::GameWorld,
-            file: *mut c_void,
+            file: ee_base::fs::FileHandle,
             fixups: &crate::world::game_hooks::LoadQueue,
         ) -> i32 {
             match go::load_all(&mut GameGroups::for_owner(owner), &mut SaveFile { owner, file }) {

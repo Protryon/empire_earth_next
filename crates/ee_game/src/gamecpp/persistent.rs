@@ -12,7 +12,7 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_base::fs::spec::MemoryFile;
-use ee_base::fs::{CppFile, FsFile};
+use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
@@ -37,8 +37,8 @@ pub struct Pf(pub P);
 // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 #[allow(clippy::unnecessary_cast)]
 impl Pf {
-    pub(super) fn f(self) -> CppFile {
-        unsafe { CppFile::from_raw(self.0 as *mut c_void) }
+    pub(super) fn f(self) -> FileHandle {
+        FileHandle::from_raw(self.0 as usize)
     }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: &mut u32) -> i64 {
@@ -423,16 +423,14 @@ fn persistent_io(
         PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
-        PS_TAG_CAMERA if save => {
-            ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
-                ee_base::fs::CppFile::from_raw(file)
-            })
-        }
-        PS_TAG_CAMERA => {
-            ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
-                ee_base::fs::CppFile::from_raw(file)
-            })
-        }
+        PS_TAG_CAMERA if save => ee_ge_3d_point_save(
+            &super::records::at_head_mut::<CameraChunk>(p as P, 0).value,
+            &mut FileHandle::from_raw(file as usize),
+        ),
+        PS_TAG_CAMERA => ee_ge_3d_point_load(
+            &mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value,
+            &mut FileHandle::from_raw(file as usize),
+        ),
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
@@ -443,15 +441,13 @@ fn persistent_io(
             ee_scenario_en_manager_save(
                 chunk.world_owner.expect("scenario save source"),
                 chunk.object,
-                // SAFETY: `file` is the open save file this chunk is written to.
-                unsafe { ee_base::fs::CppFile::from_raw(file) },
+                FileHandle::from_raw(file as usize),
                 major,
                 minor,
             )
         }
         PS_TAG_SCENARIO => {
-            // SAFETY: `file` is the open save file this chunk is read from.
-            let file = unsafe { ee_base::fs::CppFile::from_raw(file) };
+            let file = FileHandle::from_raw(file as usize);
             ee_scenario_en_manager_load(destination.expect("load destination").owner, object(p), file, major, minor)
         }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),
@@ -529,26 +525,26 @@ impl MemFile {
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
         let state = ee_base::fs::EeFsMemFile::new(block_size, growable, block_count);
-        MemFile(ee_base::fs::path_obj::new_memory_file(state) as P)
+        MemFile(ee_base::fs::path_obj::new_memory_file(state).raw())
     }
 
-    pub(super) fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
-        super::records::at_head_mut::<MemoryFile>(self.0, 0).state_mut()
+    /// `body` over the memory file's state.
+    pub(crate) fn with_state<R>(&mut self, body: impl FnOnce(&mut ee_base::fs::EeFsMemFile) -> R) -> R {
+        FileHandle::from_raw(self.0).with(|f| body(f.as_memory_mut().expect("a memory file").state_mut()))
     }
 
-    /// Written bytes, excluding spare capacity. Borrowing the owner prevents
-    /// resizing or deleting the file while a digest reads its contents.
-    pub(crate) fn contents(&mut self) -> &[u8] {
-        self.state().contents()
+    /// Written bytes, excluding spare capacity.
+    pub(crate) fn contents(&mut self) -> Vec<u8> {
+        self.with_state(|state| state.contents().to_vec())
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&mut self, file: P) -> i64 {
-        self.state().load_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }) as i64
+        self.with_state(|state| state.load_prefixed(&mut FileHandle::from_raw(file as usize))) as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&mut self, file: P) -> i64 {
-        self.state().save_prefixed(&mut unsafe { CppFile::from_raw(file as *mut c_void) }) as i64
+        self.with_state(|state| state.save_prefixed(&mut FileHandle::from_raw(file as usize))) as i64
     }
 
     /// The file, no longer freed here ([`MemFile::free_handle`] frees it).
@@ -558,14 +554,12 @@ impl MemFile {
 
     /// Release a transferred handle using the same memory file destructor as archive members.
     pub(crate) fn free_handle(p: P) {
-        // SAFETY: the game's file handle, owned by the caller and not used again
-        unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(p)) };
+        FileHandle::from_raw(p).free();
     }
 }
 
 impl Drop for MemFile {
     fn drop(&mut self) {
-        // SAFETY: made by `new`, freed once
         MemFile::free_handle(self.0);
     }
 }
@@ -584,8 +578,9 @@ impl<'a> ChunkFile<'a> {
         Self { file, payload }
     }
 
-    fn as_ptr(&mut self) -> *mut c_void {
-        core::ptr::from_mut(&mut self.file).cast()
+    /// `body` with the file's handle, valid until it returns.
+    fn lend<R>(&mut self, body: impl FnOnce(*mut c_void) -> R) -> R {
+        FileHandle::lend_memory(&mut self.file, |file| body(file.raw() as *mut c_void))
     }
 }
 
@@ -599,7 +594,7 @@ impl Drop for ChunkFile<'_> {
 pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
     chunk.save_persistent(major, minor, |payload| {
         let mut file = ChunkFile::new(payload);
-        let status = persistent_io(item as *mut c_void, major, minor, file.as_ptr(), None);
+        let status = file.lend(|file| persistent_io(item as *mut c_void, major, minor, file, None));
         if status == 0 {
             Ok(tag_of(item))
         } else {
@@ -623,7 +618,7 @@ fn load_registered_chunk(
         let handle = item.create(destination);
         let status = {
             let mut file = ChunkFile::new(payload);
-            persistent_io(handle as *mut c_void, major, minor, file.as_ptr(), Some(destination))
+            file.lend(|file| persistent_io(handle as *mut c_void, major, minor, file, Some(destination)))
         };
         // The state loader takes ownership only on success. Until then the
         // chunk still owns the staged manager and its session references.
@@ -748,14 +743,14 @@ mod tests {
         let mut source = MemFile::new(16, 1);
         let mut packed = MemFile::new(16, 1);
         let mut dest = MemFile::new(16, 1);
-        assert_eq!(source.state().write(b"abc"), (0, 3));
+        assert_eq!(source.with_state(|s| s.write(b"abc")), (0, 3));
         assert_eq!(source.save(packed.0), PF_OK);
-        assert_eq!(packed.state().set_position(0, 0), 0);
+        assert_eq!(packed.with_state(|s| s.set_position(0, 0)), 0);
         assert_eq!(dest.load(packed.0), PF_OK);
-        assert_eq!(dest.state().set_position(0, 0), 0);
+        assert_eq!(dest.with_state(|s| s.set_position(0, 0)), 0);
         let mut bytes = [0; 3];
         assert_eq!(dest.contents(), b"abc");
-        assert_eq!(dest.state().read(&mut bytes), (0, Some(3)));
+        assert_eq!(dest.with_state(|s| s.read(&mut bytes)), (0, Some(3)));
         assert_eq!(bytes, *b"abc");
     }
 

@@ -318,11 +318,11 @@ impl OptionsFile {
 impl SaveHost for OptionsFile {
     fn load_text(&mut self, text: Text) -> i32 {
         let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::load(name, &mut unsafe { ee_base::fs::CppFile::from_raw(self.file as *mut c_void) })
+        wstr::load(name, &mut ee_base::fs::FileHandle::from_raw(self.file as usize))
     }
     fn save_text(&mut self, text: Text) -> i32 {
         let Some(name) = self.text(text) else { return ee_base::fs::status::FAILED };
-        wstr::save(name, &mut unsafe { ee_base::fs::CppFile::from_raw(self.file as *mut c_void) })
+        wstr::save(name, &mut ee_base::fs::FileHandle::from_raw(self.file as usize))
     }
     fn variant_known(&mut self, index: u32) -> bool {
         !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, index as usize).is_null()

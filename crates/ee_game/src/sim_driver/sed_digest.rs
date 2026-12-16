@@ -78,7 +78,10 @@ pub fn save_digest(out: &mut Vec<String>) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
         let result = chunk.write_persistent(persistent, file.0);
-        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, file.contents())));
+        out.push(format!(
+            "  chunk {}",
+            chunk_text(gc::persistent::tag_of(persistent) as i64, result, &file.contents())
+        ));
         gc::persistent::delete_handle(persistent);
     }
 }
@@ -111,7 +114,8 @@ pub fn file_digest(owner: &crate::sim_world::WorldCell, name: &str, out: &mut Ve
         let mut chunk = gc::persist_save::Chunk::new();
         let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
         let end = x::mem_position(memory);
-        let data = file.contents().get(start as usize..end as usize).unwrap_or_default();
+        let contents = file.contents();
+        let data = contents.get(start as usize..end as usize).unwrap_or_default();
         out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, data)));
         gc::persistent::delete_handle(persistent as usize);
     }

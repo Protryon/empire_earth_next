@@ -86,7 +86,7 @@ pub(crate) trait SurfTarget {
     fn unlock(&mut self) -> i32;
 }
 
-/// File operations needed by image file load/save/attributes (implemented over `ee_base::fs::CppFile`).
+/// File operations needed by image file load/save/attributes (implemented over `ee_base::fs::GameFile`).
 pub(crate) trait SurfFile {
     fn is_open(&self) -> bool;
     fn access(&self) -> u32;
@@ -137,18 +137,18 @@ impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
 }
 
 #[cfg(not(test))]
-impl SurfFile for ee_base::fs::CppFile {
+impl SurfFile for ee_base::fs::GameFile {
     fn is_open(&self) -> bool {
-        ee_base::fs::CppFile::is_open(self)
+        ee_base::fs::GameFile::is_open(self)
     }
     fn access(&self) -> u32 {
         self.as_file().as_spec().file_access
     }
     fn open(&mut self, access: u32) -> i32 {
-        ee_base::fs::CppFile::open(self, access)
+        ee_base::fs::GameFile::open(self, access)
     }
     fn close(&mut self) -> i32 {
-        ee_base::fs::CppFile::close(self)
+        ee_base::fs::GameFile::close(self)
     }
     fn fopen(&mut self, mode: &CStr) -> i32 {
         self.as_file_mut().fopen(mode)
@@ -157,10 +157,10 @@ impl SurfFile for ee_base::fs::CppFile {
         self.as_file().as_spec().stream
     }
     fn position(&self, out: &mut i32) -> i32 {
-        ee_base::fs::CppFile::position(self, out)
+        ee_base::fs::GameFile::position(self, out)
     }
     fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> i32 {
-        ee_base::fs::CppFile::set_position(self, offset, origin, extend)
+        ee_base::fs::GameFile::set_position(self, offset, origin, extend)
     }
     fn write(&mut self, data: &[u8]) -> i32 {
         self.write_text(data).0
@@ -179,7 +179,7 @@ impl SurfFile for ee_base::fs::CppFile {
         status
     }
     fn length(&self, out: &mut u32) -> i32 {
-        ee_base::fs::CppFile::length(self, out)
+        ee_base::fs::GameFile::length(self, out)
     }
 }
 
@@ -802,7 +802,7 @@ pub(crate) fn image_file_attributes(file: &mut dyn SurfFile, kind: u8, out: &mut
 
 /// Load a PNG into the borrowed surface.
 #[cfg(not(test))]
-pub fn load_surface_png(surface: &mut crate::dx7::surfobj::EeDx7Surface, file: &mut ee_base::fs::CppFile) -> i32 {
+pub fn load_surface_png(surface: &mut crate::dx7::surfobj::EeDx7Surface, file: &mut ee_base::fs::GameFile) -> i32 {
     load_surface(surface, file, K_IMAGE_FILE_PNG)
 }
 
@@ -810,7 +810,7 @@ pub fn load_surface_png(surface: &mut crate::dx7::surfobj::EeDx7Surface, file: &
 #[cfg(not(test))]
 pub fn save_screenshot(
     surface: &mut crate::dx7::surfobj::EeDx7Surface,
-    file: &mut ee_base::fs::CppFile,
+    file: &mut ee_base::fs::GameFile,
     jpeg: bool,
 ) -> i32 {
     save_surface(surface, file, if jpeg { K_IMAGE_FILE_JPG } else { K_IMAGE_FILE_BMP })
@@ -818,7 +818,7 @@ pub fn save_screenshot(
 
 /// Read a PNG cursor's dimensions without exposing partially initialized outputs.
 #[cfg(not(test))]
-pub fn png_dimensions(file: &mut ee_base::fs::CppFile) -> Result<[u32; 2], i32> {
+pub fn png_dimensions(file: &mut ee_base::fs::GameFile) -> Result<[u32; 2], i32> {
     let mut values = [0; 3];
     match image_file_attributes(file, K_IMAGE_FILE_PNG, &mut values) {
         K_ERROR_OK => Ok([values[0], values[1]]),

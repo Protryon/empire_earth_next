@@ -166,6 +166,16 @@ const STARTUP_FOLDERS: [&CStr; 6] =
     [c"data\\", c"data\\Campaigns\\", c"data\\Saved Games\\", c"data\\Scenarios\\", c"Users\\", c"Users\\default\\"];
 
 /// `spec->SetDirectory(gStartupDirectory + STARTUP_FOLDERS[k])`.
+/// The spec's folder made when it is missing.
+fn ensure_directory(spec: P) {
+    ee_base::fs::FileHandle::from_raw(spec).with(|f| {
+        let spec = f.spec_mut();
+        if !spec.is_directory() {
+            spec.create_directory();
+        }
+    });
+}
+
 fn set_startup_folder(spec: P, k: usize) {
     super::spec_set_startup_dir(spec, STARTUP_FOLDERS[k].to_bytes());
 }
@@ -1349,10 +1359,10 @@ fn ee_gamecpp_startup_database(
     let r = super::db_text::find_in_data_path(super::db_text::DB_EFFECTS_FILE, &mut effects);
     verify(r == KESE_OK, 0x3e5);
     verify(effects != 0, 0x3e6);
-    let (table, status) = ee_sim::scenario::event::EvTable::read_files(
-        unsafe { ee_base::fs::CppFile::from_raw(events as *mut c_void) },
-        unsafe { ee_base::fs::CppFile::from_raw(effects as *mut c_void) },
-    );
+    let (table, status) = ee_base::fs::FileHandle::from_raw(events).with(|events| {
+        ee_base::fs::FileHandle::from_raw(effects)
+            .with(|effects| ee_sim::scenario::event::EvTable::read_files(events, effects))
+    });
     cell.update(std::panic::Location::caller(), |world| table.install_in(world.tech_mut()));
     verify(i64::from(status) == KESE_OK, 0x3e8);
     super::file_spec_delete(events);
@@ -1389,10 +1399,7 @@ fn ee_gamecpp_startup_database(
             super::set_volume_startup(directory.0);
         }
         set_startup_folder(directory.0, k);
-        let spec = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(directory.0, 0);
-        if !spec.is_directory() {
-            spec.create_directory();
-        }
+        ensure_directory(directory.0);
     }
     let user = super::OwnedPtr::new(super::str_new(), super::str_free);
     let r = super::wstr::resource(user.0, IDS_CIVILIZATIONS as i32 as i64);
@@ -1403,10 +1410,7 @@ fn ee_gamecpp_startup_database(
         tail.push(b'\\');
         super::set_directory_startup(directory.0, &tail);
     }
-    let spec = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(directory.0, 0);
-    if !spec.is_directory() {
-        spec.create_directory();
-    }
+    ensure_directory(directory.0);
     let mut file: P = 0;
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
     verify(r == KESE_OK, 0x4b3);

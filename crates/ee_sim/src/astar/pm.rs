@@ -25,7 +25,7 @@ use crate::astar::request;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
-use ee_base::fs::{CppFile, FsFile, FsWrite};
+use ee_base::fs::{FileHandle, FsFile, FsWrite};
 
 use crate::astar::pm_record::PathRecord;
 
@@ -958,9 +958,9 @@ pub trait FileIn {
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32>;
 }
 
-/// The C++ `FSFile` (ee_base's [`CppFile`]): each typed value as the bytes of its C++ type (the memory and disk
+/// A saved game's file ([`FileHandle`]): each typed value as the bytes of its C++ type (the memory and disk
 /// files' typed calls write `sizeof(T)` bytes of the value, as these do); a read answers the file's status.
-pub struct CFile(pub CppFile);
+pub struct CFile(pub FileHandle);
 
 impl CFile {
     fn get<const N: usize>(&mut self) -> Result<[u8; N], i32> {
@@ -2034,7 +2034,7 @@ pub enum SavedPart {
 }
 
 /// Writes the game's manager's part `part` into the saved game's file.
-pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPart, file: CppFile) {
+pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPart, file: FileHandle) {
     let mut file = CFile(file);
     with_manager(owner, |m, host| match part {
         SavedPart::Running => m.save_running(&mut file),
@@ -2048,7 +2048,7 @@ pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPar
 pub fn load_part(
     owner: &dyn crate::world::game_hooks::GameWorld,
     part: SavedPart,
-    file: CppFile,
+    file: FileHandle,
     fixups: &crate::world::game_hooks::LoadQueue,
 ) -> Result<(), i32> {
     let mut file = CFile(file);

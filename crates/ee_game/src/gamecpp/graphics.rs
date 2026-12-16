@@ -208,11 +208,8 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
-        crate::rts::ge_direct::save_capture(
-            &mut capture,
-            &mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut _) },
-            jpg,
-        );
+        ee_base::fs::FileHandle::from_raw(file.0 as usize)
+            .with(|file| crate::rts::ge_direct::save_capture(&mut capture, file, jpg));
     }
     capture.complete(id);
 }

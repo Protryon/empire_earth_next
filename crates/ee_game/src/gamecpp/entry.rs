@@ -11,7 +11,7 @@
 
 use std::ffi::{CStr, CString};
 
-use ee_base::fs::spec::{EeFsSpec, FsFileMut, TempSpec};
+use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::fs::status;
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
@@ -357,16 +357,18 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     let name_c = cstr(name);
     let mut full = b"Saved Games\\".to_vec();
     full.extend_from_slice(name_c.to_bytes());
-    let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
-    let (opened, file_bytes) = {
+    let (opened, file_bytes, file) = {
         let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
-        let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
-            .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
-        let bytes = if r == ENTRY_OK { super::records::ref_of(file_ptr).file.bytes().to_vec() } else { Vec::new() };
-        (r, bytes)
+        match super::startup::with_data_path(|path| path.find_file(&fs_name, &mut dir.0)) {
+            Some(Ok(mut found)) => {
+                let bytes = found.spec_mut().file.bytes().to_vec();
+                (ENTRY_OK, bytes, found.into_handle().raw())
+            }
+            Some(Err(status)) => (status as i64, Vec::new(), 0),
+            None => (ee_base::fs::status::NOT_FOUND as i64, Vec::new(), 0),
+        }
     };
-    let file = file_ptr as P;
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
         super::options::ee_gamecpp_options_set_defaults(

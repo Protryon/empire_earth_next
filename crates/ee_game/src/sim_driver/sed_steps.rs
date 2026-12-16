@@ -440,7 +440,7 @@ pub fn elevation_heights(width: i32, height: i32) -> Vec<i16> {
 fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: i32, height: i32) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
     let dir = x::spec_in(owner, DIRECTORY);
-    crate::gamecpp::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(dir, 0).create_directory();
+    ee_base::fs::FileHandle::from_raw(dir).with(|f| f.spec_mut().create_directory());
     gc::h(gc::O::FxFileSpecDelete, dir, &[]);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
@@ -449,7 +449,7 @@ fn write_elevation_file(owner: &crate::sim_world::WorldCell, name: &str, width: 
         hs(owner, O::SpecSetFile, file, &format!("{name}{extension}"));
         gc::spec_create(file);
         if h(owner, O::SpecOpenWrite, file, &[]) == 0 {
-            unsafe { ee_base::fs::CppFile::from_raw(file as *mut _) }.as_file_mut().write_bytes(bytes);
+            ee_base::fs::FileHandle::from_raw(file as usize).with(|f| f.as_file_mut().write_bytes(bytes));
             crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
         gc::h(gc::O::FxFileSpecDelete, file, &[]);

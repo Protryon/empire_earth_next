@@ -676,10 +676,9 @@ mod tests {
         path.add_archive(&a, true);
         drop(a);
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
-        let mut found = std::ptr::null_mut();
         let mut source = startup.spec();
         let name = crate::ustring::UString::from_bytes(b"A.TXT");
-        assert_eq!(path.find_file(&name, &mut found, &mut source.0), status::OK);
+        let found = path.find_file(&name, &mut source.0).ok().expect("found in the archive");
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
         assert!(matches!(path.find_owned(b"absent"), Err(status::NOT_FOUND)));
@@ -691,13 +690,9 @@ mod tests {
         assert_eq!(&prefix, b"hello");
         assert_eq!(owned.file_mut().close(), status::OK);
         // A found memory file owns both its lowered name and its decompressed bytes.
-        // SAFETY: the handle found above, owned here
-        let file = unsafe { &*found };
-        assert_eq!(file.file_name_bytes(), b"a.txt");
-        let FsFileRef::Mem(member) = file.as_file() else { panic!("expected an archive member") };
+        assert_eq!(found.file().file_name_bytes(), b"a.txt");
+        let FsFileRef::Mem(member) = found.file() else { panic!("expected an archive member") };
         assert_eq!(member.state().contents(), b"hello hello hello hello hello");
-        // SAFETY: the handle is not used again
-        unsafe { crate::fs::path_obj::delete_found_file(found.cast()) };
         crate::plat_core::test_remove_dir(&dir);
     }
 }

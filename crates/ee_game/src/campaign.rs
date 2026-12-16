@@ -188,12 +188,18 @@ fn add_user_directory(path: &mut FsPath, user: &[u8]) {
     path.add_directory(&directory.0, true);
 }
 
-pub(crate) fn path_find_file(path: &FsPath, name: &CStr, out: &mut P) -> i32 {
+/// The file `name` on `path`, as a handle the caller frees (`O::SpecDelete`); the path's status when missing.
+pub(crate) fn path_find_file(path: &FsPath, name: &CStr) -> Result<P, i32> {
     let name = UString::from_bytes(name.to_bytes());
-    let mut file = std::ptr::null_mut();
-    let status = path.find_file(&name, &mut file, &mut TempSpec::startup().0);
-    *out = file as usize;
-    status
+    path.find_file(&name, &mut TempSpec::startup().0).map(|file| file.into_handle().raw())
+}
+
+/// A found file's handle and `ERROR_OK`, or no file and the search's status.
+fn split_found(found: Result<P, i32>) -> (P, i32) {
+    match found {
+        Ok(file) => (file, ERROR_OK),
+        Err(status) => (0, status),
+    }
 }
 
 /// Match FSArchive::FindFile's case conversion. The returned file owns
@@ -252,8 +258,7 @@ impl EeCampaignProgress {
         let mut path = FsPath::default();
         add_user_directory(&mut path, user);
         let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]));
-        let mut spec: usize = 0;
-        let mut result = path_find_file(&path, &file, &mut spec);
+        let (spec, mut result) = split_found(path_find_file(&path, &file));
         let mut archive: P = 0;
         if result == ERROR_OK {
             archive = h(O::ArchiveNew, spec) as P;
@@ -332,8 +337,8 @@ impl EeCampaignProgress {
             let checksum_text = format!("{}", checksum as i32);
             add_user_directory(&mut path, user);
             let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]));
-            let mut spec: usize = 0;
-            result = path_find_file(&path, &file, &mut spec);
+            let spec;
+            (spec, result) = split_found(path_find_file(&path, &file));
             if result == ERROR_OK {
                 let archive = h(O::ArchiveNew, spec) as P;
                 result = h(O::ArchiveOpen, archive) as i32;
@@ -381,8 +386,7 @@ impl EeCampaignProgress {
             }
             if extracted {
                 let temporary_name = c_string(&cat(&[CIVILIZATIONS, b"\\", &key, CIV_EXTENSION]));
-                let mut temporary: usize = 0;
-                if path_find_file(&path, &temporary_name, &mut temporary) == 0 {
+                if let Ok(temporary) = path_find_file(&path, &temporary_name) {
                     h(O::SpecRemove, temporary);
                     h(O::SpecDelete, temporary);
                 }
@@ -433,26 +437,21 @@ impl EeCampaignProgress {
                 set(&indexed(NUM_CIV_POINTS_AVAILABLE_KEY, i), format!("{}", points).as_bytes());
                 let file_name = cat(&[CIVILIZATIONS, b"\\", &self.keys[index], CIV_EXTENSION]);
                 let file_c = c_string(&file_name);
-                let mut found: usize = 0;
-                if path_find_file(&path, &file_c, &mut found) != 0 {
+                let Ok(found) = path_find_file(&path, &file_c) else {
                     complete = false;
                     break;
-                }
+                };
                 temporary.push(file_name);
                 h(O::SpecDelete, found);
                 i += 1;
             }
             if complete {
-                result = create_archive(
-                    archive,
-                    unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }.as_file().as_spec(),
-                    &temporary,
-                );
+                result = ee_base::fs::FileHandle::from_raw(spec)
+                    .with(|directory| create_archive(archive, directory.spec(), &temporary));
             }
             for name in &temporary {
                 let name_c = c_string(name);
-                let mut found: usize = 0;
-                if path_find_file(&path, &name_c, &mut found) == 0 {
+                if let Ok(found) = path_find_file(&path, &name_c) {
                     h(O::SpecRemove, found);
                     h(O::SpecDelete, found);
                 }
@@ -1054,10 +1053,7 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
             if result != ERROR_OK {
                 break;
             }
-            result = write_scenario_line(
-                &mut unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) },
-                &cat(&[&scenario, &extension]),
-            );
+            result = write_scenario_line(&mut ee_base::fs::FileHandle::from_raw(spec), &cat(&[&scenario, &extension]));
         }
         if result != ERROR_OK {
             h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
@@ -1083,11 +1079,9 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 let directory = h(O::SpecNew, 0) as P;
                 let path = c_string(&field_text(campaign, Field::Directory));
                 h(O::SpecSetDirectory(&path), directory);
-                if create_archive(
-                    archive,
-                    unsafe { ee_base::fs::CppFile::from_raw(directory as *mut c_void) }.as_file().as_spec(),
-                    copied.iter().chain(std::iter::once(&list_file)),
-                ) == ERROR_OK
+                if ee_base::fs::FileHandle::from_raw(directory).with(|directory| {
+                    create_archive(archive, directory.spec(), copied.iter().chain(std::iter::once(&list_file)))
+                }) == ERROR_OK
                 {
                     result = true;
                 } else {
@@ -1135,10 +1129,11 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
     let Some(spec) = find_data(&cat(&[b"Campaigns\\", &name])) else {
         return 0;
     };
-    let mut directory = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) };
-    directory.as_file_mut().as_spec_mut().file.assign_bytes(b"");
     let pattern = UString::from_bytes(list_name(&name));
-    let checksum = crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr());
+    let checksum = ee_base::fs::FileHandle::from_raw(spec).with(|directory| {
+        directory.spec_mut().file.assign_bytes(b"");
+        crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr())
+    });
     h(O::SpecDelete, spec);
     checksum
 }
@@ -1287,13 +1282,10 @@ mod tests {
         directory.0.directory.assign_bytes(folder);
         let mut search = FsPath::default();
         search.add_directory(&directory.0, true);
-        let mut found = 0;
-        assert_eq!(path_find_file(&search, c"missing.civ", &mut found), ee_base::fs::status::NOT_FOUND);
-        assert_eq!(found, 0);
-        assert_eq!(path_find_file(&search, c"start.civ", &mut found), ERROR_OK);
+        assert_eq!(path_find_file(&search, c"missing.civ"), Err(ee_base::fs::status::NOT_FOUND));
+        let found = path_find_file(&search, c"start.civ").expect("found");
         assert_ne!(found, 0);
-        // SAFETY: the game's file handle, owned by the caller and not used again
-        unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(found)) };
+        ee_base::fs::FileHandle::from_raw(found).free();
 
         let mut target = TempSpec::clone_from(&directory.0);
         target.0.file.assign_bytes(b"progress.ssa");

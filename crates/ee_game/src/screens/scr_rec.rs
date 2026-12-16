@@ -293,15 +293,17 @@ pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShim
 
 /// `*spec = *static_cast<FSFileSpec*>(file)`.
 fn spec_assign(spec: usize, file: usize) {
-    use ee_base::fs::cppfile::CppFile;
-    let mut dst = unsafe { CppFile::from_raw(spec as *mut _) };
-    let src = unsafe { CppFile::from_raw(file as *mut _) };
+    use ee_base::fs::FileHandle;
+    let dst = FileHandle::from_raw(spec as usize);
+    let src = FileHandle::from_raw(file as usize);
     if spec == file {
         // Assignment resets open/search state even for the same spec. Snapshot the name first.
-        let copy = ee_base::fs::spec::TempSpec::clone_from(src.as_file().as_spec());
-        dst.as_file_mut().as_spec_mut().assign(&copy.0);
+        dst.with(|f| {
+            let copy = ee_base::fs::spec::TempSpec::clone_from(f.spec());
+            f.spec_mut().assign(&copy.0);
+        });
     } else {
-        dst.as_file_mut().as_spec_mut().assign(src.as_file().as_spec());
+        dst.with(|d| src.with(|s| d.spec_mut().assign(s.spec())));
     }
 }
 
@@ -377,14 +379,16 @@ fn intro_spec_assignment_preserves_names_on_self_assignment_and_resets_access() 
     source.0.volume.assign_bytes(b"disk");
     source.0.directory.assign_bytes(b"scenarios/");
     source.0.file.assign_bytes(b"test.scn");
-    let mut target = TempSpec::new();
+    let target = TempSpec::new();
     let read_access = target.0.file_access;
-    let dst = core::ptr::from_mut(&mut target.0) as usize;
-    spec_assign(dst, core::ptr::from_mut(&mut source.0) as usize);
-    source.0.file.assign_bytes(b"other.scn");
-    target.0.file_access = 2;
-    let same = core::ptr::from_mut(&mut target.0) as usize;
-    spec_assign(same, same);
+    let dst = ee_base::fs::FileHandle::own(target);
+    let src = ee_base::fs::FileHandle::own(source);
+    spec_assign(dst.raw(), src.raw());
+    src.with(|f| f.spec_mut().file.assign_bytes(b"other.scn"));
+    src.free();
+    dst.with(|f| f.spec_mut().file_access = 2);
+    spec_assign(dst.raw(), dst.raw());
+    let target = dst.release().expect("an owned spec");
     assert_eq!(target.0.volume.bytes(), b"disk");
     assert_eq!(target.0.directory.bytes(), b"scenarios/");
     assert_eq!(target.0.file.bytes(), b"test.scn");

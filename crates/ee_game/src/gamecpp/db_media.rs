@@ -190,7 +190,7 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
 /// fprintf(file, "%s", text) on a media dump file (its stream).
 fn print(file: P, text: &[u8]) {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let stream = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
+    let stream = ee_base::fs::FileHandle::from_raw(file).with(|f| f.spec().stream);
     super::fwrite_bytes(stream as P, &text[..end]);
 }
 
@@ -462,7 +462,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if m.mTextureName.is_allocated() {
-                m.mTextureName.load(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) });
+                m.mTextureName.load(&mut ee_base::fs::FileHandle::from_raw(file as usize));
             }
         },
         &mut |i, record| {

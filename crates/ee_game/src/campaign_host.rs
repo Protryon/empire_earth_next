@@ -5,8 +5,7 @@
 use core::ptr::addr_of;
 
 use crate::screens::file_archive;
-use ee_base::fs::spec::EeFsSpec;
-use ee_base::fs::{status, CppFile};
+use ee_base::fs::{status, FileHandle};
 use ee_base::ustring::{startup_path, UString};
 
 use crate::campaign::{path_find_file, EeCampaignCpp as O};
@@ -76,10 +75,8 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             fs_direct::spec_delete(p);
             0
         }
-        O::SpecRemove => unsafe { CppFile::from_raw(p as *mut _) }.delete() as i64,
-        O::ArchiveNew => {
-            file_archive::create(Some(unsafe { CppFile::from_raw(p as *mut _) }.as_file().as_spec())) as i64
-        }
+        O::SpecRemove => FileHandle::from_raw(p).delete() as i64,
+        O::ArchiveNew => FileHandle::from_raw(p).with(|f| file_archive::create(Some(f.spec()))) as i64,
         O::ArchiveOpen => fs_direct::cem_archive_open(p),
         O::ArchiveClose => {
             fs_direct::cem_archive_close(p);
@@ -115,8 +112,9 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
         }
         O::DataPathFindFile(name, out) => {
-            *out = 0;
-            i64::from(with_data_path(|path| path_find_file(path, name, out)).unwrap_or(status::NOT_FOUND))
+            let found = with_data_path(|path| path_find_file(path, name)).unwrap_or(Err(status::NOT_FOUND));
+            *out = found.unwrap_or(0);
+            i64::from(found.err().unwrap_or(status::OK))
         }
         O::DataPathExists(value) => {
             i64::from(with_data_path(|path| path.has_file_bytes(value.to_bytes())) == Some(status::OK))
@@ -157,32 +155,23 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
         }
         O::SpecNew => fs_direct::spec_new() as i64,
         O::SpecSetStartupVolume => {
-            fs_direct::set_volume_startup(p as *mut EeFsSpec);
+            fs_direct::set_volume_startup(FileHandle::from_raw(p));
             0
         }
         O::SpecSetDirectory(value) => {
-            unsafe { CppFile::from_raw(p as *mut _) }
-                .as_file_mut()
-                .as_spec_mut()
-                .directory
-                .assign_bytes(value.to_bytes());
+            FileHandle::from_raw(p).with(|f| f.spec_mut().directory.assign_bytes(value.to_bytes()));
             0
         }
         O::SpecSetFile(value) => {
-            unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().as_spec_mut().file.assign_bytes(value.to_bytes());
+            FileHandle::from_raw(p).with(|f| f.spec_mut().file.assign_bytes(value.to_bytes()));
             0
         }
-        O::SpecCreate => unsafe { CppFile::from_raw(p as *mut _) }.create() as i64,
-        O::SpecOpenWrite => unsafe { CppFile::from_raw(p as *mut _) }.open(2) as i64,
-        O::SpecClose => unsafe { CppFile::from_raw(p as *mut _) }.close() as i64,
-        O::SpecCopy(value) => unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().copy(value, false, false) as i64,
+        O::SpecCreate => FileHandle::from_raw(p).create() as i64,
+        O::SpecOpenWrite => FileHandle::from_raw(p).open(2) as i64,
+        O::SpecClose => FileHandle::from_raw(p).close() as i64,
+        O::SpecCopy(value) => FileHandle::from_raw(p).with(|f| f.as_file_mut().copy(value, false, false)) as i64,
         O::SpecPathText => {
-            let file = unsafe { CppFile::from_raw(p as *mut _) };
-            let s = file.as_file().as_spec();
-            let mut full = s.volume.bytes().to_vec();
-            full.extend_from_slice(s.directory.bytes());
-            full.extend_from_slice(s.file.bytes());
-            output.extend_from_slice(&full);
+            output.extend_from_slice(&FileHandle::from_raw(p).with(|f| f.spec().full_path_bytes()));
             0
         }
         O::ArchiveStatus(name, archived) => {

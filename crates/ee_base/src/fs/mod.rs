@@ -1,5 +1,5 @@
 //! The engine's File System (`docs/RUST_PLAN.md` R3.5), whole in Rust: a file is an [`spec::EeFsSpec`] (on disk, or
-//! in memory: [`spec::MemoryFile`]), read and written through [`CppFile`]; a search path ([`path_obj::FsPath`],
+//! in memory: [`spec::MemoryFile`]), read and written as a [`GameFile`] (or named by a [`FileHandle`]); a search path ([`path_obj::FsPath`],
 //! shared as [`path_obj::SharedPath`]) finds files in its directories and archives ([`archive_obj`]).
 //!
 //! The formats are contracts:
@@ -11,11 +11,12 @@
 mod archive;
 pub mod archive_obj;
 mod chunk;
-pub mod cppfile;
 pub mod cppobj;
 pub mod ffi;
 pub mod field_io;
 mod file;
+pub mod game_file;
+pub mod handle;
 mod memfile;
 pub mod path;
 pub mod path_obj;
@@ -26,8 +27,9 @@ pub mod spec;
 
 pub use archive::{tokenize_star, Archive, FatEntry, ARCHIVE_IDENTIFIER, ARCHIVE_RESERVED, ARCHIVE_VERSION};
 pub use chunk::EeFsChunk;
-pub use cppfile::CppFile;
-pub use file::{FsFile, FsWrite, TextDecoding};
+pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
+pub use game_file::GameFile;
+pub use handle::FileHandle;
 pub use memfile::EeFsMemFile;
 
 /// The `kError*` codes (`include/lle/LowLevelEngineCore.h`) that this crate returns; the C++ facades take them through

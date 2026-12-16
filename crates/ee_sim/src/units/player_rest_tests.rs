@@ -121,11 +121,11 @@ impl UnitLoader for World {
 
 impl ReloadHost for World {
     fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
-        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.write_i32(0x4321), 0);
+        assert_eq!(ee_base::fs::FsWrite::write_i32(ee_base::fs::GameFile::of_memory(file), 0x4321), 0);
     }
     fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
         let mut marker = 0;
-        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.read_i32(&mut marker), 0);
+        assert_eq!(ee_base::fs::FsFile::read_i32(ee_base::fs::GameFile::of_memory(file), &mut marker), 0);
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
