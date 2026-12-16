@@ -105,7 +105,9 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
     // arena. Orders and personality lookups follow after the read.
     let mut attacking = Scan::new(g.t, attacker);
     let mut defending = Scan::new(g.t, &g.me);
-    g.world_owner().inspect(|world| {
+    let mut tower = None;
+    let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
+    let (fight, home) = g.world_owner().inspect(|world| {
         (&mut attacking, &mut defending).read_in(world, |world, (enemies, own)| {
             for u in enemies {
                 if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
@@ -144,15 +146,11 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
                 }
             }
         });
-    });
-    if raiders.is_empty() {
-        return;
-    }
-    // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
-    // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
-    let mut tower = None;
-    let count_towers = g.session.switches().militia_towers_on(u64::from(g.id()));
-    let (fight, home) = g.world_owner().inspect(|world| {
+        if raiders.is_empty() {
+            return (false, None);
+        }
+        // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
+        // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
         if count_towers {
             let mut best: i32 = -1;
             for (u, c) in living(world, g.me) {
@@ -203,6 +201,9 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
         }
         (false, home)
     });
+    if raiders.is_empty() {
+        return;
+    }
     if fight {
         // the soldiers first, then only as many of the nearest citizens as the odds need
         let mut all = soldiers.clone();
