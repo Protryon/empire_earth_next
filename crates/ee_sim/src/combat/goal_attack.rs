@@ -433,16 +433,14 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
     result
 }
 
+#[derive(Clone, Copy)]
 struct RestoreAttack {
     goal: u64,
-    state: EeCombatAttackGoal,
     live: bool,
 }
 
-impl GoalMutation for RestoreAttack {
-    type Pending = i32;
-    fn prepare_in(self, w: &mut crate::World) -> i32 {
-        let mut a = self.state;
+impl RestoreAttack {
+    fn publish(self, w: &mut crate::World, mut a: EeCombatAttackGoal) -> i32 {
         if a.target == 0 {
             a.attacker = 0;
             a.publish(w, self.goal);
@@ -460,13 +458,47 @@ impl GoalMutation for RestoreAttack {
     }
 }
 
-/// Ghost creation can reenter gameplay. Resolve the attacker and publish
-/// the restored goal only once the target is available.
+enum RepairResult {
+    Done(i32),
+    Create(crate::units::world_save::GhostInit, EeCombatAttackGoal),
+}
+
+impl GoalMutation for RestoreAttack {
+    type Pending = RepairResult;
+    fn prepare_in(self, w: &mut crate::World) -> Self::Pending {
+        use crate::units::world_save::GhostRequest;
+        let mut attack = GoalRecord::in_world(w, self.goal).attack();
+        let id = attack.target as u32;
+        attack.target = if id == NO_ID {
+            0
+        } else {
+            match crate::units::world_save::attack_target_in(w, id) {
+                GhostRequest::Ready(ghost) => ghost.unit,
+                GhostRequest::Create(init) => return RepairResult::Create(init, attack),
+            }
+        };
+        RepairResult::Done(self.publish(w, attack))
+    }
+}
+
+/// Live targets and simple ghosts stay in the goal borrow. Complex ghost
+/// constructors can reenter, so retain and publish only after they return.
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
-    let mut state = attack_of_for(h.session(), goal);
-    let id = state.target as u32;
-    state.target = if id == NO_ID { 0 } else { h.restore_target(id) };
-    RestoreAttack { goal, state, live }.commit_for(h.session())
+    let restore = RestoreAttack { goal, live };
+    let (init, mut state) = match restore.commit_for(h.session()) {
+        RepairResult::Done(status) => return status,
+        RepairResult::Create(init, state) => (init, state),
+    };
+    #[cfg(not(test))]
+    let unit = crate::units::u12a_small::game::create_unit(h.session());
+    #[cfg(test)]
+    let unit = 0u64;
+    UnitStep::for_owner(h.session(), unit, |step| {
+        #[cfg(test)]
+        let unit = step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
+        state.target = init.finish_attack(step.world, unit);
+        restore.publish(step.world, state)
+    })
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
