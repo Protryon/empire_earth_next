@@ -434,14 +434,41 @@ pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id:
     h.refresh(TechRefresh::Prerequisite);
 }
 
+fn mark_available(fields: &mut EeTechNodeFields) {
+    fields.mIsObsolete = false;
+    fields.mPrerequisiteFlags = tree::PREREQUISITE_ALL;
+    fields.mIsAvailable = true;
+}
+
 /// `EETechTreeNode::MakeAvailable`: every prerequisite met.
 pub fn node_make_available<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) {
-    h.update_node(n, |f| {
-        f.mIsObsolete = false;
-        f.mPrerequisiteFlags = tree::PREREQUISITE_ALL;
-        f.mIsAvailable = true;
-    });
+    h.update_node(n, mark_available);
     h.refresh(TechRefresh::Group);
+}
+
+/// Scenario grants only clear obsolescence. Clearing never fires an event or
+/// unloads media, and the interface refresh queues an output. Keep these edits
+/// together and emit the empty TNWK walk before the media decision (TNMT).
+pub(crate) fn grant_scenario_node(world: &mut crate::World, node: TechNodeId, research: bool) {
+    let tree = world.tech().fields(node).mTree.filter(|&id| world.tech().tree(id).is_some());
+    if let Some(id) = tree {
+        mark_available(world.tech_mut().fields_mut(node));
+        TechRefresh::Group.apply(world, id);
+    }
+    if !research {
+        return;
+    }
+    let count = world.tech().epoch_count();
+    let store = world.tech_mut();
+    let fields = store.fields_mut(node);
+    fields.mEpoch = 0;
+    fields.mObsoleteEpoch = count;
+    let Some(id) = tree else { return };
+    store.mark_editor_nodes(id, node, false, false);
+    if world.shared.recording.active() {
+        let walk = cap::Walk { kind: 5, with_tree: true, node: Some(node), a: 0, b: 0, result: 4 };
+        cap::walk_in(&world.shared.recording, world.tech(), Tree(id), walk, &[]);
+    }
 }
 
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
@@ -1944,6 +1971,7 @@ impl TreeWalk<'_> {
     pub fn node_media(mut self, node: TechNodeId, player: usize, load: bool) {
         crate::tech::node_media::node_media(&mut self, node, player, load);
     }
+    #[cfg(test)]
     pub(crate) fn make_available(mut self, node: TechNodeId) {
         node_make_available(&mut self, node);
     }

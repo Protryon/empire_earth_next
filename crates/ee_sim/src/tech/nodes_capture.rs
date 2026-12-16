@@ -250,15 +250,23 @@ pub(super) fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, record: Walk, steps
     let Some(owner) = h.active_recording() else {
         return;
     };
+    h.read_store(|s, _| walk_in(&owner, s, t, record, steps));
+}
+
+pub(super) fn walk_in(
+    owner: &capture::Recording,
+    store: &crate::tech::store::TechStore,
+    tree: Tree,
+    record: Walk,
+    steps: &[[i32; 2]],
+) {
     let Walk { kind, a, b, result, with_tree, node } = record;
-    h.read_store(|s, _| {
-        let tf = s.tree_fields(t.0);
-        let player = tf.mPlayerIndex;
-        let count = s.epoch_count();
-        let tree = with_tree.then_some(tf);
-        let node = node.map(|id| (s.fields(id), s.node_data(id).map(|d| &d.fields), Some(tf)));
-        walk_record(&owner, kind, player, count, tree, node, a, b, result, steps);
-    });
+    let fields = store.tree_fields(tree.0);
+    let player = fields.mPlayerIndex;
+    let count = store.epoch_count();
+    let tree = with_tree.then_some(fields);
+    let node = node.map(|id| (store.fields(id), store.node_data(id).map(|d| &d.fields), Some(fields)));
+    walk_record(owner, kind, player, count, tree, node, a, b, result, steps);
 }
 
 /// TNMT has no steps or tree trailer. Record the same world and node that
