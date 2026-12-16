@@ -191,8 +191,6 @@ pub enum GoalOp {
     Boarding,
     /// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
     Rendezvous,
-    /// `i[0]`: the technology; out: the node, the class, available
-    GarrisonUpgrade,
     QueuedGoalKind,
     ClearGoals,
     Deposit,
@@ -206,7 +204,6 @@ pub enum GoalOp {
     /// complex unit)
     BuildUnit,
     TechNode,
-    NodeInfo,
     InWorkReach,
     SurroundingTiles,
     CompleteBuilding,
@@ -344,36 +341,16 @@ pub enum GoalOp {
     TransportCanLoad,
     /// the transport class's `FindRendezvousTiles(&` the shared complex unit list (goal_more.rs) `, a, the two tiles of `text`)`
     FindRendezvous,
-    /// `a->mPlayer->GetTechTree()->Get(i[0])`
-    TechTreeGet,
-    /// node `a`'s researched event's first effect's `mNewUnitClass`
-    NodeNewClass,
     /// `gUnitClassTable[i[0]]`
     ClassTable,
-    /// class `a`'s `GetTechnology()`
-    ClassTechnology,
-    /// node `a`'s `GetIsAvailable()`
-    NodeAvailable,
     /// `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
     ReplaceUnit,
-    /// node `a`'s `mData->mID`
-    NodeId,
-    /// node `a`'s `mData->mKind`
-    NodeKind,
-    /// node `a`'s `GetBuildTime()`
-    NodeBuildTime,
     /// `a->mPlayer`
     UnitPlayer,
-    /// player `a`'s `mTechnologies != NULL`
-    PlayerHasTech,
-    /// player `a`'s `mTechnologies->Research(b->mUnitClass->GetTechnology(), NULL)`
-    ResearchClass,
     /// player `a`'s `CheckButtonsPreloaded(i[0])`
     CheckButtons,
     /// `a->SetBuilt(1, 1, 1)`
     SetBuilt,
-    /// player `a`'s `mTechnologies->Get(i[0])->GetIsAvailable()`
-    PlayerTechAvailable,
     /// `EECreateSpaceWallEnergyWall(a)`
     SpaceWall,
     /// `gWorld.GetCurrentPlayer()`
@@ -921,11 +898,6 @@ impl OpHost<'_> {
         self.owner.update(|world| edit.apply_in(world, unit));
     }
     pub(crate) fn call(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) =
-            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
-        {
-            return v;
-        }
         #[cfg(not(test))]
         if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
@@ -1614,10 +1586,9 @@ impl LoadHost for OpHost<'_> {
         *point = [x, y];
     }
     fn garrison_upgrade(&mut self, container: u64, technology: i32) -> (bool, i32, bool) {
-        let mut io = EeUnitsGoalIo::default();
-        io.i[0] = i64::from(technology);
-        self.call(GoalOp::GarrisonUpgrade, container, 0, &mut io);
-        (io.i[0] != 0, io.i[1] as i32, io.i[2] != 0)
+        self.owner
+            .inspect(|world| super::tech_cases::garrison_upgrade(world, container, technology))
+            .map_or((false, 0, false), |(class, available)| (true, class, available))
     }
     fn contains_passenger(&mut self, container: u64, unit: u64) -> bool {
         read_unit_for(self.owner, container, |world, u| {
@@ -1727,9 +1698,8 @@ impl BuildHost for OpHost<'_> {
         }
     }
     fn node_info(&mut self, node: u64) -> (i32, i32, i32) {
-        let mut io = EeUnitsGoalIo::default();
-        self.call(GoalOp::NodeInfo, node, 0, &mut io);
-        (io.i[0] as i32, io.i[1] as i32, io.i[2] as i32)
+        crate::ids::TechNodeId::from_raw(node)
+            .map_or_else(Default::default, |id| self.owner.inspect(|world| super::tech_cases::node_info(world, id)))
     }
     fn player_id(&mut self, player: u64) -> i32 {
         self.owner.inspect(|w| crate::world::PlayerView::from_world_handle(w, player).map_or(0, |p| p.id() as i32))
