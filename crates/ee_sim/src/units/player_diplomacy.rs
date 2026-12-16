@@ -302,6 +302,57 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
     }
 }
 
+/// Yield only when a callback can observe or change a pending stance.
+enum StanceAction {
+    Unchanged,
+    Share { count: usize, me: usize, target: usize },
+    Sight { target: usize },
+    Clear { target: usize },
+    Redraw(Option<Arc<MiniMap>>),
+}
+
+struct StanceEdit {
+    other: u64,
+    stance: u32,
+}
+
+impl StanceEdit {
+    fn begin(&self, r: &mut impl Relations, map: bool) -> StanceAction {
+        let me = r.view(0, 0);
+        let other = r.view(self.other, me.id);
+        let old = r.view(0, other.id).stance;
+        if old == self.stance {
+            return StanceAction::Unchanged;
+        }
+        if me.save_vis && other.save_vis {
+            if self.stance == 0 && !map {
+                r.ally(0, self.other, true);
+            } else if self.stance == 0 || old == 0 {
+                let count = r.enemy_sight_powers();
+                if count != 0 {
+                    return StanceAction::Share { count, me: me.id, target: other.id };
+                }
+                return self.after_sharing(r, other.id, other.stance);
+            }
+        }
+        self.publish(r, other.id)
+    }
+
+    fn after_sharing(&self, r: &mut impl Relations, target: usize, reciprocal: u32) -> StanceAction {
+        if reciprocal != 0 {
+            return self.publish(r, target);
+        }
+        if self.stance == 0 {
+            r.reset_wonders(self.other);
+        }
+        StanceAction::Sight { target }
+    }
+
+    fn publish(&self, r: &mut impl Relations, target: usize) -> StanceAction {
+        StanceAction::Redraw(r.store_stance(target, self.stance, StancePhase::Finish { other: self.other }))
+    }
+}
+
 struct SharedSight;
 impl super::player::PlayerQuery for SharedSight {
     type Output = bool;
@@ -352,64 +403,60 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         slot: Option<usize>,
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) -> bool {
-        let (me, o, old, powers, allied) = self.h.relations(|r| {
+        let edit = StanceEdit { other, stance };
+        let (allied, mut action) = self.h.relations(|r| {
             let allied = slot.is_some_and(|index| r.view(0, index).stance == 0);
-            let me = r.view(0, 0);
-            let other = r.view(other, me.id);
-            let old = r.view(0, other.id).stance;
-            let powers = if old != stance && me.save_vis && other.save_vis && ((stance == 0 && map) || old == 0) {
-                r.enemy_sight_powers()
-            } else {
-                0
-            };
-            (me, other, old, powers, allied)
+            (allied, edit.begin(r, map))
         });
-        if old == stance {
-            return allied;
-        }
         let joining = stance == 0;
-        if me.save_vis && o.save_vis && joining && !map {
-            self.h.relations(|r| r.ally(0, other, true));
-        } else if me.save_vis && o.save_vis && (joining || old == 0) {
-            for _ in 0..powers {
-                self.h.request_sharing(owner, other, !joining)
-            }
-            // Sharing can change the reciprocal stance. A mutual alliance
-            // restarts both wonder timers before the first sight callback.
-            let mutual = self.h.relations(|r| {
-                if r.view(other, me.id).stance != 0 {
-                    return false;
-                }
-                if joining {
-                    r.reset_wonders(other)
-                }
-                true
-            });
-            if mutual {
-                for p in [0, other] {
-                    self.h.sight(owner, p, false, false);
-                    if joining {
-                        self.h.events(owner, p, false)
+        loop {
+            action = match action {
+                StanceAction::Unchanged => break,
+                StanceAction::Share { count, me, target } => {
+                    for _ in 0..count {
+                        self.h.request_sharing(owner, other, !joining);
                     }
+                    self.h.relations(|r| {
+                        let reciprocal = r.view(other, me).stance;
+                        edit.after_sharing(r, target, reciprocal)
+                    })
                 }
-                self.h.relations(|r| {
-                    r.ally(0, other, joining);
-                    r.ally(other, 0, joining);
-                    r.store_stance(o.id, stance, StancePhase::BeforeSight);
-                });
-                for p in [0, other] {
-                    self.h.sight(owner, p, true, false);
-                    if joining {
-                        self.h.events(owner, p, true)
+                StanceAction::Sight { target } => {
+                    for p in [0, other] {
+                        self.h.sight(owner, p, false, false);
+                        if joining {
+                            self.h.events(owner, p, false)
+                        }
                     }
+                    self.h.relations(|r| {
+                        r.ally(0, other, joining);
+                        r.ally(other, 0, joining);
+                        r.store_stance(target, stance, StancePhase::BeforeSight);
+                    });
+                    for p in [0, other] {
+                        self.h.sight(owner, p, true, false);
+                        if joining {
+                            self.h.events(owner, p, true)
+                        }
+                    }
+                    self.h.relations(|r| {
+                        if !joining && r.viewing(other) {
+                            StanceAction::Clear { target }
+                        } else {
+                            edit.publish(r, target)
+                        }
+                    })
                 }
-                if !joining && self.h.relations(|r| r.viewing(other)) {
-                    self.h.clear_view()
+                StanceAction::Clear { target } => {
+                    self.h.clear_view();
+                    self.h.relations(|r| edit.publish(r, target))
+                }
+                StanceAction::Redraw(minimap) => {
+                    redraw(self.h, minimap);
+                    break;
                 }
             }
         }
-        let minimap = self.h.relations(|r| r.store_stance(o.id, stance, StancePhase::Finish { other }));
-        redraw(self.h, minimap);
         allied
     }
 

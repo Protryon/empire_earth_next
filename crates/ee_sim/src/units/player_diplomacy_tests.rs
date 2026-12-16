@@ -8,6 +8,7 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
+    borrows: usize,
     powers: usize,
     stance_after_sharing: Option<u32>,
     saved: std::rc::Rc<std::cell::RefCell<EeUnitsPlayerSaved>>,
@@ -37,6 +38,7 @@ impl PlayerHost for World {
 impl Diplomacy for World {
     type Records<'w> = World;
     fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        self.borrows += 1;
         body(self)
     }
     fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, land: bool) {
@@ -175,6 +177,7 @@ impl Records {
 
 fn world(other_stance: u32) -> World {
     World {
+        borrows: 0,
         powers: 0,
         stance_after_sharing: None,
         saved: Default::default(),
@@ -228,12 +231,14 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw));
     assert_eq!(r.saved.mEnemies[2], 0);
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw));
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);
