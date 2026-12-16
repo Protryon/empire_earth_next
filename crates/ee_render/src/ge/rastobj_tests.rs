@@ -51,9 +51,9 @@ impl RasterizerHost for Log {
     fn lock_destroy(&self, _lock: usize) {
         log(Call::LockDestroy);
     }
-    fn activate(&self, _owner: usize) -> (isize, Vec<*mut c_void>) {
+    fn activate(&self, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
         log(Call::Activate);
-        (ACTIVATION.with(Cell::get), vec![0x50 as *mut c_void])
+        (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(0x50 as *mut c_void)])
     }
     fn surface_release(&self, _surface: usize) {
         log(Call::SurfaceRelease);
@@ -87,11 +87,11 @@ fn rasterizer_releases_drawing_lock_before_its_name() {
 fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rasterizer(0x10);
-    r.add_screen(0x40 as *mut c_void);
+    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
     let first = std::ptr::from_ref(r.screen(0));
     assert_eq!(r.screen_count(), 1);
     for _ in 0..16 {
-        r.add_screen(0x41 as *mut c_void);
+        r.screens.push(Box::new(EeGeRastScreen::new(0x41 as *mut c_void)));
     }
     assert_eq!(std::ptr::from_ref(r.screen(0)), first);
     r.screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
@@ -113,7 +113,7 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
 fn the_setters_record_each_state_and_the_fog_range_its_scale() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rasterizer(0x10);
-    r.add_screen(0x40 as *mut c_void);
+    r.screens.push(Box::new(EeGeRastScreen::new(0x40 as *mut c_void)));
     r.screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
     r.screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
     r.screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
