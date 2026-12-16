@@ -358,6 +358,13 @@ impl RecordQuery for ResearchOffer {
     }
 }
 
+pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
+    let Some(owner) = ResearchOwner::read(world, handle) else { return false };
+    let Some(node) = owner.technology(world, T::kTechCitizen as i32) else { return false };
+    let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
+    world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.mUnitType as i32))
+}
+
 pub trait ResearchHost {
     #[cfg(test)]
     fn research_node(&mut self, unit: u64, technology: i64) -> u64;
@@ -366,7 +373,6 @@ pub trait ResearchHost {
     fn current_node(&mut self, unit: u64) -> u64;
     #[cfg(test)]
     fn unload_research_media(&mut self, unit: u64);
-    fn citizen_tech_has_type(&mut self, unit: u64) -> bool;
     #[cfg(test)]
     fn node_unit_class(&mut self, unit: u64, node: u64) -> i64;
     #[cfg(test)]
@@ -387,17 +393,7 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
             .flatten()
             .map_or(0, TechNodeId::to_raw)
     }
-    fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
-        UnitQuery::Unit(unit)
-            .read_for(self.world_owner(), |world, handle| {
-                let owner = ResearchOwner::read(world, handle)?;
-                let node = owner.technology(world, T::kTechCitizen as i32)?;
-                let class = world.class(world.units().get(owner.unit)?.unit.mUnitClass?)?;
-                Some(world.tech().node_data(node)?.contains_class(class.fields.mUnitType as i32))
-            })
-            .flatten()
-            .unwrap_or(false)
-    }
+
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
         crate::units::rec::with_unit_and_class_in(self.world_owner(), unit, |world, _, class| {
             let ty = class?.fields.mUnitType as i32 as usize;
@@ -423,9 +419,7 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     fn unload_research_media(&mut self, unit: u64) {
         self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
-        self.record(Trace::CitizenTechHasType, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
+
     fn node_unit_class(&mut self, unit: u64, node: u64) -> i64 {
         self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4])
     }
