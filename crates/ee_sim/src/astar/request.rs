@@ -149,24 +149,30 @@ impl std::fmt::Debug for Waits {
 /// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
 pub(crate) fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
-    // Detach callbacks before invoking them, so they can access the simulation again.
-    let old = owner.update(|w| w.path_waits.awaited.remove(&id));
-    if let Some(old) = old {
-        resolve(owner, old, 0);
-    }
     queue_resolve(owner, Some((id, attach)));
 }
 
 /// The graph searches' resolve queued for the loaded game's first tick, after every owner's own fix-up (once).
-pub(super) fn queue_resolve(owner: &dyn GameWorld, waiting: Option<(i64, Attach)>) {
-    // Publish the new owner and mark the queue in one write. A displaced owner's
-    // callback can register another request, so drop any replacement outside the borrow.
-    let (fixups, _replaced) = owner.update(|world| {
-        let waits = &mut world.path_waits;
-        let replaced = waiting.and_then(|(id, attach)| waits.awaited.insert(id, attach));
-        let first = !std::mem::replace(&mut waits.queued, true);
-        (first.then(|| world.shared.fixups.clone()), replaced)
-    });
+pub(super) fn queue_resolve(owner: &dyn GameWorld, mut waiting: Option<(i64, Attach)>) {
+    // Normally registration and scheduling share a single edit. A duplicate
+    // must first notify the displaced owner while the ID is absent. If that
+    // callback registers the same ID, the original incoming owner still wins.
+    let mut check_id = waiting.as_ref().map(|(id, _)| *id);
+    let (fixups, _replaced) = loop {
+        let result = owner.update(|world| {
+            let waits = &mut world.path_waits;
+            if let Some(old) = check_id.take().and_then(|id| waits.awaited.remove(&id)) {
+                return Err(old);
+            }
+            let replaced = waiting.take().and_then(|(id, attach)| waits.awaited.insert(id, attach));
+            let first = !std::mem::replace(&mut waits.queued, true);
+            Ok((first.then(|| world.shared.fixups.clone()), replaced))
+        });
+        match result {
+            Ok(queued) => break queued,
+            Err(old) => resolve(owner, old, 0),
+        }
+    };
     #[cfg(test)]
     drop(_replaced);
     if let Some(fixups) = fixups {
@@ -363,6 +369,24 @@ mod tests {
         assert!(!second.path_waits.queued);
         assert!(second.path_waits.awaited.is_empty());
         assert!(first.path_waits.awaited.contains_key(&7));
+    }
+
+    #[test]
+    fn duplicate_request_survives_a_reentrant_registration_for_the_same_id() {
+        let session: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        await_request(
+            session,
+            9,
+            Box::new(|owner, request| {
+                assert_eq!(request, 0);
+                assert!(owner.inspect(|w| !w.path_waits.awaited.contains_key(&9)));
+                await_request(owner, 9, Box::new(|_, _| panic!("reentrant owner was superseded")));
+            }),
+        );
+        await_request(session, 9, Box::new(|_, request| assert_eq!(request, 91)));
+        let mut waiting = begin_resolve(session);
+        resolve(session, waiting.remove(&9).unwrap(), 91);
+        assert!(waiting.is_empty());
     }
 
     #[test]
