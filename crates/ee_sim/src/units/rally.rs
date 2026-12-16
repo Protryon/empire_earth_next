@@ -9,7 +9,7 @@
 //!
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
-use crate::units::group::{unit_type, world_unit};
+use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
 
@@ -85,16 +85,14 @@ pub fn set_airport_command(
     queued: bool,
 ) {
     let mut ids = Vec::new();
-    if !selection.0.is_null() {
-        host.group_ids(selection, &mut ids);
-    }
+    let target = host.airport_selection(selection, player, (target_id != -1).then_some(target_id as u32), &mut ids);
     let first = ids.first().copied();
     let damage_index: i64 = if command == 8 || command == 0xe { 0xc } else { 0 };
     let mut goal: Option<GoalHandle> = None;
     let mut attack = false;
     let mut found = true;
     if target_id != -1 {
-        match host.command_unit(target_id as u32, Some(player.0 as u64)).target(target_id as u32) {
+        match target {
             None => found = false,
             Some((target, hostile)) => {
                 if hostile
@@ -297,16 +295,13 @@ pub fn set_rally_goal(
     target_id: i32,
     queued: bool,
 ) {
-    let Some(building_unit) = world_unit(host, building_id) else { return };
-    let complex = host.unit_complex_id(building_unit.id);
-    let Some(building) = host.unit(complex) else { return };
+    let Some(source) = host.rally_source(building_id, (target_id != -1).then_some(target_id as u32)) else {
+        return;
+    };
+    let building = source.building;
     let owner = HostRef(building.player as usize as *mut std::ffi::c_void);
-    let rally = if target_id != -1 {
-        match host.command_unit(target_id as u32, Some(building.player)).target(target_id as u32) {
-            // no unit: nothing to issue
-            None => return,
-            Some((target, hostile)) => rally_goal(host, &building, owner, x, y, &target, hostile),
-        }
+    let rally = if let Some((target, hostile)) = source.target {
+        rally_goal(host, &building, owner, x, y, &target, hostile)
     } else {
         let goal = location_goal(host, x, y);
         Some(Rally { goal, has_goal: true, command: COMMAND_MOVE, target: EE_UNIT_ID_NONE, clear: false })
@@ -323,11 +318,9 @@ pub fn set_rally_goal(
         let mut ids = Vec::new();
         host.group_ids(selection, &mut ids);
         for &unit in &ids {
-            let selected = host.command_unit(unit, None);
-            if selected.unit_type != building_type && !host.unit_shares_rally_point(unit, building_type) {
+            let Some(category) = host.rally_member_category(unit, building_type) else {
                 continue;
-            }
-            let category = selected.record.map_or(-1, |u| u.category);
+            };
             if building_type == UNIT_TYPE_AIRPORT {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit);

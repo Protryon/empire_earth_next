@@ -156,7 +156,7 @@ fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
     (seed, plan.arg, None)
 }
 
-enum Order<'a> {
+pub(super) enum Order<'a> {
     Spec(&'a EeGoalSpec),
     Plan(&'a GoalPlan),
 }
@@ -178,11 +178,18 @@ impl GoalMutation for Order<'_> {
 }
 
 fn make_from(owner: &dyn crate::world::game_hooks::GameWorld, order: Order<'_>) -> Option<u64> {
-    let (goal, deferred) = order.commit_for(owner)?;
+    Some(finish(owner, order.commit_for(owner)?))
+}
+
+/// Constructors can release references and re-enter the world.
+pub(super) fn finish(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (goal, deferred): (u64, Option<GoalPlan>),
+) -> u64 {
     if let Some(body) = deferred {
         initialize(owner, goal, &body);
     }
-    Some(goal)
+    goal
 }
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
