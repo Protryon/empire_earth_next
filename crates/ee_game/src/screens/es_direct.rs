@@ -99,7 +99,7 @@ pub fn gv_max_zoom() -> f32 {
 
 /// `gDifficultyLevel = level` (the settings' computer player difficulty).
 pub fn set_difficulty_level(level: i32) {
-    records::settings().mComputerPlayerDifficultyLevel = level;
+    records::with_settings_mut(|s| s.mComputerPlayerDifficultyLevel = level);
 }
 
 /// `gDifficultyLevel2 = level` (the last game options' difficulty).
@@ -110,22 +110,22 @@ pub fn set_difficulty_level2(level: i32) {
 
 /// `gDifficultyLevel`.
 pub fn gv_difficulty() -> i32 {
-    records::settings().mComputerPlayerDifficultyLevel
+    records::with_settings(|s| s.mComputerPlayerDifficultyLevel)
 }
 
 /// `gHiddenUnitsMode = mode`.
 pub fn sc_mg_set_hidden_mode(mode: u32) {
-    records::settings().mL5BC = mode as i32;
+    records::with_settings_mut(|s| s.mL5BC = mode as i32);
 }
 
 /// `gHiddenUnitsMode`.
 pub fn gv_hidden_mode() -> i32 {
-    records::settings().mL5BC
+    records::with_settings(|s| s.mL5BC)
 }
 
 /// `gZoomEnabled`.
 pub fn gv_zoom_enabled() -> bool {
-    records::settings().mZoomEnabled
+    records::with_settings(|s| s.mZoomEnabled)
 }
 
 /// `gGameStateLoadType = type`.
@@ -257,7 +257,7 @@ pub fn post_action(action: usize) {
 
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
 pub fn rc_resize_menu() {
-    let s = records::settings();
+    let s = records::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     crate::screens::ui_calls_ffi::ee_screens_ui_resize_game_screen(
         width as u32,
@@ -334,9 +334,9 @@ pub fn send_to_server(message: usize) {
 pub(crate) fn guaranteed_local(message: usize) {
     let n = net::global();
     if n.server == 0 {
-        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
+        ee_net::net::ffi_client::cl_process_user_input(n.client, message, SLOT_NONE, true);
     } else {
-        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message, SLOT_NONE);
+        ee_net::net::ffi_server::sv_process_local_user_input(n.server, message, SLOT_NONE);
     }
 }
 
@@ -376,12 +376,12 @@ pub fn server_paused(server: usize) -> bool {
 
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
-    ee_net::net::ffi_server::ee_net_sv_pause_game(net::net(server as *const c_void).server, true)
+    ee_net::net::ffi_server::sv_pause_game(net::net(server as *const c_void).server, true)
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
-    ee_net::net::ffi_server::ee_net_sv_start_threads(server())
+    ee_net::net::ffi_server::sv_start_threads(server())
 }
 
 /// `->StopPing()`.
@@ -391,7 +391,7 @@ pub fn server_stop_ping() {
 
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
-    ee_net::net::ffi_server::ee_net_sv_allow_new_players(server(), allow)
+    ee_net::net::ffi_server::sv_allow_new_players(server(), allow)
 }
 
 /// `->SetGameState(state)` (an unsigned char).
@@ -401,7 +401,7 @@ pub fn server_set_game_state(state: u32) {
 
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
-    ee_net::net::ffi_server::ee_net_sv_abort_xfer(server(), id)
+    ee_net::net::ffi_server::sv_abort_xfer(server(), id)
 }
 
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
@@ -671,7 +671,7 @@ pub fn world_unit(id: u64) -> usize {
 
 /// `gGamePreferences.GetSettings().mWindowMode`.
 pub fn settings_window_mode() -> u32 {
-    records::settings().mWindowMode as u32
+    records::with_settings(|s| s.mWindowMode) as u32
 }
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
@@ -728,12 +728,12 @@ pub fn sound_register_one_shot(sample: u32, id: u32) {
 
 /// `gGamePreferences.GetSettings().mLastOpenPostGameStatsPage`.
 pub fn gv_pgs_page() -> i32 {
-    records::settings().mLastOpenPostGameStatsPage as i32
+    records::with_settings(|s| s.mLastOpenPostGameStatsPage) as i32
 }
 
 /// `gGamePreferences.mSettings.GetGrabScrollSpeed()`.
 pub fn gv_grab_scroll_speed() -> f32 {
-    records::settings().mGrabScrollSpeed
+    records::with_settings(|s| s.mGrabScrollSpeed)
 }
 
 /// `EEShimOut(out, gGamePreferences.GetSettings().mRasterizerName)` (a UString).
@@ -743,7 +743,7 @@ pub fn gt_rasterizer_name(out: EeScreensShimOut) {
 
 /// `EEShimOut(out, UWideString(gGamePreferences.GetSettings().mAudioDevice))`.
 pub fn gt_audio_device(out: EeScreensShimOut) {
-    str_direct::out_audio_device(out, &records::settings().mAudioDevice);
+    str_direct::out_audio_device(out, &records::with_settings(|s| s.mAudioDevice));
 }
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
@@ -805,8 +805,9 @@ pub fn sc_units_first() -> usize {
 
 /// `&gConductor->GetConductor()`.
 pub fn gv_conductor() -> usize {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = get!(gConductor) as usize;
-    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
@@ -885,12 +886,14 @@ pub fn tp_rasterizer_setting(text: EeScreensShimText) {
 pub fn tp_audio_device(text: EeScreensShimText) {
     let text = str_direct::shim_c_text(text);
     let bytes = &text[..text.len().saturating_sub(1)];
-    let device = &mut records::settings().mAudioDevice;
-    let n = bytes.len().min(device.len() - 1);
-    for (d, b) in device.iter_mut().zip(&bytes[..n]) {
-        *d = *b as core::ffi::c_char;
-    }
-    device[n] = 0;
+    records::with_settings_mut(|s| {
+        let device = &mut s.mAudioDevice;
+        let n = bytes.len().min(device.len() - 1);
+        for (d, b) in device.iter_mut().zip(&bytes[..n]) {
+            *d = *b as core::ffi::c_char;
+        }
+        device[n] = 0;
+    });
 }
 
 /// `gGamePreferences.mSettings.SetLoadSavedGameName(EEShimString(text))`: `mLastGameFile = UString(text)`.

@@ -62,7 +62,7 @@ pub(super) fn unit_opacity(
     };
     let viewport = super::rast::game_viewport_ref();
     let cinematic = super::records::g_fields().mInCinematic;
-    let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
+    let orthographic = super::global_objects::with_settings(|p| p.mB5D6);
     let facts = super::records::read_unit_in(owner, super::records::UnitKey::Handle(unit), |world, unit| {
         Some(ee_render::gfx::fill::EeGfxUnitOpacityFacts::of(world, unit, show_hidden, stats_scale))
     })
@@ -98,8 +98,8 @@ pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,
-        interpolate_frames: super::global_objects::with_pref(|p| p.mAnimationSmoothing),
-        model_detail: super::global_objects::with_pref(|p| p.mModelDetail),
+        interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
+        model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
         free_camera: camera.free(),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
@@ -140,7 +140,7 @@ pub fn ee_gamecpp_ru_frame_done(camera: &ee_sim::world::camera_targets::CameraTa
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
 pub fn ee_gamecpp_ru_load_media() {
     // SAFETY: the raster table
-    ee_gfx_ro_units_load(raster(), super::global_objects::with_pref(|p| p.mModelDetail));
+    ee_gfx_ro_units_load(raster(), super::global_objects::with_settings(|p| p.mModelDetail));
 }
 
 /// EEROUnits::ReleaseMedia: ee_gfx's textures, ring and selection models.

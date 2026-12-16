@@ -109,7 +109,7 @@ pub use crate::dmusic::seam::{
 };
 
 #[cfg(not(test))]
-pub fn load_spim(_module: usize) -> crate::sound::mixerobj::EeSoundSpim {
+pub fn load_spim(_module: usize) -> crate::sound::mixerobj::Spim {
     crate::mixer::ffi::real_spim()
 }
 
@@ -122,13 +122,13 @@ pub fn module_is_valid(_module: usize) -> bool {
 pub fn module_unload(_module: usize) {}
 
 #[cfg(not(test))]
-pub fn first_module(start: &mut crate::sound::mixerobj::EeSoundMixerStart) -> i32 {
+pub fn first_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
     start.module = crate::mixer::plugin::MODULE;
     0
 }
 
 #[cfg(not(test))]
-pub fn next_module(start: &mut crate::sound::mixerobj::EeSoundMixerStart) -> i32 {
+pub fn next_module(start: &mut crate::sound::mixerobj::MixerStart) -> i32 {
     start.module = 0;
     crate::mixer::plugin::NO_MORE_FILES
 }

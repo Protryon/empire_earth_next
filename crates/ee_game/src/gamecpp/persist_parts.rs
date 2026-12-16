@@ -765,7 +765,7 @@ pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
         if comms.server != 0 {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
         } else {
-            ee_net::net::ffi_client::ee_net_cl_set_current_physics_tick(comms.client, v[2] as u32);
+            ee_net::net::ffi_client::cl_set_current_physics_tick(comms.client, v[2] as u32);
         }
     }
     r as i32
@@ -786,10 +786,10 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf) -> i32 {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
-        v[0] = ee_net::net::ffi_server::ee_net_sv_message_manager_current_number(comms.server) as u32;
+        v[0] = ee_net::net::ffi_server::sv_message_manager_current_number(comms.server) as u32;
     } else {
         v[1] = comms.current_ct() as u32;
-        v[2] = ee_net::net::ffi_client::ee_net_cl_current_physics_tick(comms.client) as u32;
+        v[2] = ee_net::net::ffi_client::cl_current_physics_tick(comms.client) as u32;
     }
     // SAFETY: as Load's (EEPhysics::Save)
     let mut r = physics::physics_save(physics() as usize, file.0) as i64;

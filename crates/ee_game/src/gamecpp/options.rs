@@ -261,10 +261,8 @@ pub(super) fn set_defaults(
     let lobby = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
     let l = limits(ee_sim::tech::tech_ids::epoch_count_in(owner), false);
     assign(options, lobby as *const c_void, catalog, &l);
-    let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
-    // SAFETY: gGamePreferences.mSettings' plain members (gDifficultyLevel is its computer players' level)
-    let difficulty = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings as P, 0)
-        .mComputerPlayerDifficultyLevel;
+    // gDifficultyLevel: the settings' computer players' level
+    let difficulty = gobj::with_settings(|s| s.mComputerPlayerDifficultyLevel);
     game_options::set_defaults(fields(o), &l, difficulty as u32);
     first_generator(o, catalog);
     for op in STRINGS {

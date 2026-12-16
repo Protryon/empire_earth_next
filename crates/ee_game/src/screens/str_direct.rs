@@ -197,7 +197,7 @@ pub(crate) fn lobby_missing_clear() {
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::settings() as usize + gobj::SET_PLAYER_NAME));
+    o.0.extend(wstr::bytes(gobj::settings_addr() + gobj::SET_PLAYER_NAME));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {

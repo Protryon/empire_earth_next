@@ -242,7 +242,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
     let targets = &session.camera;
     let mut camera = super::camera_io::CameraIoHost::new(owner, targets);
     let the_zoom = targets.zoom();
-    let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
+    let screen = super::global_objects::with_settings(|p| p.mScreenID) as i64;
     let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
@@ -260,8 +260,8 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
         if !targets.free() {
-            window_width = (super::records::settings().mGameWindowWidth as i64) as u32;
-            window_height = (super::records::settings().mGameWindowHeight as i64) as u32;
+            window_width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32;
+            window_height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32;
         } else {
             window_width = 1024;
             window_height = 768;
@@ -271,7 +271,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             super::viewport_set_view_rect(targets, &source);
         }
-        super::global_objects::with_pref(|p| p.mB5D6 = true);
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
         super::rast::publish_projection(targets, super::rast::game_viewport_ref());
         rast().set_projection_mode(0);
         camera.set_zoom(1.0);
@@ -431,7 +431,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(
 
         super::viewport_set_view_rect(targets, &saved_view);
         super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
-        super::global_objects::with_pref(|p| p.mB5D6 = saved_orthographic_view);
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
         super::rast::publish_projection(targets, super::rast::game_viewport_ref());
         rast().set_projection_mode(1);
         camera.set_zoom(the_zoom);

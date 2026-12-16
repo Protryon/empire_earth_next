@@ -238,10 +238,10 @@ mod answers {
             // gCommunications->ProcessLocalUserInput(message, slot)
             O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
             // SERVER->LogResponse(message)
-            O::LogResponse => i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p)),
+            O::LogResponse => i64::from(ee_net::net::ffi_server::sv_log_response(gc::net::global().server, p)),
             // SERVER->PauseGame()
             O::PauseGame => {
-                ee_net::net::ffi_server::ee_net_sv_pause_game(gc::net::global().server, true);
+                ee_net::net::ffi_server::sv_pause_game(gc::net::global().server, true);
                 0
             }
             // unit->mTileNode->mNext
@@ -427,12 +427,12 @@ fn send_auto_save(name: &[u8]) {
         V::string(name),
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record, 15000, 12);
+    ee_net::net::ffi_server::sv_send_to_all_and_wait(net.server, record, 15000, 12);
 }
 
 /// `gGamePreferences.mSettings`' plain members.
 fn settings() -> crate::app::settings::EeAppSettingsFields {
-    gc::global_objects::with_pref(|s| *s)
+    gc::global_objects::settings_snapshot()
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
@@ -693,10 +693,7 @@ fn auto_save(_p: P) {
             t.mSecond as i32,
             String::from_utf8_lossy(&ext[..ext_len])
         );
-        gc::wstr::assign(
-            gc::global_objects::settings() as usize + gc::global_objects::SET_LAST_AUTO_SAVE,
-            name.as_bytes(),
-        );
+        gc::wstr::assign(gc::global_objects::settings_addr() + gc::global_objects::SET_LAST_AUTO_SAVE, name.as_bytes());
         let name = cstr(&name);
         crate::gamecpp::preferences::save_g_prefs();
         send_auto_save(&name);
@@ -1176,7 +1173,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     #[cfg(not(test))]
     {
         let manager = scenario_id(view);
-        let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
+        let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = object(p).shared.clone();
         ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
             manager,
@@ -1292,7 +1289,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    ee_net::net::ffi_server::ee_net_sv_log_checksum_response(
+                    ee_net::net::ffi_server::sv_log_checksum_response(
                         gc::net::global().server,
                         tick as u32,
                         checksum as u32,

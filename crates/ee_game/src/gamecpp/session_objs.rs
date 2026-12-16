@@ -312,7 +312,7 @@ fn server_init(s: P) {
 
 /// EEServer's destructor body: the threads stopped, the three locks released.
 fn server_drop(s: P) {
-    ee_net::net::ffi_server::ee_net_sv_stop_threads(handles(s).server);
+    ee_net::net::ffi_server::sv_stop_threads(handles(s).server);
     remove_locks(s);
     send_to_clear();
     sd::firewall_clear();
@@ -329,17 +329,17 @@ fn client_init(c: P) {
 
 /// EEClient's destructor body.
 fn client_drop(c: P) {
-    ee_net::net::ffi_client::ee_net_cl_stop_threads(handles(c).client);
+    ee_net::net::ffi_client::cl_stop_threads(handles(c).client);
     remove_locks(c);
 }
 
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
-    let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
+    let comms = ee_net::net::ffi_comms::comms_new(ct);
     let owner = crate::sim_world::cell();
     let (id, recording) =
         create_session(owner, comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
-    let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
+    let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
             p.mMaxPTsPerSecond as u32,
             p.mMinPTsPerSecond as u32,
@@ -350,7 +350,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
         )
     });
     let name_bytes = name.split(|&byte| byte == 0).next().unwrap_or_default();
-    let server = ee_net::net::ffi_server::ee_net_sv_new_game(
+    let server = ee_net::net::ffi_server::sv_new_game(
         id,
         ee_net::net::ffi_server::ServerCallbacks {
             call: server_game_host,
@@ -359,7 +359,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
             },
         },
         server_mm_host,
-        crate::lle::nemsg::queue_host,
+        Box::new(crate::lle::nemsg::GameQueue),
         crate::lle::nemsg::message_io(recording),
         comms,
         16,
@@ -388,13 +388,13 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
 /// # Safety
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new() {
-    let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
+    let comms = ee_net::net::ffi_comms::comms_new(0);
     let owner = crate::sim_world::cell();
     let (id, recording) = create_session(owner, comms, Role::Client(client_record()));
-    let client = ee_net::net::ffi_client::ee_net_cl_new(
+    let client = ee_net::net::ffi_client::cl_new(
         id,
         client_game_host,
-        crate::lle::nemsg::queue_host,
+        Box::new(crate::lle::nemsg::GameQueue),
         crate::lle::nemsg::message_io(recording),
         comms,
         true,
@@ -421,13 +421,13 @@ pub fn comms_delete(id: P) {
     detach(id);
     if server {
         server_drop(id);
-        ee_net::net::ffi_server::ee_net_sv_free(net.server);
+        ee_net::net::ffi_server::sv_free(net.server);
     } else {
         client_drop(id);
-        ee_net::net::ffi_client::ee_net_cl_free(net.client);
+        ee_net::net::ffi_client::cl_free(net.client);
     }
     sessions().live.remove(&id);
-    ee_net::net::ffi_comms::ee_net_comms_free(net.comms);
+    ee_net::net::ffi_comms::comms_free(net.comms);
 }
 
 /// EEClient::ResetFastSelection.
@@ -497,10 +497,10 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
     let response = sd::new_connection_response(server, error, send_to, ui_slot);
     crate::lle::nemsg::set_originating_slot(response as usize, SLOT_SERVER);
     let engine = handles(server).server;
-    ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response, true);
+    ee_net::net::ffi_server::sv_send_message_to(engine, slot as u8, response, true);
     crate::lle::nemsg::release(response);
     if unregister {
-        ee_net::net::ffi_server::ee_net_sv_unregister_slot(engine, slot as u8);
+        ee_net::net::ffi_server::sv_unregister_slot(engine, slot as u8);
     }
 }
 
@@ -700,7 +700,7 @@ fn client_game_host(
         // a server migration in progress
         C::IsPlaybackRecordingSession => with_client_tail(client, |t| t.mIsMigrating) as isize,
         // the network adapter preference (gNetworkAdapter)
-        C::ConnectTimeout => super::global_objects::with_pref(|p| p.mNetworkAdapter as u32 as isize),
+        C::ConnectTimeout => super::global_objects::with_settings(|p| p.mNetworkAdapter as u32 as isize),
         // 0xff until the server accepts it
         C::ClientSlot => with_client_tail(client, |t| t.mUISlotNumber) as isize,
         // set once booted

@@ -260,7 +260,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::globals::get!(gDataPath);
-        let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
+        let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
             collision,
             data_path,
             pixel_depth: p.mTextureBitDepth as u32,
@@ -287,8 +287,9 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
 
 #[cfg(not(test))]
 fn conductor() -> usize {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
-    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
 }
 
 #[cfg(test)]

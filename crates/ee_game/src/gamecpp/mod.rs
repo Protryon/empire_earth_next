@@ -750,7 +750,7 @@ pub(crate) fn options_player_delete(p: P) {
 
 /// Starts the network client threads.
 pub(crate) fn entry_client_start_threads() {
-    ee_net::net::ffi_client::ee_net_cl_start_threads(net::global().client);
+    ee_net::net::ffi_client::cl_start_threads(net::global().client);
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
@@ -784,7 +784,7 @@ pub(crate) fn entry_new_client() {
 
 /// Creates a new server communications object in `gCommunications`.
 pub(crate) fn entry_new_server() {
-    let adapter = global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+    let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
     session_objs::server_new(b"EEName", adapter, 0, 0, true, true);
 }
 
@@ -985,7 +985,7 @@ pub(crate) fn with_world_read_lock<R>(f: impl FnOnce() -> R) -> R {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    global_objects::with_pref(|p| p.mB5D6)
+    global_objects::with_settings(|p| p.mB5D6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).

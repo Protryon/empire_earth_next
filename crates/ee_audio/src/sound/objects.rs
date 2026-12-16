@@ -136,7 +136,7 @@ pub struct EeSoundSample {
     /// NUL-terminated.
     filename: Vec<u8>,
     data: usize,
-    pub(crate) mixer: usize,
+    pub(crate) mixer: Option<mixerobj::MixerId>,
     pan: f32,
     pitch: f32,
     volume: f32,
@@ -197,7 +197,7 @@ pub(crate) fn sample_delete(s: usize) {
     if s == 0 {
         return;
     }
-    let mixer = with_sample(s, 0, |obj| obj.mixer);
+    let mixer = with_sample(s, None, |obj| obj.mixer);
     mixerobj::delete_wave_data(mixer, s);
     if let Some(slot) = samples().get_mut(s.wrapping_sub(1)) {
         *slot = None;
@@ -301,8 +301,8 @@ pub fn ee_sound_sample_set_filename(s: usize, name: &[u8]) {
     with_sample_mut(s, (), |o| o.filename = v);
 }
 
-pub(crate) fn sample_mixer(s: usize) -> usize {
-    with_sample(s, 0, |o| o.mixer)
+pub(crate) fn sample_mixer(s: usize) -> Option<mixerobj::MixerId> {
+    with_sample(s, None, |o| o.mixer)
 }
 
 /// Through the sample's mixer: `SetIsLooping` (`SPIMSetSampleLooping`).
@@ -451,7 +451,7 @@ mod tests {
         let s = sample_alloc(EeSoundSample {
             filename: b"x.wav\0".to_vec(),
             data: 8,
-            mixer: 0,
+            mixer: None,
             pan: 0.5,
             pitch: 2.0,
             volume: 0.25,
