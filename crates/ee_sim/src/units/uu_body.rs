@@ -647,12 +647,6 @@ pub trait UbHost {
     fn unload_last(&mut self, container: u64) -> Option<u64>;
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect>;
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
-
-    /// Read the next list link and its complex unit together. Only handles leave the read.
-    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
-    fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
-    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
-    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -1190,18 +1184,98 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
     Some(ratio)
 }
 
-/// `EEUpgradeHitPoints`: scale living, finished units only after the upgrade edit
-/// has released the world. Saved games restore their unit health separately.
-pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type: i64, factor: f32, player: u64) {
-    if let Some(ratio) = h.raise_max_hp(upgrade, factor) {
-        each_complex_of(h, player, &mut |h, unit| hit_point_apply(h, unit_type as u32, ratio, unit));
+/// Raise the maximum before visiting live and pending units. The only
+/// external work in this walk is a selected unit's icon-bar notification.
+pub fn upgrade_hit_points(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    upgrade: u64,
+    unit_type: i64,
+    factor: f32,
+    player: u64,
+) {
+    if let Some(post) = owner.update(|w| HealthUpgrade::begin(w, upgrade, unit_type, factor, player)) {
+        post.apply(owner);
     }
 }
 
-pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32, unit: u64) {
-    if let Some(hp) = h.upgradeable_hp(unit, unit_type) {
-        let scaled = ee_base::math::um::lrintf(hp as f32 * ratio).max(1);
-        h.set_hit_points(unit, scaled);
+/// The cursor records the last live handle or next pending index. Resolve
+/// the next entry only after an intervening UI post has completed.
+struct HealthWalk {
+    player: u64,
+    unit_type: u32,
+    ratio: f32,
+    previous: u64,
+    pending: Option<usize>,
+}
+
+pub(crate) struct HealthUpgrade {
+    walk: HealthWalk,
+    ui: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl HealthUpgrade {
+    pub(crate) fn begin(
+        world: &mut crate::World,
+        upgrade: u64,
+        unit_type: i64,
+        factor: f32,
+        player: u64,
+    ) -> Option<Self> {
+        use crate::units::uu_cases::Updates;
+        let ratio = world.upgrade_max_hp(upgrade, factor)?;
+        if player == 0 {
+            return None;
+        }
+        HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
+    }
+
+    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        loop {
+            if let Some(ui) = self.ui.ui.current() {
+                ui.icon_bar_once();
+            }
+            let Some(next) = owner.update(|w| self.walk.advance(w)) else { return };
+            self = next;
+        }
+    }
+}
+
+impl HealthWalk {
+    fn next(&mut self, w: &crate::World) -> Option<u64> {
+        use crate::units::player_units::{next_unit_in, pending_unit};
+        if self.pending.is_none() {
+            if let Some(unit) = next_unit_in(w, self.player, self.previous).filter(|&unit| unit != 0) {
+                self.previous = unit;
+                return Some(unit);
+            }
+        }
+        let index = self.pending.get_or_insert(0);
+        let unit = pending_unit(w, self.player, *index)?;
+        *index += 1;
+        Some(unit)
+    }
+
+    fn advance(mut self, w: &mut crate::World) -> Option<HealthUpgrade> {
+        while let Some(unit) = self.next(w) {
+            let Some(complex) =
+                w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).and_then(|id| w.units().get(id))
+            else {
+                continue;
+            };
+            let kind = complex.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
+            let foundation = complex.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                && complex.complex.mIsFoundation;
+            let hp = complex.unit.mHitPoints;
+            if kind != self.unit_type || hp <= 0 || foundation {
+                continue;
+            }
+            let handle = complex.as_handle();
+            let scaled = ee_base::math::um::lrintf(hp as f32 * self.ratio).max(1);
+            if let Some(ui) = crate::units::eu_body::set_points_in(w, handle, i64::from(scaled)) {
+                return Some(HealthUpgrade { walk: self, ui });
+            }
+        }
+        None
     }
 }
 
@@ -1229,32 +1303,6 @@ impl super::player::PlayerQuery for GeneratedEffects {
             }
             current = unit.rts.mNext.and_then(|id| units.get(id));
         }
-    }
-}
-
-fn complex_in(w: &crate::World, unit: u64) -> u64 {
-    w.units().handle_of_opt(w.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit))
-}
-
-/// The hit-point update also visits pending units. Resolve the following link only
-/// after the current complex-unit callback, which may have changed the list.
-fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, apply: &mut dyn FnMut(&mut H, u64)) {
-    if player == 0 {
-        return;
-    }
-    let mut previous = 0;
-    while let Some((unit, complex)) = h.next_complex_link(player, previous) {
-        if complex != 0 {
-            apply(h, complex);
-        }
-        previous = unit;
-    }
-    let mut index = 0;
-    while let Some(complex) = h.pending_complex(player, index) {
-        if complex != 0 {
-            apply(h, complex);
-        }
-        index += 1;
     }
 }
 
@@ -1899,32 +1947,6 @@ pub mod game {
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
             crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
         }
-        fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
-            self.query_unit(crate::units::player_units::UnitQuery::Next { player, previous }, |w, unit| {
-                (unit != 0).then(|| (unit, complex_in(w, unit)))
-            })
-            .flatten()
-        }
-
-        fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
-            self.query_unit(crate::units::player_units::UnitQuery::Pending { player, index }, complex_in)
-        }
-
-        fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-            use crate::units::uu_cases::Updates;
-            self.upgrade_max_hp(upgrade, factor)
-        }
-
-        fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-            self.inspect_world(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| w.class(id));
-                let foundation =
-                    u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation;
-                let hp = u.unit.mHitPoints;
-                (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
-            })
-        }
     }
 
     pub(crate) struct Search<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
@@ -2007,10 +2029,6 @@ pub mod game {
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {
         move_passengers(&mut Game::for_owner(owner), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
-    }
-
-    pub fn host(owner: &dyn GameWorld) -> impl UbHost + '_ {
-        Game::for_owner(owner)
     }
 }
 

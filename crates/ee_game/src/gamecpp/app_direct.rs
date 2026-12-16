@@ -100,13 +100,7 @@ pub(crate) fn upgrade_hit_points(
     factor: f32,
     player: P,
 ) {
-    ee_sim::units::uu_body::upgrade_hit_points(
-        &mut ee_sim::units::uu_body::game::host(owner),
-        upgrade as u64,
-        unit_type as i32 as i64,
-        factor,
-        player as u64,
-    );
+    ee_sim::units::uu_body::upgrade_hit_points(owner, upgrade as u64, unit_type as i32 as i64, factor, player as u64);
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
