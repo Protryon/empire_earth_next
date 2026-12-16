@@ -117,6 +117,14 @@ impl Load {
 
 /// A manifest is immutable for the lifetime of an operation. Reentrant
 /// edits publish a new manifest before issuing any reference callbacks.
+pub(crate) fn passengers_in(world: &crate::World, goal: u64) -> &[u64] {
+    let Some(record) = world.goals().get_raw(goal) else { return &[] };
+    match (record.kind, &record.state) {
+        (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
+        _ => &[],
+    }
+}
+
 fn state_in(world: &crate::World, goal: u64) -> Option<Arc<Load>> {
     match GoalOrder::read_in(world.goals(), goal).body {
         crate::units::rust_goal::BodySnapshot::Load(state) => Some(state),
@@ -1139,8 +1147,6 @@ pub(super) enum ManifestRead {
     Clone,
     Checksum,
     Location,
-    Contains,
-    Count,
     Unit,
     Fields,
 }
@@ -1151,8 +1157,6 @@ impl ManifestRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Checksum => Self::Checksum,
             GoalAction::Location => Self::Location,
-            GoalAction::LoadHasUnit => Self::Contains,
-            GoalAction::LoadUnitCount => Self::Count,
             GoalAction::LoadUnitAt => Self::Unit,
             GoalAction::LoadFields => Self::Fields,
             _ => return None,
@@ -1166,8 +1170,6 @@ impl ManifestRead {
                 io.f[..3].copy_from_slice(&l.destination);
                 0
             }
-            Self::Contains => i64::from(l.units.contains(&a)),
-            Self::Count => l.units.len() as i64,
             Self::Unit => l.units.get(a as usize).copied().unwrap_or(0) as i64,
             Self::Fields => {
                 io.i[..6].copy_from_slice(&[
@@ -1601,6 +1603,20 @@ mod tests {
     }
 
     #[test]
+    fn passenger_scan_refreshes_after_replacement_and_rejects_a_retired_goal() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+        for passengers in [vec![U2, U1], vec![U3]] {
+            let mut load = Load::empty(GOAL_LOAD_TRANSPORT);
+            load.units = passengers.clone();
+            world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::Load(load.into()));
+            assert_eq!(passengers_in(&world, goal.to_raw()), passengers);
+        }
+        world.goals_mut().remove(goal);
+        assert!(passengers_in(&world, goal.to_raw()).is_empty());
+    }
+
+    #[test]
     fn load_order_reads_one_manifest_and_ignores_retired_goals() {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
@@ -1692,9 +1708,8 @@ mod tests {
         assert_eq!(get(g).unwrap().units, [U1, U2]);
         let mut io = EeUnitsGoalIo::default();
         body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, U3, 0, &mut io, &mut w);
-        assert_eq!(body(GoalAction::LoadUnitCount, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), 3);
+        assert_eq!(get(g).unwrap().units, [U1, U2, U3]);
         assert_eq!(body(GoalAction::LoadUnitAt, GOAL_LOAD_GARRISON, g, 2, 0, &mut io, &mut w), U3 as i64);
-        assert_eq!(body(GoalAction::LoadHasUnit, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
         assert_eq!(body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
         assert_eq!(body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, 0, 0, &mut io, &mut w), 6);
