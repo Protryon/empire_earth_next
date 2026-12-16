@@ -58,7 +58,7 @@ The counts include tests and generated Rust. The last column summarizes the samp
 | `ee_base` | 49,073 | 136 | Mostly idiomatic with platform-specific low-level code. |
 | `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. |
 | `ee_data` | 19,499 | 0 | Layout-driven records alongside Rust conversion code. |
-| `ee_audio` | 13,248 | 0 | Mixer, conductor and sound objects are typed; the sound manager still uses status codes. |
+| `ee_audio` | 13,248 | 0 | Mixer, conductor, sound objects and sound manager are typed handles with `Option`/`Result` calls. |
 | `ee_net` | 12,665 | 0 | Typed hosts coexist with integer operation dispatch. |
 | `ee_iced` | 9,664 | 0 | Strong use of Rust UI types. |
 | `ee_lobby_api` | 3,194 | 0 | Typed protocol events and errors. |
@@ -183,8 +183,23 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   through the sample's mixer (`set_volume`, `set_pan`, ...; these still return the
   plug-in's code), and a sample's file name has no trailing NUL. Nodes that game records
   hold as raw values go through `node_reference` and `node_dereference`. Slots are still
-  reused. Still to do: the sound manager's (`managerobj.rs`) `ee_sound_manager_*` handle
-  and status-code calls.
+  reused.
+- Done: the [sound manager](../crates/ee_audio/src/sound/managerobj.rs) is a non-reused
+  `SoundManagerId` (the game's `gSoundManager`; `globals::sound_manager()` reads it as an
+  `Option`), and every call is a method on it. Ids come back as `Option<u32>` (`load`,
+  `play`, `sample_id`, `node_instance_id`; `None` for the engine's none), nodes as
+  `Option<Node>` (`play_node`, `get_and_reference`), value reads as `Option<T>` (`None`: no
+  such manager), and status calls as `Result<(), SoundError>`. The decision layer
+  ([`manager.rs`](../crates/ee_audio/src/sound/manager.rs)) returns the same type. The codes a
+  caller can see stay distinct variants: `Failed` (9: unloading a sample that is not loaded,
+  `set_max_channels(0)`), `NoCategory` (-1 from `set_category_priority`), `Mixer(code)` (the
+  plug-in's own code from a sample's volume, pan or pitch, the channels, the master volume,
+  the latency, the mix-ahead) and `Invalid` (9: a destroyed handle, as the facade answered).
+  `result_code` gives the code back for the game view's `u32` dispatch and the goldens. The
+  calls that always answered OK (`stop`, `stop_node`, `stop_all_one_shots`,
+  `register_one_shot`, `set_muted`, `set_path`) return nothing, and `mixer_value(which)` and
+  `node_set(which)` are separate methods. The menu music takes the handle. Tests cover a
+  never-made and a destroyed handle and each error code.
 - Done: the [network](../crates/ee_net/src/net/ffi.rs) hosts are typed, one method per
   operation. The queues' host is `QueueServices`: record-file statuses as
   `Result<(), FileError>` carrying the engine's code, `FileAccess` for the open mode; the
