@@ -161,14 +161,13 @@ pub(crate) fn cu_bounds_reset() {
 }
 /// The selected units' bounds for the current player.
 pub(crate) fn cu_group_bounds() {
-    let player = crate::screens::es_direct::current_player();
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
-    ee_sim::units::group_obj::selected_bounds(
-        &ee_sim::units::group_host::GameGroups::for_owner(crate::gamecpp::records::user_interface().owner),
-        player as u64,
-        &mut out,
-    );
+    crate::gamecpp::records::user_interface().owner.inspect(std::panic::Location::caller(), |world| {
+        let player =
+            ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+        ee_sim::units::group_obj::selected_bounds(world, player, &mut out);
+    });
     state(|s| s.bounds = GeRectangle { bottom: out[0], left: out[1], right: out[2], top: out[3] })
 }
 pub(crate) fn cu_bounds_center() {

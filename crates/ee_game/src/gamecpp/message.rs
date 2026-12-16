@@ -125,12 +125,6 @@ pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g
     with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
-/// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id(u: P) -> u32 {
-    crate::gamecpp::records::try_with_unit_in(crate::sim_world::cell(), u, |v| v.rts.mUnitID as u32).unwrap_or(0)
-}
-
 /// Validate both identities and the cargo link in one arena read. Copy just the
 /// two handles needed by the unload action, which can re-enter the simulation.
 fn unload_pair(units: &ee_sim::world::unit::Units, transport: P, cargo: P) -> Option<(P, P)> {

@@ -426,7 +426,7 @@ fn player_copy_keeps_the_viewed_handle_and_reads_the_source_after_releases() {
     assert_eq!(w.inspect(|world, _| units(world, selected)), [old, more]);
     assert_eq!((w.refs(old), w.refs(more)), (2, 2));
     let mut bounds = [0.0; 4];
-    selected_bounds(&w, PLAYER, &mut bounds);
+    w.inspect(|world, records| selected_bounds_in(world, records, PLAYER, &mut bounds));
     assert_eq!(bounds, [6., 1., 3., 2.]);
     dereference(&mut w, selected);
     dereference(&mut w, active);

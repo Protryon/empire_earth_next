@@ -1295,58 +1295,63 @@ impl PlayerMutation for GroupSetup<'_> {
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
 /// others'; untouched when none is on the map.
-pub fn selected_bounds(h: &impl GroupHost, player: u64, out: &mut [f32; 4]) {
-    h.inspect(|world, records| {
-        let selected = records.selection_pair(player).selected;
-        let Some(group) = world.groups().get_raw(selected) else { return };
-        let mut first = false;
-        for &handle in &group.units {
-            let u = records.snapshot(handle);
-            let (x, y) = (u.location[0], u.location[1]);
-            if !u.has_tile || u.tile_x == UNIT_GONE {
-                continue;
-            }
-            if first {
-                out[1] = if out[1] < x { out[1] } else { x };
-                out[2] = if out[2] > x { out[2] } else { x };
-                out[3] = if out[3] < y { out[3] } else { y };
-                out[0] = if out[0] > y { out[0] } else { y };
-            } else {
-                first = true;
-                out[0] = y;
-                out[2] = x;
-                out[3] = y;
-                out[1] = x;
-            }
+pub fn selected_bounds(world: &World, player: u64, out: &mut [f32; 4]) {
+    selected_bounds_in(world, world, player, out);
+}
+
+pub(super) fn selected_bounds_in(world: &World, records: &impl GroupRecords, player: u64, out: &mut [f32; 4]) {
+    let selected = records.selection_pair(player).selected;
+    let Some(group) = world.groups().get_raw(selected) else { return };
+    let mut first = false;
+    for &handle in &group.units {
+        let u = records.snapshot(handle);
+        let (x, y) = (u.location[0], u.location[1]);
+        if !u.has_tile || u.tile_x == UNIT_GONE {
+            continue;
         }
-    });
+        if first {
+            out[1] = if out[1] < x { out[1] } else { x };
+            out[2] = if out[2] > x { out[2] } else { x };
+            out[3] = if out[3] < y { out[3] } else { y };
+            out[0] = if out[0] > y { out[0] } else { y };
+        } else {
+            first = true;
+            out[0] = y;
+            out[2] = x;
+            out[3] = y;
+            out[1] = x;
+        }
+    }
 }
 
 /// `GetFlags()`: the terrain flags every unit shares (from the last unit).
-pub fn flags<H: GroupHost>(h: &mut H, g: G) -> [u8; 17] {
-    h.inspect(|world, records| {
-        let mut result = [1u8; 17];
-        let Some(group) = world.groups().get_raw(raw_of(g)) else {
-            return result;
-        };
-        for &unit in group.units.iter().rev() {
-            let flags = records.terrain_flags(unit);
-            for k in (0..17).rev() {
-                result[k] = u8::from(result[k] != 0 && flags[k] != 0);
-            }
+pub fn flags(world: &World, g: G) -> [u8; 17] {
+    let mut result = [1u8; 17];
+    let Some(group) = world.groups().get_raw(raw_of(g)) else {
+        return result;
+    };
+    for &unit in group.units.iter().rev() {
+        let flags = world.terrain_flags(unit);
+        for k in (0..17).rev() {
+            result[k] = u8::from(result[k] != 0 && flags[k] != 0);
         }
-        result
-    })
+    }
+    result
+}
+
+/// Preserve the zero category of a missing row and the signed cast used by
+/// GroupUnit. Category scans need no stats, player or terrain snapshot.
+fn member_category(world: &World, unit: u64) -> i64 {
+    world
+        .units()
+        .get_by_handle(unit)
+        .and_then(|u| world.class(u.unit.mUnitClass?))
+        .map_or(0, |class| i64::from(class.fields.mCategory as i32))
 }
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
-pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u64 {
-    h.inspect(|world, records| {
-        let groups = world.groups();
-        let group = groups.get_raw(raw_of(g))?;
-        group.units.iter().copied().find(|&u| records.snapshot(u).category == category)
-    })
-    .unwrap_or(0)
+pub fn find_unit_of_category(world: &World, g: G, category: i64) -> u64 {
+    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == category).unwrap_or(0)
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
@@ -1359,13 +1364,30 @@ pub fn find_unit_with_flags(world: &World, g: G, flags: u32) -> u64 {
 }
 
 /// `CountUnitsOfKind(category)`.
-pub fn count_units_of_kind<H: GroupHost>(h: &mut H, g: G, category: i64) -> i32 {
-    h.inspect(|world, records| {
-        let groups = world.groups();
-        groups
-            .get_raw(raw_of(g))
-            .map_or(0, |group| group.units.iter().filter(|&&u| records.snapshot(u).category == category).count() as i32)
-    })
+pub fn count_units_of_kind(world: &World, g: G, category: i64) -> i32 {
+    members(world, g).iter().filter(|&&unit| member_category(world, unit) == category).count() as i32
+}
+
+#[test]
+fn borrowed_categories_follow_the_group_generation_and_preserve_duplicates() {
+    let mut world = World::new();
+    let cid = crate::ids::ClassId::new(2);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = u32::MAX;
+    world.unit_classes_mut().insert(cid, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mUnitClass = Some(cid);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    let g = world.groups_mut().alloc(Group { units: vec![0, handle, handle], ..Default::default() });
+    let group = g.to_raw() as G;
+    assert_eq!(find_unit_of_category(&world, group, -1), handle);
+    assert_eq!(count_units_of_kind(&world, group, -1), 2);
+    assert_eq!(count_units_of_kind(&world, group, 0), 1);
+    world.groups_mut().remove(g);
+    assert_eq!(find_unit_of_category(&world, group, -1), 0);
+    assert_eq!(count_units_of_kind(&world, group, -1), 0);
+    assert_eq!(flags(&world, group), [1; 17]);
 }
 
 pub(super) fn install_selection(world: &mut World, target: G, source: G) {
@@ -1579,7 +1601,7 @@ pub(super) fn clusters_in(records: &impl GroupRecords, units: &[u64], distance: 
         } else if u.domains & MOVEMENT_AIR != 0 {
             flyers.entry(continent).or_default().push(unit);
         } else {
-            let flags = records.terrain_flags(unit);
+            let flags = world.terrain_flags(unit);
             let (tx, ty) = (u.tile_x, u.tile_y);
             let mut new_cluster = true;
             for c in out.iter_mut().rev() {
@@ -2125,10 +2147,6 @@ pub(super) fn selection_outlines(world: &World, records: &impl GroupRecords, g: 
 }
 
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
-pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
-    h.inspect(|world, records| continent_in(world, records, g))
-}
-
 pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: G) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
     if let Some(group) = world.groups().get_raw(raw_of(g)) {
