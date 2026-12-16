@@ -202,7 +202,11 @@ impl crate::units::player::PlayerQuery for Visibility {
     }
 }
 
-fn unit_request(unit: u64, graphic_effect: u64, keeps_unit: bool) -> crate::world::effects::EffectRequest<'static> {
+pub(super) fn unit_request(
+    unit: u64,
+    graphic_effect: u64,
+    keeps_unit: bool,
+) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
     EffectRequest { graphic_effect, place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 } }
 }
