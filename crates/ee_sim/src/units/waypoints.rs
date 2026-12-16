@@ -200,6 +200,11 @@ fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> bool {
     }
 }
 
+enum CollisionReset {
+    Arrived,
+    Empty { refreshed: bool },
+}
+
 /// A path adjustment finishes before its points are appended. No callbacks
 /// run between points, so distance accumulation uses one origin and one map.
 enum PathEdit<'a> {
@@ -207,7 +212,7 @@ enum PathEdit<'a> {
     AppendReversed(&'a [[f32; 3]]),
     SnapLast([f32; 3]),
     Remove(PathRemoval),
-    ClearCollision { require_arrival: bool },
+    ClearCollision(CollisionReset),
 }
 
 impl PathEdit<'_> {
@@ -227,8 +232,14 @@ impl PathEdit<'_> {
         };
         match self {
             Self::Remove(removal) => return take_waypoints(unit, removal),
-            Self::ClearCollision { require_arrival } => {
-                if require_arrival && !unit.complex.mHasArrived {
+            Self::ClearCollision(condition) => {
+                let ready = match condition {
+                    CollisionReset::Arrived => unit.complex.mHasArrived,
+                    CollisionReset::Empty { refreshed } => {
+                        !refreshed || unit.waypoints.as_deref().is_none_or(EeUnitsWaypoints::is_empty)
+                    }
+                };
+                if !ready {
                     return false;
                 }
                 unit.complex.mCollisionState = 0;
@@ -281,6 +292,19 @@ impl UnitStep<'_> {
         self.edit_path(PathEdit::Remove(PathRemoval::All));
     }
 
+    pub(super) fn append_waypoint(&mut self, at: [f32; 3], snap: bool) {
+        self.edit_path(PathEdit::Add { at, snap });
+    }
+
+    pub(super) fn advance_waypoint(&mut self, blocked: bool) {
+        if blocked {
+            if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                unit.complex.mCollisionState = 2;
+            }
+        }
+        self.edit_path(PathEdit::Remove(PathRemoval::Next));
+    }
+
     fn edit_path(&mut self, edit: PathEdit<'_>) -> bool {
         // The published map may differ from a newly allocated editor map.
         let border = match edit {
@@ -293,7 +317,7 @@ impl UnitStep<'_> {
             _ => None,
         };
         let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
-            return matches!(edit, PathEdit::ClearCollision { require_arrival: false });
+            return matches!(edit, PathEdit::ClearCollision(CollisionReset::Empty { .. }));
         };
         edit.apply(u, border)
     }
@@ -509,25 +533,20 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum Adjustment {
-    Appended,
-    SeaAnimal { class: u64, skip: usize },
-}
-
 impl UnitStep<'_> {
-    /// Sea animals need a callback. Keep the original starting tile for
-    /// that branch and publish every other route during this edit.
-    fn begin_waypoint_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
+    /// Compute the skip before class adjustment, then install the route
+    /// using the same terrain, random stream and unit generation.
+    fn take_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
         if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
             let kinds = class_kinds_of(class.category() as u32);
             if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
-                return Adjustment::SeaAnimal { class: class.handle(), skip };
-            }
-            if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+                let depth =
+                    self.world.units().get_by_handle(self.handle).map_or(0., |u| u.physical_model.location.m[2][3]);
+                super::ucg_sea::sea_animal_path(self.world, depth, class.unit_class().fields.mUnitType, path);
+            } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
                 super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
             } else if smooth
                 && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
@@ -540,11 +559,6 @@ impl UnitStep<'_> {
                 *path = thin_path(path, step);
             }
         }
-        self.append_route(path, skip);
-        Adjustment::Appended
-    }
-
-    fn append_route(&mut self, path: &[[f32; 3]], skip: usize) {
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
             self.edit_path(PathEdit::AppendReversed(&path[..end]));
@@ -691,7 +705,7 @@ mod game {
     ) -> bool {
         use crate::units::cls_condition::WaypointCheck;
         let count = || Refresh::CountOnly.live_in(owner, unit).1;
-        match check {
+        let condition = match check {
             WaypointCheck::Empty => {
                 if count() != 0 {
                     return false;
@@ -700,27 +714,21 @@ mod game {
                 if refresh {
                     refresh_path(owner, unit);
                 }
-                // Completion can replace the path. Test that final list and
-                // clear collision recovery on the very same generation.
-                UnitStep::for_owner(owner, unit, |mut step| {
-                    if refresh && list_in(step.world, unit).is_some_and(|list| !list.is_empty()) {
-                        return false;
-                    }
-                    step.edit_path(PathEdit::ClearCollision { require_arrival: false })
-                })
+                CollisionReset::Empty { refreshed: refresh }
             }
             WaypointCheck::Next => {
                 let (pending, previous) = Refresh::ForNext.live_in(owner, unit);
                 if previous <= 1 {
                     complete(owner, unit, pending, previous);
                 }
-                previous != 0 || count() > 0
+                return previous != 0 || count() > 0;
             }
-            WaypointCheck::Arrived => UnitStep::for_owner(owner, unit, |mut step| {
-                step.edit_path(PathEdit::ClearCollision { require_arrival: true })
-            }),
-            WaypointCheck::Last => count() == 1 && is_path_done(owner, unit),
-        }
+            WaypointCheck::Arrived => CollisionReset::Arrived,
+            WaypointCheck::Last => return count() == 1 && is_path_done(owner, unit),
+        };
+        // Completion can replace the path. Check the final condition and
+        // clear collision recovery on the very same generation.
+        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::ClearCollision(condition)))
     }
 
     #[derive(Clone, Copy)]
@@ -749,7 +757,7 @@ mod game {
                 crate::units::landing::Landing::begin(step.world, unit, target)
             });
             let point = landing.finish(owner);
-            add(owner, unit, point, false);
+            UnitStep::for_owner(owner, unit, |mut step| step.append_waypoint(point, false));
         }
     }
 
@@ -781,16 +789,6 @@ mod game {
 
     pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
         rec::unit_in(world, unit)?.waypoints.as_deref()
-    }
-
-    /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
-    pub fn add(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, at: [f32; 3], snap: bool) {
-        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
-    }
-
-    /// Remove the front waypoint if present. An empty path still resets collision recovery.
-    pub fn advance_waypoint_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
     }
 
     pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
@@ -832,15 +830,7 @@ mod game {
         path: &mut Vec<[f32; 3]>,
         smooth: bool,
     ) {
-        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_waypoint_route(path, smooth));
-        let skip = match adjustment {
-            Adjustment::Appended => return,
-            Adjustment::SeaAnimal { class, skip } => {
-                crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
-                skip
-            }
-        };
-        UnitStep::for_owner(owner, unit, |mut step| step.append_route(path, skip));
+        UnitStep::for_owner(owner, unit, |step| step.take_route(path, smooth));
     }
 }
 
