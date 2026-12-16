@@ -8,9 +8,7 @@
 
 use std::ffi::c_void;
 
-use crate::scenario::sm_capture::{
-    self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
-};
+use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
@@ -118,17 +116,6 @@ pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     seed: u32,
 ) {
     sm_capture::condition(&mut Game::<G>::new(scene), condition.to_raw(), result, seed);
-}
-
-/// SMTE.
-pub(crate) fn ee_scenario_cap_trigger<G: ScenarioGame>(
-    trigger: crate::ids::ScenarioElementId,
-    before: &EeScenarioCapTriggerBefore,
-    scene: ScenarioContext<'_>,
-    time: f32,
-    seed: u32,
-) {
-    sm_capture::trigger(&mut Game::<G>::new(scene), trigger.to_raw(), before, time, seed);
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).

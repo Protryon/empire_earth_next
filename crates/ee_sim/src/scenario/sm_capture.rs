@@ -328,19 +328,32 @@ pub(crate) fn trigger_before_in(
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 
-/// SMTE: a trigger's Evaluate.
-pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    let scene = w.scene();
-    let now = w.seed();
-    emit(w, b"SMTE", scene.manager, |r, lists| {
-        let trigger = ScenarioElementId::from_raw(trigger).and_then(|id| lists.by_id(id)?.as_trigger());
+/// Only pre-evaluation inputs cross the condition callbacks.
+pub(super) struct TriggerCapture {
+    pub id: ScenarioElementId,
+    pub before: EeScenarioCapTriggerBefore,
+    pub time: f32,
+    pub seed: u32,
+}
+
+impl TriggerCapture {
+    pub(super) fn record(
+        self,
+        store: &store::ScenarioStore,
+        manager: Option<ScenarioManagerId>,
+        cinematic: bool,
+        now: u32,
+    ) -> Record {
+        let Self { id, before, time, seed } = self;
+        let lists = ScenarioLists::new(store, manager);
+        let mut r = Record::payload(tag(b"SMTE"));
+        let trigger = lists.by_id(id).and_then(|e| e.as_trigger());
         let t = trigger.map(|t| t.mFields).unwrap_or_default();
         r.u32(t.mID as u32);
         r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
         r.u32(before.mStart as u32);
         r.f32(time);
         r.u32(t.mConditionDuration as u32);
-        let cinematic = scene.cinematic;
         r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
 
         let (conditions, effects) =
@@ -351,10 +364,11 @@ pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapT
         r.u32(t.mConditionStartTime as u32);
         r.u32(seed);
         r.u32(now);
-        if scene.manager != 0 {
-            timed(r, lists.manager());
+        if manager.is_some() {
+            timed(&mut r, lists.manager());
         }
-    });
+        r
+    }
 }
 
 /// Hash IDs in place before releasing the object.
@@ -728,10 +742,12 @@ pub(super) fn loaded_in(
     record
 }
 
-/// The optional manager save precedes the round record on the wire.
+/// A final trigger record precedes the optional manager save and round record.
+#[derive(Default)]
 pub struct RoundRecords {
+    pub(super) trigger: Option<Record>,
     save: Option<Record>,
-    round: Record,
+    round: Option<Record>,
 }
 
 impl RoundRecords {
@@ -742,7 +758,7 @@ impl RoundRecords {
     }
 
     fn into_records(self) -> impl Iterator<Item = Record> {
-        self.save.into_iter().chain(std::iter::once(self.round))
+        self.trigger.into_iter().chain(self.save).chain(self.round)
     }
 }
 
@@ -791,7 +807,7 @@ pub(super) fn round_in(
     round.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
     round.i32(f.mGameResult as i32);
     round.u32(now);
-    RoundRecords { save, round }
+    RoundRecords { trigger: None, save, round: Some(round) }
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).

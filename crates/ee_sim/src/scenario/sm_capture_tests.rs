@@ -340,15 +340,16 @@ fn every_120th_round_records_the_saves_too() {
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
     let first = round_in(&mut world, &mut files, mid, None, None, (0, 0));
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
-    let second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    let mut second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
     world.scenario_mut().remove_manager(mid);
+    second.trigger = Some(Record::payload(tag(b"SMTE")));
     let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
     assert_eq!(words(&records[0])[0], 2.5f32.to_bits());
-    assert_eq!(words(&records[2])[0], 3.5f32.to_bits());
-    assert_eq!(words(&records[2])[2] & 1, 1);
+    assert_eq!(words(&records[3])[0], 3.5f32.to_bits());
+    assert_eq!(words(&records[3])[2] & 1, 1);
     let tags: Vec<u32> = records.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
-    assert_eq!(tags, vec![up, sv, up]);
+    assert_eq!(tags, vec![up, u32::from_le_bytes(*b"SMTE"), sv, up]);
 }
 
 // Scenario records are loaded by element ID from the store.
@@ -383,16 +384,16 @@ fn the_condition_record_is_read_in_the_store_by_id() {
 #[test]
 fn the_trigger_record_is_read_in_the_store_by_id() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
-    let mut w = Table::default();
     let tid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
     crate::scenario::store::with_trigger_mut(owner, tid, |t| {
         t.mFields = EeScenarioTriggerFields { mID: 23, mIsOn: true, mConditionStartTime: 900, ..Default::default() };
     });
     let before = owner.inspect(|world| trigger_before_in(world.scenario(), tid));
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
-    trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
+    let capture = TriggerCapture { id: tid, before, time: 0., seed: 3 };
+    let record = owner.inspect(|world| capture.record(world.scenario(), None, false, 5));
     crate::scenario::store::remove_element(owner, tid);
-    assert_eq!(words(&w.committed[0])[0], 23);
+    assert_eq!(words(&record), [23, 1, 900, 0, 0, 0, 1, 1, 1, 900, 3, 5]);
     // a trigger gone from the store reads as the empty record
     assert_eq!(owner.inspect(|world| trigger_before_in(world.scenario(), tid)), EeScenarioCapTriggerBefore::default());
 }

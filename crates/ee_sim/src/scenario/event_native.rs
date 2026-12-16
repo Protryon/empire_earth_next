@@ -62,12 +62,6 @@ impl EventEffects for EeScenarioEvGame<'_> {
             model.get() as u64,
         );
     }
-    fn sound(&mut self, index: i32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.owner.sounds.handle(index as u32))
-    }
-    fn play(&mut self, sound: NonZeroUsize) {
-        self.scene.owner().update(|world| world.scenario_sound(sound));
-    }
     fn obsolete(&mut self, target: TreeTarget<i32>) {
         target.tree.walk_in(self.scene.owner()).make_obsolete(target.technology);
     }

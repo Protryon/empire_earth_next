@@ -89,6 +89,20 @@ fn entry_wire_values_keep_signed_operator_and_full_delay() {
     s.remove_element(t);
 }
 
+fn evaluate(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    host: &mut impl Host,
+    t: ScenarioElementId,
+    time: f32,
+    cinematic: bool,
+) -> Vec<trigger::EeScenarioTimedEffect> {
+    let input = owner.inspect(|world| Evaluation::read(world.scenario(), t));
+    let result = input.evaluate(host, time, cinematic);
+    let timed = result.timed.clone();
+    owner.update(|world| result.commit(world.scenario_mut(), t, None));
+    timed
+}
+
 #[test]
 fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
@@ -110,14 +124,14 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
         s.trigger_mut(t).mFields.mIsInCinematic = true;
         s.trigger_entries(t).set_effect(0, 2, 8);
     });
-    let timed = evaluate(owner, &mut Reader(t), t, 10., || true);
+    let timed = evaluate(owner, &mut Reader(t), t, 10., true);
     assert_eq!(timed, [trigger::EeScenarioTimedEffect { effect: 8, time: 2010 }]);
     crate::scenario::world_views::read_world(|world| {
         let s = world.scenario();
         assert!(s.trigger(t).mFields.mHasFired);
         assert_eq!(s.trigger_entry(t, Effects, 0).value, 99);
     });
-    assert!(evaluate(owner, &mut Reader(t), t, 10., || false).is_empty());
+    assert!(evaluate(owner, &mut Reader(t), t, 10., false).is_empty());
     store::remove_element(owner, t);
 }
 
@@ -261,7 +275,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         &mut ReentrantHost { owner: world_a, trigger: trig_a, object: obj_a, rewritten_effect: 77, units: Vec::new() },
         trig_a,
         10.0,
-        || true,
+        true,
     );
     assert_eq!(timed_a, [trigger::EeScenarioTimedEffect { effect: 11, time: 2010 }]);
 
@@ -276,7 +290,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         &mut ReentrantHost { owner: world_b, trigger: trig_b, object: obj_b, rewritten_effect: 88, units: Vec::new() },
         trig_b,
         20.0,
-        || true,
+        true,
     );
     assert_eq!(timed_b, [trigger::EeScenarioTimedEffect { effect: 22, time: 5020 }]);
 
