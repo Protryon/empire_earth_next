@@ -527,56 +527,9 @@ impl UnitAlert {
         let access = ListAccess::take(world.player_mut(owner)?, Some(add))?;
         Some((access, add))
     }
-
-    #[cfg(not(test))]
-    pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
-        if unit != 0 {
-            Delivery::Unit(PostAlert { alert: self, unit, damage: None }).run(session);
-        }
-    }
-}
-
-/// AI reactions can reenter gameplay before attack credit and the alert.
-/// Ordinary players have no intervening callbacks.
-#[cfg(not(test))]
-pub(super) fn post_attack(session: &dyn GameWorld, unit: u64, attacker: u64, hit: (u32, i32)) {
-    let recipient = super::player_kind::damage_taken(session, unit, hit);
-    let damage = Some(Damage { recipient, attacker: hit.0, amount: hit.1 });
-    if unit != 0 {
-        Delivery::Unit(PostAlert { alert: UnitAlert::Attack(attacker), unit, damage }).run(session);
-    }
-}
-
-#[cfg(not(test))]
-struct Damage {
-    recipient: Option<u64>,
-    attacker: u32,
-    amount: i32,
-}
-
-#[cfg(not(test))]
-struct PostAlert {
-    damage: Option<Damage>,
-    alert: UnitAlert,
-    unit: u64,
 }
 
 type ReservedEvent = (ListAccess, DeferredAdd);
-
-#[cfg(not(test))]
-impl PostAlert {
-    fn reserve(self, world: &mut crate::World) -> Option<ReservedEvent> {
-        if let Some(Damage { recipient, attacker, amount }) = self.damage {
-            if let Some(player) = recipient {
-                super::player_body::record_damage(world, player, attacker as usize, amount);
-            }
-            if let Some(id) = u8::try_from(attacker).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new) {
-                crate::ai::units_bind::on_dealt_in(world, id, amount, self.unit);
-            }
-        }
-        self.alert.begin(world, self.unit)
-    }
-}
 
 fn flare_allies(world: &crate::World, sender: u64) -> Vec<u64> {
     use super::player_lists::{with_player_lists_in, PlayerList};
@@ -623,11 +576,6 @@ impl Flare {
             }
         }
     }
-}
-
-/// Show the sender's flare, then show and notify allies in the original list order.
-pub fn send_flare(session: &dyn GameWorld, sender: u64, tile: (i32, i32)) {
-    Delivery::Flare(Flare { sender, tile, allies: None, notify: None }).run(session);
 }
 
 #[derive(Clone, Copy)]
@@ -767,7 +715,6 @@ impl ListAccess {
 enum Edit {
     Add(DeferredAdd),
     Clear(u64),
-    #[cfg(not(test))]
     Show(bool),
     #[cfg(not(test))]
     Repair,
@@ -775,16 +722,15 @@ enum Edit {
 }
 
 enum Delivery {
-    #[cfg(not(test))]
-    Unit(PostAlert),
+    Reserved(ListAccess, Edit),
     Flare(Flare),
     Player(u64, Edit),
-    Detached(ListAccess, u64),
 }
 
 impl Delivery {
     fn reserve(self, world: &mut crate::World, next: &mut Option<Self>) -> Option<(ListAccess, Edit)> {
         let event = match self {
+            Self::Reserved(access, edit) => return Some((access, edit)),
             Self::Player(owner, edit) => {
                 let add = match &edit {
                     Edit::Add(add) => Some(*add),
@@ -793,9 +739,6 @@ impl Delivery {
                 let access = super::player::with_player_mut_in(world, owner, |pl| ListAccess::take(pl, add))??;
                 return Some((access, edit));
             }
-            Self::Detached(access, player) => return Some((access, Edit::Clear(player))),
-            #[cfg(not(test))]
-            Self::Unit(post) => post.reserve(world),
             Self::Flare(flare) => {
                 let (event, remaining) = flare.reserve(world);
                 *next = remaining.map(Self::Flare);
@@ -803,16 +746,6 @@ impl Delivery {
             }
         };
         event.map(|(access, add)| (access, Edit::Add(add)))
-    }
-
-    fn run(self, session: &dyn GameWorld) -> Option<()> {
-        let mut batch = Batch { next: Some(self), ..Batch::default() };
-        while let Some(call) = session.update(|world| batch.advance(world)) {
-            if let Boundary::Sight(call) = call {
-                call.deliver(session);
-            }
-        }
-        batch.accepted
     }
 }
 
@@ -829,15 +762,23 @@ enum Effect {
     Announce,
 }
 
-enum Boundary {
-    Sight(SightCall),
-    // Connected owners deliver the output when the update returns.
-    Alert,
+/// An alert has already been published by the edit. Sight changes also
+/// require a live callback before resuming terrain and event processing.
+#[must_use]
+pub struct EventBoundary(Option<SightCall>);
+
+impl EventBoundary {
+    pub fn deliver(self, session: &dyn GameWorld) {
+        if let Some(call) = self.0 {
+            call.deliver(session);
+        }
+    }
 }
 
 #[derive(Default)]
-struct Batch {
+pub struct EventBatch {
     next: Option<Delivery>,
+    #[cfg(test)]
     accepted: Option<()>,
     active: Option<Active>,
     effects: VecDeque<Effect>,
@@ -845,10 +786,25 @@ struct Batch {
     deferred: Vec<(u64, DeferredAdd)>,
 }
 
-impl Batch {
+impl EventBatch {
+    /// Show the sender's flare, then show and notify allies in list order.
+    pub fn flare(sender: u64, tile: (i32, i32)) -> Self {
+        let flare = Flare { sender, tile, allies: None, notify: None };
+        Self { next: Some(Delivery::Flare(flare)), ..Self::default() }
+    }
+
+    pub fn message(player: u64, tile: (i32, i32), text: i32) -> Self {
+        let add = DeferredAdd { tile, from: (-10000, -10000), kind: 2, player, text, force: false };
+        Self { next: Some(Delivery::Player(player, Edit::Add(add))), ..Self::default() }
+    }
+
+    pub(super) fn tick(player: u64, elapsed: f32) -> Self {
+        Self { next: Some(Delivery::Player(player, Edit::Tick(elapsed))), ..Self::default() }
+    }
+
     // Advance until a callback needs to run. A reentrant add sees the
     // placeholder and is delivered before the next ally, in insertion order.
-    fn advance(&mut self, world: &mut crate::World) -> Option<Boundary> {
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<EventBoundary> {
         // Sight and minimap work precede terrain, which the next capture reads.
         if let Some(previous) = self.terrain.take() {
             previous.finish(world);
@@ -862,11 +818,11 @@ impl Batch {
                         Effect::Sight(change) => {
                             let call = change.prepare(world, *player);
                             self.terrain = call.display.is_some().then_some(change);
-                            return Some(Boundary::Sight(call));
+                            return Some(EventBoundary(Some(call)));
                         }
                         Effect::Alert(alert) => {
                             world.player_alert(alert);
-                            return Some(Boundary::Alert);
+                            return Some(EventBoundary(None));
                         }
                         Effect::StartAnnouncement => {
                             EeUnitsPlayerEvents::stop_ping(&mut host);
@@ -897,7 +853,10 @@ impl Batch {
                 None => self.next.take()?,
             };
             let Some((access, edit)) = work.reserve(world, &mut self.next) else { continue };
-            self.accepted = Some(());
+            #[cfg(test)]
+            {
+                self.accepted = Some(());
+            }
             let ListAccess::Owned { owner, mut list } = access else { continue };
             let player = match &edit {
                 Edit::Add(add) => add.player,
@@ -913,7 +872,6 @@ impl Batch {
                     }
                 }
                 Edit::Clear(_) => events.clear(&mut host),
-                #[cfg(not(test))]
                 Edit::Show(show) => events.show(&mut host, show),
                 #[cfg(not(test))]
                 Edit::Repair => events.repair(&mut host),
@@ -924,59 +882,43 @@ impl Batch {
     }
 }
 
-/// Detach during the player edit, then release the borrow before clearing alerts.
-pub(super) struct PendingClear(ListAccess);
-
-impl PendingClear {
-    pub(super) fn take(player: &mut crate::world::Player) -> Option<Self> {
-        ListAccess::take(player, None).map(Self)
+impl EventBatch {
+    pub(super) fn clear(owner: u64, owned: bool) -> Self {
+        Self { next: Some(Delivery::Player(owner, Edit::Clear(if owned { owner } else { 0 }))), ..Self::default() }
     }
-    pub(super) fn run(self, session: &dyn GameWorld, player: u64) {
-        Delivery::Detached(self.0, player).run(session);
+
+    pub(super) fn show(owner: u64, on: bool) -> Self {
+        Self { next: Some(Delivery::Player(owner, Edit::Show(on))), ..Self::default() }
     }
-}
 
-pub(crate) fn clear(owner: &dyn GameWorld, p: u64, owned: bool) -> Option<()> {
-    Delivery::Player(p, Edit::Clear(if owned { p } else { 0 })).run(owner)
-}
+    #[cfg(not(test))]
+    pub(super) fn repair(owner: u64) -> Self {
+        Self { next: Some(Delivery::Player(owner, Edit::Repair)), ..Self::default() }
+    }
 
-#[cfg(not(test))]
-pub(crate) fn show(owner: &dyn GameWorld, p: u64, show: bool) {
-    Delivery::Player(p, Edit::Show(show)).run(owner);
-}
+    /// Detach during the player's reset. Clear only the originally reserved list.
+    pub(super) fn reset(player: &mut crate::world::Player) -> Option<Self> {
+        let owner = player.as_handle();
+        let access = ListAccess::take(player, None)?;
+        Some(Self { next: Some(Delivery::Reserved(access, Edit::Clear(owner))), ..Self::default() })
+    }
 
-#[cfg(not(test))]
-pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
-    Delivery::Player(p, Edit::Repair).run(owner);
-}
+    /// A scenario flare addresses one slot and does not notify allies.
+    pub(crate) fn scenario_flare(player: u64, tile: (i32, i32)) -> Self {
+        let add = DeferredAdd { tile, from: (-10000, -10000), kind: 3, player, text: -1, force: true };
+        Self { next: Some(Delivery::Player(player, Edit::Add(add))), ..Self::default() }
+    }
 
-pub(crate) fn tick(owner: &dyn GameWorld, p: u64, elapsed: f32) {
-    Delivery::Player(p, Edit::Tick(elapsed)).run(owner);
-}
+    /// The builder receives the message even for a site owned by an ally.
+    pub(super) fn site(world: &crate::World, player: u64, target: u64, repair: bool) -> Self {
+        let tile = world.units().get_by_handle(target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        Self::message(player, tile, if repair { 0x7c42 } else { 0x273a })
+    }
 
-/// Add an event to the player's list, with no source location.
-pub fn player_add(
-    owner: &dyn GameWorld,
-    p: u64,
-    tile: (i32, i32),
-    kind: i32,
-    player: u64,
-    text: i32,
-    force: bool,
-) -> Option<()> {
-    Delivery::Player(p, Edit::Add(DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })).run(owner)
-}
-
-/// Add a unit event on its own player's list.
-pub fn player_add_from(
-    session: &dyn GameWorld,
-    p: u64,
-    tile: (i32, i32),
-    from: (i32, i32),
-    kind: i32,
-    text: i32,
-) -> Option<()> {
-    Delivery::Player(p, Edit::Add(DeferredAdd { tile, from, kind, player: p, text, force: false })).run(session)
+    pub(super) fn unit(world: &mut crate::World, unit: u64, alert: UnitAlert) -> Self {
+        let next = alert.begin(world, unit).map(|(access, add)| Delivery::Reserved(access, Edit::Add(add)));
+        Self { next, ..Self::default() }
+    }
 }
 
 /// `GetNextEvent`'s source tile, or `None` without an event.

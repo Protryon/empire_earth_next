@@ -343,7 +343,7 @@ fn base_media(
             if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
         ),
         Dependency::Related(id) => {
-            super::upgrade_media::game::related(owner, player, id, load);
+            super::upgrade_media::UpgradeRequest::class(player, id, load, false).submit(owner);
         }
         Dependency::Graphic(id) => graphic(id),
         Dependency::Effect(effect) => shared.graphic_effects.load(owner, &shared.graphics, effect, load, false),

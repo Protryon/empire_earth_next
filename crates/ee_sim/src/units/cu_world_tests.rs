@@ -758,23 +758,25 @@ fn held_units_recheck_the_slot_after_clearing_a_reciprocal_link() {
     use crate::world::Unit;
     let mut w = crate::World::new();
     let mut insert = || w.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (owner, _) = insert();
+    let (owner, holder) = insert();
     let (a, first) = insert();
-    let (b, last) = insert();
+    let (b, _) = insert();
     let (c, replacement) = insert();
     let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
     cx.mHeldUnits = vec![Some(a), None, Some(b)];
     cx.mFireEffect.mValue = 23;
     w.units_mut().get_mut(b).unwrap().complex.mHolder = Some(owner);
     let pending = HeldRelease::next(&mut w, owner, usize::MAX, true).unwrap();
-    assert_eq!((pending.index, pending.target, pending.reciprocal), (2, last, Some(b)));
+    assert_eq!((pending.before, pending.release.unit, pending.reciprocal), (2, holder, Some(b)));
     w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits[2] = Some(c);
-    assert_eq!(pending.clear_holder(&mut w), replacement);
+    let pending = HeldRelease::advance(&mut w, owner, pending.before, pending.reciprocal, true).unwrap();
+    assert_eq!(pending.release.unit, replacement);
+    assert_eq!(pending.reciprocal, None);
     assert!(w.units().get(b).unwrap().complex.mHolder.is_none());
-    let pending = HeldRelease::next(&mut w, owner, pending.index, true).unwrap();
-    assert_eq!((pending.index, pending.target, pending.reciprocal), (0, first, None));
+    let pending = HeldRelease::next(&mut w, owner, pending.before, true).unwrap();
+    assert_eq!((pending.before, pending.release.unit, pending.reciprocal), (0, first, None));
     assert_eq!(w.units().get(owner).unwrap().complex.mFireEffect.mValue, 23);
-    assert!(HeldRelease::next(&mut w, owner, pending.index, true).is_none());
+    assert!(HeldRelease::next(&mut w, owner, pending.before, true).is_none());
     let cx = &w.units().get(owner).unwrap().complex;
     assert!(cx.mHeldUnits.is_empty());
     assert_eq!(cx.mFireEffect.mValue, 0);
@@ -794,7 +796,7 @@ fn a_replacement_unit_in_the_same_slot_is_never_released() {
     u.complex.mHolder = Some(owner);
     let (next, _) = w.units_mut().insert(u, true);
     assert_ne!(next, held);
-    assert_eq!(pending.clear_holder(&mut w), 0);
+    assert!(HeldRelease::advance(&mut w, owner, pending.before, pending.reciprocal, false).is_none());
     assert_eq!(w.units().get(next).unwrap().complex.mHolder, Some(owner));
     w.units_mut().remove(owner);
     let mut replacement = Box::new(Unit::new(true));
@@ -802,6 +804,35 @@ fn a_replacement_unit_in_the_same_slot_is_never_released() {
     let (id, _) = w.units_mut().insert(replacement, true);
     assert!(HeldRelease::next(&mut w, owner, 0, true).is_none());
     assert_eq!(w.units().get(id).unwrap().complex.mHeldUnits, [Some(next)]);
+}
+
+#[test]
+fn held_and_build_drains_only_suspend_at_destructors() {
+    use crate::{units::step::UnitStep, world::Unit};
+    let mut w = crate::World::new();
+    let (owner, builder) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (held, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (last, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().set_holders(owner, 2);
+    w.units_mut().set_holders(held, 3);
+    w.units_mut().get_mut(held).unwrap().complex.mHolder = Some(owner);
+    let cx = &mut w.units_mut().get_mut(owner).unwrap().complex;
+    cx.mHeldUnits = vec![None, Some(held)];
+    cx.mCitizenBuildQueue = vec![Some(held), None, Some(last)];
+    cx.mHasShiftQueuedBuild = true;
+    assert!(HeldRelease::next(&mut w, owner, usize::MAX, false).is_none());
+    assert_eq!(w.units().get(owner).unwrap().reference_count, 1);
+    assert!(w.units().get(owner).unwrap().complex.mHeldUnits.is_empty());
+    assert!(w.units().get(held).unwrap().complex.mHolder.is_none());
+    assert_eq!(w.units().get(held).unwrap().reference_count, 2);
+    let pending = UnitStep::for_tick(&mut w, builder).drain_targets(BuildQueueStep::Start).unwrap();
+    assert_eq!(pending.unit, handle);
+    assert_eq!(w.units().get(held).unwrap().reference_count, 1);
+    assert_eq!(w.units().get(owner).unwrap().complex.mCitizenBuildQueue, [Some(last)]);
+    // A recursive clear may empty the queue during destruction.
+    w.units_mut().get_mut(owner).unwrap().complex.mCitizenBuildQueue.clear();
+    assert!(UnitStep::retained(&mut w, owner).drain_targets(BuildQueueStep::RemoveFront).is_none());
+    assert!(!w.units().get(owner).unwrap().complex.mHasShiftQueuedBuild);
 }
 
 #[test]
@@ -1000,4 +1031,57 @@ fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
     assert_eq!(queues, 1..=4);
     assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
+}
+
+#[test]
+fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
+    use crate::unit_ids::EEUnitGoalKind as K;
+    use crate::units::cu_records::{LastAttack, RecordQuery, Threat};
+    use crate::world::{GoalKind, Unit, UnitClassUpgrade};
+
+    let mut world = crate::World::new();
+    let ground = world.goals_mut().alloc(K::kGoalAttackGround as u8, true, 0);
+    world.goals_mut().set_kind_state(
+        ground.to_raw(),
+        GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
+            target: [1.0_f32, 2.0, 99.0].map(f32::to_bits),
+        }),
+    );
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffect = 5.0;
+    let mut attacker = Box::new(Unit::new(true));
+    attacker.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    attacker.complex.mGoalState = Some(ground);
+    let (key, last) = world.units_mut().insert(attacker, false);
+    let mut defender = Box::new(Unit::new(true));
+    defender.complex.mLastAttacker = Some(key);
+    defender.physical_model.location.m[0][3] = 4.0;
+    defender.physical_model.location.m[1][3] = 6.0;
+    let (id, unit) = world.units_mut().insert(defender, false);
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Ground(last));
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 6.1;
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);
+
+    world.goals_mut().remove(ground);
+    let direct = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
+    world.goals_mut().set_kind_state(
+        direct.to_raw(),
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: unit, ..Default::default() }),
+    );
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(direct);
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Direct(last));
+    world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::None);
+}
+
+#[test]
+fn delete_permission_uses_the_live_flag_without_a_citizen_tree() {
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    assert!(!can_delete(&world, 0));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = true;
+    assert!(can_delete(&world, unit));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = false;
+    assert!(!can_delete(&world, unit));
 }

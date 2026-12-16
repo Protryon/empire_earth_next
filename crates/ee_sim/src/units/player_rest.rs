@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player_lists::{ListOp, PlayerList};
+use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
@@ -60,12 +60,6 @@ trait FootprintRecords {
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
-/// Player lists and their linked town, route and unit records.
-pub trait ListHost {
-    /// the player's lists (player_lists.rs): one operation
-    fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    fn pg_dereference(&mut self, g: u64);
-}
 pub trait MediaCheck {
     fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
     /// Append a warning to the player's media list.
@@ -199,42 +193,61 @@ pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// `RemoveAlly(player)`: its first entry out of `mAllies`.
-pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.list_op(p, PlayerList::Allies, ListOp::Remove(other));
-}
-
-/// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
-pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    h.list_op(p, PlayerList::Patrols, ListOp::EraseFirst(group));
-    h.pg_dereference(group);
-}
-
-/// Loading can unload media and re-enter the game. Re-read the list after each callback.
-pub trait UnitLoader {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
-    fn finish_load(&mut self, unit: u64, version: (i32, i32));
-}
-
-#[cfg(not(test))]
-pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-#[cfg(not(test))]
-impl UnitLoader for LoadUnits<'_> {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-        super::player_units::next(self.0, player, previous)
-    }
-    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
-        crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
+/// Remove the first matching ally for each player retained by the load.
+pub fn remove_ally(world: &mut crate::World, players: &[u64], other: u64) {
+    for &player in players {
+        let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player lists");
+        lists.remove(PlayerList::Allies, other);
     }
 }
 
-/// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad` in list order.
-pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
-    let mut u = h.next_unit(p, 0);
-    while u != 0 {
-        h.finish_load(u, (major, minor));
-        u = h.next_unit(p, u);
+/// Finish the player's roster in list order. Legacy foundations interrupt the
+/// walk between complex and base repair while their media is reloaded.
+pub struct LoadUnits {
+    player: u64,
+    previous: Option<u64>,
+    legacy: bool,
+}
+
+pub struct FoundationReload {
+    unit: u64,
+    media: super::dop_records::FoundationMedia,
+}
+
+impl LoadUnits {
+    pub fn new(player: u64, version: (u32, u32)) -> Self {
+        Self { player, previous: Some(0), legacy: matches!(version, (0, 0..=200)) }
+    }
+
+    /// After a callback both the base stats and the next link may have changed.
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<FoundationReload> {
+        use super::dop_records::{RecordEdit, RecordUpdate};
+        loop {
+            let previous = self.previous?;
+            if previous != 0 {
+                super::step::UnitStep::for_tick(world, previous).finish_load();
+            }
+            self.previous = super::player_units::next_unit_in(world, self.player, previous).filter(|&unit| unit != 0);
+            let unit = self.previous?;
+            let row = world.units().get_by_handle(unit)?;
+            if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                let edit = RecordEdit::FinishFractions { legacy: self.legacy };
+                if let Some(media) = edit.apply(world, unit) {
+                    return Some(FoundationReload { unit, media });
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl FoundationReload {
+    pub fn reload(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use super::{host_fwd, upgrade_media};
+        let Self { unit, media } = self;
+        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
+        // The unload can re-enter. Resolve the new owner and class together.
+        host_fwd::unit_media(owner, unit, true, true);
     }
 }
 
@@ -1063,7 +1076,6 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::patrol_group::game_dereference;
 
     use crate::units::rec;
 
@@ -1236,15 +1248,6 @@ pub mod game {
         }
     }
 
-    pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-    impl ListHost for Lists<'_> {
-        fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
-            crate::units::player_lists::player_op_in(self.0, p, list, op)
-        }
-        fn pg_dereference(&mut self, group: u64) {
-            game_dereference(self.0, group)
-        }
-    }
     impl MediaCheck for crate::World {
         fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
             use crate::units::player::PlayerQuery;

@@ -278,7 +278,7 @@ impl ScriptCursor {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Effect {
+pub(super) enum Effect {
     Check { class: u64, trigger: u32 },
     Start(u32),
     Changed(ActionChange),
@@ -286,7 +286,7 @@ enum Effect {
     Camouflage(u64),
 }
 
-struct Answer {
+pub(super) struct Answer {
     trigger: u32,
     event: i32,
 }
@@ -301,7 +301,7 @@ enum Phase {
     CheckIdle,
 }
 
-struct AiStep {
+pub(super) struct AiStep {
     phase: Phase,
     id: u32,
     before: [u32; 3],
@@ -310,7 +310,7 @@ struct AiStep {
 }
 
 impl AiStep {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             phase: Phase::Begin,
             id: 0,
@@ -324,7 +324,7 @@ impl AiStep {
     /// or script reference crosses that boundary.
     /// The final AI note and class selection share the same unit generation.
     /// An intermediate effect must complete before the next selection.
-    fn tick(
+    pub(super) fn tick(
         &mut self,
         world: &mut crate::World,
         unit: u64,
@@ -428,41 +428,30 @@ impl AiStep {
 }
 
 #[cfg(not(test))]
-pub mod game {
-    use super::*;
-
-    pub(in crate::units) fn prepare_update(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-    ) -> Option<ClassUpdate> {
-        let mut ai = AiStep::new();
-        let mut answer = None;
-        loop {
-            let effect = match owner.update(|w| ai.tick(w, unit, answer.take())) {
-                Break(update) => return update,
-                Continue(effect) => effect,
-            };
-            match effect {
-                Effect::Check { class, trigger } => {
-                    let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger);
-                    answer = Some(Answer { trigger, event });
-                }
-                Effect::Start(action) => {
-                    crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action));
-                }
-                Effect::Changed(change) => change.deliver(owner),
-                Effect::DropGoals => {
-                    crate::units::goals::unit_drop_finished_goals_in(owner, unit, false);
-                }
-                Effect::Camouflage(action) => {
-                    crate::units::cu_misc::update_camouflage(
-                        &mut crate::units::cu_body::game::Game::for_owner(owner),
-                        unit,
-                        crate::units::cu_misc::CamouflageCommand::Script(action),
-                    );
-                }
+impl Effect {
+    /// Only conditions supply a result to the next borrowed AI phase.
+    pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<Answer> {
+        match self {
+            Effect::Check { class, trigger } => {
+                let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger);
+                return Some(Answer { trigger, event });
+            }
+            Effect::Start(action) => {
+                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action));
+            }
+            Effect::Changed(change) => change.deliver(owner),
+            Effect::DropGoals => {
+                crate::units::goals::unit_drop_finished_goals_in(owner, unit, false);
+            }
+            Effect::Camouflage(action) => {
+                crate::units::cu_misc::update_camouflage(
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
+                    unit,
+                    crate::units::cu_misc::CamouflageCommand::Script(action),
+                );
             }
         }
+        None
     }
 }
 

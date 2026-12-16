@@ -48,7 +48,7 @@ pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
 /// `AdoptDropSite`'s test: the player's drop site (not a granary) becomes the main building of a centre with none when
 /// it lies within the drop-off distance of one of its units (the C++ then takes the reference).
 pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let radius = h.drop_off_distance();
+    let radius = h.layout().drop_off_distance;
     let area = radius.wrapping_mul(radius);
     let i = h.unit(unit);
     if main_unit(h, c) != 0 || i.player != h.player_handle() || i.drop_site == 0 || i.unit_type == CP_TYPE_GRANARY {
@@ -156,7 +156,7 @@ pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, 
 
 /// `IsWithinRadius`: the unit's tile lies within the drop-off distance of the centre.
 pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let radius = h.drop_off_distance();
+    let radius = h.layout().drop_off_distance;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
     let t = h.unit(unit).tile;
@@ -199,15 +199,16 @@ fn is_production(class: i32) -> bool {
 /// temples, universities and hospitals clear of their effects, settlements and production buildings in rings round
 /// the centre.
 pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out: &mut Tile) -> bool {
-    let range = h.drop_off_distance();
-    let size = h.class_tile_size(class);
+    let layout = h.layout();
+    let building = h.building(class);
+    let range = layout.drop_off_distance;
+    let size = building.size.unwrap_or_default();
     let mut found = false;
     let mut center: Tile = [0, 0];
-    let epoch = h.epoch();
+    let epoch = layout.epoch;
     let main = main_unit(h, c);
     if (class == tower_class(epoch) || class == CP_TYPE_PRIEST_TOWER) && main != 0 {
-        let factor = h.range(class);
-        let radius = h.tower_spacing() * factor;
+        let radius = layout.tower_spacing * building.range;
         let squared = radius * radius;
         let main_info = h.unit(main);
         let continent = h.tile_continent(main_info.tile);
@@ -222,7 +223,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
                 continue;
             }
             let mut ring = 2;
-            while ring < float_to_long(factor) && !found {
+            while ring < float_to_long(building.range) && !found {
                 let mut tiles = h.square_ring_tiles(u.tile, ring);
                 center = [main_info.tile[0] + main_info.tile_size / 2, main_info.tile[1] + main_info.tile_size / 2];
                 let at = center;
@@ -268,7 +269,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
         _ if is_production(class) => {
             if main != 0 {
                 if h.center_units(c).is_empty() {
-                    center = h.town();
+                    center = h.layout().town();
                 } else {
                     get_center(h, c, &mut center);
                 }

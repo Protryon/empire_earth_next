@@ -235,7 +235,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::cp::herd_game::{delete_herd_in, new_herd_in};
     use ee_sim::cp::town_game::{delete_town_in, new_town_in};
     use ee_sim::ids::{ClassId, PlayerId};
-    use ee_sim::units::dm_body::{self, DmHost};
+    use ee_sim::units::dm_body;
     use ee_sim::units::group_host::GameGroups;
     use ee_sim::units::group_obj::{self, GroupHost, GroupRecords};
     use ee_sim::units::rec::ClassRef;
@@ -281,7 +281,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
-    use ee_sim::units::player_events::{notify_flare, send_flare};
+    use ee_sim::units::player_events::{notify_flare, EventBatch};
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
@@ -290,7 +290,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
     assert_eq!(second.update(|w| notify_flare(w, player_a, (1, 1))), 0);
-    send_flare(&first, player_a, (1, 1));
+    let mut flare = EventBatch::flare(player_a, (1, 1));
+    while let Some(boundary) = first.update(|world| flare.advance(world)) {
+        boundary.deliver(&first);
+    }
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
@@ -379,10 +382,15 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(ee_sim::tech::store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 7);
     assert_eq!(ee_sim::tech::store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 11);
 
-    let dm_a = dm_body::game::Game::for_owner(&first);
-    let dm_b = dm_body::game::Game::for_owner(&second);
-    assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
-    assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    // Equal image handles in different worlds must retire independently.
+    let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
+    let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
+    assert_eq!(dm_a, dm_b);
+    dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw());
+    assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
+    assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
+    dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw());
+    assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 
 mod goals {
@@ -742,4 +750,22 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     assert_eq!(shared.clock.saved().mNumTicksDone, 9);
     assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
     assert_eq!(shared.random.seed(), replay.shared().random.seed());
+}
+
+#[test]
+fn empty_world_flush_needs_only_the_initial_borrow() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Empty {
+        store: WorldStore,
+        entered: AtomicBool,
+    }
+    impl GameWorld for Empty {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
+            assert!(!self.entered.swap(true, Ordering::Relaxed), "unexpected phase break");
+            ee_sim::world::game_hooks::Access::Standalone(&self.store)
+        }
+    }
+    let session = Empty { store: WorldStore::default(), entered: AtomicBool::new(false) };
+    ee_sim::app::active::flush_world(&session);
+    assert!(session.entered.load(Ordering::Relaxed));
 }

@@ -876,7 +876,7 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let state = StateRef::charged(l, me_ptr, COST_CALL);
-    let line = state.change(crate::ai::chat::Poll);
+    let line = state.notify(crate::ai::chat::Poll);
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -939,7 +939,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        state.change(crate::ai::llm::Configure {
+        state.notify(crate::ai::llm::Configure {
             url,
             key,
             model,
@@ -956,7 +956,7 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = state.change(crate::ai::llm::Submit { player, system, prompt });
+        let seq = state.notify(crate::ai::llm::Submit { player, system, prompt });
         if seq == 0 {
             l.push_nil();
         } else {
@@ -1086,7 +1086,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let other_player = g.world.player(other as usize);
-    s.change(world_ops::GiveTribute {
+    s.notify(world_ops::GiveTribute {
         from: me_ptr,
         sender: g.me.id() as i32,
         to: other_player.as_ref().map_or(0, |p| p.handle()),
@@ -1114,8 +1114,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     crate::ai::next_game::next_event_add_in(
-        g.world_owner(),
-        CpHandle(cp),
+        receiver.player(),
         crate::ai::next_value::ViewEvent {
             kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
             unit_type: sender,
@@ -1294,7 +1293,7 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     let (x, y) = (int_at(l, 1), int_at(l, 2));
-    let near = state.change(crate::ai::next_game::NearbyEnemy(&g, map, [x, y]));
+    let near = state.notify(crate::ai::next_game::NearbyEnemy(&g, map, [x, y]));
     l.push_boolean(near);
     1
 }
@@ -1307,7 +1306,7 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 0;
     };
     let id = if is_int(l, 1) { l.to_integer(1) as i32 } else { 0 };
-    let kind = state.change(SiteCheck(&g, SiteTarget::Resource(id)));
+    let kind = state.notify(SiteCheck(&g, SiteTarget::Resource(id)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1326,7 +1325,7 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 0;
     }
     let tile = [int_at(l, 1), int_at(l, 2)];
-    let kind = state.change(SiteCheck(&g, SiteTarget::Building(tile)));
+    let kind = state.notify(SiteCheck(&g, SiteTarget::Building(tile)));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1889,7 +1888,7 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
     use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
-    s.change(RouteChange::Clear(s.key));
+    s.notify(RouteChange::Clear(s.ctx));
     let flags = request::EePathAsgFlags {
         player: 0,
         flags: crate::units::gather_spot::class_terrain_flags(s.owner, citizen, 0),
@@ -1928,5 +1927,5 @@ fn route_state(s: StateRef, handle: i64) -> i64 {
 
 /// The route `handle`'s path into `s.tiles`; then the route is dropped.
 fn route_take(s: StateRef, handle: i64) {
-    s.change(RouteChange::Take(s.key, handle));
+    s.notify(RouteChange::Take(s.ctx, handle));
 }

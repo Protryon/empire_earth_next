@@ -86,19 +86,18 @@ impl UcbRust for Mock {
     fn exit(&self, _: u64) -> Exit {
         self.building.exit
     }
-    fn find_passenger(&mut self, _: u64, id: u32) -> u64 {
-        self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0
-    }
-    fn project_exit(&self, unit: u64, cargo: u64, _: &mut GeTransformation) -> Option<[f32; 3]> {
-        assert_eq!((unit, cargo), (2, 70));
-        Some([4.0, 5.0, 2.75])
-    }
-    fn scale_passenger(&mut self, cargo: u64, height: f32) {
-        self.building.scale = Some((cargo, height))
+    fn position_passenger(&mut self, unit: u64, id: u32, _: &mut GeTransformation, position: &mut [f32; 3]) {
+        let (points, _) = self.weapon_points(unit);
+        let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
+        if points.is_some() {
+            assert_eq!((unit, cargo), (2, 70));
+            *position = [4.0, 5.0, 2.75];
+        }
+        self.building.scale = Some((cargo, position[2]));
     }
     fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
         self.building.unloaded = Some((unit, id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
-        self.find_passenger(unit, id)
+        self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0
     }
 
     fn set_home(&mut self, cargo: u64, base: u64) {
@@ -416,4 +415,36 @@ fn mine_scan_uses_widened_bounds_and_skips_an_absent_map() {
         [[i32::MAX, -1], [i32::MAX, 0], [i32::MIN, -1], [i32::MIN, 0]]
     );
     assert_eq!(mine_deposit(&crate::World::new(), 0, [0; 2], 2), None);
+}
+
+#[test]
+fn water_buildings_skip_terrain_and_only_on_map_buildings_get_lift() {
+    for kind in [UNIT_TYPE_DOCK, UNIT_TYPE_NAVY_YARD] {
+        assert_eq!(building_site(kind, [2, 3], |_| unreachable!()), [2.5, 3.5, 0.]);
+    }
+    assert_eq!(building_site(0, [2, 3], |_| None), [-10000., -10000., 0.]);
+    assert_eq!(
+        building_site(0, [2, 3], |center| {
+            assert_eq!(center, [2.5, 3.5, 0.]);
+            Some([2., 3., -1.])
+        }),
+        [2., 3., -1. + BUILDING_LIFT]
+    );
+}
+
+#[test]
+fn passenger_projection_uses_the_current_manifest_and_passenger_frame() {
+    let mut world = crate::World::new();
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mUnitID = 19;
+    plane.physical_model.frame = 8;
+    let (id, handle) = world.units_mut().insert(plane, true);
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.complex.mCargo.push(Some(id));
+    let (base, unit) = world.units_mut().insert(building, true);
+    let exit = PassengerExit::read(&world, unit, 19).unwrap();
+    assert_eq!((exit.cargo, exit.frame), (handle, 8));
+    assert!(exit.carrier_scale.is_none() && exit.flight.is_none());
+    world.units_mut().get_mut(base).unwrap().complex.mCargo.clear();
+    assert!(PassengerExit::read(&world, unit, 19).is_none());
 }

@@ -171,6 +171,12 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
     assert_eq!(h.health_changes, [(2, 9)]);
     assert_eq!(h.panel_resets, 0);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
+    h.selected_unit = Some(2);
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
+    h.regeneration.timer = 4;
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
 }
 
 #[test]
@@ -454,10 +460,30 @@ fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
     let (id, handle) = world.units_mut().insert(Box::new(unit), false);
     let graphics = world.shared.graphics.clone();
     let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
-    let before = AnimationSnapshot::sample(owner, 0, handle);
+    let before = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
     owner.update(|w| w.units_mut().get_mut(id).unwrap().physical_model.frame = 12);
-    let after = AnimationSnapshot::sample(owner, 0, handle);
+    let after = owner.inspect(|world| AnimationSnapshot::sample(world, 0, handle));
 
     assert!(Arc::ptr_eq(&before.graphics, &graphics));
     assert_eq!((before.input.state, before.input.frame, after.input.frame), (8, 11, 12));
+}
+
+#[test]
+fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
+    let world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut reads = 0;
+    let (input, stream) = AnimationSnapshot::for_tick(|| {
+        reads += 1;
+        unit.complex.mAnimation = reads;
+        unit.physical_model.frame = reads + 5;
+        let mut sample = AnimationSnapshot::read(&world, Some(&unit), 0, Some(reads * 10));
+        if reads == 1 {
+            sample.model = Some(0);
+        }
+        sample
+    });
+    assert_eq!(reads, 3);
+    assert_eq!((input.state, input.frame, input.tick_ms), (2, 8, 30));
+    assert!(std::sync::Arc::ptr_eq(&stream, &world.shared.random));
 }

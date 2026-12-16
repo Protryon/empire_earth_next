@@ -960,21 +960,26 @@ impl GhostInit {
         Self::new(*ghost, class, player)
     }
 
-    fn new(record: EeUnitsWorldGhost, class: u64, player: u64) -> Option<Self> {
+    pub(super) fn new(record: EeUnitsWorldGhost, class: u64, player: u64) -> Option<Self> {
         (class != 0 && player != 0).then_some(Self { record, class, player })
     }
 
-    /// Constructors reenter the world. Only the saved values survive the borrow.
-    #[cfg(not(test))]
-    pub(super) fn create(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        use super::{eu_more, u12a_small};
+    /// Only complex constructors can reenter. Complete a simple resource
+    /// ghost and register its ID while still resolving the missing link.
+    fn begin(self, world: &mut crate::World) -> GhostRequest {
         if self.record.is_complex {
-            let unit = u12a_small::game::create_unit(owner);
-            eu_more::init_complex(&mut eu_more::game::Game::for_owner(owner), unit, self.class, self.player);
-            unit
-        } else {
-            eu_more::game::create_unit(owner, self.class, [-10000; 2], self.player)
+            return GhostRequest::Create(self);
         }
+        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], self.player);
+        GhostRequest::Ready(self.record.apply(world, unit))
+    }
+}
+
+impl RecordUpdate for GhostInit {
+    type Output = GhostHandle;
+    fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
+        super::eu_more::init_complex(world, unit, self.class, self.player);
+        self.record.apply(world, unit)
     }
 }
 
@@ -983,7 +988,7 @@ pub(super) enum GhostRequest {
     Create(GhostInit),
 }
 
-pub(super) fn request_ghost(world: &crate::World, id: u32) -> GhostRequest {
+pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
     for &handle in &world.world_save_ghosts.made {
         if let Some(u) = world.units().get_by_handle(handle as u64) {
             if u.rts.mUnitID == id {
@@ -992,14 +997,14 @@ pub(super) fn request_ghost(world: &crate::World, id: u32) -> GhostRequest {
         }
     }
     match GhostInit::lookup(world, id) {
-        Some(init) => GhostRequest::Create(init),
+        Some(init) => init.begin(world),
         None => GhostRequest::Ready(GhostHandle::default()),
     }
 }
 
 /// A live bucket entry wins if it satisfies the requested object kind.
 /// In particular a simple resource cannot stand in for complex storage.
-fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) -> GhostRequest {
+fn saved_goal_target(world: &mut crate::World, id: u32, live: u64, complex: bool) -> GhostRequest {
     if let Some(unit) = world.units().get_by_handle(live) {
         let handle = GhostHandle::new(live, unit);
         if !complex || handle.complex != 0 {
@@ -1018,8 +1023,8 @@ pub(crate) fn restore_attack_target(owner: &dyn crate::world::game_hooks::GameWo
     {
         GhostRequest::Ready(ghost) => ghost.unit,
         GhostRequest::Create(init) => {
-            let unit = init.create(owner);
-            init.record.commit_in(owner, unit).unit
+            let unit = super::u12a_small::game::create_unit(owner);
+            init.commit_in(owner, unit).unit
         }
     }
 }
@@ -1084,7 +1089,7 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
 }
 
 #[cfg(not(test))]
-impl RecordUpdate for (RestoreTarget, EeUnitsWorldGhost) {
+impl RecordUpdate for (RestoreTarget, GhostInit) {
     type Output = u64;
     fn apply(self, world: &mut crate::World, unit: u64) -> u64 {
         let ghost = self.1.apply(world, unit);

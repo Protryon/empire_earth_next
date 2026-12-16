@@ -81,7 +81,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
 #[test]
 fn remove_research_keeps_the_rest_in_order() {
     let mut h = Mock::default()
-        .sequence(Trace::Read(Query::QueueSize), 0, &[3, 3, 2, 1, 0])
+        .sequence(Trace::Read(Query::QueueSize), 0, &[3, 2, 1, 0])
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 7, 5])
         .sequence(Trace::Read(Query::FrontFlag), 0, &[0, 1, 0]);
     remove_research(&mut h, 1, 5, 0);
@@ -197,6 +197,7 @@ fn release_and_replace_cargo() {
 fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
+        .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[UNIT_TYPE_TELEPORTER, 0])
         .answer(Trace::Read(Query::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
@@ -206,6 +207,9 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     assert!(h.placements[0].corners && h.placements[0].include_center);
     let unloaded: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::UnloadCargoAt).map(|e| e.2).collect();
     assert_eq!(unloaded, [1, 0]);
+    let calls: Vec<_> =
+        h.log.iter().filter(|e| matches!(e.0, Trace::UnloadCargoAt | Trace::TeleportInEffect)).map(|e| e.0).collect();
+    assert_eq!(calls, [Trace::UnloadCargoAt, Trace::TeleportInEffect, Trace::UnloadCargoAt]);
     assert!(h.log.contains(&(Trace::AddEvent, 0, -1, 0)), "still aboard: the event");
 }
 
@@ -588,8 +592,8 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     let (_, unit) = world.units_mut().insert(transport, true);
     Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert!(release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
-    assert!(!release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
@@ -597,6 +601,9 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
     assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
+    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(world.units().get_by_handle(unit).unwrap().complex.mCargo.is_empty());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
 
@@ -640,4 +647,20 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
         let donor = &world.units().get(source).unwrap().complex;
         assert_eq!((donor.mGarrisonCount, donor.mGarrisonPopulation), (0, 0));
     }
+}
+
+#[test]
+fn cancellation_resumes_with_the_callback_suffix_and_keeps_later_matches() {
+    let (mut world, id, unit, epoch, _) = research_queue();
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(8, 0), (0, 1), (9, 0)]);
+    let mut removal = Cancellation::Matching { technology: 0, all: false, refunded: false, kept: Vec::new() };
+    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), Some(RefundTarget::Queued(epoch.to_raw())));
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue[0].mTechnology, 9);
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(11, 1), (0, 1)]);
+    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), None);
+    let queue = &world.units().get(id).unwrap().complex.mBuildQueue;
+    assert_eq!(
+        queue.iter().map(|entry| (entry.mTechnology, entry.mFlag)).collect::<Vec<_>>(),
+        [(8, 0), (11, 1), (0, 1)]
+    );
 }

@@ -427,7 +427,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
 
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
-fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn immediate_cargo_unload(owner: &crate::sim_world::WorldCell, m: P) {
     let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
     let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
     let Some((transport, (carrier, passenger))) = super::records::read_unit_in(owner, transport, |world, unit| {
@@ -448,7 +448,8 @@ fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let player = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
-        add_event(owner, player, (x as i64, y as i64), 2, player, text as i64, false);
+        let batch = ee_sim::units::player_events::EventBatch::message(player as u64, (x, y), text);
+        super::player_hosts::deliver_events(owner, batch);
     }
 }
 
@@ -596,28 +597,6 @@ fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
     f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
 
-/// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
-fn add_event(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    (x, y): (i64, i64),
-    kind: i32,
-    from: P,
-    text: i64,
-    force: bool,
-) {
-    // SAFETY: live players, on the simulation thread
-    ee_sim::units::player_events::player_add(
-        owner,
-        pl as u64,
-        (x as i32, y as i32),
-        kind,
-        from as u64,
-        text as i32,
-        force,
-    );
-}
-
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
 fn saved_group_select(
@@ -666,9 +645,10 @@ fn saved_group_select(
 }
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
-fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn send_flare(owner: &crate::sim_world::WorldCell, m: P) {
     let pl = sender(m);
-    ee_sim::units::player_events::send_flare(owner, pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    let batch = ee_sim::units::player_events::EventBatch::flare(pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    super::player_hosts::deliver_events(owner, batch);
 }
 
 /// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or
@@ -741,7 +721,7 @@ pub(crate) fn improvement_feedback(bytes: &[u8]) {
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
 pub fn msg_body(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     index: GameMessage,
     m: P,
     shared: &ee_sim::world::game_hooks::SharedWorld,

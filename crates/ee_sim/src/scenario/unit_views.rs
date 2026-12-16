@@ -41,6 +41,12 @@ impl<'a> SavedUnit<'a> {
         Some((self.handle, [u.rts.mTileX, u.rts.mTileY]))
     }
 
+    /// A graphic needs only the current part and whether it can originate a pair.
+    pub(super) fn graphic_source(&self) -> Option<(u64, bool)> {
+        let unit = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        Some((self.handle, unit.complex_unit_in(self.world).is_some()))
+    }
+
     pub(super) fn can_gather(&self, worker: u64) -> bool {
         let Some((unit, [x, y])) = self.target_tile() else { return false };
         crate::units::eu_body::gather_class_in(self.world, (worker, unit), (i64::from(x), i64::from(y)), (true, false))
@@ -96,9 +102,6 @@ impl SavedUnit<'_> {
         let other = Self::resolve(self.world, other);
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
-    }
-    pub(super) fn attack_pair(&self, group: crate::units::group_obj::G) -> (u64, u64) {
-        (crate::units::group_obj::unit_at(self.world, group, 0), self.handle)
     }
     pub(super) fn town_patrol(&self, town: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
         let Self { world, handle } = *self;
@@ -193,7 +196,7 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        assert_eq!(query(ContextUnitCount), None);
+        assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);

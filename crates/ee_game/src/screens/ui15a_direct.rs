@@ -1091,7 +1091,8 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32) {
     let pl = es_direct::current_player();
     let Some(ui) = super::ui_objects::ui() else { return };
-    ee_sim::units::player_events::player_add(ui.owner, pl as u64, (x as i32, y as i32), 2, pl as u64, kind, false);
+    let batch = ee_sim::units::player_events::EventBatch::message(pl as u64, (x as i32, y as i32), kind);
+    crate::gamecpp::player_hosts::deliver_events(ui.owner, batch);
 }
 
 pub(crate) fn cinematic_ending() -> bool {

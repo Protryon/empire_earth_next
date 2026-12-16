@@ -1,24 +1,20 @@
 //! Scenario queries and unit changes backed by the live simulation.
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::scenario::entry::{pick_object_type, EeScenarioHostContext};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::unit_change::*;
 use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
 
 /// Remaining reads after scenario composition and world queries.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
-    ctx: &EeScenarioHostContext,
     op: ScenarioRead,
 ) -> i64 {
     use crate::scenario::entry::{area_contains_tile, evaluate_indexed};
     use crate::scenario::host::*;
 
     match op {
-        ScenarioRead::Difficulty => ctx.difficulty as i64,
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
             use crate::units::player;
@@ -32,25 +28,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             value as i32 as i64
         }
-        ScenarioRead::UnitSeenBy(a, b) => {
-            let u = scene.records(|records| records.saved(a as u32).handle);
-            let player = scene.player(b as usize).unwrap_or(0);
-            crate::combat::cg_query::is_seen_by_for(scene.owner(), u, player, false) as i64
-        }
-        ScenarioRead::ChatContains => {
-            let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = scene.records(|records| {
-                let lists = records.current_lists();
-                let needle = cond
-                    .and_then(|id| lists.by_id(id)?.as_condition())
-                    .map(|c| c.mChatText.bytes_vec())
-                    .unwrap_or_default();
-                let haystack = lists.manager().map(|m| m.data.mLastChatText.bytes_vec()).unwrap_or_default();
-                (needle, haystack)
-            });
-            i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
-        }
-        ScenarioRead::ObjectPick(a) => pick_object_type::<G>(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }

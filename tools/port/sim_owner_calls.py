@@ -3,33 +3,82 @@
 Run python -I tools/port/sim_owner_calls.py [REV] from the repository root.
 Builds an isolated copy with temporary deprecation markers on those two methods.
 Counts source locations for the current target, including uses as function items.
-Excludes tests, WorldStore, WorldAccess and any indirect calls through wrappers.
+Excludes tests. By default only reports dyn GameWorld.inspect/update.
+--boundaries measures selected generic helpers and concrete stores separately.
+These counts overlap across layers and must not be added to the direct total.
 """
 import argparse
 import collections
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import zipfile
 
 
-def instrument(path):
-    source = path.read_text(encoding="utf-8")
-    prefix, start, rest = source.partition("impl dyn GameWorld + '_ {")
-    body, end, suffix = rest.partition("\n}")
-    for method in ("inspect", "update"):
-        signature = f"pub fn {method}<"
-        if not end or body.count(signature) != 1:
-            raise ValueError(f"expected one dyn GameWorld::{method} in {path}")
-        # Preserve line numbers, including inside game_hooks.rs.
-        body = body.replace(signature, f'#[deprecated(note="ee-owner-{method}")] {signature}')
-    path.write_text(prefix + start + body + end + suffix, encoding="utf-8")
+# File, optional impl header, label, methods. Mark the definition to avoid
+# counting unrelated methods of the same name or missing imported aliases.
+HOOKS = "world/game_hooks.rs"
+DIRECT = (HOOKS, "impl dyn GameWorld + '_ {", "", ("inspect", "update"))
+BOUNDARIES = (
+    (HOOKS, "impl WorldStore {", "store", ("inspect", "update", "read_at", "write_at", "commit_at")),
+    (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
+    ("units/step.rs", None, "step", ("for_owner",)),
+    ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
+                                   "with_unit_class_in", "read")),
+    ("world/outputs.rs", None, "media", ("submit",)),
+    ("scenario/world_views.rs", None, "scenario", ("records", "edit")),
+    ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
+    ("cp/player_game.rs", None, "cp", ("select", "notify")),
+    ("units/player.rs", None, "player", ("read",)),
+    ("units/player_units.rs", None, "unit", ("read_for",)),
+    ("units/unit_queries.rs", None, "target", ("inspect_target_for",)),
+    ("units/uu_cases.rs", None, "utility", ("read_records_in",)),
+    ("units/goal_obj.rs", None, "goal", ("read_goal",)),
+    ("combat/store.rs", None, "combat", ("read_records",)),
+    ("combat/reads.rs", None, "stored", ("read_records",)),
+    ("units/goal_obj.rs", "trait GoalMutation: Sized {", "goal", ("commit_for",)),
+    ("units/cu_records.rs", "trait RecordQuery: Copy {", "query", ("live_in",)),
+    ("units/dop_records.rs", "trait RecordUpdate<Target = u64>: Sized {", "record", ("commit_in",)),
+    ("units/eu_more.rs", "trait UnitRecords {", "unit", ("records",)),
+    ("units/ag.rs", "trait AgHost {", "action", ("read_plan",)),
+    ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
+    ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
+)
 
 
-def collect(messages):
+def instrument(root, probes):
+    labels = []
+    for file, header, group, methods in probes:
+        path = root / file
+        source = path.read_text(encoding="utf-8")
+        prefix, body, suffix = "", source, ""
+        if header:
+            before, start, rest = source.partition(header)
+            body, end, after = rest.partition("\n}")
+            if not start or not end:
+                raise ValueError(f"expected {header} in {path}")
+            prefix, suffix = before + start, end + after
+        for method in methods:
+            label = f"{group}.{method}" if group else method
+            # Keep positions on the same lines as the original source.
+            # Trait methods inherit visibility from their trait. Annotate
+            # only the declaration, since impl annotations do not mark calls.
+            visibility = "" if header and header.startswith("trait ") else r"pub(?:\([^)]*\))? "
+            pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
+            marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
+            body, count = re.subn(pattern, marker, body)
+            if count != 1:
+                raise ValueError(f"expected one {label} in {path}, found {count}")
+            labels.append(label)
+        path.write_text(prefix + body + suffix, encoding="utf-8")
+    return labels
+
+
+def collect(messages, labels):
     sites = set()
     for line in messages:
         item = json.loads(line)
@@ -40,8 +89,8 @@ def collect(messages):
             print(msg["rendered"], file=sys.stderr)
         if not msg["code"] or msg["code"]["code"] != "deprecated":
             continue
-        for method in ("inspect", "update"):
-            if f"ee-owner-{method}" in msg["message"]:
+        for method in labels:
+            if f"ee-owner-{method}!" in msg["message"]:
                 for span in msg["spans"]:
                     if span["is_primary"]:
                         sites.add((span["file_name"], span["line_start"], span["column_start"], method))
@@ -51,6 +100,7 @@ def collect(messages):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", nargs="?", default="HEAD")
+    parser.add_argument("--boundaries", action="store_true", help="list selected helper and store uses instead")
     args = parser.parse_args()
     rev = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
                                    args.revision + "^{commit}"], text=True).strip()
@@ -66,15 +116,18 @@ def main():
                         "Cargo.lock", ".cargo", "rust-toolchain.toml", "src", "data"], check=True)
         with zipfile.ZipFile(archive) as files:
             files.extractall(root)
-        instrument(root / "crates/ee_sim/src/world/game_hooks.rs")
+        labels = instrument(root / "crates/ee_sim/src", BOUNDARIES if args.boundaries else (DIRECT,))
         env = dict(os.environ, EE_TOOLCHAIN=str(toolchain.resolve()), CARGO_TARGET_DIR=str(root / "target"))
         check = subprocess.run(["cargo", "check", "--locked", "--lib", "-p", "ee_sim", "--message-format=json"],
                                cwd=root, env=env, stdout=subprocess.PIPE, text=True)
-        sites = collect(check.stdout.splitlines())
+        sites = collect(check.stdout.splitlines(), labels)
         check.check_returncode()
     counts = collections.Counter(row[-1] for row in sites)
     for path, line, col, method in sites:
         print(f"{path}:{line}:{col}: {method}")
+    if args.boundaries:
+        print(rev[:10], *(f"{key}={counts[key]}" for key in labels), file=sys.stderr)
+        return
     print(f"{rev[:10]} inspect={counts['inspect']} update={counts['update']} total={len(sites)}", file=sys.stderr)
 
 

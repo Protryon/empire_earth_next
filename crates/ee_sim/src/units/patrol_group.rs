@@ -105,7 +105,7 @@ fn adjacent(points: &[u64], index: Option<usize>, direction: Direction, looped: 
 
 /// File reads can fail after any word. A missing count retains the old
 /// points and a missing counter must not advance the saved ID floor.
-pub(super) struct RestoredRoute {
+pub struct RestoredRoute {
     fields: GroupFields,
     points: Option<Vec<u64>>,
     floor: u32,
@@ -551,6 +551,7 @@ enum Resume {
 /// that case resume against the live order after SetPatrolGroup returns.
 enum RouteEdit<'a> {
     Single,
+    Register { owner: u64, goal: Option<u64> },
     Town(TownEdit<'a>),
 }
 
@@ -716,6 +717,7 @@ impl PatrolAppend {
 /// the allocation borrow. Subsequent phases always resume a live route.
 enum RouteCursor {
     Lone { owner: u64, at: [i32; 2] },
+    Goal { owner: u64, goal: u64, at: [i32; 2] },
     Ordered { player: u64, command: PatrolAppend },
     Existing(u64, Resume),
 }
@@ -728,6 +730,11 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
             RouteCursor::Lone { owner, at } => {
                 let group = new_group_in(world.patrol_groups_mut());
                 let player = world.player_by_handle(owner).map_or(0, crate::world::Player::raw_id);
+                (group, Resume::Append { at, player })
+            }
+            RouteCursor::Goal { owner, goal, at } => {
+                let group = super::patrol::group_in(world, goal);
+                let player = world.player_by_handle(owner).map_or(0, |p| p.rts.mPlayerID);
                 (group, Resume::Append { at, player })
             }
             RouteCursor::Ordered { player, command } => {
@@ -744,13 +751,28 @@ impl GoalMutation for (RouteCursor, &mut RouteEdit<'_>) {
             }
             RouteCursor::Existing(group, resume) => (group, resume),
         };
-        (group, edit.advance(world, group, resume))
+        let action = edit.advance(world, group, resume);
+        if let (None, RouteEdit::Register { owner, goal }) = (&action, edit) {
+            // A point callback may have replaced the goal's route.
+            let route = goal.map_or(group, |goal| super::patrol::group_in(world, goal));
+            register_player_route(world, *owner, route);
+        }
+        (group, action)
     }
 }
 
 #[cfg(not(test))]
 pub(super) fn game_new_lone(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, at: [i32; 2]) -> u64 {
-    run_edit(owner, RouteEdit::Single, RouteCursor::Lone { owner: player, at })
+    run_edit(owner, RouteEdit::Register { owner: player, goal: None }, RouteCursor::Lone { owner: player, at })
+}
+
+#[cfg(not(test))]
+pub(super) fn game_goal_point(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, goal: u64, at: [i32; 2]) {
+    run_edit(
+        owner,
+        RouteEdit::Register { owner: player, goal: Some(goal) },
+        RouteCursor::Goal { owner: player, goal, at },
+    );
 }
 
 /// `SetPatrolPoints`'s tiles for the group of player `player`.
@@ -798,8 +820,12 @@ pub fn game_dereference(owner: &dyn crate::world::game_hooks::GameWorld, group: 
 /// Register a finished patrol with the current leader's owner. Appending a
 /// patrol always takes a reference and never invokes the point callbacks.
 pub(crate) fn register_route(world: &mut crate::World, leader: u64, route: u64) {
-    use super::player_lists::PlayerList;
     let player = super::player_units::Roster::OwnerOf(leader).resolve(world);
+    register_player_route(world, player, route);
+}
+
+fn register_player_route(world: &mut crate::World, player: u64, route: u64) {
+    use super::player_lists::PlayerList;
     let owner = world.player_by_handle_mut(player).expect("live patrol owner");
     owner.lists.as_deref_mut().expect("live player lists")[PlayerList::Patrols].push(route);
     world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
@@ -943,12 +969,7 @@ pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// Read the route outside the archive borrow, including partial records.
 #[cfg(not(test))]
-pub(super) fn read_route(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    major: u32,
-    minor: u32,
-    file: u64,
-) -> RestoredRoute {
+pub fn read_route(owner: &dyn crate::world::game_hooks::GameWorld, major: u32, minor: u32, file: u64) -> RestoredRoute {
     RestoredRoute::read(GroupFields::default(), major, minor, &mut Ffi { owner, file })
 }
 

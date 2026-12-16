@@ -52,8 +52,9 @@ pub(crate) fn herd_filter(
     kind && (continent == 0 || unit_continent() == continent) && (!moving || waypoints() > 1) && u.hit_points > 0
 }
 
-use super::{Change, Selection};
+use super::Selection;
 use crate::astar::area_continent::Measurements;
+use crate::units::player::PlayerMutation;
 
 /// Saved herd IDs can resolve to shadowed units during reload. Missing IDs
 /// keep their place, including when a prey list is read after releasing a target.
@@ -176,7 +177,7 @@ struct JoinHerd {
     herd: u64,
 }
 
-impl Change for JoinHerd {
+impl PlayerMutation for JoinHerd {
     type Output = (bool, u32);
 
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
@@ -210,7 +211,7 @@ struct FinishGrowth {
     time: u32,
 }
 
-impl Change for FinishGrowth {
+impl PlayerMutation for FinishGrowth {
     type Output = u64;
     fn apply_in(self, world: &mut crate::World) -> u64 {
         super::UnitKey::Handle(self.unit).edit_in(world, |unit| {
@@ -255,7 +256,7 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     if leaving {
         ExitState::HeadingOut
     } else {
-        ExitState::NeedsGoal
+        ExitState::NeedsGoal(())
     }
 }
 
@@ -299,7 +300,7 @@ struct NewbornTimers {
     young: u64,
     now: u32,
 }
-impl Change for NewbornTimers {
+impl PlayerMutation for NewbornTimers {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let search = crate::world::ClassView::from_world_handle(world, self.class)
@@ -324,7 +325,7 @@ enum CirclePlacement<'a> {
     Resume(Circle, f32),
 }
 
-impl Change for CirclePlacement<'_> {
+impl PlayerMutation for CirclePlacement<'_> {
     type Output = std::ops::ControlFlow<(Vec<u64>, Vec<super::herd::Slot>), Circle>;
 
     fn apply_in(self, w: &mut crate::World) -> Self::Output {
@@ -391,13 +392,14 @@ pub(crate) use game::*;
 #[cfg(not(test))]
 pub mod game {
 
-    use super::super::{herd::*, EditUnit, LiveUnit, Owner, UnitKey};
+    use super::super::{herd::*, EditUnit, Owner, UnitKey};
     use super::*;
     use crate::astar::continent_grid::TilePoint;
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
 
+    use crate::astar::cm_inline::{AreaSample, TerrainRegion};
     use crate::cp::place_world::Grid;
     use crate::world::game_hooks::GameWorld;
 
@@ -472,8 +474,9 @@ pub mod game {
             || within_range(world, herd, [u.tile_x, u.tile_y], fields.mContinent, fields.mRadiusSquared)
     }
 
-    pub(crate) struct Game<'a> {
-        pub(crate) owner: &'a dyn GameWorld,
+    pub(crate) type Game<'a> = crate::cp::player_game::Cp<'a, HerdContext>;
+
+    pub(crate) struct HerdContext {
         pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
@@ -488,7 +491,7 @@ pub mod game {
         herd: u64,
         points: Vec<TilePoint>,
     }
-    impl Change for HerdHull {
+    impl PlayerMutation for HerdHull {
         type Output = EeHerdRect;
         fn apply_in(self, world: &mut crate::World) -> Self::Output {
             crate::astar::cm_host::area_create_in(world, self.herd, &self.points);
@@ -512,7 +515,7 @@ pub mod game {
         fields: &'a EeHerdFields,
     }
 
-    impl Change for Admission<'_> {
+    impl PlayerMutation for Admission<'_> {
         type Output = Option<(EeHerdUnit, u16)>;
         fn apply_in(self, world: &mut crate::World) -> Self::Output {
             // A populated territory accepts members unconditionally.
@@ -546,21 +549,34 @@ pub mod game {
         (r.continent_id_at_in(world, tile) == continent).then_some(side)
     }
 
-    impl Game<'_> {
-        fn change<C: Change>(&self, edit: C) -> C::Output {
-            self.owner.update(|world| edit.apply_in(world))
-        }
-
-        fn read_unit<R>(
-            &self,
-            key: impl Into<UnitKey>,
-            read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
-        ) -> Option<R> {
-            LiveUnit(key.into()).read_for(self.owner, read)
+    impl<'a> Game<'a> {
+        pub(crate) fn for_herd(
+            owner: &'a dyn GameWorld,
+            herd: u64,
+            runtime: objects::AreaRuntime,
+            assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+        ) -> Self {
+            Self { owner, ctx: HerdContext { herd, runtime, assets } }
         }
 
         fn with_unit<R>(&self, handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
             UnitKey::Handle(handle).read_for(self.owner, |w, id| Some(read(w, w.units().get(id)?))).flatten()
+        }
+
+        /// Sampled from the same terrain as the exit or grazing decision.
+        /// Draw callbacks can replace that terrain before the next phase.
+        fn finish_sample(
+            &self,
+            mut phase: std::ops::ControlFlow<Option<EeHerdPoint>, AreaSample>,
+        ) -> Option<EeHerdPoint> {
+            loop {
+                let next = match phase {
+                    std::ops::ControlFlow::Break(result) => return result,
+                    std::ops::ControlFlow::Continue(read) => read,
+                };
+                let draw = Grid.read_for(self.owner, |world, _| next.read(world)).expect("terrain");
+                phase = draw.draw();
+            }
         }
 
         fn detach_unit(
@@ -568,7 +584,7 @@ pub mod game {
             handle: u64,
             change: impl FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>,
         ) -> u64 {
-            self.change(EditUnit(UnitKey::Handle(handle), change))
+            self.notify(EditUnit(UnitKey::Handle(handle), change))
         }
 
         fn edit_unit(&self, handle: u64, change: impl FnOnce(&mut crate::world::Unit)) {
@@ -655,13 +671,13 @@ pub mod game {
 
     impl HerdHost for Game<'_> {
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
-            self.assets.random.generate_int(min, max)
+            self.ctx.assets.random.generate_int(min, max)
         }
         fn cancel_request(&mut self, request: u64) {
             crate::astar::request::cancel_and_release(self.owner, request);
         }
         fn this(&self) -> u64 {
-            self.herd
+            self.ctx.herd
         }
         fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
             AnimalTable.read_for(self.owner, |_, data| data.animal_fields(animal)).flatten().unwrap_or_default()
@@ -687,7 +703,7 @@ pub mod game {
             self.edit_unit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))
         }
         fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)> {
-            self.change(Admission { unit, herd: self.herd, fields })
+            self.notify(Admission { unit, herd: self.ctx.herd, fields })
         }
         fn set_graze(&mut self, u: u64, t: u32) {
             self.edit_unit(u, |u| u.complex.mGrazeTime = t)
@@ -700,16 +716,16 @@ pub mod game {
             );
         }
         fn draw(&mut self) -> f32 {
-            self.assets.random.generate()
+            self.ctx.assets.random.generate()
         }
         fn game_time(&mut self) -> i32 {
-            self.runtime.time.unwrap_or(-1)
+            self.ctx.runtime.time.unwrap_or(-1)
         }
         fn continent_of(&mut self, u: u64) -> u16 {
             Grid.read_for(self.owner, |w, _| continent_at_unit(w, u)).unwrap_or(0)
         }
         fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
-            self.with_unit(unit, |world, u| {
+            let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
                 let area = manager.map_or(0, |r| r.tables().area(area));
                 if world.units().handle_of_opt(u.complex.mHolder) != 0 {
@@ -717,9 +733,11 @@ pub mod game {
                 }
                 let (x, y) = (u.rts.mTileX, u.rts.mTileY);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                Some((area, EeHerdPoint::new(x, y), continent))
-            })
-            .flatten()
+                let first = (area != 0).then(|| AreaSample::at(area).read(world));
+                Some((area, EeHerdPoint::new(x, y), continent, first))
+            })??;
+            let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+            Some((area, start, continent))
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
             Grid.read_for(self.owner, |w, _| {
@@ -733,13 +751,9 @@ pub mod game {
             })
             .flatten()
         }
-        fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
-            use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
-            random_terrain_point(self.owner, TerrainRegion::MapEdge, &self.assets.random)
-        }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
             let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
-            self.change(HerdHull { herd: self.herd, points })
+            self.notify(HerdHull { herd: self.ctx.herd, points })
         }
         fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
             let (members, measurements) =
@@ -749,7 +763,7 @@ pub mod game {
         }
         fn tiles(&mut self) -> Vec<EeHerdPoint> {
             let mut points = Vec::new();
-            HerdArea(self.herd).read_for(self.owner, |_, area| {
+            HerdArea(self.ctx.herd).read_for(self.owner, |_, area| {
                 area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
             });
             points.into_iter().map(|p| EeHerdPoint { mX: p.x, mY: p.y }).collect()
@@ -761,7 +775,7 @@ pub mod game {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
         }
         fn media(&mut self, media: u64, load: bool) {
-            self.assets.object_media(self.owner, media as usize, load);
+            self.ctx.assets.object_media(self.owner, media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
             AnimalTable.read_for(self.owner, |_, data| data.animal_handle(index)).unwrap_or(0)
@@ -834,7 +848,7 @@ pub mod game {
                     (0..p.herds_len())
                         .rev()
                         .map(|i| p.herd_handle(i))
-                        .filter(|&h| h != self.herd)
+                        .filter(|&h| h != self.ctx.herd)
                         .map(|handle| {
                             let herd = world.areas().herd_fields(handle).expect("live herd fields");
                             Candidate {
@@ -848,8 +862,21 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn exit_state(&mut self, u: u64) -> ExitState {
-            Grid.read_for(self.owner, |world, _| exit_state_in(world, u)).expect("terrain")
+        fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>> {
+            let state = Grid
+                .read_for(self.owner, |world, _| match exit_state_in(world, u) {
+                    ExitState::Outside => ExitState::Outside,
+                    ExitState::HeadingOut => ExitState::HeadingOut,
+                    ExitState::NeedsGoal(()) => ExitState::NeedsGoal(
+                        AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world),
+                    ),
+                })
+                .expect("terrain");
+            match state {
+                ExitState::Outside => ExitState::Outside,
+                ExitState::HeadingOut => ExitState::HeadingOut,
+                ExitState::NeedsGoal(draw) => ExitState::NeedsGoal(self.finish_sample(draw.draw())),
+            }
         }
         fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
             Grid.read_for(self.owner, |_, grid| {
@@ -858,7 +885,7 @@ pub mod game {
             .expect("terrain")
         }
         fn flags(&mut self) -> (bool, bool) {
-            self.runtime.transition
+            self.ctx.runtime.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64) -> bool {
             let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false);
@@ -891,18 +918,18 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            crate::astar::cm_inline::sample_point(self.owner, area)
+            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
         }
         fn finish_growth(&mut self, unit: u64, time: u32) -> u64 {
-            self.change(FinishGrowth { unit, time })
+            self.notify(FinishGrowth { unit, time })
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
             loop {
-                match self.change(next) {
+                match self.notify(next) {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
-                        let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;
+                        let radius = self.ctx.assets.random.generate() * (2.75 - 1.25) + 1.25;
                         next = CirclePlacement::Resume(circle, radius);
                     }
                 }
@@ -920,7 +947,7 @@ pub mod game {
             }
         }
         fn birth(&mut self, parent: u64, animal: u64) {
-            let now = self.runtime.time.unwrap_or(0) as u32;
+            let now = self.ctx.runtime.time.unwrap_or(0) as u32;
             let Some(plan) = (Birth { parent, animal }).read_for(self.owner, |_, plan| plan) else { return };
             let created =
                 crate::units::uck_dispatch::game::create_unit(self.owner, plan.class, 0, plan.tile, plan.player, false)
@@ -929,7 +956,7 @@ pub mod game {
             // before applying growth, which can itself change the class data.
             let young = self.with_unit(created, |_, unit| newborn_handle(created, unit)).unwrap_or(0);
             self.set_growth(young, plan.growth);
-            self.change(NewbornTimers { class: plan.class, young, now });
+            self.notify(NewbornTimers { class: plan.class, young, now });
             crate::units::cu_small::hold_unit(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 parent,
@@ -965,7 +992,7 @@ mod tests {
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);
-        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal);
+        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal(()));
         let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
         w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
         assert_eq!(exit_state_in(&w, unit), ExitState::HeadingOut);

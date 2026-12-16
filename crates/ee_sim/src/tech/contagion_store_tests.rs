@@ -235,11 +235,11 @@ fn helper_callbacks_can_reenter_their_world_without_redirecting_other_sessions()
     let mut other = ContagionSession::new(&b, Log::default());
     let id = create(&mut w, InfectionSource { functor: 50, calamity: 9 }, u[0]);
     assert_eq!(create(&mut other, InfectionSource { functor: 52, calamity: 8 }, 0), id);
-    let active = ActiveHelper::begin(&a, id).unwrap();
+    let active = a.update(|world| world.contagions.begin_update(id)).unwrap();
     assert_eq!(active.helper.class_flags, 0x20);
     assert!(a.inspect(|w| w.contagions.helper(id).unwrap().units.is_empty()));
     assert_eq!(create(&mut w, InfectionSource { functor: 51, calamity: 10 }, 0), 2);
-    active.finish();
+    assert_eq!(a.update(|world| active.finish(&mut world.contagions)), id);
     add_target(&mut w, id, u[1]);
     add_target(&mut w, id, u[1]);
     add_target(&mut w, id, u[2]);
@@ -268,7 +268,7 @@ fn admission_publishes_immediately_only_when_no_infection_must_run() {
         pending.unwrap()
     });
     assert_eq!(held(&arena, u[0]), (2, 0x20));
-    let id = arena.update(|world| pending.publish(&mut world.contagions));
+    let id = arena.update(|world| pending.finish(&mut world.contagions));
     arena.update(|world| {
         let key = world.units().id_of_handle(u[0]);
         let (_, nothing) = Admission { origin: Origin::Existing(id), target: u[0] }.apply_in(world, key);

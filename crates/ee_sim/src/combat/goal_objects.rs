@@ -3,7 +3,6 @@ use crate::combat::goals::CombatGoal;
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
-use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
 use crate::world::UnitView;
 
@@ -17,6 +16,19 @@ pub struct Attacker {
     pub human: bool,
     pub projectile: bool,
     pub priest: bool,
+}
+
+impl Attacker {
+    pub(super) fn read(w: &crate::World, unit: u64) -> Self {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else { return Self::default() };
+        let player = rec::player_handle_in(w, u.rts.mPlayer);
+        Self {
+            human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
+            projectile: class.fields.mIsProjectile,
+            priest: matches!(class.fields.mCategory, 0xd | 0xe | 0x1a | 0x1e),
+        }
+    }
 }
 
 /// Values recorded after a goal call. Keep signed tiles and raw float bits
@@ -62,7 +74,8 @@ impl AttackActivity {
         self == Self::Restore { live: false } || family != super::goal_attack::FAMILY_ANIMAL
     }
 
-    fn apply(self, world: &mut crate::World, attacker: crate::ids::UnitId, target: u64) {
+    pub(super) fn apply(self, world: &mut crate::World, actor: u64, target: u64) {
+        let Some(attacker) = world.units().id_of_handle(actor) else { return };
         let family = world
             .units()
             .get_by_handle(target)
@@ -121,7 +134,7 @@ pub trait GoalHost {
     }
     // These three text-only requests used to fall through the live host
     // unanswered. Keep the zeros in dumps and debug strings. Gameplay uses
-    // the real unit_id, tile and hit_points below.
+    // the actual goal and unit records.
     fn text_id(&mut self, _unit: u64) -> u32 {
         0
     }
@@ -135,9 +148,6 @@ pub trait GoalHost {
     fn unit_id(&mut self, unit: u64) -> u32 {
         rec::with_unit_in(self.session(), unit, |u| u.rts.mUnitID).unwrap_or_default()
     }
-    fn tile(&mut self, unit: u64) -> [i32; 2] {
-        rec::with_unit_in(self.session(), unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
-    }
     fn location(&mut self, unit: u64) -> [u32; 3] {
         rec::with_unit_in(self.session(), unit, |u| {
             let at = &u.physical_model.location;
@@ -145,63 +155,8 @@ pub trait GoalHost {
         })
         .unwrap_or_default()
     }
-    fn hit_points(&mut self, unit: u64) -> i32 {
-        rec::with_unit_in(self.session(), unit, |u| u.unit.mHitPoints).unwrap_or_default()
-    }
-    fn on_tile(&mut self, unit: u64) -> bool {
-        rec::with_unit_in(self.session(), unit, |u| u.rts.mTileNode.is_some()).unwrap_or_default()
-    }
-    fn complex(&mut self, unit: u64) -> u64 {
-        rec::with_unit_in(self.session(), rec::UnitKey::ComplexOf(unit), |u| u.as_handle()).unwrap_or_default()
-    }
-    fn linked_parts(&mut self, unit: u64) -> u8 {
-        rec::with_world_unit_in(self.session(), unit, |w, _, u| linked_parts(w, u)).unwrap_or_default()
-    }
-    fn category(&mut self, unit: u64) -> u32 {
-        rec::with_unit_class_in(self.session(), unit, |_, c| c.fields.mCategory).unwrap_or_default()
-    }
-    fn velocity(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.session(), unit, |u| u.complex.mVelocity).unwrap_or_default()
-    }
     fn path_attempts(&mut self, goal: u64) -> i32 {
         read_goal(self.session(), goal, |record| record.attempts)
-    }
-    fn attackers(&mut self, unit: u64) -> u32 {
-        rec::with_unit_in(self.session(), unit, |u| u.complex.mNumAttackers).unwrap_or_default()
-    }
-    fn add_attacker(&mut self, unit: u64) {
-        UnitStep::for_owner(self.session(), unit, |step| {
-            if let Some(u) = step.combat_unit() {
-                u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
-            }
-        });
-    }
-    fn remove_attacker(&mut self, unit: u64) {
-        UnitStep::for_owner(self.session(), unit, |step| {
-            if let Some(u) = step.combat_unit() {
-                u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_sub(1);
-            }
-        });
-    }
-    fn attack_activity(&mut self, attacker: u64, target: u64, activity: AttackActivity) {
-        crate::units::step::UnitStep::for_owner(self.session(), attacker, |step| {
-            if let Some(key) = step.key {
-                activity.apply(step.world, key, target);
-            }
-        });
-    }
-    fn attacker(&mut self, unit: u64) -> Attacker {
-        rec::with_unit_and_class_in(self.session(), unit, |w, u, class| {
-            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-            let Some(class) = class else { return Attacker::default() };
-            let player = rec::player_handle_in(w, u.rts.mPlayer);
-            Attacker {
-                human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
-                projectile: class.fields.mIsProjectile,
-                priest: matches!(class.fields.mCategory, 0xd | 0xe | 0x1a | 0x1e),
-            }
-        })
-        .unwrap_or_default()
     }
     fn attack_part(&mut self, unit: u64, target: u64) -> u64 {
         #[cfg(not(test))]
@@ -278,15 +233,6 @@ pub trait GoalHost {
     }
     fn dereference(&mut self, unit: u64) {
         self.unit_host().dereference(unit);
-    }
-    fn restore_attacker(&mut self, id: u32, target: u64, live: bool) -> u64 {
-        use crate::units::step::{StepUnit, UnitStep};
-        UnitStep::for_owner(self.session(), StepUnit::Live(id), |step| {
-            if let Some(key) = step.key {
-                AttackActivity::Restore { live }.apply(step.world, key, target);
-            }
-            step.handle
-        })
     }
     fn restore_heal_target(&mut self, id: u32) -> u64 {
         use crate::units::step::{StepUnit, UnitStep};
@@ -374,7 +320,7 @@ pub(crate) fn load_point(file: &mut impl GoalFile, point: &mut [u32; 3]) -> i32 
 }
 
 /// Resolve both links in one snapshot. A stale arena id is not a live part.
-fn linked_parts(w: &crate::World, u: &crate::world::Unit) -> u8 {
+pub(super) fn linked_parts(w: &crate::World, u: &crate::world::Unit) -> u8 {
     u8::from(w.units().handle_of_opt(u.complex.mNextPart) != 0)
         | (u8::from(w.units().handle_of_opt(u.complex.mPreviousPart) != 0) << 1)
 }
@@ -461,7 +407,7 @@ impl GoalObservation {
 pub(super) use crate::units::goal_obj::{read_goal, GoalRecord};
 
 impl GoalRecord<'_> {
-    pub(super) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
+    pub(crate) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
         match self.kind {
             Some(GoalKind::AttackUnit(x)) => *x,
             _ => Default::default(),
@@ -535,7 +481,7 @@ impl GoalRecord<'_> {
             })
     }
 
-    pub(super) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
+    pub(crate) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
         match self.kind {
             Some(GoalKind::Heal(x)) => *x,
             _ => Default::default(),

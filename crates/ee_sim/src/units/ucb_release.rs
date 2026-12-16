@@ -98,9 +98,7 @@ pub trait UcbRust {
     fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
     #[cfg(test)]
     fn exit(&self, unit: u64) -> Exit;
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64;
-    fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]>;
-    fn scale_passenger(&mut self, cargo: u64, height: f32);
+    fn position_passenger(&mut self, unit: u64, id: u32, matrix: &mut GeTransformation, position: &mut [f32; 3]);
     fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64;
     fn set_home(&mut self, cargo: u64, base: u64);
     fn clear_built(&mut self, unit: u64);
@@ -441,6 +439,31 @@ fn next_order<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, slot: (usize, 
     h.map_records(|world| RallyOrder::read(world, unit, slot))
 }
 
+/// A model tag is evaluated outside the world borrow. The passenger frame
+/// and both scale factors must refer to the same manifest entry.
+struct PassengerExit {
+    cargo: u64,
+    frame: u32,
+    carrier_scale: Option<f32>,
+    flight: Option<(f32, f32)>,
+}
+
+impl PassengerExit {
+    fn read(world: &crate::World, unit: u64, id: u32) -> Option<Self> {
+        let cargo = super::cu_records::Query::Passenger(i64::from(id)).get(world, unit) as u64;
+        let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
+        let scale = |u: &crate::world::Unit| {
+            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| s.fields.mScale)
+        };
+        Some(Self {
+            cargo,
+            frame: passenger.physical_model.frame,
+            carrier_scale: scale(super::rec::unit_in(world, unit)?),
+            flight: scale(passenger).zip(class.map(|c| c.fields.mCruiseAltitude)),
+        })
+    }
+}
+
 /// `ReleaseUnit(unit)`: the exiting unit placed at the exit (runway, water or tag point), given the building's
 /// rally goals or its own (else loaded back) and sent off from this home base.
 pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u64) {
@@ -489,16 +512,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
         }
     } else {
         yaw = t.orientation().yaw;
-        let (points, _) = h.weapon_points(unit);
-        let cargo = h.find_passenger(unit, cargo_id);
-        if cargo != 0 {
-            if points.is_some() {
-                if let Some(at) = h.project_exit(unit, cargo, &mut t) {
-                    position = at;
-                }
-            }
-            h.scale_passenger(cargo, position[2]);
-        }
+        h.position_passenger(unit, cargo_id, &mut t, &mut position);
     }
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
@@ -690,6 +704,18 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
     base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
+fn building_site(unit_type: i64, [x, y]: [i32; 2], project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>) -> [f32; 3] {
+    let center = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
+    if matches!(unit_type, UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD) {
+        return center;
+    }
+    let Some(mut ground) = project(center) else {
+        return [-10000., -10000., 0.];
+    };
+    ground[2] += BUILDING_LIFT;
+    ground
+}
+
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
 pub fn create_unit<H: PlacementHost + ?Sized>(
@@ -702,25 +728,20 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let unit_type = h.class_profile(class).unit_type;
-    let cx = x as i32 as f32 + 0.5;
-    let cy = y as i32 as f32 + 0.5;
-    if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
-        t.m[0][3] = cx;
-        t.m[1][3] = cy;
-        t.m[2][3] = 0.0;
-    } else if h.tile_at([x as i32, y as i32]) != 0 {
-        let mut ground = [cx, cy, 0.0f32];
-        // A zero terrain handle selects the current published map at projection.
-        ground = h.project_ground(0, ground);
-        ground[2] += BUILDING_LIFT;
-        t.m[0][3] = ground[0];
-        t.m[1][3] = ground[1];
-        t.m[2][3] = ground[2];
-    } else {
-        t.m[0][3] = -10000.0;
-        t.m[1][3] = -10000.0;
-    }
+    let tile = [x as i32, y as i32];
+    #[cfg(not(test))]
+    let point = h.map_records(|world| {
+        let unit_type = ClassProfile::in_world(world, class).unwrap_or_default().unit_type;
+        building_site(unit_type, tile, |center| {
+            placement_tile(world, tile)?;
+            Some(crate::terrain::ground::project_in(world, 0, center))
+        })
+    });
+    #[cfg(test)]
+    let point = building_site(h.class_profile(class).unit_type, tile, |center| {
+        (h.tile_at(tile) != 0).then(|| h.project_ground(0, center))
+    });
+    [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
     base_create_unit_at(h, class, t.m, player, foundation, creator)
 }
 
@@ -939,35 +960,22 @@ pub(crate) mod game {
         fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
             crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }
-        fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-            cu_world::find_passenger(&mut cu_body::game::Game::for_owner(self.records.owner), unit, i64::from(id))
-        }
-        fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
-            let tag = *self.tags.first()?;
-            let (scale, frame, assets) =
-                crate::units::player_units::UnitQuery::Unit(cargo).read_for(self.records.owner, |world, handle| {
-                    let scale = world
-                        .units()
-                        .get_by_handle(unit)
-                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                        .map(|upgrade| upgrade.fields.mScale);
-                    let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
-                    (scale, frame, world.shared.clone())
-                })?;
-            if let Some(scale) = scale {
-                crate::geom::graphic::scale(matrix, scale);
+        fn position_passenger(&mut self, unit: u64, id: u32, matrix: &mut GeTransformation, position: &mut [f32; 3]) {
+            let (points, _) = self.weapon_points(unit);
+            let Some((exit, assets)) =
+                self.map_records(|world| Some((PassengerExit::read(world, unit, id)?, world.shared.clone())))
+            else {
+                return;
+            };
+            if let Some(tag) = points.and_then(|_| self.tags.first().copied()) {
+                if let Some(scale) = exit.carrier_scale {
+                    crate::geom::graphic::scale(matrix, scale);
+                }
+                let point = matrix.apply_point(assets.models.tag_chain(tag, exit.frame).offset());
+                *position = [point.x, point.y, point.z];
             }
-            let point = matrix.apply_point(assets.models.tag_chain(tag, frame).offset());
-            Some([point.x, point.y, point.z])
-        }
-        fn scale_passenger(&mut self, cargo: u64, height: f32) {
-            if let Some((scale, cruise)) = rec::with_unit_and_class_in(self.records.owner, cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                Some((w.upgrade(stats)?.fields.mScale, class?.fields.mCruiseAltitude))
-            })
-            .flatten()
-            {
-                self.edit_unit(cargo, UnitEdit::ModelScale(scale * ((height * 0.5) / cruise + 0.5)));
+            if let Some((scale, cruise)) = exit.flight {
+                self.edit_unit(exit.cargo, UnitEdit::ModelScale(scale * ((position[2] * 0.5) / cruise + 0.5)));
             }
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {

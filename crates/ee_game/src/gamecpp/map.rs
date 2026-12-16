@@ -349,11 +349,11 @@ pub fn prepare_save() {
                 let owner = scope.owner.expect("published save world");
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token());
                 for i in 1..world.map().expect("save map").player_count() as usize {
-                    let player = world.player(i).map_or(0, |p| p.handle());
-                    ee_sim::units::dm_body::unregister_player(
-                        &mut ee_sim::units::dm_body::game::Game::for_owner(owner),
-                        player,
-                    );
+                    let sweep = owner.inspect(std::panic::Location::caller(), |arena| {
+                        let player = world.player(i).map_or(0, |p| p.handle());
+                        ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
+                    });
+                    sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner));
                 }
             },
         );
@@ -406,7 +406,7 @@ pub fn map_load_tile(owner: &crate::sim_world::WorldCell, m: P, major: u32, mino
             map_set_tile_terrain(owner, m, x, y, fields(m).mU195650 as i32, true);
         }
     }
-    super::tile::tile_load(tile, major, minor, file, rts(m).mU19561C);
+    super::tile::tile_load(owner, tile, (major, minor), file, rts(m).mU19561C);
     tile
 }
 

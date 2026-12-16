@@ -17,13 +17,13 @@ pub(super) enum Release<R> {
 /// Decrement during the edit which found the link. Only the last holder
 /// needs a callback, and the link remains observable until that callback ends.
 #[cfg_attr(test, derive(Debug, PartialEq))]
-pub(super) struct FinalRelease {
-    pub unit: u64,
-    pub release: Release<()>,
+pub(crate) struct FinalRelease {
+    pub(super) unit: u64,
+    pub(super) release: Release<()>,
 }
 
 impl FinalRelease {
-    pub(super) fn take(world: &mut World, unit: u64) -> Option<Self> {
+    pub(crate) fn take(world: &mut World, unit: u64) -> Option<Self> {
         match super::step::UnitStep::for_tick(world, unit).release(|_, _| ())? {
             Release::Retained(()) => None,
             release => Some(Self { unit, release }),
@@ -31,7 +31,7 @@ impl FinalRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         super::cu_fwd_view::finish_release(owner, self.unit, self.release);
     }
 }
@@ -202,6 +202,7 @@ pub enum Query {
     Blocking,
     LastResource,
     WeaponTag,
+    #[cfg(test)]
     HasSound,
     #[cfg(test)]
     NoHealEffect,
@@ -287,6 +288,98 @@ pub trait RecordQuery: Copy {
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
+}
+
+/// Only a direct attack still needs the reentrant reach and line tests.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Threat {
+    None,
+    Direct(u64),
+    Ground(u64),
+    Forget,
+}
+
+impl Threat {
+    fn ground(last: u64, dx: f32, dy: f32, radius: f32) -> Self {
+        if dx * dx + dy * dy <= radius * radius {
+            Self::Ground(last)
+        } else {
+            Self::Forget
+        }
+    }
+}
+
+/// Resolve the linked attacker and its current goal from the same generation.
+#[derive(Clone, Copy)]
+pub(super) struct LastAttack;
+
+impl RecordQuery for LastAttack {
+    type Value = Threat;
+    fn resolve(self, world: &World, unit: u64) -> Threat {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        use crate::world::GoalKind;
+
+        let Some(source) = rec::unit_in(world, unit) else { return Threat::None };
+        let Some(attacker) = source.complex.mLastAttacker.and_then(|id| world.units().get(id)) else {
+            return Threat::None;
+        };
+        let last = attacker.as_handle();
+        let goal = super::goal_obj::GoalLink::read(world, attacker.complex.mGoalState);
+        let Some(record) = goal.record else { return Threat::Forget };
+        if goal.is_kind(K::kGoalAttackUnit) {
+            return match &record.state {
+                GoalKind::AttackUnit(attack) if attack.target == unit => Threat::Direct(last),
+                _ => Threat::Forget,
+            };
+        }
+        if !goal.is_kind(K::kGoalAttackGround) {
+            return Threat::Forget;
+        }
+        // A ground goal with no installed state has the original zero point.
+        let [x, y, _] = match &record.state {
+            GoalKind::AttackGround(ground) => ground.target.map(f32::from_bits),
+            _ => [0.; 3],
+        };
+        let m = &source.physical_model.location.m;
+        Threat::ground(last, m[0][3] - x, m[1][3] - y, FloatField::AreaEffect.resolve(world, last))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Threat {
+        let last = Query::LastAttacker.recorded(None, &mut read) as u64;
+        if last == 0 {
+            return Threat::None;
+        }
+        let attack = read(Trace::AttackGoalOf, last, 0) as u64;
+        if attack != 0 {
+            return if read(Trace::AttackTargetIsThis, attack, 0) != 0 { Threat::Direct(last) } else { Threat::Forget };
+        }
+        let ground = read(Trace::GroundGoalOf, last, 0) as u64;
+        if ground == 0 {
+            return Threat::Forget;
+        }
+        let mut delta = |location, axis| {
+            f32::from_bits(read(location, 0, 0) as u32) - f32::from_bits(read(Trace::GroundTarget, ground, axis) as u32)
+        };
+        let dx = delta(Trace::LocationX, 0);
+        let dy = delta(Trace::LocationY, 1);
+        Threat::ground(last, dx, dy, FloatField::AreaEffect.recorded(Some(last), read))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ShootsOverWalls;
+
+impl RecordQuery for ShootsOverWalls {
+    type Value = bool;
+    fn resolve(self, world: &World, unit: u64) -> bool {
+        Query::Class(ClassField::ShootsHigh).get(world, unit) != 0 || Query::FiresOverWalls.get(world, unit) != 0
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> bool {
+        Query::Class(ClassField::ShootsHigh).recorded(peer, &mut read) != 0
+            || Query::FiresOverWalls.recorded(peer, read) != 0
+    }
 }
 
 /// Keep the session stream alive until after the record borrow ends.
@@ -648,6 +741,7 @@ impl Query {
             Self::Blocking => linked(cx.mBlockingUnit),
             Self::LastResource => linked(cx.mLastResource),
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
+            #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
             #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
@@ -791,12 +885,12 @@ pub enum Field {
     ClearHeal,
     ClearConversion,
     ClearFire,
+    #[cfg(test)]
     Invalidate,
     ClearGoal,
     ClearActiveGoal,
     ClearAnimationTime,
     ClearShiftQueued,
-    ClearTurrets,
     ClearCloakedTime,
     ClearCloakable,
     ClearCloaked,
@@ -829,9 +923,6 @@ pub enum Field {
     Tinted(bool),
     Built(bool),
     Paid,
-    NewTurrets(usize),
-    #[cfg(test)]
-    ResetTurret(usize),
     RemoveHeld(usize),
     RemoveTarget(usize),
     RemoveProduction(usize),
@@ -1042,12 +1133,12 @@ impl Field {
             Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
             Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
             Self::ClearFire => cx.mFireEffect.mValue = 0,
+            #[cfg(test)]
             Self::Invalidate => record.rts.mIsValid = false,
             Self::ClearGoal => cx.mGoalState = None,
             Self::ClearActiveGoal => cx.mActiveGoal = None,
             Self::ClearAnimationTime => cx.mAnimationTime = 0,
             Self::ClearShiftQueued => cx.mHasShiftQueuedBuild = false,
-            Self::ClearTurrets => cx.mTurretAngles.clear(),
             Self::ClearCloakedTime => cx.mCloaked = 0,
             Self::ClearCloakable => cx.mIsCloakable = false,
             Self::ClearCloaked => cx.mIsCloaked = false,
@@ -1082,9 +1173,6 @@ impl Field {
             Self::Tinted(value) => cx.mIsTinted = value,
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
-            Self::NewTurrets(value) => cx.mTurretAngles = vec![0.0; value],
-            #[cfg(test)]
-            Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
             }
@@ -1150,7 +1238,6 @@ mod recording {
         SetGathering,
         UnloadButtons,
         LoadButtons,
-        PartLoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,
@@ -1190,7 +1277,6 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
-        PartUnitCompleted,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1255,7 +1341,6 @@ mod recording {
         FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
-        PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
@@ -1348,12 +1433,10 @@ mod recording {
         Pay,
         CanAfford,
         HeroCount,
-        PartOwner,
         OffMapInfo,
         ActiveGroupHas,
         Deselect,
         IsLandBuilding,
-        PartIsLandBuilding,
         AffectingCount,
         ScenarioGame,
         Random,
@@ -1364,8 +1447,6 @@ mod recording {
         ReferenceUnit,
         UnloadCargo,
         SightOnHere,
-        PartSightOff,
-        PartSightOn,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1439,7 +1520,6 @@ mod recording {
         ClassTechNode,
         CurrentNode,
         UnloadResearchMedia,
-        CitizenTechHasType,
         NodeAvailable,
         NodeMakesUnit,
         NodeUnitClass,
@@ -1474,7 +1554,6 @@ mod recording {
         SetClearActiveGoal,
         SetClearAnimationTime,
         SetClearShiftQueued,
-        SetClearTurrets,
         SetClearCloakedTime,
         SetClearCloakable,
         SetClearCloaked,
@@ -1507,8 +1586,6 @@ mod recording {
         SetTinted,
         SetBuilt,
         SetPaid,
-        SetNewTurrets,
-        SetResetTurret,
         SetRemoveHeld,
         SetRemoveTarget,
         SetRemoveProduction,
@@ -1527,7 +1604,6 @@ mod recording {
                 | Self::ModelSound1
                 | Self::ModelSound2
                 | Self::NewLocationGoal
-                | Self::PartLoadButtons
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
@@ -1540,7 +1616,6 @@ mod recording {
                 | Self::LandContinent
                 | Self::KeepMapPosition
                 | Self::PartSetAway
-                | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
                 | Self::PlayerUpdateSelection
                 | Self::SetOffMapReason
@@ -1560,7 +1635,6 @@ mod recording {
                 | Self::Resource
                 | Self::SetRefundTotal
                 | Self::UnitStartAction
-                | Self::PartAtcAddAirport
                 | Self::TileDestination => 0,
                 _ => caller,
             }
@@ -1710,7 +1784,6 @@ mod recording {
                     Field::ClearActiveGoal => (Trace::SetClearActiveGoal, 0, 0, 0),
                     Field::ClearAnimationTime => (Trace::SetClearAnimationTime, 0, 0, 0),
                     Field::ClearShiftQueued => (Trace::SetClearShiftQueued, 0, 0, 0),
-                    Field::ClearTurrets => (Trace::SetClearTurrets, 0, 0, 0),
                     Field::ClearCloakedTime => (Trace::SetClearCloakedTime, 0, 0, 0),
                     Field::ClearCloakable => (Trace::SetClearCloakable, 0, 0, 0),
                     Field::ClearCloaked => (Trace::SetClearCloaked, 0, 0, 0),
@@ -1742,8 +1815,6 @@ mod recording {
                     Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
                     Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
                     Field::Paid => (Trace::SetPaid, 0, 0, 0),
-                    Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
-                    Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
                     Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),

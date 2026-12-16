@@ -64,6 +64,7 @@ pub trait Records {
     fn player_at(&self, index: i64) -> u64;
     fn slot(&self, tile: u64, index: usize) -> Option<u64>;
     fn visibility(&self, tile: u64, player: i64) -> i64;
+    fn seen_by(&self, unit: u64, player: u64) -> bool;
     fn map_size(&self) -> i64;
     fn snapshot_units(&self, tile: u64) -> Vec<u64>;
     fn tile_at(&self, x: i32, y: i32) -> u64;
@@ -73,59 +74,73 @@ pub trait Records {
 }
 
 pub trait DmHost {
+    #[cfg(test)]
     type View: Records;
+    #[cfg(test)]
     fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R;
-    fn set_file(&mut self, file: u64) -> i64;
-    fn read_value(&mut self) -> u32;
-    fn read_coordinate(&mut self) -> (i64, i32);
     fn dispose(&mut self, image: u64);
 }
 
 pub trait ImageManager: DmHost {
-    fn read_flag(&mut self) -> (i64, bool);
-    fn allocate(&mut self, complex: bool) -> u64;
-    fn queue_repair(&mut self, image: u64, tile: u64);
+    fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)>;
+    fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>);
     fn change_tiles(&mut self, image: u64, footprint: Footprint);
     fn create_image(&mut self, source: ImageSource) -> u64;
-    fn load_image(&mut self, image: u64, version: (i64, i64));
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
-    fn seen_by(&self, unit: u64, player: u64) -> bool;
+    fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool;
 }
 pub struct ImageSource {
     pub unit: u64,
     pub player: u64,
 }
 
+/// A tile's fields are primitive file operations. No repair callback runs
+/// until after every image is registered and the world borrow has ended.
+pub fn load_tile(world: &mut crate::World, file: ee_base::fs::FileHandle, version: (u32, u32), tile: u64, count: u32) {
+    if file.is_null() {
+        return;
+    }
+    let mut fields = ee_base::fs::field_io::FileFieldIo(file);
+    for _ in 0..count {
+        load(world, &mut fields, version, tile);
+    }
+}
+
 /// Legacy records are skipped. Modern ones are registered for repair even
 /// when the nested image load itself could not finish.
-pub fn load<H: ImageManager + ?Sized>(h: &mut H, file: u64, major: i64, minor: i64, tile: u64) -> u64 {
-    if h.set_file(file) != 0 {
-        return 0;
-    }
+fn load(
+    world: &mut crate::World,
+    file: &mut impl ee_base::fs::field_io::FieldIo,
+    version: (u32, u32),
+    tile: u64,
+) -> Option<crate::ids::DoppelgangerId> {
+    use super::dop_records::{queue_loaded_image, NewImage, RecordUpdate};
+    let (major, minor) = version;
     if major == 0 && minor < 0xbd {
-        h.read_value();
+        let mut value = 0;
+        let mut coordinate = 0;
+        file.read_u32(&mut value);
         for _ in 0..3 {
-            h.read_coordinate();
+            file.read_i32(&mut coordinate);
         }
-        h.read_value();
+        file.read_u32(&mut value);
         if minor <= 0x64 {
-            h.read_flag();
+            file.read_u8(&mut 0);
         }
         if minor >= 0x27 {
-            h.read_value();
-            h.read_value();
+            file.read_u32(&mut value);
+            file.read_u32(&mut value);
         }
-        return 0;
+        return None;
     }
-    let (status, complex) = h.read_flag();
-    if status != 0 {
-        return 0;
+    let mut flag = 0;
+    if file.read_u8(&mut flag) != 0 {
+        return None;
     }
-    let d = h.allocate(complex);
-    h.load_image(d, (major, minor));
-    h.queue_repair(d, tile);
-    d
+    let image = NewImage::Saved(flag != 0).apply(world, 0).id;
+    super::dop_file::load(world, image, file, version);
+    queue_loaded_image(world, image, tile)
 }
 
 /// `Free(doppelganger)`: cleared and returned to its pool.
@@ -146,8 +161,8 @@ fn lookup(view: &impl Records, tile: u64, unit: u64, player: Option<i64>) -> Opt
     None
 }
 
-pub fn has_doppelganger_of<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> bool {
-    tile != 0 && h.read(|v| get_doppelganger(v, tile, unit, player).is_some())
+pub fn has_doppelganger_of(view: &impl Records, tile: u64, unit: u64, player: i64) -> bool {
+    tile != 0 && get_doppelganger(view, tile, unit, player).is_some()
 }
 
 pub fn has_doppelganger(view: &impl Records, tile: u64, unit: u64) -> bool {
@@ -236,7 +251,7 @@ struct RestoreViewer {
 }
 
 impl super::dop_records::RecordUpdate for RestoreViewer {
-    type Output = (bool, Image);
+    type Output = (bool, Image, super::dm_dop::ImageMedia);
     fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
         let player = world.player_at(i64::from(self.index));
         super::dop_records::RecordUpdate::apply(
@@ -255,7 +270,7 @@ impl super::dop_records::RecordUpdate for RestoreViewer {
                 }
             }
         }
-        (linked, image)
+        (linked, image, super::dm_dop::ImageMedia::read(world, image.unit, image.complex))
     }
 }
 
@@ -284,7 +299,7 @@ pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runway
 
 /// The tile's roster is fixed when visibility drops. Part links, scaling
 /// and existing images must be checked again after each image callback.
-pub(super) struct HiddenTile {
+pub struct HiddenTile {
     player: u64,
     viewer: Viewer,
     units: std::vec::IntoIter<u64>,
@@ -340,11 +355,21 @@ impl HiddenTile {
 
     pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
         loop {
-            add_doppelganger(h, self.part, self.player, self.viewer.current, self.airport);
-            if !h.read(|v| self.advance(v)) {
+            let image = create_marked(h, self.part, self.player, self.viewer.current, self.airport);
+            if !h.link_hidden(image, &mut self) {
                 break;
             }
         }
+    }
+}
+
+// The marker callback has finished. Link the footprint before looking
+// for the next part so a duplicate entry can see the new image.
+impl super::dop_records::RecordUpdate for &mut HiddenTile {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, image: u64) -> bool {
+        Footprint { origin: Origin::Unit(self.part), runways: self.airport, add: true }.apply(world, image);
+        self.advance(world)
     }
 }
 
@@ -384,12 +409,12 @@ fn next(v: &impl Records, unit: u64) -> u64 {
     }
 }
 
-fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) {
+fn create_marked<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) -> u64 {
     let d = h.create_image(ImageSource { unit, player });
     if current {
         h.add_marker(d, unit, wall);
     }
-    h.change_tiles(d, Footprint { origin: Origin::Unit(unit), runways: wall, add: true });
+    d
 }
 
 /// No callbacks occur during the scan. Return the first part so that
@@ -418,32 +443,58 @@ fn hidden_carrier(v: &impl Records, unit: u64, player: u64) -> Option<u64> {
     Some(first)
 }
 
-pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
-    let Some(source) = h.read(|v| {
-        let source = v.source(unit);
-        (source.tile != 0 && v.viewer(source.player).saves).then_some(source)
-    }) else {
-        return;
-    };
-    let player = source.player;
-    if h.seen_by(unit, player) {
-        return;
-    }
-    let Some(info) = h.read(|v| {
+pub struct Unseen {
+    player: u64,
+    shown: Option<ShownTile>,
+    airport: bool,
+    current: bool,
+}
+
+impl Unseen {
+    fn prepare(v: &impl Records, unit: u64) -> Option<Self> {
         let info = v.source(unit);
-        ((info.natural()
-            || v.land_building(unit)
-                && info.alive
-                && !info.cloakable
-                && (!v.foundation(info.complex) || info.player == player))
-            && info.scaled)
-            .then_some(info)
-    }) else {
-        return;
+        let player = info.player;
+        if info.tile == 0 {
+            return None;
+        }
+        let viewer = v.viewer(player);
+        if !viewer.saves || v.seen_by(unit, player) {
+            return None;
+        }
+        if !info.scaled || !(info.natural() || v.land_building(unit) && info.alive && !info.cloakable) {
+            return None;
+        }
+        let shown = ShownTile::prepare(v, info.tile, player, info.at);
+        Some(Self { player, shown, airport: info.kind == UNIT_TYPE_AIRPORT, current: viewer.current })
+    }
+}
+
+/// A vacant slot can reserve the new image immediately. Occupied tiles
+/// must complete their removals before allocating the replacement.
+struct BeginUnseen;
+impl super::dop_records::RecordUpdate for BeginUnseen {
+    type Output = Option<(Unseen, Option<super::dop_records::CreatedImage>)>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let work = Unseen::prepare(world, unit)?;
+        let created = work.shown.is_none().then(|| super::dop_records::NewImage::Live.apply(world, unit));
+        Some((work, created))
+    }
+}
+
+pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
+    let Some((Unseen { player, shown, airport, current }, created)) = h.begin_unseen(unit) else { return };
+    let (image, airport) = if let Some(mut shown) = shown {
+        shown.replacement = Some(ImageSource { unit, player });
+        let (airport, current) = shown.remove(h).expect("replacement after final removal");
+        (create_marked(h, unit, player, current, airport), airport)
+    } else {
+        let image = created.expect("unoccupied tile reserved an image");
+        if current {
+            h.add_marker(image, unit, airport);
+        }
+        (image, airport)
     };
-    tile_shown(h, source.tile, info.at.0, info.at.1, info.player);
-    let (airport, current) = h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current));
-    add_doppelganger(h, unit, player, current, airport);
+    h.change_tiles(image, Footprint { origin: Origin::Unit(unit), runways: airport, add: true });
 }
 
 /// The minimap removal of a doppelganger at (x, y).
@@ -453,7 +504,9 @@ fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, w
 
 /// Skip images belonging to other players in the current borrow. After
 /// removal the next image slides into this same slot.
-pub(super) struct ShownTile {
+pub struct ShownTile {
+    replacement: Option<ImageSource>,
+    after: Option<(bool, bool)>,
     tile: u64,
     player: u64,
     origin: (i64, i64),
@@ -466,7 +519,18 @@ pub(super) struct ShownTile {
 
 impl ShownTile {
     pub(super) fn prepare(v: &impl Records, tile: u64, player: u64, origin: (i64, i64)) -> Option<Self> {
-        let mut shown = Self { tile, player, origin, current: false, index: 0, image: 0, at: origin, wall: false };
+        let mut shown = Self {
+            replacement: None,
+            after: None,
+            tile,
+            player,
+            origin,
+            current: false,
+            index: 0,
+            image: 0,
+            at: origin,
+            wall: false,
+        };
         if !shown.advance(v) {
             return None;
         }
@@ -488,123 +552,225 @@ impl ShownTile {
         false
     }
 
-    pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
-        loop {
+    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
+        let _ = self.remove(h);
+    }
+    fn remove<H: ImageManager + ?Sized>(mut self, h: &mut H) -> Option<(bool, bool)> {
+        while self.image != 0 {
             let (tx, ty) = self.at;
             if self.current {
                 minimap_remove(h, self.image, tx, ty, self.wall);
             }
-            tiles(h, self.image, tx, ty, self.wall, false);
-            free(h, self.image);
-            if !h.read(|v| self.advance(v)) {
-                break;
-            }
+            let footprint = Footprint { origin: Origin::At(tx, ty), runways: self.wall, add: false };
+            h.remove_image(self.image, footprint, Removal::Tile(&mut self));
         }
+        self.after
     }
 }
 
+#[cfg(test)]
 pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
     if let Some(shown) = h.read(|v| ShownTile::prepare(v, tile, player, (x, y))) {
         shown.apply(h);
     }
 }
 
-pub fn unregister_player<H: ImageManager + ?Sized>(h: &mut H, player: u64) {
-    let (current, size) = h.read(|v| (v.viewer(player).current, v.map_size()));
-    for x in 0..size {
-        for y in 0..size {
-            let tile = h.read(|v| v.tile_at(x as i32, y as i32));
-            if tile == 0 {
-                continue;
+/// Keep only the current tile and slot across image disposal. Removing an
+/// image can also remove it from subsequent tiles in the same footprint.
+pub struct ImageSweep {
+    player: u64,
+    pending: Option<(u64, bool, bool)>,
+    current: bool,
+    size: i64,
+    x: i64,
+    y: i64,
+    tile: u64,
+    index: usize,
+}
+impl ImageSweep {
+    pub fn prepare(v: &impl Records, player: u64) -> Self {
+        let mut sweep = Self {
+            player,
+            pending: None,
+            current: v.viewer(player).current,
+            size: v.map_size(),
+            x: 0,
+            y: 0,
+            tile: 0,
+            index: 0,
+        };
+        sweep.pending = sweep.next(v);
+        sweep
+    }
+
+    fn next(&mut self, v: &impl Records) -> Option<(u64, bool, bool)> {
+        let player = self.player;
+        while self.x < self.size {
+            if self.tile == 0 {
+                self.tile = v.tile_at(self.x as i32, self.y as i32);
             }
-            let mut index = 0;
-            while let Some((d, image)) = h.read(|v| v.slot(tile, index).map(|d| (d, v.image(d)))) {
-                if (image.tile == 0 || image.tile == tile) && (image.player == player || image.owner == player) {
-                    let wall = image.kind == UNIT_TYPE_AIRPORT;
-                    if current && image.player == player {
-                        minimap_remove(h, d, x, y, wall);
+            if self.tile != 0 {
+                while let Some(d) = v.slot(self.tile, self.index) {
+                    let image = v.image(d);
+                    if (image.tile == 0 || image.tile == self.tile) && (image.player == player || image.owner == player)
+                    {
+                        return Some((d, image.kind == UNIT_TYPE_AIRPORT, self.current && image.player == player));
                     }
-                    tiles(h, d, x, y, wall, false);
-                    free(h, d);
-                } else {
-                    index += 1;
+                    self.index += 1;
                 }
             }
+            self.index = 0;
+            self.tile = 0;
+            self.y += 1;
+            if self.y == self.size {
+                self.y = 0;
+                self.x += 1;
+            }
+        }
+        None
+    }
+    pub fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
+        while let Some((image, wall, remove)) = self.pending.take() {
+            if remove {
+                minimap_remove(h, image, self.x, self.y, wall);
+            }
+            let footprint = Footprint { origin: Origin::At(self.x, self.y), runways: wall, add: false };
+            h.remove_image(image, footprint, Removal::Player(&mut self));
         }
     }
 }
 
-/// The file and the last values read by one manager or doppelganger call.
-/// A nested load advances the same file but has its own result fields.
-struct DmFile<F> {
-    file: F,
-    value: u32,
-    coordinate: i32,
-    flag: u8,
+/// Both walks resume in the retirement edit. The old image has left
+/// the pool and any surviving images have shifted into their new slots.
+pub enum Removal<'a> {
+    Tile(&'a mut ShownTile),
+    Player(&'a mut ImageSweep),
 }
-
-impl<F: ee_base::fs::field_io::FieldIo> DmFile<F> {
-    fn new(file: F) -> Self {
-        Self { file, value: 0, coordinate: 0, flag: 0 }
-    }
-
-    fn read_value(&mut self) -> i32 {
-        self.file.read_u32(&mut self.value)
-    }
-
-    fn read_coordinate(&mut self) -> i32 {
-        self.file.read_i32(&mut self.coordinate)
-    }
-
-    fn read_flag(&mut self) -> i32 {
-        self.file.read_u8(&mut self.flag)
-    }
-
-    fn write_flag(&mut self, flag: bool) -> i32 {
-        self.file.write_u8(u8::from(flag))
-    }
-
-    fn write_id(&mut self, id: u32) -> i32 {
-        self.file.write_u32(id)
+impl Removal<'_> {
+    fn advance(&mut self, v: &impl Records) {
+        match self {
+            Self::Tile(shown) => {
+                if !shown.advance(v) {
+                    shown.image = 0;
+                    shown.after = shown.replacement.as_ref().map(|source| {
+                        (v.source(source.unit).kind == UNIT_TYPE_AIRPORT, v.viewer(source.player).current)
+                    });
+                }
+            }
+            Self::Player(sweep) => sweep.pending = sweep.next(v),
+        }
     }
 }
 
 pub mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
-    use ee_base::fs::{field_io::FileFieldIo, status, FileHandle};
 
     pub struct Game<'a> {
         owner: &'a dyn GameWorld,
-        saved: Option<DmFile<FileFieldIo<FileHandle>>>,
     }
 
     impl<'a> Game<'a> {
         pub fn for_owner(owner: &'a dyn GameWorld) -> Self {
-            Self { owner, saved: None }
+            Self { owner }
+        }
+    }
+
+    struct Detach(Option<Footprint>);
+    enum Detached {
+        Cleared(Option<GraphicObjectHandle>),
+        Linked(ImageMedia, bool),
+    }
+    impl RecordUpdate for Detach {
+        type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Detached);
+        fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+            if let Some(footprint) = self.0 {
+                footprint.apply(world, target);
+            }
+            let image = world.image(target);
+            let detached = if image.unit == 0 {
+                Detached::Cleared(Links::CLEAR.apply(world, target).complex.map(|c| c.mModel))
+            } else {
+                Detached::Linked(ImageMedia::read(world, image.unit, image.complex), image.complex)
+            };
+            (world.shared.clone(), detached)
+        }
+    }
+
+    struct FinishRemoval<'a, 'b> {
+        step: RetireImage,
+        next: Option<&'a mut Removal<'b>>,
+    }
+    impl RecordUpdate for FinishRemoval<'_, '_> {
+        type Output = Option<GraphicObjectHandle>;
+        fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+            let unload = self.step.apply(world, target);
+            if unload.is_none() {
+                if let Some(next) = self.next {
+                    next.advance(world);
+                }
+            }
+            unload
+        }
+    }
+
+    impl Game<'_> {
+        fn retire(&mut self, image: u64, footprint: Option<Footprint>, mut next: Option<Removal<'_>>) {
+            let (assets, detached) = Detach(footprint).commit_in(self.owner, image);
+            let model = match detached {
+                Detached::Cleared(model) => model,
+                Detached::Linked(media, complex) => dm_dop::clear(self, image, media, complex),
+            };
+            let owner = self.owner;
+            let unload = |model: GraphicObjectHandle| {
+                #[cfg(not(test))]
+                assets.object_media(owner, model.raw(), false);
+                #[cfg(test)]
+                let _ = (&assets, model, owner);
+            };
+            if let Some(model) = model {
+                // The pool destructor clears again. Only the model unload
+                // can put a new unit link on an already cleared image.
+                let (media, complex) = crate::units::dop_more::release_model_in(self.owner, image, model, unload);
+                dm_dop::release_references(self, media, complex);
+            }
+            if image != 0 {
+                let pending =
+                    FinishRemoval { step: RetireImage::Unlink, next: next.as_mut() }.commit_in(self.owner, image);
+                if let Some(model) = pending {
+                    unload(model);
+                    FinishRemoval { step: RetireImage::AfterUnload, next: next.as_mut() }.commit_in(self.owner, image);
+                }
+            }
+        }
+
+        fn initialize(&mut self, created: super::super::dop_records::CreatedImage, source: ImageSource) -> u64 {
+            crate::units::dop_file::game::initialize_in(
+                self.owner,
+                created.id,
+                source,
+                (created.tile, created.complex),
+            );
+            created.id
         }
     }
 
     impl ImageManager for Game<'_> {
+        fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>) {
+            self.retire(image, Some(footprint), Some(next));
+        }
+        fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)> {
+            let (work, created) = BeginUnseen.commit_in(self.owner, unit)?;
+            let initialized =
+                created.map(|created| self.initialize(created, ImageSource { unit, player: work.player }));
+            Some((work, initialized))
+        }
         fn change_tiles(&mut self, image: u64, footprint: Footprint) {
             footprint.commit_in(self.owner, image);
         }
         fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
             let created = NewImage::Live.commit_in(self.owner, unit);
-            crate::units::dop_file::game::initialize_in(
-                self.owner,
-                created.id,
-                ImageSource { unit, player },
-                (created.tile, created.complex),
-            );
-            created.id
-        }
-        fn load_image(&mut self, image: u64, (major, minor): (i64, i64)) {
-            // A nested load advances the same file but has separate scratch values.
-            if let Some(saved) = &self.saved {
-                let FileFieldIo(file) = saved.file;
-                crate::units::dop_file::game::load_in(self.owner, image, file, (major, minor));
-            }
+            self.initialize(created, ImageSource { unit, player })
         }
         fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
             #[cfg(not(test))]
@@ -625,93 +791,32 @@ pub mod game {
             let _ = (image, at, wall);
         }
 
-        fn read_flag(&mut self) -> (i64, bool) {
-            let s = self.saved.as_mut().unwrap();
-            (i64::from(s.read_flag()), s.flag != 0)
-        }
-        fn allocate(&mut self, complex: bool) -> u64 {
-            NewImage::Saved(complex).commit_in(self.owner, 0).id
-        }
-        fn queue_repair(&mut self, image: u64, tile: u64) {
-            QueueImage { tile }.commit_in(self.owner, image);
-        }
-        fn seen_by(&self, unit: u64, player: u64) -> bool {
-            #[cfg(not(test))]
-            {
-                crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
-            }
-            #[cfg(test)]
-            {
-                self.read(|w| {
-                    let source = w.source(unit);
-                    let viewer = w.viewer(player);
-                    source.tile != 0 && w.visibility(source.tile, viewer.id) > OUT_OF_SIGHT
-                })
-            }
+        fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool {
+            hidden.commit_in(self.owner, image)
         }
     }
 
     impl DmHost for Game<'_> {
+        #[cfg(test)]
         type View = crate::World;
+        #[cfg(test)]
         fn read<R>(&self, f: impl FnOnce(&Self::View) -> R) -> R {
             self.owner.inspect(f)
         }
-        fn set_file(&mut self, file: u64) -> i64 {
-            if file == 0 {
-                self.saved = None;
-                return i64::from(status::FAILED);
-            }
-            self.saved = Some(DmFile::new(FileFieldIo(FileHandle::from_raw(file as usize))));
-            0
-        }
-        fn read_value(&mut self) -> u32 {
-            let s = self.saved.as_mut().unwrap();
-            s.read_value();
-            s.value
-        }
-        fn read_coordinate(&mut self) -> (i64, i32) {
-            let s = self.saved.as_mut().unwrap();
-            (i64::from(s.read_coordinate()), s.coordinate)
-        }
         fn dispose(&mut self, image: u64) {
-            let (assets, model) = crate::units::dm_dop::clear(self, image, |w| w.shared.clone());
-            if let Some(model) = model {
-                crate::units::dop_more::release_model_in(self.owner, image, model, |model| {
-                    #[cfg(not(test))]
-                    assets.object_media(self.owner, model.raw(), false);
-                    #[cfg(test)]
-                    let _ = (&assets, model);
-                });
-            }
-            if image != 0 {
-                // The original manager cleared before returning the image to its pool,
-                // whose destructor cleared again before releasing the slot.
-                crate::units::dm_dop::release_references(self, image, |_| ());
-                if let Some(model) = RetireImage::Unlink.commit_in(self.owner, image) {
-                    #[cfg(not(test))]
-                    assets.object_media(self.owner, model.raw(), false);
-                    #[cfg(test)]
-                    let _ = (&assets, model);
-                    RetireImage::AfterUnload.commit_in(self.owner, image);
-                }
-            }
+            self.retire(image, None, None)
         }
     }
     use crate::units::{
-        dm_dop::{ImageRecord, LinkedImage, Links},
-        dop_records::{NewImage, QueueImage, RecordUpdate, RetireImage},
+        dm_dop::{self, ImageMedia, ImageRecord, LinkedImage, Links},
+        dop_records::{NewImage, RecordUpdate, RetireImage},
     };
+    use crate::world::unit_class_fields::GraphicObjectHandle;
     impl ImageRecord for Game<'_> {
-        fn write_flag(&mut self, flag: bool) -> i64 {
-            i64::from(self.saved.as_mut().unwrap().write_flag(flag))
-        }
-        fn write_id(&mut self, id: u32) -> i64 {
-            i64::from(self.saved.as_mut().unwrap().write_id(id))
-        }
         fn restore_source(&mut self, image: u64, id: u32) -> u64 {
             RestoreSource(id).commit_in(self.owner, image)
         }
-        fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image) {
+        fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image, ImageMedia) {
             RestoreViewer { index, source_found }.commit_in(self.owner, image)
         }
         fn reference(&mut self, unit: u64) {
@@ -730,15 +835,13 @@ pub mod game {
                 let _ = crate::units::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             });
         }
-        fn media(&mut self, unit: u64, load: bool) {
-            let media = self.read(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-                Some((w.shared.clone(), stats.model_handle()))
-            });
-            if let Some((assets, model)) = media {
+        fn bind_source(&mut self, image: u64, links: Links) -> (bool, ImageMedia) {
+            dm_dop::BindSource(links).commit_in(self.owner, image)
+        }
+        fn media(&mut self, media: ImageMedia, load: bool) {
+            if let Some((assets, model)) = media.model {
                 #[cfg(not(test))]
-                assets.object_media(self.owner, model as usize, load);
+                assets.object_media(self.owner, model, load);
                 #[cfg(test)]
                 let _ = (assets, model, load);
             }
@@ -832,6 +935,22 @@ mod multi_world_tests {
         world.install_map(map);
 
         (TestOwner(Mutex::new(WorldAccess::new(world))), Handles { unit_id, unit, tile, player })
+    }
+
+    #[test]
+    fn replacing_an_unseen_image_retires_the_old_generation_and_relinks_once() {
+        let (cell, handles) = build_session(120);
+        let mut game = game::Game::for_owner(&cell);
+        add_for_unseen_unit(&mut game, handles.unit);
+        let old = game.read(|world| world.slot(handles.tile, 0).unwrap());
+        add_for_unseen_unit(&mut game, handles.unit);
+        game.read(|world| {
+            let current = world.slot(handles.tile, 0).unwrap();
+            assert_ne!(current, old);
+            assert!(world.doppelganger(DoppelgangerId::from_raw(old).unwrap()).is_none());
+            assert_eq!(world.image(current).unit, handles.unit);
+            assert_eq!(world.slot(handles.tile, 1), None);
+        });
     }
 
     #[test]

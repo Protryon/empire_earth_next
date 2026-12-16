@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn random_region_handles_survive_a_draw_that_deletes_the_source() {
-        use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
+        use crate::astar::cm_inline::{sample_for_test, AreaSample, TerrainRegion};
         use crate::cp::herd::EeHerdPoint;
         use std::sync::Arc;
         let cell = Arc::new(crate::world::game_hooks::TestOwner::default());
@@ -346,7 +346,7 @@ mod tests {
             });
             (handle, world.shared.random.clone())
         });
-        let draw = |region| random_terrain_point(owner, region, &random);
+        let draw = |region| sample_for_test(owner, AreaSample::terrain(region, &random));
         assert_eq!(draw(TerrainRegion::Hill), Some(EeHerdPoint::new(2, 4)));
         let other = cell.clone();
         random.set_trace(Some(Arc::new(move |_, _| {

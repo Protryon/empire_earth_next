@@ -5,15 +5,12 @@ use crate::world::Unit;
 #[derive(Debug, PartialEq)]
 enum Event {
     ComplexReset,
-    Move((i32, i32)),
     Free(u8),
     Retire(UnitId),
     Removed,
     Media(bool, bool),
     Deactivate,
     Invalidate,
-    Release(u64),
-    Reference(u64),
 }
 use Event::*;
 
@@ -47,9 +44,6 @@ impl Lifecycle for Fixture {
         assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
     }
-    fn move_to(&mut self, _: u64, tile: (i32, i32)) {
-        self.log.push(Move(tile))
-    }
     fn free_node(&mut self, u: u64) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
@@ -73,12 +67,6 @@ impl Lifecycle for Fixture {
             self.log.push(Deactivate)
         }
         self.log.push(Invalidate)
-    }
-    fn release(&mut self, u: u64) {
-        self.log.push(Release(u))
-    }
-    fn reference(&mut self, u: u64) {
-        self.log.push(Reference(u))
     }
 }
 #[test]
@@ -134,7 +122,7 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.mHitPoints = 7;
     u.unit.mResourceType = 3;
     u.unit.mResourceAmount = 91;
-    copy_from(&mut h, to, from);
+    copy_from(&mut h.world, to, from);
     let u = &h.unit(to).unit;
     assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
 }
@@ -142,17 +130,17 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    h.world.units_mut().set_holders(id, 0);
-    init_at(&mut h, u, 0, (-2, 3), 0);
-    assert_eq!(h.log, [Move((-2, 3))]);
+    let u = create_simple(&mut h.world, 0, [-2, 3], 0);
+    let id = h.world.units().id_of_handle(u).unwrap();
+    assert_eq!((h.unit(u).rts.mTileX, h.unit(u).rts.mTileY), (-2, 3));
+    assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert!(h.unit(u).rts.mIsValid);
     assert!(h.unit(u).rts.mTileNode.is_none());
     assert_eq!(h.world.units().holders(id), Some(1));
     assert_eq!(h.unit(u).unit.mComplexUnit, None);
     h.world.units_mut().set_holders(id, 2);
     h.log.clear();
-    init_complex(&mut h, u, 0, 0);
+    init_complex(&mut h.world, u, 0, 0);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
@@ -161,29 +149,16 @@ fn the_inits() {
 }
 
 #[test]
-fn the_last_attacker_moves_its_reference() {
-    let mut h = Fixture::new();
-    let (_, u) = h.add();
-    let (_, a) = h.add();
-    let (id, b) = h.add();
-    set_last_attacker(&mut h, u, a);
-    set_last_attacker(&mut h, u, a);
-    set_last_attacker(&mut h, u, b);
-    assert_eq!(h.log, [Reference(a), Release(a), Reference(b)]);
-    assert_eq!(h.unit(u).complex.mLastAttacker, Some(id));
-}
-
-#[test]
 fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
-    let (id, u) = publish(&mut h, unit, false, true);
+    let (id, u) = publish(&mut h.world, unit, false, true);
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert_eq!(h.unit(u).rts.mTileY, -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
     h.log.clear();
-    clear(&mut h, u);
+    clear(rec::unit_mut_in(&mut h.world, u).unwrap());
     assert!(!h.unit(u).rts.mIsValid);
     last_dereference(&mut h, u);
     assert_eq!(h.log, [Free(EE_OBJECT_UNIT), Retire(id)]);
@@ -197,7 +172,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     unit.complex.mFlightTime = 12;
     unit.unit.mHitPoints = 15;
     h.world.units_mut().configure_diagnostics(true, false);
-    let (id, u) = publish(&mut h, unit, true, true);
+    let (id, u) = publish(&mut h.world, unit, true, true);
     finish_complex(&mut h, u);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
@@ -255,14 +230,14 @@ fn rts_link_and_deferred_id_are_retired_together() {
     h.world.with_unit_store_ctx(|store, _| {
         store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
     });
-    rts_free_node(&mut h, unit);
+    release_node(&mut h.world, unit, None).unwrap();
     let u = h.unit(unit);
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
     assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit as usize);
-    rts_free_node(&mut h, unit);
+    release_node(&mut h.world, unit, None).unwrap();
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), 0);
     initialize_rts(&mut h.world, unit, false);
     let u = h.unit(unit);
@@ -293,10 +268,10 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     record.unit.mHitPoints = 25;
     record.rts.mUnitID = 55;
-    h.rts_reset(unit);
+    reset_rts(rec::unit_mut_in(&mut h.world, unit).unwrap());
     assert_eq!(h.unit(unit).rts.mUnitID, u32::MAX);
     assert_eq!(h.unit(unit).unit.mHitPoints, 25);
-    reset(&mut h, unit);
+    reset_unit(rec::unit_mut_in(&mut h.world, unit).unwrap());
     assert_eq!(h.unit(unit).unit.mHitPoints, 0);
     assert_eq!(h.unit(unit).rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
 }
@@ -307,8 +282,8 @@ fn pool_policy_belongs_to_the_publishing_world() {
     let mut pool = Fixture::new();
     heap.world.units_mut().configure_diagnostics(true, true);
     for _ in 0..2 {
-        let (_, handle) = publish(&mut pool, Box::new(Unit::new(true)), true, false);
-        publish(&mut heap, Box::new(Unit::new(true)), true, false);
+        let (_, handle) = publish(&mut pool.world, Box::new(Unit::new(true)), true, false);
+        publish(&mut heap.world, Box::new(Unit::new(true)), true, false);
         assert_eq!(pool.world.units().pooled_handles(), [handle]);
         assert!(heap.world.units().pooled_handles().is_empty());
         drop(pool.world.units_mut().drain_all());

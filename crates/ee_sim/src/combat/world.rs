@@ -6,6 +6,7 @@ use crate::combat::ceil;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
+    pub map: u64,
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub window: EePathWindow,
@@ -162,8 +163,7 @@ pub trait WorldHost: QueryHost {
     fn linked_reach(&mut self, _unit: u64, _target: u64) -> bool {
         panic!("unexpected linked_reach")
     }
-    #[cfg(not(test))]
-    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool;
+
     #[cfg(test)]
     fn corner_blocked(&mut self, _edge: [i32; 4]) -> bool {
         panic!("unexpected corner_blocked")
@@ -173,11 +173,6 @@ pub trait WorldHost: QueryHost {
     #[cfg(test)]
     fn attack_path(&mut self, _unit: u64, _target: u64, _path: AttackPath) -> Option<(i32, i32)> {
         panic!("unexpected attack_path")
-    }
-
-    /// Ordered snapshot for area damage. Hosts without a map have no occupants.
-    fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<EeCombatHandle> {
-        Vec::new()
     }
 
     /// TEST ONLY: a formula's capture record (`tag`, input bytes, output bytes).
@@ -215,17 +210,12 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
         self.host.linked_reach(unit, target)
     }
+    #[cfg(test)]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         self.host.corner_blocked(edge)
     }
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         self.host.attack_path(unit, target, path)
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        // Snapshot only the current tile. A hit can change later tiles in the walk.
-        self.read_records(|w| w.map()?.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
-            .unwrap_or_else(|| self.host.tile_units(x, y))
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
@@ -266,7 +256,7 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 }
 
-/// An operation without arguments.
+#[cfg(test)]
 fn tile<H: WorldHost>(h: &mut H, object: EeCombatHandle) -> (i32, i32) {
     (h.tile_x(object), h.tile_y(object))
 }
@@ -390,13 +380,59 @@ pub fn can_reach_unit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeC
     h.direct_reach(unit, target) || h.linked_reach(unit, target)
 }
 
+struct AttackTiles {
+    from: (i32, i32),
+    to: (i32, i32),
+    size: i32,
+    range: f32,
+}
+
+impl AttackTiles {
+    fn read(
+        world: &crate::World,
+        source: &super::store::EeCombatStoredUnit,
+        target: &super::store::EeCombatStoredUnit,
+    ) -> Self {
+        Self {
+            from: (source.tile_x, source.tile_y),
+            to: (target.tile_x, target.tile_y),
+            size: super::query_views::class_value(world, target.object, false, |_, c| c.tile_size() as i32)
+                .unwrap_or_default(),
+            range: super::store::stats_of_in(world, source.stats).map_or(0., |s| f32::from_bits(s.range)),
+        }
+    }
+    #[cfg(test)]
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
+        Self { from: tile(h, unit), to: tile(h, target), size: h.tile_size(target), range: h.range(unit) }
+    }
+}
+
 /// `EEComplexUnit::IsOnTileBorderingTarget(target)`: a unit of range 1 stands on the target's tile, on a tile along
 /// its sides (`EEGetSideTiles`) or on a corner the walls leave open (`EEGetCornerTiles(0, ...)`).
-pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let (x, y) = tile(h, unit);
-    let (tx, ty) = tile(h, target);
-    let size = h.tile_size(target);
-    if h.range(unit) != 1.0 {
+pub fn on_tile_bordering<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> bool {
+    #[cfg(not(test))]
+    {
+        h.read_records(|world| {
+            let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+            let other = super::store::unit_of_in(world, target).unwrap_or_default();
+            bordering_tiles(AttackTiles::read(world, &source, &other), |[x, y, x2, y2]| {
+                crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
+            })
+        })
+    }
+    #[cfg(test)]
+    {
+        bordering_tiles(AttackTiles::recorded(h, unit, target), |edge| h.corner_blocked(edge))
+    }
+}
+fn bordering_tiles(tiles: AttackTiles, mut corner_blocked: impl FnMut([i32; 4]) -> bool) -> bool {
+    let AttackTiles { from: (x, y), to: (tx, ty), size, range } = tiles;
+    if range != 1.0 {
         return false;
     }
     if x == tx && y == ty {
@@ -420,49 +456,85 @@ pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: 
     ];
     let mut open = [false; 4];
     for (i, ((x1, y1, x2, y2), _)) in corners.iter().enumerate() {
-        open[i] = !h.corner_blocked([*x1, *y1, *x2, *y2]);
+        open[i] = !corner_blocked([*x1, *y1, *x2, *y2]);
     }
     corners.iter().zip(open).any(|((_, corner), open)| open && *corner == (x, y))
 }
 
-/// `EEIsAttackReachable(unit, target, &tile)`: the target is in reach from where the unit stands (a unit that does not
-/// move on land or sea always), or a path's first tile (the search bounded by the two tiles grown by twice the
-/// unit's sight or range, at most 35 steps) is. `None`: the tile left as it was (the target off the map or on
-/// another continent); else the tile written (0, 0 without a search's tile).
-pub fn attack_reachable<H: WorldHost>(
-    h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
-        return (false, None);
+enum Approach {
+    InRange,
+    Contained,
+    Search(AttackPath, f32),
+}
+
+impl Approach {
+    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
+        use super::query_views::{class_value, distance_squared_in, sight_range};
+        let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+        let other = super::store::unit_of_in(world, target).unwrap_or_default();
+        let AttackTiles { from, mut to, size, mut range } = AttackTiles::read(world, &source, &other);
+        if source.unit_type == Some(W_TYPE_ROMAN_LEGIONNAIRE) {
+            if let Some(heal) = class_value(world, unit, true, |u, c| {
+                u.complex_fields().mIsSpecialAttack.then_some(c.unit_class().fields.mHealRange)
+            })
+            .flatten()
+            {
+                range = heal;
+            }
+        }
+        let range = Self::squared_range(range);
+        if size > 1 {
+            let (_, x, y) = crate::units::eu_body::nearest_footprint_tile(from, to, size);
+            to = (x as i32, y as i32);
+        }
+        if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
+            || u32::from(source.domains) & W_MOVEMENT_LAND_OR_SEA == 0
+            || distance_squared_in(world, unit, target) <= range
+        {
+            return Self::InRange;
+        }
+        if source.container != 0 || other.container != 0 {
+            return Self::Contained;
+        }
+        let sight = crate::world::UnitView::from_world_handle(world, unit).map_or(0., |u| sight_range(world, &u));
+        let (map, map_size) = world.map().map(|m| (m.as_handle(), m.size() as i32)).unwrap_or_default();
+        Self::search(from, to, range, sight, map, map_size)
     }
-    let from = tile(h, unit);
-    let mut to = tile(h, target);
-    let range = h.range(unit);
-    let mut range = range * range;
-    if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
-        let heal = h.heal_range(unit);
-        range = heal * heal;
+
+    #[cfg(test)]
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
+        let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target);
+        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
+            range = h.heal_range(unit);
+        }
+        let range = Self::squared_range(range);
+        if size > 1 {
+            to = h.footprint_tile(target);
+        }
+        if h.class_max_velocity(unit) == 0.
+            || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
+            || h.distance_squared(target) <= range
+        {
+            return Self::InRange;
+        }
+        if h.has_container(unit) || h.has_container(target) {
+            return Self::Contained;
+        }
+        Self::search(from, to, range, h.line_of_sight(unit), 0, h.map_size())
     }
-    if h.tile_size(target) > 1 {
-        to = h.footprint_tile(target);
+    fn squared_range(range: f32) -> f32 {
+        let squared = range * range;
+        if squared < 2. {
+            2.
+        } else {
+            squared
+        }
     }
-    if range < 2.0 {
-        range = 2.0;
-    }
-    let mut out = (0, 0);
-    let mut result = false;
-    if h.class_max_velocity(unit) == 0.0
-        || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
-        || h.distance_squared(target) <= range
-    {
-        result = true;
-    } else if !h.has_container(unit) && !h.has_container(target) {
+    fn search(from: (i32, i32), to: (i32, i32), range: f32, sight: f32, map: u64, map_size: i32) -> Self {
         // the bounds: Set(from), Extend(to)
         let (mut left, mut right) = (from.0.min(to.0), from.0.max(to.0));
         let (mut top, mut bottom) = (from.1.min(to.1), from.1.max(to.1));
-        let radius = if h.line_of_sight(unit) > range { ceil(h.line_of_sight(unit)) } else { ceil(range) };
+        let radius = if sight > range { ceil(sight) } else { ceil(range) };
         let margin = radius.wrapping_mul(2);
         top = top.wrapping_sub(margin);
         if top <= 0 {
@@ -472,7 +544,7 @@ pub fn attack_reachable<H: WorldHost>(
         if left <= 0 {
             left = 0;
         }
-        let last = h.map_size().wrapping_sub(1);
+        let last = map_size.wrapping_sub(1);
         bottom = bottom.wrapping_add(margin).min(last);
         right = right.wrapping_add(margin).min(last);
         let mut limit = distance_squared(from, to);
@@ -484,12 +556,40 @@ pub fn attack_reachable<H: WorldHost>(
             limit = W_PATH_LIMIT;
         }
         let window = EePathWindow { top, left, bottom, right };
-        if let Some(first) = h.attack_path(unit, target, AttackPath { from, to, window, limit }) {
-            out = first;
-            result = distance_squared(out, to) as f32 <= range;
-        }
+
+        Self::Search(AttackPath { map, from, to, window, limit }, range)
     }
-    (result, Some(out))
+}
+
+/// `EEIsAttackReachable(unit, target, &tile)`: the target is in reach from where the unit stands (a unit that does not
+/// move on land or sea always), or a path's first tile (the search bounded by the two tiles grown by twice the
+/// unit's sight or range, at most 35 steps) is. `None`: the tile left as it was (the target off the map or on
+/// another continent); else the tile written (0, 0 without a search's tile).
+pub fn attack_reachable<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> (bool, Option<(i32, i32)>) {
+    #[cfg(not(test))]
+    use super::query_views::QueryReads;
+    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
+        return (false, None);
+    }
+    // Continent checks can reenter. Sample the complete search window afterward,
+    // then release the records before the path modifier runs.
+    #[cfg(not(test))]
+    let approach = h.read_records(|world| Approach::read(world, unit, target));
+    #[cfg(test)]
+    let approach = Approach::recorded(h, unit, target);
+    match approach {
+        Approach::InRange => (true, Some((0, 0))),
+        Approach::Contained => (false, Some((0, 0))),
+        Approach::Search(path, range) => match h.attack_path(unit, target, path) {
+            Some(first) => (distance_squared(first, path.to) as f32 <= range, Some(first)),
+            None => (false, Some((0, 0))),
+        },
+    }
 }
 
 /// `U2DPoint<long>::DistanceToSquared`.
@@ -592,6 +692,7 @@ impl ShotEnd {
 }
 
 pub(crate) trait ShotHost: WorldHost {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool;
     fn apply_hit(&mut self, unit: u64, target: u64);
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
     fn launch_stored(&mut self, unit: u64);
@@ -606,6 +707,9 @@ pub(crate) trait ShotHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
+        self.read_records(|world| super::reads::friendly_blocker(world, unit, blocker))
+    }
     fn apply_hit(&mut self, unit: u64, target: u64) {
         super::damage::apply_hit(self, unit, target);
     }
@@ -709,13 +813,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
-                let other = h.unit_player(blocker);
-                let player = h.unit_player(unit);
-                let friendly = other == player || {
-                    let id = h.player_id(other);
-                    !h.is_enemy(player, id)
-                };
-                if friendly {
+                if h.friendly_blocker(unit, blocker) {
                     h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
                 } else {
                     h.apply_hit(unit, target);
@@ -792,6 +890,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.query.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.query.unit_player(object)
     }
@@ -807,6 +906,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.query.footprint_tile(object)
     }
@@ -830,14 +930,9 @@ impl WorldHost for EeCombatWorldHost<'_> {
         .unwrap_or(false)
     }
     #[cfg(not(test))]
-    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
-        let [x, y, x2, y2] = edge;
-        crate::units::uu_ffi::is_corner_blocked_in(self.action_session(), [x, y], [x2, y2])
-    }
-    #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         let owner = self.query.owner;
-        let map = crate::units::rec::MapSource::Active(0).read(owner, |_, m| m.as_handle()).unwrap_or_default();
+        let map = path.map;
         crate::astar::modifier_obj::with_attackable(owner, unit, target, |modifier| {
             crate::astar::pm_entry::find_path_visited(
                 owner,

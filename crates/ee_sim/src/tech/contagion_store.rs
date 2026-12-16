@@ -254,13 +254,16 @@ enum Origin {
     Existing(i32),
 }
 
-struct Publish {
+/// Lend the held units to the caller without retaining an owner or a store
+/// borrow across callbacks. The existing slot keeps its position and timers.
+#[must_use = "finish the update in the same manager after the callbacks return"]
+pub struct ActiveHelper {
     slot: Option<i32>,
-    helper: EeContagionHelper,
+    pub helper: EeContagionHelper,
 }
 
 impl Origin {
-    fn take(self, manager: &mut EeContagionManager) -> Option<Publish> {
+    fn take(self, manager: &mut EeContagionManager) -> Option<ActiveHelper> {
         let (helper, slot) = match self {
             Origin::New(source, flags) => (manager.new_helper(source, flags), None),
             Origin::Existing(id) => {
@@ -276,12 +279,12 @@ impl Origin {
                 (held, Some(id))
             }
         };
-        Some(Publish { slot, helper })
+        Some(ActiveHelper { slot, helper })
     }
 }
 
-impl Publish {
-    fn publish(self, manager: &mut EeContagionManager) -> i32 {
+impl ActiveHelper {
+    pub fn finish(self, manager: &mut EeContagionManager) -> i32 {
         let id = self.helper.fields.mHelperID;
         match self.slot {
             Some(slot) => *manager.helper_mut(slot).expect("active contagion helper") = self.helper,
@@ -297,13 +300,13 @@ struct Admission {
 }
 
 impl Admission {
-    fn apply_in(self, world: &mut crate::World, key: Option<crate::ids::UnitId>) -> (i32, Option<Publish>) {
+    fn apply_in(self, world: &mut crate::World, key: Option<crate::ids::UnitId>) -> (i32, Option<ActiveHelper>) {
         let mut pending = self.origin.take(&mut world.contagions).expect("active contagion");
         if key.is_some_and(|id| pending.helper.hold(world.units_mut(), self.target, id)) {
             (pending.helper.fields.mHelperID, Some(pending))
         } else {
             // No infection can reenter. Publish the empty or unchanged helper now.
-            (pending.publish(&mut world.contagions), None)
+            (pending.finish(&mut world.contagions), None)
         }
     }
 
@@ -313,7 +316,7 @@ impl Admission {
             crate::units::step::UnitStep::for_owner(w.owner, target, |step| self.apply_in(step.world, step.key));
         if let Some(pending) = pending {
             w.infect(pending.helper.functor, target, pending.helper.calamity);
-            edit_in(w.owner, |edit| pending.publish(edit.contagions()));
+            edit_in(w.owner, |edit| pending.finish(edit.contagions()));
         }
         id
     }
@@ -335,26 +338,6 @@ pub fn destroy<W: ContagionIo>(w: &mut ContagionSession<'_, W>, id: i32) -> bool
         helper.release(w);
     }
     true
-}
-
-/// A helper update calls into unit and media code. Keep its position in the
-/// list while lending its contents to the operation outside the arena.
-#[must_use = "finish the helper update to put the held units back in the manager"]
-pub struct ActiveHelper<'a> {
-    owner: &'a dyn GameWorld,
-    slot: i32,
-    pub helper: EeContagionHelper,
-}
-
-impl<'a> ActiveHelper<'a> {
-    pub fn begin(owner: &'a dyn GameWorld, id: i32) -> Option<Self> {
-        let helper = edit_in(owner, |edit| Origin::Existing(id).take(edit.contagions()))?.helper;
-        Some(Self { owner, slot: id, helper })
-    }
-
-    pub fn finish(self) -> i32 {
-        edit_in(self.owner, |edit| Publish { slot: Some(self.slot), helper: self.helper }.publish(edit.contagions()))
-    }
 }
 
 /// One contagion helper (`EEContagionHelper`).
@@ -787,6 +770,11 @@ impl EeContagionManager {
     /// The helpers, in the list's order (mutable).
     pub fn helpers_mut(&mut self) -> impl ExactSizeIterator<Item = &mut EeContagionHelper> {
         self.helpers.iter_mut()
+    }
+
+    /// Leave the slot visible while callbacks operate on its held units.
+    pub fn begin_update(&mut self, id: i32) -> Option<ActiveHelper> {
+        Origin::Existing(id).take(self)
     }
 
     /// `GetContagionHelper`: the helper of the id.

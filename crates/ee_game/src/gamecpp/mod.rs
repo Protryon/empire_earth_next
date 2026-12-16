@@ -64,6 +64,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
+mod player_archive;
 pub mod player_hosts;
 pub mod records;
 //
@@ -655,7 +656,7 @@ pub(crate) fn player_class_media(
     class_id: i32,
     op: ee_sim::units::upgrade_media::Request,
 ) {
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, class_id as u32 as usize, op);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op).submit(owner);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -838,7 +839,7 @@ pub(crate) fn pl_upgrade_media(
 ) {
     use ee_sim::units::upgrade_media::Request;
     let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, idx, request);
+    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner);
 }
 
 /// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.

@@ -200,7 +200,7 @@ fn assign_and_check(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool
 mod game {
     use super::*;
     use crate::astar::cm_capture::{Kind, Query};
-    use crate::units::{step::UnitStep, uu_ffi::footprint_note, uu_note::Note};
+    use crate::units::{step::UnitStep, uu_ffi::footprint_note};
     use crate::world::{game_hooks::GameWorld, UnitView};
 
     pub(crate) enum Destination {
@@ -211,11 +211,10 @@ mod game {
     enum ReachResult {
         Done(bool),
         Planet(u64),
-        Recorded { tiles: Vec<[i32; 2]>, kind: i32, note: Note<'static> },
     }
 
-    /// Read-only callers can finish ordinary and unrecorded footprint checks
-    /// immediately. Keep the outer CNTQ open across any utility writer.
+    /// Only planet assignment needs a subsequent edit for read-only callers.
+    /// The outer CNTQ stays open until the answer has been appended.
     pub(crate) struct ReachCheck {
         result: ReachResult,
         to: (i32, i32),
@@ -232,12 +231,10 @@ mod game {
                 ReachDecision::AssignPlanet(unit) => ReachResult::Planet(unit),
                 ReachDecision::Footprint { unit, kind } => {
                     let mut tiles = Vec::new();
-                    let note = footprint_note(world, unit, &mut tiles);
-                    if note.on() {
-                        ReachResult::Recorded { tiles, kind, note }
-                    } else {
-                        ReachResult::Done(footprint_matches(world, &tiles, to, kind))
-                    }
+                    // The production UUTL sink is a file. Finish it before the
+                    // nested region queries, with no recording lock held.
+                    drop(footprint_note(world, unit, &mut tiles));
+                    ReachResult::Done(footprint_matches(world, &tiles, to, kind))
                 }
             };
             Self { result, to, query }
@@ -249,11 +246,6 @@ mod game {
                 ReachResult::Done(value) => value,
                 ReachResult::Planet(unit) => {
                     UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to))
-                }
-                ReachResult::Recorded { tiles, kind, note } => {
-                    drop(note);
-                    crate::astar::cm_passes::RegionOwner(owner)
-                        .inspect(|world| footprint_matches(world, &tiles, to, kind))
                 }
             };
             query.i(result as i64);
@@ -295,12 +287,7 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        enum Wall {
-            Skip,
-            Queued,
-            Recorded(Note<'static>, Vec<crate::astar::hull::EeHullPoint>),
-        }
-        let (q, wall) = UnitStep::for_owner(owner, unit, |step| {
+        let (q, queued) = UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
@@ -322,26 +309,17 @@ mod game {
                         q.state_in(world, r);
                     }
                 }
-                return (q, Wall::Skip);
+                return (q, false);
             }
             let mut tiles = Vec::new();
             let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
-            let wall = if note.on() {
-                Wall::Recorded(note, points)
-            } else {
-                crate::astar::cm_passes::queue_wall_tiles(world, &points);
-                Wall::Queued
-            };
-            (q, wall)
+            drop(note);
+            crate::astar::cm_passes::queue_wall_tiles(world, &points);
+            (q, true)
         });
-        match wall {
-            Wall::Skip => return,
-            Wall::Queued => {}
-            Wall::Recorded(note, points) => {
-                drop(note);
-                UnitStep::for_owner(owner, unit, |step| crate::astar::cm_passes::queue_wall_tiles(step.world, &points));
-            }
+        if !queued {
+            return;
         }
         let update = crate::astar::pm::PathCall::SetRegionUpdates { on: true, now };
         if q.on() {

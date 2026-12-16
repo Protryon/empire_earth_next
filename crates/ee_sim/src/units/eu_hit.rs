@@ -61,6 +61,27 @@ struct Threat {
     attacker: u64,
 }
 
+impl Threat {
+    /// Leave the old attacker linked until its last-dereference callback returns.
+    fn remember(&self, world: &mut crate::World) -> Option<super::cu_records::FinalRelease> {
+        let previous = super::rec::unit_in(world, self.defender).and_then(|u| u.complex.mLastAttacker);
+        let previous = world.units().handle_of_opt(previous);
+        if previous == self.attacker {
+            return None;
+        }
+        if let Some(release) = super::cu_records::FinalRelease::take(world, previous) {
+            return Some(release);
+        }
+        self.install(world);
+        None
+    }
+
+    fn install(&self, world: &mut crate::World) {
+        super::eu_more::record::UnitEdit::LastAttacker(self.attacker).apply_in(world, self.defender);
+        let _ = super::step::UnitStep::for_tick(world, self.attacker).retain();
+    }
+}
+
 fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: u64) -> Option<Threat> {
     use super::rec;
     let other = rec::unit_in(world, attacker)?;
@@ -111,8 +132,7 @@ impl Damage {
 trait Combatant {
     fn defense(&mut self, hit: Hit) -> (Defense, i32);
     fn forward(&mut self, previous: u64, hit: Hit);
-    fn enemy_target(&self, attacker: u64) -> Option<Threat>;
-    fn remember_attacker(&mut self, target: Threat);
+    fn remember_enemy(&mut self, attacker: u64) -> Option<u64>;
     fn calculate(
         &mut self,
         points: i32,
@@ -141,15 +161,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
         h.impact(true);
         return;
     }
-    let source = if complex && hit.attacker != 0 {
-        h.enemy_target(hit.attacker).map(|target| {
-            let source = target.attacker;
-            h.remember_attacker(target);
-            source
-        })
-    } else {
-        None
-    };
+    let source = if complex && hit.attacker != 0 { h.remember_enemy(hit.attacker) } else { None };
     let (result, tracers) = h.calculate(points, damage, source);
     if result.badly_hurt != 0 {
         h.badly_hurt()
@@ -177,7 +189,8 @@ pub mod game {
     use crate::units::{
         cu_fwd_view::{self as fwd, OwnedLiveUnit},
         cu_view::UnitEdit,
-        eu_more, host_fwd, rec,
+        eu_more::UnitRecords,
+        host_fwd, rec,
     };
 
     fn gate_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, carrier: bool) {
@@ -197,19 +210,20 @@ pub mod game {
         host_fwd::emit_unit_effect(owner, target, fx, false);
     }
 
-    fn react_if_idle(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    const UNDER_ATTACK: i32 = 2018;
+
+    fn idle_defender(world: &crate::World, unit: u64) -> Option<u64> {
         const IDLE: u32 = 5000;
-        const UNDER_ATTACK: i32 = 2018;
-        let Some(complex) = rec::with_unit_and_class_in(owner, rec::UnitKey::ComplexOf(unit), |world, cx, class| {
-            let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
-            if crate::units::script::action_kind_in(&world.scripts, action) != Some(IDLE) {
-                return None;
-            }
-            (crate::units::script::class_action(world, class?, UNDER_ATTACK) != 0).then(|| cx.as_handle())
-        })
-        .flatten() else {
-            return;
-        };
+        let (_, cx) = rec::UnitKey::ComplexOf(unit).resolve(world)?;
+        let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
+        if crate::units::script::action_kind_in(&world.scripts, action) != Some(IDLE) {
+            return None;
+        }
+        let class = world.class(cx.unit.mUnitClass?)?;
+        (crate::units::script::class_action(world, class, UNDER_ATTACK) != 0).then(|| cx.as_handle())
+    }
+
+    fn react(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, complex: u64) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(owner),
             complex,
@@ -288,13 +302,30 @@ pub mod game {
         fn forward(&mut self, previous: u64, hit: Hit) {
             take_hit(&mut OwnedLiveUnit { owner: self.owner, unit: previous }, hit)
         }
-        fn enemy_target(&self, attacker: u64) -> Option<Threat> {
-            rec::with_world_unit_in(self.owner, self.unit, |world, _, unit| threat(world, unit, attacker))?
-        }
-        fn remember_attacker(&mut self, threat: Threat) {
-            let target = threat.attacker;
-            eu_more::set_last_attacker(&mut eu_more::game::Game::for_owner(self.owner), threat.defender, target);
-            react_if_idle(self.owner, self.unit);
+        fn remember_enemy(&mut self, attacker: u64) -> Option<u64> {
+            let mut records = crate::units::eu_more::Game::for_owner(self.owner);
+            let (target, reaction) = records.records(|world| {
+                let target = threat(world, rec::unit_in(world, self.unit)?, attacker)?;
+                let reaction = match target.remember(world) {
+                    Some(release) => Err(release),
+                    None => Ok(idle_defender(world, self.unit)),
+                };
+                Some((target, reaction))
+            })?;
+            let idle = match reaction {
+                Ok(idle) => idle,
+                Err(release) => {
+                    release.finish(self.owner);
+                    records.records(|world| {
+                        target.install(world);
+                        idle_defender(world, self.unit)
+                    })
+                }
+            };
+            if let Some(defender) = idle {
+                react(self.owner, self.unit, defender);
+            }
+            Some(target.attacker)
         }
         fn calculate(
             &mut self,
@@ -330,7 +361,45 @@ pub mod game {
             }
         }
         fn attack_event(&mut self, hit: Hit, damage: i32) {
-            crate::units::player_events::post_attack(self.owner, self.unit, hit.attacker, (hit.player, damage));
+            use crate::cp::player_game::{DamageResponse, DamageTaken};
+            use crate::units::{
+                eu_more::Game,
+                player_events::{EventBatch, UnitAlert},
+            };
+            enum Work {
+                React(DamageResponse),
+                Alert(crate::units::player_events::EventBoundary),
+            }
+            if self.unit == 0 {
+                return;
+            }
+            let mut records = Game::for_owner(self.owner);
+            let mut defender = None;
+            let mut events = None;
+            while let Some(work) = records.records(|world| {
+                if events.is_none() {
+                    if defender.is_none() {
+                        defender = DamageTaken::begin_in(world, self.unit, (hit.player, damage));
+                    }
+                    if let Some(response) = defender.as_mut().and_then(|d| d.advance_in(world)) {
+                        return Some(Work::React(response));
+                    }
+                    if let Some(id) =
+                        u8::try_from(hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
+                    {
+                        crate::ai::units_bind::on_dealt_in(world, id, damage, self.unit);
+                    }
+                    events = Some(EventBatch::unit(world, self.unit, UnitAlert::Attack(hit.attacker)));
+                }
+                events.as_mut()?.advance(world).map(Work::Alert)
+            }) {
+                match work {
+                    Work::React(response) => {
+                        defender.as_ref().expect("computer defender").deliver(self.owner, response)
+                    }
+                    Work::Alert(boundary) => boundary.deliver(self.owner),
+                }
+            }
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((effect, gate, input, trace)) = rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {
@@ -418,7 +487,7 @@ pub mod game {
             }
         }
         fn finish_damage(&mut self, damage: Damage, complex: bool) {
-            use crate::units::eu_more::{Game, UnitRecords};
+            use crate::units::eu_more::Game;
             use std::ops::ControlFlow::{Break, Continue};
             let pending = Game::for_owner(self.owner).records(|world| {
                 let edit = if damage.resets_timers(complex) {

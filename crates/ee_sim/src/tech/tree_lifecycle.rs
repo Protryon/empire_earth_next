@@ -244,12 +244,12 @@ impl TreeLifecycle {
 }
 
 #[cfg(not(test))]
-pub(crate) fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
+pub fn copy_database_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
     TreeLifecycle::new(tree, Step::Copy).run(owner);
 }
 
 #[cfg(not(test))]
-pub(crate) fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
+pub fn delete_tree_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId) {
     TreeLifecycle::new(tree, Step::Delete).run(owner);
 }
 

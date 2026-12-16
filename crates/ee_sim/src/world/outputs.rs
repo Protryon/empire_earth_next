@@ -77,6 +77,7 @@ pub enum Output {
         load: bool,
     },
     ScenarioSound(std::num::NonZeroUsize),
+    UpgradeMedia(crate::units::upgrade_media::UpgradeRequest),
     GraphicMedia(crate::geom::graphic_store::GraphicRequest),
     SoundMedia {
         handle: usize,
@@ -111,6 +112,10 @@ impl Output {
 pub(crate) struct MediaRequest(Output);
 
 impl MediaRequest {
+    pub(crate) fn upgrade(request: crate::units::upgrade_media::UpgradeRequest) -> Self {
+        Self(Output::UpgradeMedia(request))
+    }
+
     pub(crate) fn audio(request: crate::units::audio::Audio) -> Self {
         Self(Output::Audio(request))
     }
@@ -127,8 +132,22 @@ impl MediaRequest {
         Self(Output::SoundMedia { handle, load, upgrade })
     }
 
+    #[track_caller]
     pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
-        owner.update(|world| self.queue(world));
+        // A standalone store retains ordinary output records, but has no
+        // consumer to complete an upgrade transaction before the next call.
+        #[cfg(not(test))]
+        let request = if let Output::UpgradeMedia(request) = self.0 {
+            if let super::game_hooks::Access::Standalone(store) = owner.access(std::panic::Location::caller()) {
+                return store.apply_upgrade(request);
+            }
+            Self::upgrade(request)
+        } else {
+            self
+        };
+        #[cfg(test)]
+        let request = self;
+        owner.update(|world| request.queue(world));
     }
 
     pub(crate) fn queue(self, world: &mut crate::World) {
@@ -270,9 +289,13 @@ impl crate::World {
         self.outputs.push(Output::ImprovementRejected(bytes));
     }
 
+    pub(crate) fn has_outputs(&self) -> bool {
+        !self.outputs.is_empty()
+    }
+
     /// Return owned events in production order so no borrow spans host I/O.
     pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
-        (!self.outputs.is_empty()).then(|| std::mem::take(&mut self.outputs))
+        self.has_outputs().then(|| std::mem::take(&mut self.outputs))
     }
 }
 

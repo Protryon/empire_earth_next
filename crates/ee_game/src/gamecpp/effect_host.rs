@@ -868,14 +868,19 @@ pub fn ee_gamecpp_fx_tile_seen(x: i64, y: i64) -> i32 {
 
 /// The current player's doppelganger of the unit (or its complex unit) on the tile at (x, y).
 pub fn ee_gamecpp_fx_doppelganger(owner: &dyn GameWorld, x: i64, y: i64, unit: u64, complex: bool) -> bool {
-    let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i32 as i64, y as i32 as i64], &[]) as usize;
-    let u = if complex { complex_of_in(owner, unit as P) } else { unit as P };
-    ee_sim::units::dm_body::has_doppelganger_of(
-        &mut ee_sim::units::dm_body::game::Game::for_owner(owner),
-        tile as u64,
-        u as u64,
-        super::records::g_fields().mCurrentPlayer as i64,
-    )
+    use ee_sim::units::dm_body::has_doppelganger_of;
+    owner.inspect(|world| {
+        let Some(view) = ee_sim::world::WorldView::from_world(world) else { return false };
+        let Some(tile) = view.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))) else {
+            return false;
+        };
+        let source = if complex {
+            ee_sim::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.complex_unit_handle_in(world))
+        } else {
+            unit
+        };
+        has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
+    })
 }
 
 /// A shooter's weapon point (ee_combat's weapon_point with its CBEW capture): with the tag points at its animation

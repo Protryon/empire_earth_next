@@ -302,7 +302,8 @@ pub fn goal_new_for(owner: &dyn crate::world::game_hooks::GameWorld, kind: u8, a
 
 /// Constructors with no external callbacks initialize the arena record at
 /// allocation. The others need an address before they can acquire references.
-pub(super) enum GoalSeed {
+pub(crate) enum GoalSeed {
+    Gather { resource: u64, storage: u64 },
     Bare(u8),
     Ground([f32; 3]),
     Location(crate::units::location::EeUnitsLocationGoal),
@@ -312,12 +313,21 @@ pub(super) enum GoalSeed {
 }
 
 impl GoalSeed {
-    pub(super) fn insert_in(self, world: &mut World, arg: bool) -> Option<u64> {
+    pub(crate) fn insert_in(self, world: &mut World, arg: bool) -> Option<u64> {
         use crate::units::rust_goal::{GOAL_EXPLORE, GOAL_PATROL};
         use crate::world::GoalKind;
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::Gather { resource, storage } => {
+                let goal = Self::Bare(super::gather::GOAL_GATHER).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                super::gather::NewGather { goal, resource, storage }.prepare_in(world);
+                return Some(goal);
+            }
             Self::Ground(point) => (
                 crate::combat::goal_dispatch::GOAL_ATTACK_GROUND,
                 GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal { target: point.map(f32::to_bits) }),
@@ -1668,8 +1678,8 @@ mod tests {
 
         first.inspect(|w| assert_eq!(gather_units_in(w, gather_a), (res_a, alt_a)));
         second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (res_b, sto_b)));
-        assert_eq!(invoke_in(first, load_a, GoalAction::LoadUnitCount, (0, 0)), 2);
-        assert_eq!(invoke_in(second, load_b, GoalAction::LoadUnitCount, (0, 0)), 1);
+        first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
+        second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
         assert_eq!(invoke_in(first, patrol_a, GoalAction::PatrolTarget, (0, 0)) as u64, res_a);
         assert_eq!(invoke_in(second, patrol_b, GoalAction::PatrolTarget, (0, 0)) as u64, res_b);
 

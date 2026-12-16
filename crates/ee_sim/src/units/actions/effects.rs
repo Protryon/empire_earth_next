@@ -103,9 +103,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::Attacked, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::ucn_noted::ee_units_ucn_attacked(self.owner, class, unit);
+            crate::combat::world::attacked(self.owner, self.host.unit);
         }
     }
     pub(super) fn flee_attacker(&mut self) {

@@ -27,6 +27,17 @@ impl SaveView for crate::World {
 }
 
 impl Records for crate::World {
+    fn seen_by(&self, unit: u64, player: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::leaves::seen_by_in(self, unit, Some(player), true)
+        }
+        #[cfg(test)]
+        {
+            let source = self.source(unit);
+            source.tile != 0 && self.visibility(source.tile, self.viewer(player).id) > 1
+        }
+    }
     fn tile_at(&self, x: i32, y: i32) -> u64 {
         self.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }

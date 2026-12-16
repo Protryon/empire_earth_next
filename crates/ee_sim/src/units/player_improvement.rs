@@ -10,6 +10,15 @@ pub(super) struct Order {
 }
 
 impl Order {
+    pub(super) fn enqueue(self, queue: &mut EeUnitsQueued, front: bool) {
+        let list = &mut queue.entry(self.unit_type).1;
+        if front {
+            list.insert(0, self.index as u32);
+        } else {
+            list.push(self.index as u32);
+        }
+    }
+
     fn queue(self, fields: &EeUnitsPlayerFields) -> &[u32] {
         fields.mQueued.map.get(&self.unit_type).map_or(&[], |entry| entry.1.as_slice())
     }
@@ -32,6 +41,7 @@ impl PlayerQuery for Progress {
 }
 
 pub(super) struct Offer {
+    pub class: u64,
     pub tech: i32,
     pub improvement: Improvement,
     pub level: i32,
@@ -49,17 +59,17 @@ impl Offer {
         i.cost.wrapping_add(self.points) > i.points_max || self.level > i.max_level
     }
 
-    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<bool, Rejection> {
+    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<u64>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
-            return Ok(false);
+            return Ok(None);
         }
         // CanBuy alone compares the improvement points as unsigned words.
         if i.cost.wrapping_add(self.points) as u32 > i.points_max as u32 || self.level > i.max_level {
             return Err(Rejection::Improvements);
         }
         if affordable(self.tech, self.level as f32 * i.factor) {
-            Ok(true)
+            Ok(Some(self.class))
         } else {
             Err(Rejection::Construction)
         }
@@ -82,7 +92,7 @@ impl PlayerQuery for Order {
         let points = queue
             .iter()
             .fold(improvement.total, |total, &item| total.wrapping_add(crate::units::improve::cost(item as i32)));
-        Some(Offer { tech: class.tech, improvement, level, points })
+        Some(Offer { class: class.handle, tech: class.tech, improvement, level, points })
     }
 }
 
@@ -116,9 +126,9 @@ impl PlayerQuery for Charge {
 
 pub(super) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
-    type Output = Result<bool, Rejection>;
+    type Output = Result<Option<u64>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let Some(offer) = self.0.read(world, player) else { return Ok(false) };
+        let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
             let price = Price { node: id.to_raw(), unit_class: 0 };
@@ -143,20 +153,7 @@ pub(super) enum Advance {
     Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
 }
 
-/// Queue edits and their costs belong to one player. A paid purchase still
-/// dispatches the player's virtual payment before it publishes the new entry.
-pub(super) struct EconomyEdit<'w> {
-    pub(super) world: &'w mut crate::World,
-    player: u64,
-}
-impl EconomyEdit<'_> {
-    pub(super) fn run<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        edit: impl FnOnce(&mut EconomyEdit<'_>) -> R,
-    ) -> R {
-        owner.update(|world| edit(&mut EconomyEdit { world, player }))
-    }
+impl PlayerEdit<'_> {
     pub(super) fn settle(&mut self, price: Price, payment: Payment) {
         payment.apply(&mut Account::new(&mut *self.world, self.player, price));
     }
@@ -176,6 +173,12 @@ impl EconomyEdit<'_> {
         &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
     }
 
+    pub(super) fn enqueue_if_available(&mut self, order: Order, front: bool) {
+        if matches!(CheckBuy(order).read(self.world, self.player), Ok(Some(_))) {
+            order.enqueue(self.queue(), front);
+        }
+    }
+
     /// Price from the reduced queue, but reset the timer only after the refund.
     pub(super) fn cancel(&mut self, order: Order, not_running: bool) {
         let Some(at) = order.remove(self.queue(), not_running) else { return };
@@ -193,9 +196,7 @@ impl EconomyEdit<'_> {
             let list = std::mem::take(&mut self.queue().entry(unit_type).1);
             for item in list {
                 let order = Order { unit_type, index: item as i32 };
-                if matches!(CheckBuy(order).read(self.world, self.player), Ok(true)) {
-                    self.queue().entry(unit_type).1.push(item);
-                }
+                self.enqueue_if_available(order, false);
             }
             if self.queue().entry(unit_type).1.is_empty() {
                 self.queue().map.remove(&unit_type);
@@ -246,6 +247,116 @@ impl EconomyEdit<'_> {
             }
             9 if old != 0 => Some((old, upgrade.fields.mMaxHitPoints)),
             _ => None,
+        }
+    }
+}
+
+/// A sight sweep snapshots complex handles. A hit point sweep only
+/// snapshots membership, since earlier notifications may change health.
+enum LevelNotice {
+    Sight(Vec<u64>, bool),
+    Selected(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+}
+
+struct HealthChange {
+    units: std::vec::IntoIter<u64>,
+    old: i32,
+    new: i32,
+}
+
+impl HealthChange {
+    fn resume(&mut self, world: &mut crate::World) -> Option<LevelNotice> {
+        for unit in self.units.by_ref() {
+            let u = crate::units::player_views::unit_info(world, unit);
+            let Some(value) = u.rescaled_health(self.old, self.new) else { continue };
+            if let Some(ui) = crate::units::eu_body::set_points_in(world, unit, i64::from(value)) {
+                return Some(LevelNotice::Selected(ui));
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn health_upgrade_rounds_up_and_skips_unfinished_and_dead_units() {
+    let mut world = crate::World::new();
+    let units = [(3, true), (7, false), (0, true)].map(|(hp, built)| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = hp;
+        u.complex.mIsBuilt = built;
+        (id, handle)
+    });
+    let mut change = HealthChange { units: units.map(|(_, handle)| handle).to_vec().into_iter(), old: 10, new: 15 };
+    assert!(change.resume(&mut world).is_none());
+    assert_eq!(units.map(|(id, _)| world.units().get(id).unwrap().unit.mHitPoints), [5, 7, 0]);
+}
+
+impl<H: PlayerHost + ?Sized> Player<'_, H> {
+    pub(in crate::units) fn apply_level(
+        &mut self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        (unit_type, index): (i32, i32),
+        lower: bool,
+    ) {
+        use crate::units::player_units::ImprovedUnits;
+        let Ok(unit_type) = u32::try_from(unit_type) else { return };
+        let order = Order { unit_type, index };
+        let mut health: Option<HealthChange> = None;
+        let mut before = index == 11;
+        let sight = |edit: &PlayerEdit<'_>| {
+            ImprovedUnits(unit_type)
+                .read(edit.world, player)
+                .into_iter()
+                .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
+                .collect::<Vec<_>>()
+        };
+        loop {
+            let notice = PlayerEdit::run(self.h.live().owner, player, |edit| {
+                if let Some(pass) = &mut health {
+                    return pass.resume(edit.world);
+                }
+                if before {
+                    crate::units::player_upgrades::UpgradeStats(unit_type as usize).read(edit.world, player)?;
+                    before = false;
+                    let units = sight(edit);
+                    if !units.is_empty() {
+                        return Some(LevelNotice::Sight(units, false));
+                    }
+                }
+                let change = edit.change_level(order, if lower { -1 } else { 1 });
+                if index == 11 {
+                    return Some(LevelNotice::Sight(sight(edit), true));
+                }
+                let (old, new) = change?;
+                let units = ImprovedUnits(unit_type)
+                    .read(edit.world, player)
+                    .into_iter()
+                    .map(|(unit, _)| unit)
+                    .collect::<Vec<_>>()
+                    .into_iter();
+                health.insert(HealthChange { units, old, new }).resume(edit.world)
+            });
+            match notice {
+                None => break,
+                Some(LevelNotice::Sight(units, on)) => {
+                    for unit in units {
+                        self.h.complex_sight(session, unit, on);
+                    }
+                    if on {
+                        break;
+                    }
+                }
+                Some(LevelNotice::Selected(ui)) => {
+                    if let Some(posts) = ui.ui.current() {
+                        posts.icon_bar_once();
+                    }
+                }
+            }
         }
     }
 }

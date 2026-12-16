@@ -305,17 +305,9 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     unit.rts.mPlayer = Some(slot);
     let (a, old) = world.units_mut().insert(unit, false);
     let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    for edit in [
-        ListEdit::RegisterSite(old),
-        ListEdit::RegisterSite(old),
-        ListEdit::OffMap(owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }),
-    ] {
-        let mut changes = Vec::new();
-        edit.apply(&mut world, &mut changes);
-        let mut changes = changes.into_iter();
-        retain_prefix(&mut world, &mut changes);
-        assert!(changes.as_slice().is_empty());
-    }
+    register_site(&mut world, old);
+    register_site(&mut world, old);
+    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }).is_none());
     assert_eq!(set_reason_in(&mut world, old, -7), Some(()));
     assert_eq!(world.units().holders(a), Some(3));
     let mut changes = Vec::new();
@@ -375,11 +367,13 @@ fn storm_draws_only_when_a_town_slot_exists() {
     let player = world.register_unplaced_player(p);
     let random = ee_base::random::RandomStream::default();
     let expected = ee_base::random::RandomStream::default();
-    assert_eq!(random_town(&world, player, &random), 0);
+    assert_eq!(StormTowns::read(&world, player).draw(&random), 0);
     assert_eq!(random.seed(), expected.seed());
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([8, 9]);
     let slot = expected.generate_int(0, 1) as usize;
-    assert_eq!(random_town(&world, player, &random), [8, 9][slot]);
+    let towns = StormTowns::read(&world, player);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].clear();
+    assert_eq!(towns.draw(&random), [8, 9][slot]);
     assert_eq!(random.seed(), expected.seed());
 }
 
@@ -411,4 +405,52 @@ fn area_deletion_keeps_its_original_bound_but_repair_observes_later_entries() {
     assert_eq!(reverse.next(&[4]), Some(0));
     assert_eq!(reverse.next(&[4]), Some(4));
     assert_eq!(reverse.next(&[4]), None);
+}
+
+#[test]
+fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_clear() {
+    let mut world = crate::World::new();
+    let mut p = Box::<crate::world::Player>::default();
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    let (key, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().add_holder(key);
+    let (_, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    lists[PlayerList::Wonders] = vec![0, first, first, second];
+    p.lists = Some(lists);
+    let player = world.register_unplaced_player(p);
+    let mut releases = WonderReleases::take(&mut world, player);
+    assert_eq!(releases.pending.take().unwrap().unit, first);
+    let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders];
+    assert!(list.is_empty());
+    list.push(55);
+    releases.advance(&mut world);
+    assert_eq!(releases.pending.take().unwrap().unit, second);
+    releases.advance(&mut world);
+    assert!(releases.pending.is_none());
+    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Wonders], [55]);
+}
+
+#[test]
+fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let [a, b, c] = [1, 2, 3].map(|x| {
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        if x != 3 {
+            assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit, x, y: 4, time: 5 }).is_none());
+            world.units_mut().release_holder(id);
+        }
+        unit
+    });
+    let (_, mut drain) = ListEdit::OffMap(owner, OffMapOp::Clear).begin(&mut world);
+    assert!(matches!(drain.pending.take(), Some(ListRelease::Unit(r)) if r.unit == a));
+    assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
+    drain.advance(&mut world);
+    assert!(matches!(drain.pending.take(), Some(ListRelease::Unit(r)) if r.unit == b));
+    assert!(drain.changes.as_slice().is_empty());
+    let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].mUnit.raw() as u64, c);
 }
