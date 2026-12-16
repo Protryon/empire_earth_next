@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::dmusic::loader::Resolve;
 use crate::mixer::mixer::SourceFn;
+use crate::sound::conductor::{ConductorFields, Score, OK};
 use crate::sound::conductorobj::*;
 use crate::sound::managerobj::*;
 use crate::sound::mixerobj::{self, MixerId, MixerStart, MusicSource, Spim, WindowMessage};
@@ -687,8 +688,18 @@ fn mixer_at(i: i32) -> Option<MixerId> {
     u32::try_from(i).ok().and_then(mixerobj::get)
 }
 
-fn conductor_at(i: i32) -> usize {
-    mixer_at(i).and_then(MixerId::conductor).unwrap_or(0)
+fn conductor_at(i: i32) -> Option<ConductorId> {
+    mixer_at(i).and_then(MixerId::conductor)
+}
+
+/// The conductor's fields (the constructor's without a conductor).
+fn fields(c: Option<ConductorId>) -> ConductorFields {
+    c.and_then(ConductorId::fields).unwrap_or_default()
+}
+
+/// A conductor call's code, [`ConductorError::Invalid`]'s without a conductor.
+fn code(c: Option<ConductorId>, f: impl FnOnce(ConductorId) -> Result<(), ConductorError>) -> i32 {
+    result_code(c.ok_or(ConductorError::Invalid).and_then(f))
 }
 
 fn h(s: &str) -> f32 {
@@ -781,7 +792,7 @@ impl Replay {
             }
             "use0" => format!("{}", mixers::result_code(mixerobj::use_mixer(mixer_at(0)))),
             "cfolder0" => {
-                format!("{}", ee_sound_conductor_set_music_folder(conductor_at(0), self.music.as_bytes()))
+                format!("{}", code(conductor_at(0), |c| c.set_music_folder(self.music.as_bytes())))
             }
             "use" => {
                 let mx = mixer_at(i(1) as i32);
@@ -1007,21 +1018,20 @@ impl Replay {
         }
     }
 
-    fn conductor(&mut self, c: usize, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
+    fn conductor(&mut self, c: Option<ConductorId>, a: &[&str], i: impl Fn(usize) -> i64, expected: &str) -> String {
         match a[0] {
-            "cload" => {
-                let mut id = -7;
-                let r = ee_sound_conductor_load_score(c, a[1].as_bytes(), &mut id);
-                format!("{r} {id}")
-            }
-            "cplay" => format!("{}", ee_sound_conductor_play(c, i(1) as i32)),
-            "cqueue" => format!("{}", ee_sound_conductor_queue(c, i(1) as i32)),
-            "cstop" => format!("{}", ee_sound_conductor_stop(c)),
-            "ctrans" => format!("{}", ee_sound_conductor_transition_to(c, i(1) as i32, i(2) as u32)),
-            "cunload" => format!("{}", ee_sound_conductor_unload_score(c, i(1) as i32)),
-            "cstate" => format!("{}", ee_sound_conductor_set_state(c, i(1) as u32)),
-            "cint" => format!("{}", ee_sound_conductor_set_intensity(c, i(1) as u32, a[2] == "1")),
-            "cvol" => format!("{}", ee_sound_conductor_set_volume(c, h(a[1]))),
+            "cload" => match c.ok_or(ConductorError::Invalid).and_then(|c| c.load_score(a[1].as_bytes())) {
+                Ok(id) => format!("{OK} {id}"),
+                Err(e) => format!("{} -7", e.code()),
+            },
+            "cplay" => format!("{}", code(c, |c| c.play(i(1) as i32))),
+            "cqueue" => format!("{}", code(c, |c| c.queue(i(1) as i32))),
+            "cstop" => format!("{}", code(c, ConductorId::stop)),
+            "ctrans" => format!("{}", code(c, |c| c.transition_to(i(1) as i32, i(2) as u32))),
+            "cunload" => format!("{}", code(c, |c| c.unload_score(i(1) as i32))),
+            "cstate" => format!("{}", code(c, |c| c.set_state(i(1) as u32))),
+            "cint" => format!("{}", code(c, |c| c.set_intensity(i(1) as u32, a[2] == "1"))),
+            "cvol" => format!("{}", code(c, |c| c.set_volume(h(a[1])))),
             "cfolder" => {
                 let k = i(1);
                 let folder = match k {
@@ -1029,9 +1039,9 @@ impl Replay {
                     1 => "x\\".into(),
                     _ => self.music.clone(),
                 };
-                let r = ee_sound_conductor_set_music_folder(c, folder.as_bytes());
-                let raw = ee_sound_conductor_music_folder(c);
-                let now = std::str::from_utf8(raw.strip_suffix(b"\0").unwrap_or(&raw)).unwrap().to_string();
+                let r = code(c, |c| c.set_music_folder(folder.as_bytes()));
+                let raw = c.and_then(ConductorId::music_folder).unwrap_or_default();
+                let now = String::from_utf8(raw).unwrap();
                 let shown = if k == 2 {
                     "@".to_string()
                 } else if now.is_empty() {
@@ -1042,21 +1052,21 @@ impl Replay {
                 format!("{r} {shown}")
             }
             "creverb" => {
-                let state = ee_sound_conductor_fields(c).reverb_state;
-                let r = ee_sound_conductor_set_reverb(c, i(1) as u32);
+                let state = fields(c).reverb_state;
+                let r = code(c, |c| c.set_reverb(i(1) as u32));
                 format!("{r} {state}")
             }
             "cstyle" => "0".into(),
             "cgroups" => {
-                let r = ee_sound_conductor_set_channel_group_count(c, i(1) as u32);
-                format!("{r} {}", ee_sound_conductor_fields(c).channel_group_count)
+                let r = code(c, |c| c.set_channel_group_count(i(1) as u32));
+                format!("{r} {}", fields(c).channel_group_count)
             }
             "cscore" => {
-                let s = ee_sound_conductor_score(c, i(1) as i32);
-                if s == 0 {
+                let Some((c, score)) = c.and_then(|c| Some((c, c.score(i(1) as i32)?))) else {
                     return "null".into();
-                }
-                let id = ee_sound_conductor_score_id(c, s);
+                };
+                let id = c.score_id(score).unwrap_or(-1);
+                let s = score.0;
                 let rep = ee_sound_score_repeat_count(s);
                 let n = {
                     let k = expected.find("setrep").unwrap();
@@ -1068,10 +1078,11 @@ impl Replay {
                 let secondary = ee_sound_score_is_secondary(s);
                 format!("{id} {} {rep} {now} 0", b(secondary))
             }
-            "cscoreid0" => format!("{}", ee_sound_conductor_score_id(c, 0)),
-            "cplaying" => format!("{}", ee_sound_conductor_playing(c)),
+            // `GetScoreID(NULL)`: score handles start at 1, so `Score(0)` is never the table's
+            "cscoreid0" => format!("{}", c.and_then(|c| c.score_id(Score(0))).unwrap_or(-1)),
+            "cplaying" => format!("{}", c.and_then(ConductorId::playing).unwrap_or(-1)),
             "cget" => {
-                let f = ee_sound_conductor_fields(c);
+                let f = fields(c);
                 format!("{} {} {} {} {}", f.state, f.intensity, bits(f.volume), f.reverb_state, f.channel_group_count)
             }
             "crender" => match w(|w| w.music_source) {

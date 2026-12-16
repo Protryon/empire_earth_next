@@ -1045,6 +1045,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
 pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
+    use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
     if mixerobj::initialize(0, super::globals::get!(gGameWindow) as usize).is_err() {
         return false;
@@ -1053,25 +1054,19 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     super::globals::set!(gConductor, mixer.map_or(0, MixerId::raw) as *mut c_void);
     verify(mixer.is_some(), 0x770);
     verify(mixerobj::use_mixer(mixer).is_ok(), 0x772);
-    let c = mixer.and_then(MixerId::conductor).unwrap_or(0);
-    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, 8) as i64;
-    verify(r == KESE_OK, 0x775);
-    if (crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64) != 0 {
-        let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, 1) as i64;
-        verify(r == KESE_OK || r == 2, 0x77a);
-    } else {
-        let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, 0) as i64;
-        verify(r == KESE_OK, 0x77f);
-    }
-    ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(
-        c,
-        ((crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64) != 0) as u32,
-    );
-    ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(
-        c,
-        super::global_objects::with_settings(|p| p.mMusicVolume),
-    );
-    ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
+    let c = mixer.and_then(MixerId::conductor);
+    let conductor =
+        |f: &dyn Fn(ConductorId) -> Result<(), ConductorError>| c.ok_or(ConductorError::Invalid).and_then(f);
+    verify(conductor(&|c| c.set_channel_group_count(8)).is_ok(), 0x775);
+    // The C++ also accepted code 2 from starting the music; the conductor never answers it (its start fails only
+    // with `ConductorError::Music`), so success is the whole test.
+    let state = u32::from((crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64) != 0);
+    verify(conductor(&|c| c.set_state(state)).is_ok(), if state != 0 { 0x77a } else { 0x77f });
+    let reverb = u32::from((crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64) != 0);
+    let _ = conductor(&|c| c.set_reverb(reverb));
+    let volume = super::global_objects::with_settings(|p| p.mMusicVolume);
+    let _ = conductor(&|c| c.set_volume(volume));
+    let _ = conductor(&|c| c.set_intensity(0, false));
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
     let mut path = super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
         ee_base::ustring::ee_ustring_startup_path(false) as P,
@@ -1087,8 +1082,8 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
         .bytes(),
     );
     path.extend_from_slice(b"Data\\Music\\");
-    let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
-    verify(r == KESE_OK, 0x7a4);
+    // (`SetMusicFolder` always succeeded; without a conductor the call was a no-op that answered OK)
+    verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     let sm = ee_audio::sound::managerobj::ee_sound_manager_new(sound_path(), mixer, 50, 0);
     super::globals::set!(gSoundManager, sm as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);

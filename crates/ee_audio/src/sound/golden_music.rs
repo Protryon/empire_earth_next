@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::sound::conductor::Score;
+use crate::sound::conductor::{ConductorError, Score};
 use crate::sound::music::{self, Host, Song};
 
 struct Fake<'g> {
@@ -128,8 +128,12 @@ impl Host for Fake<'_> {
     fn song_score_id(&self, s: Song) -> i32 {
         self.song_ids[&song_label(Some(s))]
     }
-    fn song_unload(&mut self, s: Song) -> i32 {
-        self.answer(&format!("unload M{}", song_label(Some(s)))).parse().unwrap()
+    fn song_unload(&mut self, s: Song) -> Result<(), ConductorError> {
+        match self.answer(&format!("unload M{}", song_label(Some(s)))).as_str() {
+            "0" => Ok(()),
+            "5" => Err(ConductorError::Busy),
+            r => panic!("unload answered {r}"),
+        }
     }
     fn song_reverb(&self, s: Song) -> [f32; 4] {
         let i = song_label(Some(s)) as f32;
@@ -369,7 +373,7 @@ fn a_song_missing_for_the_epoch_stops_instead_of_crashing() {
         fn song_score_id(&self, _: Song) -> i32 {
             unreachable!()
         }
-        fn song_unload(&mut self, _: Song) -> i32 {
+        fn song_unload(&mut self, _: Song) -> Result<(), ConductorError> {
             unreachable!()
         }
         fn song_reverb(&self, _: Song) -> [f32; 4] {

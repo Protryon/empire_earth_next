@@ -807,7 +807,7 @@ pub fn sc_units_first() -> usize {
 pub fn gv_conductor() -> usize {
     use ee_audio::sound::mixerobj::MixerId;
     let mixer = get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.

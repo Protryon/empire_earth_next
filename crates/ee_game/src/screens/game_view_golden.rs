@@ -94,7 +94,7 @@ impl ViewHost for Replay {
     fn texts(&mut self, group: u32, arg: u32) -> Vec<u8> {
         self.texts.get(&(group, arg)).unwrap_or_else(|| panic!("no texts of group {group} arg {arg}")).clone()
     }
-    fn conductor(&mut self, _: usize, _: Sound, _: u32) -> u32 {
+    fn conductor(&mut self, _: ConductorId, _: Sound, _: u32) -> u32 {
         panic!("the sound objects' ops are not in the golden")
     }
     fn sound(&mut self, _: usize, _: Sound, _: u32) -> u32 {

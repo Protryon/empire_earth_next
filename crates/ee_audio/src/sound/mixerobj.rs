@@ -7,7 +7,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use crate::mixer::mixer::SourceFn;
-use crate::sound::conductorobj;
+use crate::sound::conductorobj::{self, ConductorId};
 use crate::sound::mixers::{self, EngineHost, Host, ModuleStep, Registry};
 pub use crate::sound::mixers::{MixerError, MixerId};
 use crate::sound::sys;
@@ -119,7 +119,7 @@ pub struct MixerStart {
 /// A mixer: its conductor handle, its plug-in module and the module's entry points.
 struct Entry {
     id: MixerId,
-    conductor: usize,
+    conductor: ConductorId,
     module: usize,
     spim: Spim,
 }
@@ -140,7 +140,7 @@ impl Mixers {
     }
 
     /// The constructor's part: a new handle with the conductor and module, registered; no entry points yet.
-    fn insert(&mut self, conductor: usize, module: usize) -> MixerId {
+    fn insert(&mut self, conductor: ConductorId, module: usize) -> MixerId {
         self.last = self.last.checked_add(1).expect("ee_sound: mixer handles exhausted");
         let id = MixerId::from_raw(self.last).expect("a handle past 0");
         self.entries.push(Entry { id, conductor, module, spim: Spim::default() });
@@ -240,8 +240,7 @@ impl Host for Objects {
         mixers().active = m;
     }
     fn stop_music(&mut self, m: MixerId) -> bool {
-        let c = m.conductor().unwrap_or(0);
-        conductorobj::ee_sound_conductor_set_state(c, 0) == mixers::OK
+        m.conductor().is_some_and(|c| c.set_state(0).is_ok())
     }
     fn activate(&mut self, m: MixerId) -> bool {
         spim(Some(m)).activate_mixer.expect("SPIMActivateMixer")() == mixers::OK
@@ -324,7 +323,7 @@ pub fn use_mixer(m: Option<MixerId>) -> Result<(), MixerError> {
 /// The calls on one mixer: `None` (or [`MixerError::Invalid`]) when the handle names no mixer.
 impl MixerId {
     /// `SEMixer::GetConductor` (the conductor's handle).
-    pub fn conductor(self) -> Option<usize> {
+    pub fn conductor(self) -> Option<ConductorId> {
         mixers().entry(self).map(|e| e.conductor)
     }
 
@@ -377,11 +376,15 @@ mod tests {
         44_100
     }
 
+    fn cid(raw: usize) -> ConductorId {
+        ConductorId::from_raw(raw).unwrap()
+    }
+
     #[test]
     fn a_removed_mixer_is_gone_and_its_handle_is_not_reused() {
         let mut t = Mixers::new();
-        let a = t.insert(11, 1);
-        let b = t.insert(12, 2);
+        let a = t.insert(cid(11), 1);
+        let b = t.insert(cid(12), 2);
         t.entry_mut(a).unwrap().spim.get_output_rate = Some(rate);
         t.active = Some(a);
         assert!(t.contains(a) && t.contains(b));
@@ -394,9 +397,9 @@ mod tests {
         assert!(t.spim(Some(a)).get_output_rate.is_none());
         assert_eq!(t.active, None);
         assert_eq!(t.registry.mixers, [b]);
-        assert_eq!(t.entry(b).map(|e| e.conductor), Some(12));
+        assert_eq!(t.entry(b).map(|e| e.conductor), Some(cid(12)));
 
-        let c = t.insert(13, 3);
+        let c = t.insert(cid(13), 3);
         assert_ne!(c, a);
         assert!(!t.contains(a));
         assert_eq!(t.registry.get(0), Some(b));
@@ -413,7 +416,7 @@ mod tests {
     fn independent_owners_do_not_share_mixers() {
         let mut one = Mixers::new();
         let two = Mixers::new();
-        let m = one.insert(1, 1);
+        let m = one.insert(cid(1), 1);
         assert!(one.contains(m));
         assert!(!two.contains(m));
         assert_eq!(two.registry.count(), 0);
