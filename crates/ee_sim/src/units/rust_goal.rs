@@ -1258,7 +1258,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
-            super::step::UnitStep::for_owner(self.owner, resource, |step| {
+            super::step::UnitStep::for_owner(self.owner, unit, |step| {
                 let [x, y, z] = super::unit_geom::position_of_in(step.world, resource);
                 let graphic_effect = step
                     .world
@@ -1274,9 +1274,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
                         goal_index: 0,
                     },
                 });
-            });
-            // The beam request always stored zero, even after successful creation.
-            super::step::UnitStep::for_owner(self.owner, unit, |step| {
+                // Enqueuing the beam cannot call back into the simulation.
                 if let Some(unit) = step.goal_unit() {
                     unit.complex.mFireEffect.mValue = 0;
                 }
@@ -1610,13 +1608,23 @@ impl LoadHost for OpHost<'_> {
         let effect = removal.commit_in(self.owner, container);
         crate::units::load::apply_references(effect, self);
     }
-    fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64 {
-        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
-            let front = u.owned_goal_queue(usize::try_from(index).ok()?)?.goal(0)?;
-            Some(i64::from(world.goals().get_raw(front)?.kind))
+    fn replacement(&mut self, old: u64, new: u64, check_queue: Option<u64>) -> super::load::Replacement {
+        use super::load::Replacement;
+        read_unit_for(self.owner, old, |world, old| {
+            let same = same_player_in(world, old, new);
+            let queued = check_queue
+                .and_then(|owner| world.units().get_by_handle(owner))
+                .and_then(|u| u.owned_goal_queue(1))
+                .and_then(|queue| queue.goal(0))
+                .and_then(|goal| world.goals().get_raw(goal));
+            if queued.is_some_and(|goal| goal.kind == GOAL_LOAD_GARRISON) {
+                Replacement::ClearGarrison
+            } else if same {
+                Replacement::SamePlayer
+            } else {
+                Replacement::OtherPlayer
+            }
         })
-        .flatten()
-        .unwrap_or(-1)
     }
     fn clear_goals(&mut self, unit: u64, index: i64) {
         #[cfg(not(test))]
@@ -1663,11 +1671,17 @@ impl LoadHost for OpHost<'_> {
             0
         }
     }
-    fn has_cargo(&mut self, container: u64, unit: u64) -> bool {
-        super::rec::with_world_unit_in(self.owner, container, |world, _, u| {
-            u.complex.mCargo.iter().any(|&cargo| world.units().handle_of_opt(cargo) == unit)
+    fn carried(&mut self, container: u64, unit: u64, garrison: bool) -> bool {
+        read_unit_for(self.owner, container, |world, carrier| {
+            if carrier.hit_points() <= 0 {
+                return false;
+            }
+            if garrison {
+                crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").hit_points() <= 0
+            } else {
+                carrier.complex_fields().mCargo.iter().any(|&cargo| world.units().handle_of_opt(cargo) == unit)
+            }
         })
-        .unwrap_or(false)
     }
     fn play_sound(&mut self, unit: u64, sound: i64) {
         #[cfg(not(test))]
@@ -1688,26 +1702,17 @@ impl LoadHost for OpHost<'_> {
         #[cfg(test)]
         let _ = replacement;
     }
-    fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
+    fn begin_waiting(&mut self, unit: u64) -> Option<i64> {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let world = step.world;
             UnitEdit::PhysicsAction(3).apply_in(world, unit);
-            let animation = if unit == 0 {
-                0
-            } else {
-                crate::world::UnitView::from_world_handle(world, unit)
-                    .expect("a unit handle")
-                    .complex_fields()
-                    .mAnimation as i64
-            };
-            (animation, world.shared.random.clone())
+            let view =
+                (unit != 0).then(|| crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle"));
+            let animation = view.as_ref().map_or(0, |u| u.complex_fields().mAnimation as i64);
+            super::load::waiting_animation(animation, &world.shared.random, || {
+                view.expect("a unit handle").stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+            })
         })
-    }
-    fn fires_over_walls(&mut self, unit: u64) -> bool {
-        read_unit_for(self.owner, unit, |_, u| u.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls))
-    }
-    fn same_player(&mut self, unit: u64, other: u64) -> bool {
-        read_unit_for(self.owner, unit, |w, u| same_player_in(w, u, other))
     }
     fn hit_points(&mut self, unit: u64) -> i32 {
         read_unit_for(self.owner, unit, |_, u| u.hit_points() as i32)
@@ -2758,11 +2763,17 @@ mod work_site_tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert_eq!(host.queued_goal_kind(0, 1), -1);
+        use super::super::load::Replacement;
+        let (old, new) = (cases[0].0, cases[1].0);
+        assert_eq!(host.replacement(old, new, Some(0)), Replacement::SamePlayer);
         for (handle, queue, kind) in cases {
-            assert_eq!(host.queued_goal_kind(handle, 0), i64::from(GOAL_BUILD_REPAIR));
-            assert_eq!(host.queued_goal_kind(handle, 1), kind);
-            assert_eq!(host.queued_goal_kind(handle, 2), -1);
+            let expected = if kind == i64::from(GOAL_LOAD_GARRISON) {
+                Replacement::ClearGarrison
+            } else {
+                Replacement::SamePlayer
+            };
+            assert_eq!(host.replacement(old, new, Some(handle)), expected);
+            assert_eq!(host.replacement(old, new, None), Replacement::SamePlayer);
             assert_eq!(
                 crate::units::rec::with_unit_in(&session, handle, |u| u.owned_goal_queue(1).unwrap().goals.clone()),
                 Some(queue)
@@ -2904,7 +2915,7 @@ mod work_site_tests {
     }
 
     #[test]
-    fn waiting_changes_the_physics_action_before_returning_the_animation_and_rng() {
+    fn waiting_changes_physics_and_only_draws_for_a_new_animation() {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -2913,11 +2924,19 @@ mod work_site_tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        let (animation, random) = host.begin_waiting(handle);
-        let world = session.0.try_lock().unwrap();
-        assert_eq!(animation, 8);
-        assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
-        assert!(std::sync::Arc::ptr_eq(&random, &world.shared.random));
+        session.0.lock().unwrap().shared.random.set_seed(8000);
+        assert_eq!(host.begin_waiting(handle), None);
+        {
+            let mut world = session.0.try_lock().unwrap();
+            assert_eq!(world.shared.random.seed(), 8000);
+            assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
+            world.units_mut().get_mut(key).unwrap().complex.mAnimation = 0;
+        }
+        assert_eq!(host.begin_waiting(handle), Some(8));
+        assert_eq!(
+            session.0.lock().unwrap().shared.random.seed(),
+            ee_base::random::URandom::new(8000).next_in_series()
+        );
     }
 
     #[test]
@@ -2958,6 +2977,7 @@ mod work_site_tests {
         world.unit_classes_mut().insert(citizen_id, citizen);
         let mut passenger = Box::new(Unit::new(true));
         passenger.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        passenger.unit.mHitPoints = 0;
         passenger.unit.mUnitClass = Some(citizen_id);
         let (first, passenger) = world.units_mut().insert(passenger, true);
         let mut ship = Box::new(Unit::new(true));
@@ -2965,6 +2985,7 @@ mod work_site_tests {
         ship.rts.mTileX = -7;
         ship.rts.mTileY = 31;
         ship.unit.mUnitClass = Some(ship_id);
+        ship.unit.mHitPoints = 1;
         ship.complex.mCargo.push(Some(first));
         let (key, unit) = world.units_mut().insert(ship, true);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
@@ -2972,8 +2993,9 @@ mod work_site_tests {
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
-        assert!(host.has_cargo(unit, passenger));
-        assert!(!host.has_cargo(passenger, unit));
+        assert!(host.carried(unit, passenger, false));
+        assert!(host.carried(unit, passenger, true));
+        assert!(!host.carried(passenger, unit, false));
         let holders = host.owner.inspect(|w| w.units().holders(key).unwrap());
         let restored = host.restore_carrier(11).unwrap();
         assert_eq!((restored.unit, restored.range), (unit, 3.25));
@@ -2995,7 +3017,7 @@ mod work_site_tests {
             ship.complex.mCargo.clear();
             ship.unit.mUnitClass = Some(citizen_id);
         });
-        assert!(!host.has_cargo(unit, passenger));
+        assert!(!host.carried(unit, passenger, false));
         assert_eq!(host.transport_class(unit), None);
         assert_eq!(host.departure(unit), Departure::Empty);
         let after = host.carrier(unit);
