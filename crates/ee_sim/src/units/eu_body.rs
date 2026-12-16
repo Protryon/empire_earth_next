@@ -356,7 +356,7 @@ pub(super) fn area_tile(
 }
 
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
-fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
+pub(super) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
     let squared = |x, y| {
         let dx = mx.wrapping_sub(x);
         let dy = my.wrapping_sub(y);

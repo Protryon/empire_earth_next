@@ -24,14 +24,6 @@ use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        self.0.inspect(|w| {
-            w.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |tile| tile.as_handle())
-        })
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        self.tile(tile, crate::world::Tile::height).unwrap_or(0.)
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.0.inspect(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
     }
@@ -55,18 +47,10 @@ impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGa
                 .map_or(0., |stats| stats.fields.mMaxVelocity)
         })
     }
-    fn goal_state(&mut self, unit: u32) -> u64 {
-        self.inspect_order(unit, |order| order.unit().and_then(|u| u.complex.mGoalState).map_or(0, GoalId::to_raw))
-    }
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        self.0.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
-    }
-    fn has_tile_node(&mut self, unit: u64) -> bool {
-        self.0.inspect(|w| w.units().get_by_handle(unit).is_some_and(|u| u.rts.mTileNode.is_some()))
-    }
-    fn can_garrison(&mut self, unit: u32) -> bool {
-        self.inspect_order(unit, |order| {
-            order.unit().and_then(|u| order.world.class(u.unit.mUnitClass?)).is_some_and(|c| c.fields.mCanGarrison)
+    fn placed_building(&mut self, unit: u64) -> Option<u64> {
+        self.0.inspect(|world| {
+            world.units().get_by_handle(unit)?.rts.mTileNode?;
+            Some(rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle()))
         })
     }
 }

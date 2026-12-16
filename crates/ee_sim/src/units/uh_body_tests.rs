@@ -9,9 +9,7 @@ enum Trace {
     CActionChanged,
     CStartAction,
     CanCastAt,
-    CanGarrison,
     ClearReload,
-    ClosestTile,
     Complex,
     CreateAt,
     CreateBuilding,
@@ -20,20 +18,13 @@ enum Trace {
     FindFreeFarm,
     FullPower,
     GoalClone,
-    GoalKind,
     GoalPatrolGroup,
-    GoalState,
     GroundPoint,
     HasTileNode,
     IsEpoch,
-    IsTransport,
-    LoadGoal,
-    LoadUnitTile,
     LoadValid,
     MapHeight,
-    MapTile,
     MaxVelocity,
-    NearestFootprint,
     NewLoad,
     NodeBundeswehr,
     NodeHero,
@@ -49,12 +40,8 @@ enum Trace {
     StatsCreationSound,
     TechClass,
     TechNode,
-    TileHeight,
     TownPatrolPoint,
-    UnitBlocks,
     UpgradeCreationSound,
-    X,
-    Y,
 }
 
 /// A recording host: each statement asked (op, a, b, c, d); its answer from `answers` keyed by (op, a, b, c) (0
@@ -62,7 +49,6 @@ enum Trace {
 #[derive(Default)]
 struct Mock {
     rings: Vec<i32>,
-    load_tile: [i32; 2],
     farm_limit: Option<usize>,
     created: Option<[[f32; 4]; 4]>,
     log: Vec<(Trace, u64, u64, i64, i64)>,
@@ -112,23 +98,8 @@ impl UhHost for Mock {
             ..Default::default()
         })
     }
-    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-        if tile == 60 {
-            vec![61, 63]
-        } else {
-            Vec::new()
-        }
-    }
     fn mesh_height(&mut self, _point: [f32; 2]) -> f32 {
         self.floats[&Trace::MapHeight]
-    }
-    fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
-        let tile = self.record(Trace::ClosestTile, 0, 0, x.into(), y.into());
-        (tile as u64, self.answers[&(Trace::X, 0, 0, 0)] as i32, self.answers[&(Trace::Y, 0, 0, 0)] as i32)
-    }
-    fn nearest_footprint(&mut self, first: u32, other: u64, [x, y]: [i32; 2]) -> [i32; 2] {
-        self.record(Trace::NearestFootprint, first.into(), other, x.into(), y.into());
-        [self.answers[&(Trace::X, 0, 0, 0)] as i32, self.answers[&(Trace::Y, 0, 0, 0)] as i32]
     }
     fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
         self.log.push((Trace::GroundPoint, 0, 0, 0, 0));
@@ -194,34 +165,6 @@ fn orders_run_their_statements_in_order() {
     patrol_new_lone(&mut h, 9, 1.0, 2.0);
     assert_eq!(h.rust, vec!["new", "add", "deref"]);
     assert_eq!(h.asked(Trace::AddPatrolGroup), vec![(Trace::AddPatrolGroup, 9, 70, 0, 0)]);
-}
-
-#[test]
-fn a_point_off_the_map_goes_to_the_closest_tile() {
-    // (-0.7, 2.5): tile (0, 2) missing; the closest is (1, 2) at height -1
-    let mut h = Mock::default()
-        .answer(Trace::ClosestTile, 0, 0, 0, 50)
-        .answer(Trace::X, 0, 0, 0, 1)
-        .answer(Trace::Y, 0, 0, 0, 2)
-        .float(Trace::TileHeight, -1.0);
-    assert_eq!(path_to_point(&mut h, 3, -0.7, 2.5), (1.5, 2.5, 0.0));
-    let first = h.asked(Trace::MapTile)[0];
-    assert_eq!((first.3, first.4), (0, 2));
-}
-
-#[test]
-fn a_blocking_building_moves_the_point_to_its_footprint() {
-    let mut h = Mock::default()
-        .answer(Trace::MapTile, 0, 0, 4, 60)
-        .answer(Trace::UnitBlocks, 3, 61, 0, 1)
-        .answer(Trace::X, 0, 0, 0, 6)
-        .answer(Trace::Y, 0, 0, 0, 7)
-        .answer(Trace::MapTile, 0, 0, 6, 62)
-        .float(Trace::TileHeight, 2.0);
-    assert_eq!(path_to_point(&mut h, 3, 4.2, 5.9), (6.5, 7.5, 2.0));
-    assert_eq!(h.asked(Trace::UnitBlocks).len(), 1);
-    let footprint = h.asked(Trace::NearestFootprint)[0];
-    assert_eq!((footprint.3, footprint.4), (4, 5));
 }
 
 #[test]
@@ -361,11 +304,7 @@ fn the_garrison_rally_load() {
 }
 
 #[test]
-fn load_goals_traits_and_research() {
-    let mut h = Mock::default().answer(Trace::GoalState, 3, 0, 0, 30).answer(Trace::GoalKind, 0, 30, 0, 4);
-    assert_eq!(unit_load_goal(&mut h, 3, GOAL_LOAD_GARRISON), 0);
-    let mut h = Mock::default().answer(Trace::IsTransport, 3, 0, 0, 1).float(Trace::MaxVelocity, 1.0);
-    assert_eq!(unit_load_traits(&mut h, 3), EE_UNITS_LOAD_TRANSPORT | EE_UNITS_LOAD_MOVES);
+fn transport_filter_and_research() {
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 2, 50).answer(Trace::NodeKind, 0, 50, 0, 3).answer(
         Trace::IsEpoch,
         0,
@@ -464,13 +403,6 @@ fn ghost_requires_a_live_image_of_this_unit_on_its_current_tile() {
 }
 
 impl UnitProperties for Mock {
-    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        self.record(Trace::MapTile, 0, 0, x, y) as u64
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        self.record(Trace::TileHeight, 0, tile, 0, 0);
-        self.floats.get(&Trace::TileHeight).copied().unwrap_or_default()
-    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.record(Trace::ObjectId, 0, unit, 0, 0) as u32
     }
@@ -487,17 +419,8 @@ impl UnitProperties for Mock {
         self.record(Trace::MaxVelocity, unit as u64, 0, 0, 0);
         self.floats.get(&Trace::MaxVelocity).copied().unwrap_or_default()
     }
-    fn goal_state(&mut self, unit: u32) -> u64 {
-        self.record(Trace::GoalState, unit as u64, 0, 0, 0) as u64
-    }
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        self.record(Trace::GoalKind, 0, goal, 0, 0) as u8
-    }
-    fn has_tile_node(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0
-    }
-    fn can_garrison(&mut self, unit: u32) -> bool {
-        self.record(Trace::CanGarrison, unit as u64, 0, 0, 0) != 0
+    fn placed_building(&mut self, unit: u64) -> Option<u64> {
+        (self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0).then_some(unit)
     }
 }
 
@@ -535,9 +458,6 @@ impl UnitOrders for Mock {
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
         self.record(Trace::CreateBuilding, kind as u64, player as u64, i64::from(tile[0]), i64::from(tile[1])) as u64
     }
-    fn is_transport(&mut self, id: u32) -> bool {
-        self.record(Trace::IsTransport, id as u64, 0, 0, 0) != 0
-    }
     fn add_build_target(&mut self, id: u32, target: u32) {
         self.record(Trace::AddBuildTarget, id as u64, target as u64, 0, 0);
     }
@@ -560,18 +480,11 @@ impl UnitOrders for Mock {
     fn add_patrol_group(&mut self, player: u64, group: u64) {
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
-    fn load_goal(&mut self, id: u32) -> u64 {
-        self.record(Trace::LoadGoal, id as u64, 0, 0, 0) as u64
-    }
     fn delete_goal(&mut self, goal: u64) {
         self.record(Trace::DeleteGoal, 0, goal, 0, 0);
     }
     fn goal_clone(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalClone, 0, goal, 0, 0) as u64
-    }
-    fn load_tile(&mut self, goal: u64) -> [i32; 2] {
-        self.record(Trace::LoadUnitTile, 0, goal, 0, 0);
-        self.load_tile
     }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
         self.rings.push(*ring);
@@ -586,9 +499,6 @@ impl UnitOrders for Mock {
     }
     fn goal_patrol_group(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
-    }
-    fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
-        self.record(Trace::UnitBlocks, first as u64, other, 0, 0) != 0
     }
 }
 
@@ -624,13 +534,6 @@ impl PlacementServices for Mock {
             target.into(),
         ) as i32
     }
-}
-
-#[test]
-fn load_goal_reads_the_tile_before_checking_validity() {
-    let mut h = Mock { load_tile: [-7, 14], ..Mock::default() }.answer(Trace::LoadValid, 0, 12, 0, 1);
-    assert_eq!(load_goal_fields(&mut h, 12), (true, -7, 14));
-    assert_eq!(h.ops(), [Trace::LoadUnitTile, Trace::LoadValid]);
 }
 
 #[test]
@@ -729,4 +632,115 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     assert!(!rally_targetable(&w, u32::MAX, old, true));
     w.units_mut().remove(key);
     assert!(!rally_targetable(&w, 42, old, true));
+}
+
+fn order_map() -> Box<crate::world::Map> {
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.reserve_tiles(64);
+    map.reset_grid(64);
+    for y in 0..8 {
+        for x in 0..8 {
+            let (index, _) = map.take_next_tile(2.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    map
+}
+
+#[test]
+fn off_map_projection_uses_published_terrain_and_only_reads_active_tiles() {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut header = FakeWorld::default();
+    let map = order_map();
+    let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-0.5, 2.5, 0.]);
+    let center = (x as f32 + 0.5, y as f32 + 0.5);
+    header.rts.mMap = world.install_map(map) as *mut _;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert_eq!(Order::new(&world, 3).path_to_point(-1.7, 2.5), (center.0, center.1, 2.));
+    world.install_map(order_map());
+    assert_eq!(Order::new(&world, 3).path_to_point(-1.7, 2.5), (center.0, center.1, 0.));
+}
+
+#[test]
+fn live_actor_stops_at_the_first_blocking_footprint() {
+    let mut world = crate::World::new();
+    let mut map = order_map();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mBlocksTile = true;
+    class.fields.mTileSize = 3;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mTileX = 7;
+    actor.rts.mTileY = 6;
+    let (_, actor) = world.units_mut().insert(actor, false);
+    world.unit_ids.register(3, actor as usize);
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    building.rts.mTileX = 4;
+    building.rts.mTileY = 4;
+    building.unit.mUnitClass = Some(class_id);
+    building.unit.mHitPoints = 100;
+    let (id, building) = world.units_mut().insert(building, false);
+    map.tile_mut(4, 5).unwrap().add_unit_raw(building);
+    map.tile_mut(4, 5).unwrap().set_height(-1.);
+    world.install_map(map);
+    assert_eq!(Order::new(&world, 3).path_to_point(4.2, 5.9), (6.5, 6.5, 2.));
+    assert_eq!(Order::new(&world, 4).path_to_point(4.2, 5.9), (4.2, 5.9, 0.));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(Order::new(&world, 3).path_to_point(4.2, 5.9), (4.2, 5.9, 0.));
+}
+
+#[test]
+fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
+    use crate::units::boarding::GOAL_LOAD_TRANSPORT;
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryLandTransport as u32;
+    class.fields.mCanGarrison = true;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxVelocity = 1.;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mUnitClass = Some(class_id);
+    let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
+    let active = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+    unit.complex.mGoalState = Some(queued);
+    unit.complex.mActiveGoal = Some(active);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    world.unit_ids.register(3, handle as usize);
+    let order = Order::new(&world, 3);
+    assert_eq!(order.load_traits(), EE_UNITS_LOAD_TRANSPORT | EE_UNITS_LOAD_CAN_GARRISON | EE_UNITS_LOAD_MOVES);
+    assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), queued.to_raw());
+    assert_eq!(order.load_goal(GOAL_LOAD_TRANSPORT), active.to_raw());
+    assert_eq!(order.load_goal(4), 0);
+    world.goals_mut().remove(queued);
+    world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
+    assert_eq!(Order::new(&world, 3).load_goal(GOAL_LOAD_GARRISON), 0);
+    assert_eq!(Order::new(&world, 4).load_traits(), 0);
+}
+
+#[test]
+fn attack_order_uses_the_live_targets_family_and_flare_flag() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mFamily = 0;
+    let class_id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class_id, class);
+    let mut row = [0; crate::combat::DAMAGE_COLUMNS];
+    row[1] = 100;
+    world.unit_classes_mut().damage = crate::combat::damage_table::DamageTables::build(&[row], 1., 1., 1.);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(class_id);
+    let (_, handle) = world.units_mut().insert(unit, false);
+    world.unit_ids.register(3, handle as usize);
+    assert!(Order::new(&world, 3).attackable(1));
+    assert!(!Order::new(&world, 3).attackable(0));
+    world.unit_classes_mut().get_mut(class_id).unwrap().fields.mIsFlare = true;
+    assert!(!Order::new(&world, 3).attackable(1));
 }
