@@ -110,7 +110,7 @@ pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
 }
 
 pub(crate) fn class_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    owner.inspect(|w| rec::unit_class_handle_in(w, unit))
+    rec::with_unit_class_in(owner, unit, |_, class| class.as_handle()).unwrap_or(0)
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
@@ -137,14 +137,11 @@ pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
 /// Resolve the owner and producing type together. Player callbacks must
 /// run after the unit and class borrows end.
 fn owner_and_type(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, i32) {
-    owner.inspect(|w| {
-        rec::unit_and_class_in(w, unit)
-            .map(|(u, cls)| {
-                let player = rec::player_handle_in(w, u.rts.mPlayer);
-                (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
-            })
-            .unwrap_or_default()
+    rec::with_unit_and_class_in(owner, unit, |w, u, cls| {
+        let player = rec::player_handle_in(w, u.rts.mPlayer);
+        (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
     })
+    .unwrap_or_default()
 }
 
 pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
@@ -452,8 +449,7 @@ impl Relocation for OwnedLiveUnit<'_> {
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {
         use crate::units::uck_dispatch::game;
         let unit = self.unit;
-        let Some((same_region, class)) = self.owner.inspect(|w| {
-            let (u, c) = rec::unit_and_class_in(w, unit)?;
+        let Some((same_region, class)) = rec::with_unit_and_class_in(self.owner, unit, |w, u, c| {
             let map = w.map()?;
             map.tile_at_pos(u.rts.mTile?)?;
             let class = c.map_or(0, |c| c.as_handle());
@@ -470,7 +466,8 @@ impl Relocation for OwnedLiveUnit<'_> {
                     && map.tile(i64::from(to.0 as u32), i64::from(to.1 as u32)).is_some(),
                 class,
             ))
-        }) else {
+        })
+        .flatten() else {
             return false;
         };
         if !same_region {

@@ -324,6 +324,7 @@ enum TileReach {
     Ranged { range: f32, distance_squared: f32 },
 }
 
+#[cfg(test)]
 fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
@@ -340,23 +341,22 @@ impl TileReach {
         (self, check)
     }
 
-    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
-        use super::cu_records::RecordQuery;
-        if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
+    fn read(source: &super::unit_queries::Target<'_>, [x, y]: super::uu_tiles::Tile) -> Self {
+        let world = source.world;
+        let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+        if class.is_some_and(|c| c.fields.mIsMelee) {
             return Self::Melee;
         }
-        if ballistic(|q| q.get(world, unit)) {
+        let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
+        if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
                 .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
             return Self::Ballistic(point);
         }
-        let range = FloatField::Range.resolve(world, unit);
-        let from = super::rec::unit_in(world, unit).map_or([0.; 2], |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3]]
-        });
+        let range = source.stats().map_or(0., |stats| stats.mRange);
+        let from = super::unit_geom::physical_xy(source.unit());
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
@@ -380,10 +380,11 @@ impl TileReach {
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let (reach, continent) = h.world_owner().inspect(|world| {
-        let reach = TileReach::read(world, unit, [x as i32, y as i32]);
-        reach.plan(|| Continent::read(world, unit, (x, y)))
-    });
+    let (reach, continent) =
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
+            let reach = TileReach::read(&source, [x as i32, y as i32]);
+            reach.plan(|| Continent::read(source.world, unit, (x, y)))
+        });
     #[cfg(test)]
     let (reach, continent) =
         TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
@@ -768,9 +769,10 @@ pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit:
     let mut cursor = None;
     // Commit through the next graphic, then let its delivery reenter before
     // resolving any more targets or generated effects.
-    while owner.update(|world| {
+    while super::step::UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
         if cursor.is_none() {
-            cursor = area_collect::Cursor::start(world, unit);
+            cursor = step.key.and_then(|id| area_collect::Cursor::start(world, id));
         }
         let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) else {
             return false;
@@ -805,7 +807,10 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
         area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
         area_records::AreaLinks,
     };
-    let links = owner.inspect(|world| AreaLinks::capture(world, unit, UnitEffectList::Affecting))?;
+    let links = super::rec::with_world_unit_in(owner, unit, |world, _, u| AreaLinks {
+        records: world.shared.areas.clone(),
+        items: UnitEffectList::Affecting.get(&u.complex).items.clone(),
+    })?;
     matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
         links.records.affecting_template(effect)
     })

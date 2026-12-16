@@ -96,6 +96,7 @@ pub enum ClassField {
     WaterKind,
     IsWall,
     ShootsHigh,
+    #[cfg(test)]
     IsMelee,
     Family,
     Pitches,
@@ -127,6 +128,7 @@ impl ClassField {
             Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            #[cfg(test)]
             Self::IsMelee => i64::from(cls.fields.mIsMelee),
             Self::Family => i64::from(cls.fields.mFamily),
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
@@ -153,6 +155,7 @@ pub enum Query {
     PlayerAt(u16),
     ComplexCommand,
     ComplexLocation(usize),
+    #[cfg(test)]
     ProjectileClass,
     BuildQueueIndex(u64),
     Class(ClassField),
@@ -562,6 +565,7 @@ impl Query {
             Self::ComplexLocation(axis) => {
                 complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
             }
+            #[cfg(test)]
             Self::ProjectileClass => x
                 .unit
                 .mUnitClass

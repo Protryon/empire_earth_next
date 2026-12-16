@@ -344,23 +344,32 @@ impl DamageRoll {
         let delta = random.generate() * (max - min) + min;
         Some(Self { key, delta })
     }
+    #[cfg(not(test))]
     pub(crate) fn apply_in(self, world: &mut crate::World) {
         if let Some(unit) = world.units_mut().get_mut(self.key) {
-            let mut value = unit.complex.mRoll + self.delta;
-            if value > Self::MAX {
-                value = Self::MAX;
-            } else if value < -Self::MAX {
-                value = -Self::MAX;
-            }
-            unit.complex.mRoll = value;
+            self.apply_to(unit);
         }
+    }
+    fn apply_to(self, unit: &mut crate::world::Unit) {
+        let mut value = unit.complex.mRoll + self.delta;
+        if value > Self::MAX {
+            value = Self::MAX;
+        } else if value < -Self::MAX {
+            value = -Self::MAX;
+        }
+        unit.complex.mRoll = value;
     }
 }
 
 /// Tracer impacts have no hit settlement phase.
 pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
     if let Some(roll) = DamageRoll::draw(owner, victim) {
-        owner.update(|world| roll.apply_in(world));
+        UnitStep::for_owner(owner, step::StepUnit::Retained(roll.key), |step| {
+            let Some(id) = step.key else { return };
+            if let Some(unit) = step.world.units_mut().get_mut(id) {
+                roll.apply_to(unit);
+            }
+        });
     }
 }
 
@@ -605,6 +614,28 @@ mod tests {
         owner.inspect(|world| {
             assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
             assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        });
+    }
+
+    #[test]
+    fn tracer_adds_to_the_live_roll_after_the_random_observer_returns() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::sync::{Arc, Mutex};
+        let (world, complex, victim) = moving_space_unit();
+        let random = world.shared.random.clone();
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
+        let observer = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            let owner: &dyn GameWorld = observer.as_ref();
+            owner.update(|w| w.units_mut().get_mut(complex).unwrap().complex.mRoll = -0.2);
+        })));
+        let owner: &dyn GameWorld = owner.as_ref();
+        notify_damage(owner, victim);
+        owner.inspect(|w| {
+            let roll = w.units().get(complex).unwrap().complex.mRoll;
+            assert!(roll > -0.2 && roll <= 0.);
+            assert_eq!(w.shared.random.seed(), 1_210_316_419);
         });
     }
 

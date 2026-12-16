@@ -193,6 +193,14 @@ pub(super) fn class_value<T>(
     f: impl FnOnce(crate::world::UnitView<'_>, crate::world::view::ClassView<'_>) -> T,
 ) -> Option<T> {
     let u = crate::world::UnitView::from_world_handle(w, object)?;
+    class_field(w, u, complex, f)
+}
+fn class_field<T>(
+    w: &crate::World,
+    u: crate::world::UnitView<'_>,
+    complex: bool,
+    f: impl FnOnce(crate::world::UnitView<'_>, crate::world::view::ClassView<'_>) -> T,
+) -> Option<T> {
     if !u.is_unit() || (complex && !u.is_complex()) {
         return None;
     }
@@ -237,8 +245,18 @@ mod live {
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
-    fn inspect<R>(h: &Host<'_>, f: impl FnOnce(&crate::World) -> R) -> R {
-        h.owner.inspect(f)
+    use crate::units::{rec, unit_geom::geometry_for, unit_queries::UnitQueries};
+
+    fn field<T: Default>(
+        h: &Host<'_>,
+        object: u64,
+        complex: bool,
+        select: impl FnOnce(&crate::World, &UnitView<'_>, crate::world::ClassView<'_>) -> T,
+    ) -> T {
+        geometry_for(h.owner, object, |world, unit| {
+            super::class_field(world, *unit, complex, |u, c| select(world, &u, c))
+        })
+        .unwrap_or_default()
     }
 
     // Copy the context handles before calling any nested query.
@@ -254,32 +272,37 @@ mod live {
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
         let Some(unit) = source(h) else { return false };
-        inspect(h, |w| crate::combat::reads::targetable_in(w, if include_attacker { unit } else { 0 }, object))
+        geometry_for(h.owner, object, |w, v| {
+            let attacker = if include_attacker { unit } else { 0 };
+            Some(crate::combat::leaves::targetable(&crate::units::uh_body::targetable_input(
+                w,
+                attacker,
+                v.class_in(w)?,
+            )))
+        })
+        .unwrap_or(false)
     }
 
     pub(super) fn firing_high(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsFiringHigh)).unwrap_or_default()
+        field(h, object, true, |_, u, _| u.complex_fields().mIsFiringHigh)
     }
 
     pub(super) fn passable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            inspect(h, |world| crate::units::unit_calls::game::is_passable_by_in(world, object, unit))
-        })
+        source(h).is_some_and(|unit| crate::units::unit_calls::game::is_passable_by(h.owner, object, unit))
     }
 
     pub(super) fn in_unit_set(h: &Host<'_>, object: u64, set: i32) -> bool {
         if h.ctx.is_none() {
             return false;
         }
-        inspect(h, |w| {
-            let cid = w.units().get_by_handle(object)?.unit.mUnitClass?;
-            Some(crate::app::unit_sets::contains_in(w, set as u32 as usize, w.class(cid)?.fields.mUnitType))
+        rec::with_unit_and_class_in(h.owner, object, |w, _, class| {
+            class.is_some_and(|c| crate::app::unit_sets::contains_in(w, set as u32 as usize, c.fields.mUnitType))
         })
         .unwrap_or(false)
     }
 
     pub(super) fn model_scale(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.model_scale_in(w)))
+        geometry_for(h.owner, object, |w, u| Some(u.model_scale_in(w))).unwrap_or_default()
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
@@ -315,18 +338,17 @@ mod live {
     }
 
     pub(super) fn line_of_sight(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| {
-            let u = UnitView::from_world_handle(w, object)?;
-            Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
-        })
-        .unwrap_or_default()
+        geometry_for(h.owner, object, |w, u| Some(stats_in(w, u)?.upgrade().fields.mLineOfSight + u.sight()))
+            .unwrap_or_default()
     }
 
     pub(super) fn seen_by_attacker(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
-            let player =
-                inspect(h, |w| UnitView::from_world_handle(w, unit)?.player_in(w).map(|p| p.handle())).unwrap_or(0);
-            is_seen_by_for(h.owner, object, player, true)
+            UnitQueries { unit, class: 0 }.inspect_target_for(h.owner, |source| {
+                let w = source.world;
+                let player = source.view().and_then(|v| v.player_in(w)).map_or(0, |p| p.handle());
+                crate::combat::leaves::seen_by_in(w, object, Some(player), true)
+            })
         })
     }
 
@@ -335,26 +357,23 @@ mod live {
     }
 
     pub(super) fn special_attack(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsSpecialAttack))
-            .unwrap_or_default()
+        field(h, object, true, |_, u, _| u.complex_fields().mIsSpecialAttack)
     }
 
     pub(super) fn heal_range(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mHealRange))
-            .unwrap_or_default()
+        field(h, object, false, |_, _, c| c.unit_class().fields.mHealRange)
     }
 
     pub(super) fn projectile_category(h: &Host<'_>, object: u64) -> u32 {
-        inspect(h, |w| {
-            let class = UnitView::from_world_handle(w, object)?.class_in(w)?;
+        geometry_for(h.owner, object, |w, u| {
+            let class = u.class_in(w)?;
             Some(class.links().mProjectileClass.and_then(|cid| w.class(cid)).map_or(u32::MAX, |k| k.fields.mCategory))
         })
         .unwrap_or(0)
     }
 
     pub(super) fn collision_radius(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mCollisionRadius))
-            .unwrap_or_default()
+        field(h, object, true, |_, u, _| u.complex_fields().mCollisionRadius)
     }
 
     pub(super) fn hit_distance_squared(h: &Host<'_>, object: u64) -> f32 {
@@ -368,8 +387,7 @@ mod live {
     }
 
     pub(super) fn weapon_tag(h: &Host<'_>, object: u64) -> u32 {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mWeaponTagPoint))
-            .unwrap_or_default()
+        field(h, object, true, |_, u, _| u.complex_fields().mWeaponTagPoint)
     }
 
     pub(super) fn in_range_to_hit(h: &Host<'_>, object: u64) -> bool {
@@ -389,24 +407,23 @@ mod live {
     }
 
     pub(super) fn has_attack_goal(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.goal_in(w).is_some_and(|g| g.0 == 2)))
-            .unwrap_or_default()
+        field(h, object, true, |w, u, _| u.goal_in(w).is_some_and(|g| g.0 == 2))
     }
 
     pub(super) fn contact_x(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[0]))
+        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[0])).unwrap_or_default()
     }
 
     pub(super) fn contact_y(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[1]))
+        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[1])).unwrap_or_default()
     }
 
     pub(super) fn contact_z(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[2]))
+        geometry_for(h.owner, object, |_, u| Some(u.contact_location()[2])).unwrap_or_default()
     }
 
     pub(super) fn tile_size(h: &Host<'_>, object: u64) -> i32 {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.tile_size() as i32)).unwrap_or_default()
+        field(h, object, false, |_, _, c| c.tile_size() as i32)
     }
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
@@ -414,38 +431,36 @@ mod live {
     }
 
     pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mMaxVelocity))
-            .unwrap_or_default()
+        field(h, object, false, |_, _, c| c.unit_class().fields.mMaxVelocity)
     }
 
     pub(super) fn distance_squared(h: &Host<'_>, object: u64) -> f32 {
         let me = source(h).unwrap_or(0);
-        let pair = inspect(h, |w| {
-            let transform = |o| UnitView::from_world_handle(w, o).map(|u| u.transform_in(w));
-            transform(me).zip(transform(object))
-        });
-        pair.map_or(0., |(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b))
+        geometry_for(h.owner, object, |w, other| {
+            let from = UnitView::from_world_handle(w, me)?;
+            Some(crate::units::u12a_small::game::cu_distance_squared(&from.transform_in(w), &other.transform_in(w)))
+        })
+        .unwrap_or_default()
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |world| crate::units::host_fwd::high_tech_tools(world, object))
+        UnitQueries { unit: object, class: 0 }
+            .inspect_target_for(h.owner, |target| crate::units::host_fwd::high_tech_tools(target.world, object))
     }
 
     pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
-        inspect(h, |w| super::class_value(w, object, false, |u, _| u.resource_type() as u32)).unwrap_or_default()
+        field(h, object, false, |_, u, _| u.resource_type() as u32)
     }
 
     pub(super) fn inner_sphere(h: &Host<'_>, object: u64) -> f32 {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere))
-            .unwrap_or_default()
+        field(h, object, false, |_, _, c| c.unit_class().fields.mInnerCollisionSphere)
     }
 
     pub(super) fn shoots_high(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mShootsHigh))
-            .unwrap_or_default()
+        field(h, object, false, |_, _, c| c.unit_class().fields.mShootsHigh)
     }
 
     pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
-        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mIsTower)).unwrap_or_default()
+        field(h, object, false, |_, _, c| c.unit_class().fields.mIsTower)
     }
 }
