@@ -4,15 +4,19 @@ use crate::ids::GoalId;
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadPreparation {
+    Empty,
+    Reused,
+    Created,
+}
+
 pub trait TransportOrders {
     fn can_heal(&mut self, healer: u32, target: u32) -> bool;
     fn order_heal(&mut self, healer: u32, target: u32);
-    fn clear_load(&mut self);
-    fn push_load(&mut self, unit: u32);
     fn load_count(&mut self) -> usize;
     fn load_unit_id(&mut self, index: usize) -> u32;
-    /// Returns true when a new goal needs assigning to the container.
-    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool;
+    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> LoadPreparation;
     fn load_goal_valid(&mut self) -> bool;
     fn assign_load_goal(&mut self, target: u32);
     fn assign_load_clone(&mut self, unit: u32);
@@ -35,20 +39,34 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
     fn order_heal(&mut self, healer: u32, target: u32) {
         self.record(Trace::Heal, &[i64::from(healer), i64::from(target)]);
     }
-    fn clear_load(&mut self) {
-        self.record(Trace::LoadClear, &[]);
-    }
-    fn push_load(&mut self, unit: u32) {
-        self.record(Trace::LoadPush, &[i64::from(unit)]);
-    }
     fn load_count(&mut self) -> usize {
         self.record(Trace::LoadCount, &[]).max(0) as usize
     }
     fn load_unit_id(&mut self, index: usize) -> u32 {
         self.record(Trace::LoadAt, &[index as i64]) as u32
     }
-    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
-        self.record(Trace::LoadGoal, &[kind as i64, i64::from(target)]) != 0
+    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> LoadPreparation {
+        if kind == LoadKind::Garrison {
+            use super::group_orders::GroupOrders;
+            self.record(Trace::LoadClear, &[]);
+            let mut index = 0;
+            loop {
+                let slot = self.group_slot(index);
+                if index >= slot.count {
+                    break;
+                }
+                self.record(Trace::LoadPush, &[i64::from(slot.id.unwrap_or(u32::MAX))]);
+                index += 1;
+            }
+            if self.load_count() == 0 {
+                return LoadPreparation::Empty;
+            }
+        }
+        if self.record(Trace::LoadGoal, &[kind as i64, i64::from(target)]) != 0 {
+            LoadPreparation::Created
+        } else {
+            LoadPreparation::Reused
+        }
     }
     fn load_goal_valid(&mut self) -> bool {
         self.record(Trace::GoalValid, &[]) != 0
@@ -186,13 +204,6 @@ mod live {
             self.apply_unit_goal(healer);
             self.unit_action(healer, kActionTurnToFaceHealee as i32);
         }
-        fn clear_load(&mut self) {
-            self.ctx.run_state_mut().expect("effect run").lists().load.clear();
-        }
-        fn push_load(&mut self, unit: u32) {
-            let handle = self.scene.complex_unit(unit);
-            self.ctx.run_state_mut().expect("effect run").lists().load.push(handle);
-        }
         fn load_count(&mut self) -> usize {
             self.ctx.run_state_mut().expect("effect run").lists().load.len()
         }
@@ -200,24 +211,34 @@ mod live {
             let handle = self.ctx.run_state_mut().expect("effect run").lists().load[index];
             self.scene.records(|records| records.member_id(handle))
         }
-        fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
+        fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> LoadPreparation {
             let owner = self.scene.owner();
-            let (container, current) = self.scene.records(|records| records.load_target(PlayerBucket(target)));
+            let state = self.ctx.run_state_mut().expect("effect run");
+            let Some((container, current)) = self.scene.records(|records| {
+                if kind == LoadKind::Garrison {
+                    records.garrison_members(state.mGroup, &mut state.lists().load);
+                    if state.lists().load.is_empty() {
+                        return None;
+                    }
+                }
+                Some(records.load_target(PlayerBucket(target)))
+            }) else {
+                return LoadPreparation::Empty;
+            };
             if let Some(key) = matching_goal(kind, current) {
                 let goal = key.to_raw();
-                let state = self.ctx.run_state_mut().expect("effect run");
                 state.mGoal = goal;
                 for unit in state.lists().load.clone() {
                     goal_obj::invoke_in(owner, goal, GoalAction::LoadAddUnit, (unit, 0));
                 }
-                return false;
+                return LoadPreparation::Reused;
             }
-            let mut load = std::mem::take(&mut self.ctx.run_state_mut().expect("effect run").lists().load);
+            let mut load = std::mem::take(&mut state.lists().load);
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load;
             state.mGoal = goal;
-            true
+            LoadPreparation::Created
         }
         fn load_goal_valid(&mut self) -> bool {
             crate::units::load::is_valid(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGoal)
@@ -250,8 +271,8 @@ mod live {
             goal_obj::delete_goal_in(self.scene.owner(), goal);
         }
         fn filter_loadable(&mut self, target: u32) {
-            self.clear_load();
             let state = self.ctx.run_state_mut().expect("effect run");
+            state.lists().load.clear();
             let (class, transport) = self.scene.records(|records| {
                 records.saved(target).prepare_transport(state.mGroup as u64, &mut state.lists().load)
             });

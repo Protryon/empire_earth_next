@@ -718,6 +718,21 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         assert_eq!(unit, world.units().handle_of(root).unwrap());
         assert_ne!(unit, part);
     });
+    let (group, root_handle) = owner.update(|world| {
+        use crate::units::group_obj;
+        use crate::world::group::GroupKind;
+        let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
+        let part = world.units().handle_of(id).unwrap();
+        world.groups_mut().get_raw_mut(group as u64).unwrap().units = vec![part, 0, part];
+        (group, world.units().handle_of(root).unwrap())
+    });
+    scene.records(|records| {
+        let mut members = vec![42];
+        records.garrison_members(group, &mut members);
+        assert_eq!(members, [root_handle, 0, root_handle]);
+        records.garrison_members(std::ptr::null_mut(), &mut members);
+        assert!(members.is_empty());
+    });
     scene.edit(|edit| edit.set_member_stance(0, Stance::Lock(true)));
     assert!(owner.inspect(|w| w.units().get(root).unwrap().complex.mIsLocked));
     owner.update(|w| {
