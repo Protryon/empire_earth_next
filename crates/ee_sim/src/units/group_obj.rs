@@ -313,6 +313,7 @@ pub trait GroupRecords {
     fn selection_pair(&self, player: u64) -> SelectionPair;
     fn saved_group_at(&self, player: u64, index: i64) -> u64;
     fn current_selection(&self) -> Option<(u64, u64)>;
+    fn area_effect_radius(&self, template: i64) -> f32;
     fn next_validation(&self, groups: &Groups, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
         for (offset, &handle) in pending.iter().enumerate() {
             let group = groups.get_raw(handle).expect("live group handle");
@@ -441,20 +442,14 @@ pub trait GroupHost {
     }
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
-    /// `EEActiveGroup::ComputeValues`
-    fn compute_values(&mut self, group: u64);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, goal: u64) -> [f32; 3];
     /// `delete goal`
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(&mut self, goal: u64) -> bool;
-    /// Clear the active map once, consuming the prior draw before clearing.
-    fn clear_area_outlines_if_shown(&mut self);
-    /// `gWorld.mMap->BuildAreaOutlines(areas, continents)` (area: left, right, top, bottom)
-    fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]);
-    /// `gAEManager.mTemplates[template]->mRadius`
-    fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32;
+    /// Recompute the local selection's outlines, optionally only for a changed building.
+    fn refresh_outlines(&mut self, group: G, changed: Option<u64>);
 }
 
 const UNIT_GONE: i64 = -10000;
@@ -484,11 +479,25 @@ fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Outp
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    let g = apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as usize as G;
-    if kind == GroupKind::Active {
-        h.compute_values(g as u64);
+    apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as usize as G
+}
+
+pub(super) fn update_group_speeds(world: &mut crate::World, group: u64) {
+    use ee_data::world_constants::EEWorldConstant;
+    let cap = world.data.entry(EEWorldConstant::kWorldGroupSpeedCapFactor as u32).mFloatValue;
+    let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+    let values = crate::units::ag::compute_values(
+        cap,
+        members.iter().map(|&handle| {
+            let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
+            let Some(stats) = unit.stats() else { return [0.0; 4] };
+            let f = &stats.upgrade().fields;
+            [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
+        }),
+    );
+    if let Some(gr) = world.groups_mut().get_raw_mut(group) {
+        gr.fields.set_values(&values);
     }
-    g
 }
 
 struct HoldGroup {
@@ -826,6 +835,8 @@ impl PlayerMutation for ClearMembers {
         gr.type_counts.clear();
         if self.selection {
             gr.needs_sort = false;
+        } else if gr.kind == GroupKind::Active {
+            update_group_speeds(world, raw_of(self.group));
         }
         None
     }
@@ -873,7 +884,6 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
                 h.change_membership(unit, Membership::Clear);
             }
             base_clear(h, g, false);
-            h.compute_values(g as u64);
         }
         GroupKind::Saved => base_clear(h, g, false),
     }
@@ -1937,66 +1947,66 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    let Some((player, building)) = h.inspect(|world, records| {
-        let groups = world.groups();
-        let (player, selected) = records.current_selection()?;
-        if g as u64 != selected {
-            return None;
-        }
-        let building = groups.get_raw(selected).and_then(|group| {
-            group.units.iter().find_map(|&unit| {
-                let u = records.snapshot(unit);
-                if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
-                    return None;
-                }
-                let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
-                Some((u.unit_type, u.ae_scale, template, world.shared.areas.clone()))
-            })
-        });
-        Some((player, building))
-    }) else {
-        return;
-    };
-    if let Some((unit_type, scale, template, records)) = building {
-        let radius = scale * h.area_effect_radius(&records, template);
-        let (areas, continents) = h.inspect(|_, records| {
-            let mut areas = Vec::new();
-            let mut continents = Vec::new();
-            for other in records.player_units(player) {
-                let info = records.snapshot(other);
-                if info.unit_type != unit_type {
-                    continue;
-                }
-                let c = if info.complex == other { info } else { records.snapshot(info.complex) };
-                if !c.built {
-                    continue;
-                }
-                let (x, y) = (c.location[0], c.location[1]);
-                areas.push([
-                    um_floor(x - radius) as i64,
-                    um_floor(x + radius) as i64,
-                    um_floor(y - radius) as i64,
-                    um_floor(y + radius) as i64,
-                ]);
-                continents.push(if c.unit_type == TYPE_SPACE_DOCK {
-                    0
-                } else {
-                    records.continent_at(um_floor(x) as i64, um_floor(y) as i64)
-                });
-            }
-            (areas, continents)
-        });
-        h.area_outlines(&areas, &continents);
-    } else {
-        h.clear_area_outlines_if_shown();
-    }
+    h.refresh_outlines(g, None);
 }
 
-/// `RefreshSelectionAreas(unit)`: the outlines refreshed when the unit is a building.
 pub fn refresh_selection_areas<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    if h.unit(unit).category == CATEGORY_BUILDING {
-        show_selection_areas(h, g);
+    h.refresh_outlines(g, Some(unit));
+}
+
+pub(super) enum Outlines {
+    Keep,
+    Clear,
+    Draw { areas: Vec<[i64; 4]>, continents: Vec<u16> },
+}
+
+/// The selected buildings, owned units and continent grid all belong to the
+/// same world. Only the computed coordinates survive into the map edit.
+pub(super) fn selection_outlines(world: &World, records: &impl GroupRecords, g: G, changed: Option<u64>) -> Outlines {
+    if changed.is_some_and(|unit| records.snapshot(unit).category != CATEGORY_BUILDING) {
+        return Outlines::Keep;
     }
+    let Some((player, selected)) = records.current_selection() else { return Outlines::Keep };
+    if g as u64 != selected {
+        return Outlines::Keep;
+    }
+    let building = world.groups().get_raw(selected).and_then(|group| {
+        group.units.iter().find_map(|&unit| {
+            let u = records.snapshot(unit);
+            if u.category != CATEGORY_BUILDING || !u.built || u.unit_type == TYPE_AIRPORT {
+                return None;
+            }
+            let &template = u.ae_templates.iter().find(|&&t| t as i32 as u32 != 0)?;
+            Some((u.unit_type, u.ae_scale, template))
+        })
+    });
+    let Some((unit_type, scale, template)) = building else { return Outlines::Clear };
+    let radius = scale * records.area_effect_radius(template);
+    let mut areas = Vec::new();
+    let mut continents = Vec::new();
+    for other in records.player_units(player) {
+        let info = records.snapshot(other);
+        if info.unit_type != unit_type {
+            continue;
+        }
+        let c = if info.complex == other { info } else { records.snapshot(info.complex) };
+        if !c.built {
+            continue;
+        }
+        let (x, y) = (c.location[0], c.location[1]);
+        areas.push([
+            um_floor(x - radius) as i64,
+            um_floor(x + radius) as i64,
+            um_floor(y - radius) as i64,
+            um_floor(y + radius) as i64,
+        ]);
+        continents.push(if c.unit_type == TYPE_SPACE_DOCK {
+            0
+        } else {
+            records.continent_at(um_floor(x) as i64, um_floor(y) as i64)
+        });
+    }
+    Outlines::Draw { areas, continents }
 }
 
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
@@ -2136,8 +2146,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         unit_set_active_group(h, unit, g);
         add(h, g, unit);
     }
-    h.compute_values(g as u64);
-    if sort == 1 {
+    let order = if sort == 1 {
         let mut keyed: Vec<(u64, GroupUnit)> = h.inspect(|world, records| {
             let groups = world.groups();
             groups
@@ -2149,8 +2158,16 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
                 .collect()
         });
         msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
-        apply_group_mutation(h, SortedMembers { group: g, order: keyed, selection: false });
-    }
+        Some(keyed)
+    } else {
+        None
+    };
+    h.update_world(|world| {
+        update_group_speeds(world, raw_of(g));
+        if let Some(order) = order {
+            SortedMembers { group: g, order, selection: false }.apply_in(world);
+        }
+    });
 }
 
 /// `RequestPaths(units)`: a path to the goal's tile for each cluster of the units (from its first unit's tile, the
@@ -2818,7 +2835,12 @@ impl PlayerMutation for NewGroup<'_> {
                 Group { kind: GroupKind::Saved, references: 1, units: units.to_vec(), ..Group::default() }
             }
         };
-        world.groups_mut().alloc(group).to_raw()
+        let active = group.kind == GroupKind::Active;
+        let id = world.groups_mut().alloc(group).to_raw();
+        if active {
+            update_group_speeds(world, id);
+        }
+        id
     }
 }
 
