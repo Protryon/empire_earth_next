@@ -115,22 +115,6 @@ impl crate::cp::Selection for CpHandle {
 
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    /// Snapshot the publication from this installed or staged player before
-    /// calling game code. No player reference or arena guard spans the callback.
-    pub(super) fn read_world<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
-    ) -> R {
-        use crate::cp::Selection;
-        let publication = crate::cp::Owner::Player(self.0)
-            .read_for(owner, |_, player| {
-                crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(player)))
-            })
-            .unwrap_or_else(|| crate::world::view::WorldPublication::for_player(None));
-        read(&publication.read_for(owner))
-    }
-
     #[inline]
     pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
         Self(p as u64)
