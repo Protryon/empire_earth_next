@@ -918,7 +918,7 @@ impl Lists for LiveLists<'_> {
         })
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
-        resource_name(which)
+        resource_name(EE_SCENARIO_STRING_IDS[which] as u16)
     }
     fn load_media(&mut self, player: Option<PlayerView<'_>>, media: EeScenarioUnitClassMedia) {
         use crate::world::unit_arrays::VecMember;
@@ -958,8 +958,7 @@ impl Lists for LiveLists<'_> {
 const CONDITION_ALWAYS_TRUE: u32 = 0;
 const EFFECT_NONE: u32 = 0;
 
-fn resource_name(which: usize) -> Vec<u8> {
-    let id = EE_SCENARIO_STRING_IDS[which] as u16;
+fn resource_name(id: u16) -> Vec<u8> {
     match ee_base::util::strings::resource_string_for_get(id) {
         Some(text) => text.strip_suffix(b"\0").unwrap_or(&text).to_vec(),
         None => {
@@ -989,7 +988,7 @@ pub(super) fn reset(store: &mut ScenarioStore, manager: ScenarioManagerId, curre
             store.delete_list(manager, kind);
         }
         let id = store.new_element(kind);
-        let text = resource_name(name);
+        let text = resource_name(EE_SCENARIO_STRING_IDS[name] as u16);
         if kind == Objects {
             set_object_name(store, current, id, &text);
         } else {

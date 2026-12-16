@@ -1290,7 +1290,8 @@ impl ExploreHost for OpHost<'_> {
         }
     }
     fn path_area_id(&mut self, x: i32, y: i32) -> u16 {
-        crate::units::uu_direct::with_game(self.owner, |g| g.path_area_id(x, y))
+        use super::uu::PlacementReader;
+        self.owner.inspect(|world| super::uu_cases::View(world).path_area([x, y]))
     }
     fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
         let map = self.owner.inspect(crate::astar::world_view::search_map_in);

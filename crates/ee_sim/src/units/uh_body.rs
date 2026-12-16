@@ -603,7 +603,7 @@ pub(crate) mod game {
             player: u64,
             technology: i32,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-            crate::units::player::ee_units_player_refs(self.0, player as *const _)
+            crate::units::player::refs_of(self.0, player)?
                 .read(crate::units::tech_cases::TechnologyCalamity(technology))?
                 .1
         }

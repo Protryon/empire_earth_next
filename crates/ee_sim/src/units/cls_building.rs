@@ -20,7 +20,7 @@ pub trait BuildingHost {
     /// The player's enemy flag and a complex unit's
     /// `mNextPart` (`next`) or `mPreviousPart`
     fn enemy(&mut self, player: u64, other_id: i32) -> bool;
-    fn part(&mut self, complex: u64, next: bool) -> u64;
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3];
     /// The occupant and its membership in the gate set.
     fn gate_unit(&mut self, unit: u64) -> (EeUnitsUuUnit, bool);
 }
@@ -277,10 +277,9 @@ fn near_gate<H: BuildingHost + ?Sized>(h: &mut H, pieces: &[u64; 3], other: &EeU
 /// The gate piece, its next piece and the one after, and the units near it (from the last).
 fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> ([u64; 3], Vec<u64>) {
     let position = h.position(unit);
-    let next = h.part(unit, true);
-    let last = h.part(next, true);
+    let pieces = h.gate_pieces(unit);
     let units = h.units_near(position, GATE_SEARCH_RADIUS);
-    ([unit, next, last], units)
+    (pieces, units)
 }
 
 /// `AreEnemiesNear`: a living enemy unit of the gate set within reach of the gate or its next two pieces.

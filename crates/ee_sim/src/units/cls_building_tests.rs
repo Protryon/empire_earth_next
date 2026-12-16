@@ -78,9 +78,9 @@ impl BuildingHost for Mock {
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.enemies.contains(&(player, other_id))
     }
-    fn part(&mut self, complex: u64, next: bool) -> u64 {
-        assert!(next);
-        self.u(complex).next
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
+        let next = self.u(unit).next;
+        [unit, next, self.u(next).next]
     }
 }
 

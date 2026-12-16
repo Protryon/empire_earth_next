@@ -404,8 +404,13 @@ impl BuildingHost for ClsGame<'_> {
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.queries.enemy(player, other_id)
     }
-    fn part(&mut self, complex: u64, next: bool) -> u64 {
-        self.queries.part(complex, next)
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
+        use super::uu::PlacementReader;
+        self.owner.inspect(|world| {
+            let mut view = super::uu_cases::View(world);
+            let next = view.linked_part(unit, true);
+            [unit, next, view.linked_part(next, true)]
+        })
     }
 }
 

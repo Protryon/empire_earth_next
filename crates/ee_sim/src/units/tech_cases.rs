@@ -428,8 +428,7 @@ impl crate::units::uh_body::ResearchQueries for crate::units::uh_body::game::UhG
         player: u64,
         technology: i32,
     ) -> Option<crate::units::uh_body::ResearchProperties> {
-        super::player::ee_units_player_refs(self.0, player as *const _)
-            .read(super::uh_body::ResearchOptions(technology))
+        super::player::refs_of(self.0, player)?.read(super::uh_body::ResearchOptions(technology))
     }
 }
 
