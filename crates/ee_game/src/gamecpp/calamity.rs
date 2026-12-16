@@ -382,23 +382,7 @@ fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
 
 /// A unit's orders cleared and the unit enabled (the time warp's start, the mind control's cure).
 pub(super) fn clear_orders(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) {
-    ee_sim::units::cu_world::clear_build_targets(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-    let mut i: u32 = 0;
-    while owner.inspect(|world| {
-        world.units().get_by_handle(cx as u64).is_some_and(|unit| {
-            unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                && i < unit.goal_queues().len() as u32
-        })
-    }) {
-        ee_sim::units::cu_misc::clear_goal_queue(
-            &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-            cx as u64,
-            i64::from(i),
-        );
-        i = i.wrapping_add(1);
-    }
-    ee_sim::units::cu_life::clear_goals(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64, 0);
-    set_disabled(owner, cx, false, 0);
+    ee_sim::tech::contagion_functor::clear_orders(owner, cx as u64);
 }
 
 /// The quake's area around the target: `GERectangle(top left, bottom right)`.

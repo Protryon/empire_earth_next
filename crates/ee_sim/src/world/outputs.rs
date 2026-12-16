@@ -34,6 +34,14 @@ pub enum PlayerAlert {
     Text(i32),
 }
 
+/// Ordered CONT capture records for the active contagion helper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContagionEvent {
+    Damage { id: u32, damage: i32 },
+    Infect { id: u32 },
+    Cure { id: u32 },
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Output {
     Audio(crate::units::audio::Audio),
@@ -47,6 +55,8 @@ pub enum Output {
         reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>>,
     },
     DestroyEffect(EffectHandle),
+    FinishFire(EffectHandle),
+    Contagion(ContagionEvent),
     StartCalamity(crate::tech::calamity_record::CalamityStart),
     Replant {
         unit_id: u32,
@@ -79,6 +89,18 @@ pub enum Output {
 }
 
 impl crate::World {
+    #[cfg(not(test))]
+    pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
+        if self.shared.recording.active() {
+            self.outputs.push(Output::Contagion(event));
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn finish_fire(&mut self, handle: EffectHandle) {
+        self.outputs.push(Output::FinishFire(handle));
+    }
+
     pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
         self.outputs.push(Output::Audio(request));
     }

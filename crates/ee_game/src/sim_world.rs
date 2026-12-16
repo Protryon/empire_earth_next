@@ -605,12 +605,32 @@ impl WorldCell {
                         reply.set(created).expect("one reply per effect creation");
                     }
                 }
+                Output::Contagion(event) => {
+                    use ee_sim::world::outputs::ContagionEvent;
+                    let (op, id, value) = match event {
+                        ContagionEvent::Damage { id, damage } => (7, id, damage),
+                        ContagionEvent::Infect { id } => (8, id, 0),
+                        ContagionEvent::Cure { id } => (9, id, 0),
+                    };
+                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(op, id as i32, value, 0., 0.);
+                }
+                #[cfg(not(test))]
+                Output::FinishFire(handle) => {
+                    use ee_render::gfx::{effect_state::EE_GFX_EFFECT_KIND_DAMAGED, sim_effects::RenderEffects};
+                    match RenderEffects::kind(handle) {
+                        Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
+                            RenderEffects::finish_damaged(handle);
+                        }
+                        Some(_) => RenderEffects::destroy(handle),
+                        None => {}
+                    }
+                }
                 #[cfg(not(test))]
                 Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(handle),
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
-                Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
+                Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
                 Output::GraphicMedia { request, reply } => {
