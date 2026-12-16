@@ -118,7 +118,7 @@ pub mod game {
     }
 }
 
-/// The calls ee_game's RTS bodies make on a unit (rts units.rs and world.rs `cpp_shims!`: were C++ shims), by
+/// The calls ee_game's RTS bodies make on a unit (rts units.rs and world.rs `seam!`: were C++ shims), by
 /// address.
 pub mod shims {
     use super::*;

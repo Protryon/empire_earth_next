@@ -165,7 +165,7 @@ pub struct EeRtsGraphicsFields {
     pub mRenderObjectCount: usize,
 }
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
     fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
@@ -722,7 +722,7 @@ pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
 }
 
 #[cfg(not(test))]
-use ee_base::shim::ShimFfi as Ffi;
+use ee_base::seam::Live as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 #[cfg(not(test))]
@@ -789,7 +789,7 @@ pub fn set_surface_direct(graphics: usize, surface: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     fn record() -> Box<EeRtsGraphicsFields> {
         Box::new(EeRtsGraphicsFields {
@@ -807,8 +807,8 @@ mod tests {
         })
     }
 
-    fn fake(f: &mut EeRtsGraphicsFields) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(f: &mut EeRtsGraphicsFields) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
         c.answer("rasterizer", &[0x70; 64]);
         c.answer("surface", &[0x80; 64]);

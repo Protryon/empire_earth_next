@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use crate::ge::rastobj::ee_ge_rast_list;
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait GeStartCpp;
     fn fonts_register_builtin() -> bool = direct::fonts_register_builtin;
     fn fonts_missing() = direct::fonts_missing;
@@ -129,13 +129,13 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> i
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
 pub fn ee_ge_initialize(_instance: *mut c_void) -> i32 {
-    initialize(&mut ee_base::shim::ShimFfi, &mut Lists)
+    initialize(&mut ee_base::seam::Live, &mut Lists)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     #[derive(Default)]
     struct FakeLists(Vec<String>);
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn a_rasterizer_with_a_screen_is_added() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fonts_register_builtin", &[1]).answer("tnl_rasterizer", &[0x40]);
         c.answer("activate", &[0]).answer("screen_count", &[1]);
         let mut l = FakeLists::default();
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn a_failed_activation_counts_no_screens_and_adds_nothing() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fonts_register_builtin", &[0]).answer("tnl_rasterizer", &[0x40]).answer("activate", &[9]);
         let mut l = FakeLists::default();
         initialize(&mut c, &mut l);
@@ -176,7 +176,7 @@ mod tests {
              deactivate(0x40)"
         );
         assert_eq!(l.0, ["shutdown", "list(0, 0x0)"]);
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fonts_register_builtin", &[1]).answer("tnl_rasterizer", &[0x40]);
         c.answer("activate", &[0]).answer("screen_count", &[0]);
         let mut l = FakeLists::default();

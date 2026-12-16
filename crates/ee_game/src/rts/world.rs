@@ -23,9 +23,9 @@ fn player_clear(player: usize) {
 pub struct PopulationRoster([u64; PLAYERS - 1]);
 
 #[cfg(test)]
-impl ee_base::shim::ShimArg for PopulationRoster {}
+impl ee_base::seam::FakeArg for PopulationRoster {}
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
@@ -72,7 +72,7 @@ mod rust {
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
-        super::update_population_limit(&mut ee_base::shim::ShimFfi, world, recount)
+        super::update_population_limit(&mut ee_base::seam::Live, world, recount)
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
     pub fn active_players(roster: super::PopulationRoster) -> u32 {
@@ -279,7 +279,7 @@ pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
         let world = crate::gamecpp::records::g_world();
-        unit(&mut ee_base::shim::ShimFfi, world, id)
+        unit(&mut ee_base::seam::Live, world, id)
     }
     #[cfg(test)]
     {
@@ -291,7 +291,7 @@ pub fn g_world_unit(id: u32) -> usize {
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
-    use ee_base::shim::ShimFfi as Ffi;
+    use ee_base::seam::Live as Ffi;
 
     /// `RTSWorld::RTSWorld`.
     pub fn construct_direct(world: usize) {
@@ -343,12 +343,12 @@ pub(crate) mod ffi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     type World = EeRtsWorldFields;
 
-    fn fake(w: &mut World) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(w: &mut World) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[w as *mut World as i64; 256]);
         c
     }

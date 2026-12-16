@@ -16,7 +16,7 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use ee_base::shim::ShimOut;
+use ee_base::seam::Out;
 
 use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer};
 use crate::sim_world::WorldScope;
@@ -84,7 +84,7 @@ impl EeRtsPhysicsFields {
     }
 }
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
@@ -108,9 +108,9 @@ ee_base::cpp_shims! {
     fn after_tick_hook() -> Option<fn()> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
-    fn read_ulong(file: usize, out: ShimOut<u32>) -> i32 = rust::read_ulong;
-    fn read_bool(file: usize, out: ShimOut<bool>) -> i32 = rust::read_bool;
-    fn read_float(file: usize, out: ShimOut<f32>) -> i32 = rust::read_float;
+    fn read_ulong(file: usize, out: Out<u32>) -> i32 = rust::read_ulong;
+    fn read_bool(file: usize, out: Out<bool>) -> i32 = rust::read_bool;
+    fn read_float(file: usize, out: Out<f32>) -> i32 = rust::read_float;
     fn write_ulong(file: usize, value: u32) -> i32 = rust::write_ulong;
     fn write_bool(file: usize, value: bool) -> i32 = rust::write_bool;
     fn write_float(file: usize, value: f32) -> i32 = rust::write_float;
@@ -130,7 +130,7 @@ pub(crate) mod rust {
         core::ptr::with_exposed_provenance_mut(physics)
     }
     fn p<'a>(physics: usize) -> &'a mut EeRtsPhysicsFields {
-        pf(&mut ee_base::shim::ShimFfi, physics)
+        pf(&mut ee_base::seam::Live, physics)
     }
     /// `mRandom.GetSeed()`
     pub fn random_seed(physics: usize) -> u32 {
@@ -210,14 +210,14 @@ pub(crate) mod rust {
     fn file(file: usize) -> CppFile {
         CppFile(file as *mut c_void)
     }
-    pub fn read_ulong(f: usize, out: ShimOut<u32>) -> i32 {
-        file(f).read_u32(crate::gamecpp::records::at_head_mut(out.0 as usize, 0))
+    pub fn read_ulong(f: usize, out: Out<u32>) -> i32 {
+        file(f).read_u32(out.0)
     }
-    pub fn read_bool(f: usize, out: ShimOut<bool>) -> i32 {
-        file(f).read_bool(crate::gamecpp::records::at_head_mut(out.0 as usize, 0)) as i32
+    pub fn read_bool(f: usize, out: Out<bool>) -> i32 {
+        file(f).read_bool(out.0) as i32
     }
-    pub fn read_float(f: usize, out: ShimOut<f32>) -> i32 {
-        file(f).read_f32(crate::gamecpp::records::at_head_mut(out.0 as usize, 0)) as i32
+    pub fn read_float(f: usize, out: Out<f32>) -> i32 {
+        file(f).read_f32(out.0) as i32
     }
     pub fn write_ulong(f: usize, value: u32) -> i32 {
         // `Write(const unsigned long&)` is `Write(uint32_t)`
@@ -419,47 +419,47 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize,
     let mut seed: u32 = 0;
     let mut running = false;
     let mut stop = false;
-    let mut r = c.read_ulong(file, ShimOut::of(&mut seed));
+    let mut r = c.read_ulong(file, Out::of(&mut seed));
     if r == OK {
         c.set_random_seed(physics, seed);
         let mut v = pf(c, physics).mL28;
-        r = c.read_ulong(file, ShimOut::of(&mut v));
+        r = c.read_ulong(file, Out::of(&mut v));
         pf(c, physics).mL28 = v;
     }
     if r == OK {
-        r = c.read_bool(file, ShimOut::of(&mut running));
+        r = c.read_bool(file, Out::of(&mut running));
     }
     if r == OK {
         let mut v = pf(c, physics).mSpeed;
-        r = c.read_float(file, ShimOut::of(&mut v));
+        r = c.read_float(file, Out::of(&mut v));
         pf(c, physics).mSpeed = v;
     }
     if r == OK {
         let mut v = pf(c, physics).mTimerInterval;
-        r = c.read_ulong(file, ShimOut::of(&mut v));
+        r = c.read_ulong(file, Out::of(&mut v));
         pf(c, physics).mTimerInterval = v;
     }
     if r == OK {
         let mut v = pf(c, physics).mTicksPerSecond;
-        r = c.read_ulong(file, ShimOut::of(&mut v));
+        r = c.read_ulong(file, Out::of(&mut v));
         pf(c, physics).mTicksPerSecond = v;
     }
     if r == OK {
         let mut v = pf(c, physics).mTicksRun;
-        r = c.read_ulong(file, ShimOut::of(&mut v));
+        r = c.read_ulong(file, Out::of(&mut v));
         pf(c, physics).mTicksRun = v;
     }
     if r == OK {
         let mut v = pf(c, physics).mDefaultTicksPerSecond;
-        r = c.read_ulong(file, ShimOut::of(&mut v));
+        r = c.read_ulong(file, Out::of(&mut v));
         pf(c, physics).mDefaultTicksPerSecond = v;
     }
     if r == OK {
-        r = c.read_bool(file, ShimOut::of(&mut stop));
+        r = c.read_bool(file, Out::of(&mut stop));
         if r == OK {
             pf(c, physics).mStopThread.store(stop, Ordering::Release);
             let mut v = pf(c, physics).mSlowPlayback;
-            r = c.read_bool(file, ShimOut::of(&mut v));
+            r = c.read_bool(file, Out::of(&mut v));
             pf(c, physics).mSlowPlayback = v;
         }
     }
@@ -801,7 +801,7 @@ impl PhysicsPlat for Plat {
 }
 
 #[cfg(not(test))]
-use ee_base::shim::ShimFfi as Ffi;
+use ee_base::seam::Live as Ffi;
 
 /// `RTSPhysics::RTSPhysics` configuration.
 #[cfg(not(test))]
@@ -863,7 +863,7 @@ pub fn physics_handle_message(physics: usize, message: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     /// The platform's calls, logged into the same log as the C++ shims' (`plat:` lines).
     struct FakePlat<'a> {
@@ -969,8 +969,8 @@ mod tests {
     }
 
     /// A fake whose `fields` is the record.
-    fn fake(f: &mut EeRtsPhysicsFields) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(f: &mut EeRtsPhysicsFields) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
         c
     }
@@ -1070,7 +1070,7 @@ mod tests {
 
     #[test]
     fn random_range_draws_once() {
-        let mut z = ShimFake::default();
+        let mut z = Fake::default();
         assert_eq!(random_range(&mut z, 1, 3, 9), 3, "a draw of 0 is the minimum");
         assert_eq!(z.calls(), "random(1)");
     }
@@ -1116,7 +1116,7 @@ mod tests {
 
     /// Stop after the first pass signals the renderer.
     struct PassOnce {
-        inner: ShimFake,
+        inner: Fake,
         ticks: usize,
     }
 
@@ -1153,9 +1153,9 @@ mod tests {
             after_tick_hook() -> Option<fn()>;
             cts_processed() -> u32;
             current_ct() -> u32;
-            read_ulong(file: usize, out: ShimOut<u32>) -> i32;
-            read_bool(file: usize, out: ShimOut<bool>) -> i32;
-            read_float(file: usize, out: ShimOut<f32>) -> i32;
+            read_ulong(file: usize, out: Out<u32>) -> i32;
+            read_bool(file: usize, out: Out<bool>) -> i32;
+            read_float(file: usize, out: Out<f32>) -> i32;
             write_ulong(file: usize, value: u32) -> i32;
             write_bool(file: usize, value: bool) -> i32;
             write_float(file: usize, value: f32) -> i32;

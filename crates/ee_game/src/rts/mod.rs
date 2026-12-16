@@ -1,6 +1,6 @@
 //! The RTS Engine's bodies in Rust (LLE round 8: `src/RTS Engine`): the C++ classes stay the types the game holds
 //! and subclasses (`ee/EEPhysics.h`, `ee/EEGraphics.h`, ...), their members forward here, and the C++ calls the
-//! bodies make are one-statement shims in the classes' own units (`ee_base::cpp_shims!`).
+//! bodies make are one-statement shims in the classes' own units (`ee_base::seam!`).
 
 // `c_long`/`c_ulong` are the build's `long`: 32 bits on Windows, 64 on LP64, so their casts are needed on one of
 // them; the platform objects' trait implementations hand raw pointers to the C ABI
