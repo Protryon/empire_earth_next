@@ -14,9 +14,7 @@ enum Trace {
     StorePlayerTable,
     TechDelete,
     TechCopy,
-    UnitLoad,
     UnitSave,
-    UnitStandin,
     UpgradeDummyDelete,
     UpgradeDummyNew,
     UpgradeLoad,
@@ -608,12 +606,11 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     assert_eq!(h.input.len(), 13);
 }
 
-/// A unit's load and save: a file of words, the class fit, the calls made.
+/// File words and calls made during a unit transfer.
 #[derive(Default)]
 struct UnitIo {
     words: VecDeque<i64>,
     out: Vec<i64>,
-    fits: bool,
     log: Vec<(Trace, i64, u8)>,
 }
 
@@ -654,10 +651,6 @@ impl PlayerSaveHost for UnitIo {
     }
 }
 impl UnitArchive for UnitIo {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
-        self.log.push((if self.fits { Trace::UnitLoad } else { Trace::UnitStandin }, i64::from(ty), u8::from(complex)));
-        7
-    }
     fn write_unit(&mut self, _: u64) -> i32 {
         self.log.push((Trace::UnitSave, 0, 0));
         7
@@ -672,24 +665,6 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
     assert!(!class_fits(Some((TYPE_PATH_POINT, 0)), false));
     assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
 }
-#[test]
-fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag() {
-    let mut h = UnitIo { words: VecDeque::from([42, 1, 1]), fits: true, ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 7);
-    assert_eq!(h.log, [(Trace::UnitLoad, 42, 1)]);
-    // not saved: nothing more read
-    let mut h = UnitIo { words: VecDeque::from([42, 0, 1]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 0);
-    assert!(h.log.is_empty() && h.words.len() == 1);
-    // before 0.223 no flag: the kind follows the type; a class that does not fit loads a stand-in
-    let mut h = UnitIo { words: VecDeque::from([42, 0]), ..Default::default() };
-    load_unit(&mut h, 0, 0xde);
-    assert_eq!(h.log, [(Trace::UnitStandin, 42, 0)]);
-    // a short file: the read's error
-    let mut h = UnitIo { words: VecDeque::from([42]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 5);
-}
-
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let unit = SavedUnit { handle: 1, unit_type: 5, complex: true };

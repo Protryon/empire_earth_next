@@ -228,14 +228,13 @@ fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 
 }
 
 const TYPE_PATH_POINT: u32 = 0xdf;
-fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
+pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     details.is_some_and(
         |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },
     )
 }
 
 pub trait UnitArchive: PlayerSaveHost {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32;
     fn write_unit(&mut self, unit: u64) -> i32;
 }
 
@@ -818,31 +817,6 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     })
 }
 
-/// `EEPlayer::LoadUnit`: the unit's type, from 0.223 whether it was saved (none: done), whether it is complex, then the
-/// unit: made on the player when its class fits the kind, else loaded into a stand-in whose id is kept. (The original's
-/// two bodies by era, the earlier one passing major 0, which is its major.)
-pub fn load_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut unit_type: u32 = 0;
-    let mut result = h.read_ulong(&mut unit_type);
-    if result != OK {
-        return result;
-    }
-    if !(major == 0 && minor < 0xdf) {
-        let mut saved = true;
-        result = h.read_bool(&mut saved);
-        if !saved || result != OK {
-            return result;
-        }
-    }
-    let mut complex = false;
-    result = h.read_bool(&mut complex);
-    if result != OK {
-        return result;
-    }
-
-    h.read_unit(unit_type, complex)
-}
-
 /// The unit selected during the bucket walk, including the class fields
 /// needed to emit its header before the nested unit save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -951,12 +925,6 @@ pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
 #[cfg(not(test))]
 pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
     save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0 }, file.major, file.minor)
-}
-
-#[cfg(not(test))]
-pub(super) fn load_player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    load_unit(&mut h, file.major, file.minor)
 }
 
 #[cfg(not(test))]
