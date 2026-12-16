@@ -10,11 +10,11 @@ use crate::world::{PlayerView, WorldRead};
 
 pub(crate) struct OwnedGame<'t> {
     pub(crate) owner: &'t dyn GameWorld,
-    pub(crate) token: &'t WorldRead,
+    pub(crate) token: &'t WorldRead<'t>,
 }
 
 pub(super) trait SightScope<'t> {
-    fn read_token(&self) -> &'t WorldRead;
+    fn read_token(&self) -> &'t WorldRead<'t>;
     fn world_owner(&self) -> &dyn GameWorld;
 
     fn notify_minimap(&self, x: i32, y: i32, on: bool) {
@@ -52,7 +52,7 @@ pub(super) trait SightScope<'t> {
 }
 
 impl<'t> SightScope<'t> for OwnedGame<'t> {
-    fn read_token(&self) -> &'t WorldRead {
+    fn read_token(&self) -> &'t WorldRead<'t> {
         self.token
     }
     fn world_owner(&self) -> &dyn GameWorld {
@@ -186,7 +186,7 @@ pub(super) fn with_player_in(owner: &dyn GameWorld, player: u64, f: impl FnOnce(
         let p = world.player_by_handle(player).map(PlayerView::from_player);
         crate::world::view::WorldPublication::for_player(p)
     });
-    let token = publication.read();
+    let token = publication.read_for(owner);
     f(&mut OwnedGame { owner, token: &token });
 }
 

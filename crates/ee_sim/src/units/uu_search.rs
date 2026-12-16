@@ -522,7 +522,7 @@ pub mod game {
 
     /// Keep the map and recorder from the same session while scoring runs outside the world read.
     pub(crate) struct SearchSource {
-        publication: crate::world::WorldRead,
+        publication: crate::world::WorldRead<'static>,
         recording: Arc<Recording>,
     }
 

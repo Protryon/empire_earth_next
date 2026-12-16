@@ -512,7 +512,7 @@ pub struct UnitSound {
 /// later ground queries see map changes made by creation callbacks.
 #[derive(Default)]
 pub struct PlacementWorld {
-    publication: Option<crate::world::WorldRead>,
+    publication: Option<crate::world::WorldRead<'static>>,
     pub player: u64,
     pub land_building: bool,
 }
