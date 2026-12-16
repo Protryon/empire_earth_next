@@ -262,79 +262,26 @@ const _: () = {
 /// `GXDevice*`.
 #[allow(clippy::too_many_arguments)]
 pub trait Gx {
-    // ---- DirectDraw / Direct3D, untyped: the remaining callers are `raster.rs` and `rastobj.rs` (r4-dx7's), which
-    // move to the typed calls below; then these go as the surface ones did.
-    fn dd_create(&mut self) -> (i32, H);
-    fn dd_release(&mut self, dd: H);
-    fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H);
-    fn dd_get_caps(&mut self, dd: H) -> (i32, Caps);
-    fn dd_get_available_vid_mem(&mut self, dd: H, caps: u32) -> (i32, u32, u32);
-    fn dd_get_device_identifier(&mut self, dd: H) -> (i32, Identifier);
-    fn dd_enum_devices(&mut self, dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32;
-    fn dd_create_device(&mut self, dd: H, iid: u32, target: H) -> (i32, H);
-    // ---- device
-    fn device_release(&mut self, d: H);
-    fn device_begin_scene(&mut self, d: H) -> i32;
-    fn device_end_scene(&mut self, d: H) -> i32;
-    fn device_set_render_target(&mut self, d: H, s: H) -> i32;
-    fn device_set_viewport(&mut self, d: H, v: &Viewport) -> i32;
-    fn device_clear(&mut self, d: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32;
-
-    // ---- the displays and devices, by typed id. The defaults go through the untyped calls above (the recorders');
-    // the game's [`crate::dx7::gx::RawGx`] calls GX by id.
-    fn create_display(&mut self) -> Result<GxDisplay, GxError> {
-        let (error, dd) = self.dd_create();
-        GxError::check(error).map(|()| GxDisplay::of(dd).expect("a display from a successful create"))
-    }
-    fn release_display(&mut self, dd: GxDisplay) {
-        self.dd_release(dd.h());
-    }
+    // ---- the displays and devices, by typed id
+    fn create_display(&mut self) -> Result<GxDisplay, GxError>;
+    fn release_display(&mut self, dd: GxDisplay);
     /// The display's Direct3D interface (`QueryInterface(IID_IDirect3D7)`), released with [`Gx::release_display`].
-    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
-        let (error, direct3d) = self.dd_query_interface(dd.h(), IID_DIRECT3D7);
-        GxError::check(error).map(|()| GxDisplay::of(direct3d).expect("an interface from a successful query"))
-    }
-    fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError> {
-        let (error, caps) = self.dd_get_caps(dd.h());
-        GxError::check(error).map(|()| caps)
-    }
+    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError>;
+    fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError>;
     /// The total and free video memory of `caps` (`GXSCAPS_*`).
-    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
-        let (error, total, free) = self.dd_get_available_vid_mem(dd.h(), caps);
-        GxError::check(error).map(|()| (total, free))
-    }
-    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
-        let (error, identifier) = self.dd_get_device_identifier(dd.h());
-        GxError::check(error).map(|()| identifier)
-    }
+    fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError>;
+    fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError>;
     /// Offers each device's caps of a Direct3D interface to `f` until it returns true.
-    fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
-        GxError::check(self.dd_enum_devices(direct3d.h(), f))
-    }
+    fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError>;
     /// A device of kind `iid` (`IID_*_DEVICE`) rendering into `target`.
-    fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
-        let (error, device) = self.dd_create_device(direct3d.h(), iid, target.h());
-        GxError::check(error).map(|()| GxDevice::of(device).expect("a device from a successful create"))
-    }
-    fn release_device(&mut self, d: GxDevice) {
-        self.device_release(d.h());
-    }
-    fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
-        GxError::check(self.device_begin_scene(d.h()))
-    }
-    fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
-        GxError::check(self.device_end_scene(d.h()))
-    }
-    fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError> {
-        GxError::check(self.device_set_render_target(d.h(), target.h()))
-    }
-    fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
-        GxError::check(self.device_set_viewport(d.h(), v))
-    }
+    fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError>;
+    fn release_device(&mut self, d: GxDevice);
+    fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
+    fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError>;
+    fn set_render_target(&mut self, d: GxDevice, target: GxSurface) -> Result<(), GxError>;
+    fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError>;
     /// Clears `rect` (`GXCLEAR_*` `flags`) to `color` and depth `z`.
-    fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
-        GxError::check(self.device_clear(d.h(), rect, flags, color, z))
-    }
+    fn clear_device(&mut self, d: GxDevice, rect: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError>;
     fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError>;
     fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError>;
     fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError>;
@@ -570,84 +517,81 @@ pub(crate) mod test_recorder {
     }
 
     impl Gx for Recorder {
-        fn dd_create(&mut self) -> (i32, H) {
+        fn create_display(&mut self) -> Result<GxDisplay, GxError> {
             self.line("dd_create".into());
-            let r = self.result("dd_create");
-            (r, if r == GX_OK { 100 as H } else { NULL })
+            GxError::check(self.result("dd_create")).map(|()| GxDisplay::new(100).expect("a display"))
         }
-        fn dd_release(&mut self, dd: H) {
-            self.line(format!("dd_release {}", hx(dd)));
+        fn release_display(&mut self, dd: GxDisplay) {
+            self.line(format!("dd_release {}", dd.get()));
         }
-        fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H) {
-            self.line(format!("dd_query_interface {} {iid}", hx(dd)));
-            let r = self.result("query");
-            (r, if r == GX_OK { dd } else { NULL })
+        fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
+            self.line(format!("dd_query_interface {} {IID_DIRECT3D7}", dd.get()));
+            GxError::check(self.result("query")).map(|()| dd)
         }
-        fn dd_get_caps(&mut self, dd: H) -> (i32, Caps) {
-            self.line(format!("dd_get_caps {}", hx(dd)));
+        fn display_caps(&mut self, dd: GxDisplay) -> Result<Caps, GxError> {
+            self.line(format!("dd_get_caps {}", dd.get()));
             let r = self.result("get_caps");
-            (r, Caps { dwCaps: self.dd_caps_3d as u32, dwFXCaps: self.result("fx_caps") as u32 })
+            let caps = Caps { dwCaps: self.dd_caps_3d as u32, dwFXCaps: self.result("fx_caps") as u32 };
+            GxError::check(r).map(|()| caps)
         }
-        fn dd_get_available_vid_mem(&mut self, dd: H, caps: u32) -> (i32, u32, u32) {
-            self.line(format!("dd_get_available_vid_mem {} {caps:x}", hx(dd)));
-            let r = self.result("vidmem");
-            (r, self.total_mem, self.free_mem)
+        fn available_video_memory(&mut self, dd: GxDisplay, caps: u32) -> Result<(u32, u32), GxError> {
+            self.line(format!("dd_get_available_vid_mem {} {caps:x}", dd.get()));
+            GxError::check(self.result("vidmem")).map(|()| (self.total_mem, self.free_mem))
         }
-        fn dd_get_device_identifier(&mut self, dd: H) -> (i32, Identifier) {
-            self.line(format!("dd_get_device_identifier {}", hx(dd)));
-            (GX_OK, self.identifier.clone())
+        fn device_identifier(&mut self, dd: GxDisplay) -> Result<Identifier, GxError> {
+            self.line(format!("dd_get_device_identifier {}", dd.get()));
+            Ok(self.identifier.clone())
         }
-        fn dd_enum_devices(&mut self, dd: H, f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
-            self.line(format!("dd_enum_devices {}", hx(dd)));
+        fn devices(&mut self, direct3d: GxDisplay, f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
+            self.line(format!("dd_enum_devices {}", direct3d.get()));
             let caps = self.device_caps.clone();
             for c in caps {
                 if f(c) {
                     break;
                 }
             }
-            self.result("enum_devices")
+            GxError::check(self.result("enum_devices"))
         }
-        fn dd_create_device(&mut self, dd: H, iid: u32, target: H) -> (i32, H) {
-            self.line(format!("dd_create_device {} {iid} {}", hx(dd), hx(target)));
-            let r = self.result("create_device");
-            (r, if r == GX_OK { 9 as H } else { NULL })
+        fn create_device(&mut self, direct3d: GxDisplay, iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
+            self.line(format!("dd_create_device {} {iid} {}", direct3d.get(), target.get()));
+            GxError::check(self.result("create_device")).map(|()| GxDevice::new(9).expect("a device"))
         }
-        fn device_release(&mut self, d: H) {
-            self.line(format!("device_release {}", hx(d)));
+        fn release_device(&mut self, d: GxDevice) {
+            self.line(format!("device_release {}", d.get()));
         }
-        fn device_begin_scene(&mut self, d: H) -> i32 {
-            self.line(format!("device_begin_scene {}", hx(d)));
-            self.result("begin_scene")
+        fn begin_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+            self.line(format!("device_begin_scene {}", d.get()));
+            GxError::check(self.result("begin_scene"))
         }
-        fn device_end_scene(&mut self, d: H) -> i32 {
-            self.line(format!("device_end_scene {}", hx(d)));
-            self.result("end_scene")
+        fn end_scene(&mut self, d: GxDevice) -> Result<(), GxError> {
+            self.line(format!("device_end_scene {}", d.get()));
+            GxError::check(self.result("end_scene"))
         }
-        fn device_set_render_target(&mut self, d: H, s: H) -> i32 {
-            self.line(format!("device_set_render_target {} {}", hx(d), hx(s)));
-            self.result("set_rt")
+        fn set_render_target(&mut self, d: GxDevice, s: GxSurface) -> Result<(), GxError> {
+            self.line(format!("device_set_render_target {} {}", d.get(), s.get()));
+            GxError::check(self.result("set_rt"))
         }
-        fn device_set_viewport(&mut self, d: H, v: &Viewport) -> i32 {
+        fn set_viewport(&mut self, d: GxDevice, v: &Viewport) -> Result<(), GxError> {
             let (x, y, w, h) = (v.dwX, v.dwY, v.dwWidth, v.dwHeight);
             self.line(format!(
                 "device_set_viewport {} {x} {y} {w} {h} {:08x} {:08x}",
-                hx(d),
+                d.get(),
                 v.dvMinZ.to_bits(),
                 v.dvMaxZ.to_bits()
             ));
-            self.result("set_viewport")
+            GxError::check(self.result("set_viewport"))
         }
-        fn device_clear(&mut self, d: H, r: IRect, flags: u32, color: u32, z: f32) -> i32 {
+        fn clear_device(&mut self, d: GxDevice, r: IRect, flags: u32, color: u32, z: f32) -> Result<(), GxError> {
             self.line(format!(
                 "device_clear {} {},{},{},{} {flags:x} {color:x} {:08x}",
-                hx(d),
+                d.get(),
                 r.left,
                 r.top,
                 r.right,
                 r.bottom,
                 z.to_bits()
             ));
-            self.result("clear")
+            GxError::check(self.result("clear"))
         }
 
         fn release_surface(&mut self, s: GxSurface) {

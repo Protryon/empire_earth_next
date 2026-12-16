@@ -42,7 +42,7 @@ mod objects {
     use core::ffi::CStr;
 
     use super::H;
-    use crate::dx7::api::SurfaceDescription;
+    use crate::dx7::api::{GxDisplay, GxSurface, SurfaceDescription};
     use crate::dx7::gx::{RawGx, RawHost};
     use crate::dx7::screen::VideoMode;
     use crate::dx7::scrobj::EeDx7Screen;
@@ -62,7 +62,7 @@ mod objects {
     }
 
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen*`.
-    pub(super) unsafe fn screen_new(dd: H, name: &CStr, attached: bool, shares_primary: bool) -> H {
+    pub(super) unsafe fn screen_new(dd: GxDisplay, name: &CStr, attached: bool, shares_primary: bool) -> H {
         cppobj::made::screen_make(crate::dx7::surfobj::game_obj_host(), dd, name.as_ptr(), attached, shares_primary)
     }
 
@@ -72,8 +72,8 @@ mod objects {
     }
 
     /// `((DX7Screen*)screen)->mDirectDraw`.
-    pub(super) unsafe fn screen_direct_draw(screen: H) -> H {
-        display(screen).dd
+    pub(super) unsafe fn screen_display(screen: H) -> GxDisplay {
+        display(screen).display()
     }
 
     /// `screen->GetIsFullScreen()`.
@@ -134,8 +134,8 @@ mod objects {
     }
 
     /// `(GXSurface*)*(DX7Surface*)surface`.
-    pub(super) unsafe fn surface_gx(s: H) -> H {
-        (*surface(s)).gx
+    pub(super) unsafe fn surface_gx(s: H) -> GxSurface {
+        (*surface(s)).surface()
     }
 
     /// `surface->GetWidth()`, `GetHeight()`.
@@ -181,8 +181,8 @@ impl EeDx7Rasterizer {
         unsafe { (*self.base).screen_mut(screen) }
     }
 
-    fn device_of(&self, screen: u32) -> H {
-        self.screens[screen as usize].device
+    fn device_of(&self, screen: u32) -> GxDevice {
+        self.screens[screen as usize].device.expect("an activated screen's device")
     }
 
     // ---- activation -------------------------------------------------------------------------------------------------
@@ -228,11 +228,7 @@ impl EeDx7Rasterizer {
         let state = &mut self.screens[screen as usize];
         // SAFETY: the screen and the surface are the activation's own, live through it
         let (target, dd, (width, height)) = unsafe {
-            (
-                objects::surface_gx(secondary),
-                objects::screen_direct_draw(state.screen),
-                objects::surface_size(secondary),
-            )
+            (objects::surface_gx(secondary), objects::screen_display(state.screen), objects::surface_size(secondary))
         };
         raster::activate_the_screen(&mut RawGx, &mut RawHost, state, dd, target, width, height, flavor)
     }
@@ -259,15 +255,13 @@ impl EeDx7Rasterizer {
     /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
     pub fn deactivate(&mut self) {
         for state in &mut self.screens {
-            if !state.device.is_null() {
+            if let Some(device) = state.device.take() {
                 // the device's lights (`RemoveAllLights`): the renderer's scene lights
                 crate::gx::ffi::with_renderer(|r| r.scene_lights_mut().clear());
-                RawGx.device_release(state.device);
-                state.device = NULL;
+                RawGx.release_device(device);
             }
-            if !state.direct3d.is_null() {
-                RawGx.dd_release(state.direct3d);
-                state.direct3d = NULL;
+            if let Some(direct3d) = state.direct3d.take() {
+                RawGx.release_display(direct3d);
             }
             if !state.screen.is_null() {
                 // SAFETY: the screen this rasterizer made (`screen_new`), deleted once
@@ -306,7 +300,7 @@ impl EeDx7Rasterizer {
     /// `GetTotalVideoMemory`: the bytes, or the error when the card's memory cannot be read.
     pub fn total_video_memory(&self, screen: u32) -> Result<u32, i32> {
         // SAFETY: the screen's record names its live screen
-        let dd = unsafe { objects::screen_direct_draw(self.screens[screen as usize].screen) };
+        let dd = unsafe { objects::screen_display(self.screens[screen as usize].screen) };
         match raster::video_memory(&mut RawGx, dd) {
             (K_OK, total, _) => Ok(total),
             (error, _, _) => Err(error),
@@ -400,9 +394,9 @@ impl EeDx7Rasterizer {
         unsafe {
             let primary = objects::surface_gx(primary_surface);
             let full_screen = objects::screen_is_full_screen(gscreen);
-            let (mut secondary, mut width, mut height, mut origin) = (NULL, 0, 0, [0.0f32; 2]);
+            let (mut secondary, mut width, mut height, mut origin) = (None, 0, 0, [0.0f32; 2]);
             if !full_screen {
-                secondary = objects::surface_gx(secondary_surface);
+                secondary = Some(objects::surface_gx(secondary_surface));
                 (width, height) = objects::surface_size(secondary_surface);
                 origin = objects::window_origin(window);
             }
@@ -473,14 +467,14 @@ impl RasterHost for Activation<'_> {
 struct Enumeration<'a>(&'a mut EeDx7Rasterizer);
 
 impl EnumerationHost for Enumeration<'_> {
-    fn new_screen(&mut self, dd: H, description: &[u8], attached: bool, primary: bool) -> H {
+    fn new_screen(&mut self, dd: GxDisplay, description: &[u8], attached: bool, primary: bool) -> H {
         let name = CString::new(description).unwrap_or_default();
         // SAFETY: `dd` is the enumerated DirectDraw
         unsafe { objects::screen_new(dd, &name, attached, primary) }
     }
     fn screen_is_valid(&mut self, screen: H) -> bool {
         // SAFETY: the screen `new_screen` made
-        let dd = unsafe { objects::screen_direct_draw(screen) };
+        let dd = unsafe { objects::screen_display(screen) };
         raster::is_screen_valid(&mut RawGx, &mut RawHost, dd, self.0.flavor)
     }
     fn add_valid_screen(&mut self, screen: H) {

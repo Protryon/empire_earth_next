@@ -575,11 +575,11 @@ pub mod made {
     /// `new GEScreen(NULL, dd, UString(name), attached, shares_primary)`.
     ///
     /// # Safety
-    /// `dd` is a live `GXDirectDraw*`, `name` a C string.
+    /// `name` is a C string.
     #[cfg(not(test))]
     pub unsafe fn screen_make(
         host: crate::dx7::surfobj::EeDx7ObjHostFn,
-        dd: *mut c_void,
+        dd: crate::dx7::api::GxDisplay,
         name: *const c_char,
         attached: bool,
         shares_primary: bool,

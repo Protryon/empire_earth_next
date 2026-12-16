@@ -309,7 +309,9 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let name = String::from("primary");
     let owner = 0x5150 as H;
-    let mut state = unsafe { EeDx7Screen::create(host, owner, NULL, 3 as H, &name as *const String as H, true, false) };
+    let mut state = unsafe {
+        EeDx7Screen::create(host, owner, NULL, GxDisplay::new(3).unwrap(), &name as *const String as H, true, false)
+    };
     let before = scrobj::screen_count();
     let p = core::ptr::from_mut(&mut state);
     unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
@@ -350,8 +352,17 @@ fn capture_and_release_count_and_track_full_screen() {
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let name = String::from("s");
-    let mut state =
-        unsafe { EeDx7Screen::create(host, 0x6160 as H, NULL, 4 as H, &name as *const String as H, true, true) };
+    let mut state = unsafe {
+        EeDx7Screen::create(
+            host,
+            0x6160 as H,
+            NULL,
+            GxDisplay::new(4).unwrap(),
+            &name as *const String as H,
+            true,
+            true,
+        )
+    };
     let p = core::ptr::from_mut(&mut state);
     unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
     let before = scrobj::capture_state().captured;
@@ -376,8 +387,17 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let name = String::from("s");
-    let mut state =
-        unsafe { EeDx7Screen::create(host, 0x7170 as H, NULL, 4 as H, &name as *const String as H, true, true) };
+    let mut state = unsafe {
+        EeDx7Screen::create(
+            host,
+            0x7170 as H,
+            NULL,
+            GxDisplay::new(4).unwrap(),
+            &name as *const String as H,
+            true,
+            true,
+        )
+    };
     let p = core::ptr::from_mut(&mut state);
     unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
     events();
@@ -408,8 +428,17 @@ fn the_probe_window_is_captured_released_and_deleted() {
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     let name = String::from("s");
-    let mut state =
-        unsafe { EeDx7Screen::create(host, 0x8180 as H, NULL, 4 as H, &name as *const String as H, true, true) };
+    let mut state = unsafe {
+        EeDx7Screen::create(
+            host,
+            0x8180 as H,
+            NULL,
+            GxDisplay::new(4).unwrap(),
+            &name as *const String as H,
+            true,
+            true,
+        )
+    };
     let p = core::ptr::from_mut(&mut state);
     unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
     let e = events();
