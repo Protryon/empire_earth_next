@@ -1185,7 +1185,7 @@ pub fn await_pump(timeout: std::time::Duration) -> bool {
 fn pump_pass() {
     hud_model::dialog::pump();
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
-        ee_base::plat_winit::exports::set_clipboard_text(&copied);
+        ee_base::plat_winit::set_clipboard_text(&copied);
     }
     let (stack, ids, top_form, was, opened, modal_changed) = crate::gamecpp::with_world_read_lock(|| {
         let stack = iced_stack();
@@ -1473,8 +1473,7 @@ fn nav_hot_key(screen: ScreenId, key: u32, modifier: u32) -> Option<u32> {
 /// A keyboard, text or window event to the top screen; for a paste into its focused input (`focused`), the
 /// platform's clipboard is read here, on the window's thread.
 fn deliver_key(event: Event, focused: bool) {
-    let pasted =
-        (focused && ee_iced::events::is_paste(&event)).then(ee_base::plat_winit::exports::clipboard_text).flatten();
+    let pasted = (focused && ee_iced::events::is_paste(&event)).then(ee_base::plat_winit::clipboard_text).flatten();
     mailbox(|m| {
         if pasted.is_some() {
             m.clipboard_in = pasted;

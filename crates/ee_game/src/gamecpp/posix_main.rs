@@ -30,13 +30,9 @@ mod sys {
     pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
     pub(crate) use ee_base::plat_core::time::PlatSleep;
     pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowCreate;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowDestroy;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowLastError;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowPollEvent;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_winit::{
+        poll_event, set_app_name, start_window_system, stop_window_system, GameWindow, WindowOptions,
+    };
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_create_surface;
     pub(crate) use ee_render::gx::ffi::gx_direct_draw_release;
@@ -174,24 +170,27 @@ fn smoke_test() -> i32 {
     const GXSCL_NORMAL: u32 = 0x08;
     // SAFETY: the platform's window and renderer C entry points, in the order the C++ called them
     unsafe {
-        let last_error = || plat::PlatWindowLastError().to_string_lossy().into_owned();
         let (present, root) = data_present();
-        plat::PlatWindowSetAppName("Empire Earth Expansion", 0);
-        if plat::PlatWindowSystemStart() == 0 {
-            eprintln!("smoke test: no window system: {}", last_error());
-            return 2;
-        }
-        let window = plat::PlatWindowCreate("Empire Earth: The Art of Conquest (smoke test)", 640, 480, 0);
-        if window.is_null() {
-            eprintln!("smoke test: no window: {}", last_error());
-            return 2;
-        }
+        plat::set_app_name("Empire Earth Expansion", 0);
+        plat::start_window_system();
+        let title = "Empire Earth: The Art of Conquest (smoke test)";
+        let window = match plat::GameWindow::create(title, None, (640, 480), plat::WindowOptions::default()) {
+            Ok(window) => window,
+            Err(error) => {
+                eprintln!("smoke test: no window: {error}");
+                return 2;
+            }
+        };
         let mut dd: *mut c_void = std::ptr::null_mut();
         if gx::gx_direct_draw_create(&mut dd) != GX_OK {
             eprintln!("smoke test: no wgpu device (no GPU adapter)");
             return 2;
         }
-        gx::gx_direct_draw_set_cooperative_level(dd, window.cast(), GXSCL_NORMAL as _);
+        gx::gx_direct_draw_set_cooperative_level(
+            dd,
+            std::ptr::without_provenance_mut(window.to_raw()),
+            GXSCL_NORMAL as _,
+        );
         let surface = |caps: u32, width: u32, height: u32| {
             let mut desc = GxSurfaceDesc {
                 dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
@@ -242,14 +241,13 @@ fn smoke_test() -> i32 {
             }
             let all = Rect::whole(640, 480);
             gx::gx_surface_blt(primary, &all, back, std::ptr::null(), 0, std::ptr::null()); // presents into the window
-            let mut event = std::mem::zeroed();
-            while plat::PlatWindowPollEvent(&mut event) != 0 {}
+            while plat::poll_event().is_some() {}
             plat::PlatSleep(16);
         }
         gx::gx_surface_release(back);
         gx::gx_surface_release(primary);
         gx::gx_direct_draw_release(dd);
-        plat::PlatWindowDestroy(window);
+        window.destroy();
         println!(
             "smoke test: window, wgpu device, 30 frames presented and read back{}",
             if failed { ": FAIL" } else { "" }
@@ -262,7 +260,7 @@ fn smoke_test() -> i32 {
                 if root.is_empty() { "the data root" } else { &root }
             );
         }
-        plat::PlatWindowSystemStop();
+        plat::stop_window_system();
         i32::from(failed)
     }
 }

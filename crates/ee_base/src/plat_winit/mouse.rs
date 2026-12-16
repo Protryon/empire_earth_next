@@ -1,6 +1,5 @@
 //! Pointer input in client pixels. While the game owns the pointer, only raw
 //! device motion feeds its relative axes. The lobby uses the window cursor.
-use std::ffi::{c_int, c_void};
 use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
@@ -8,7 +7,8 @@ use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, Win
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorGrabMode, CursorIcon};
 
-use super::{on_main, set_last_error, window::PlatWindow};
+use super::on_main;
+use super::window::{GameWindow, WindowError};
 use crate::plat_ui::event::{
     PlatInputEvent, PlatMouseData, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_MOVE, PLAT_EVENT_MOUSE_UP,
     PLAT_EVENT_MOUSE_WHEEL,
@@ -231,11 +231,19 @@ fn packet(input: Option<(u32, PlatMouseData)>) -> Vec<PlatInputEvent> {
     vec![out]
 }
 
-/// The lobby asks for the last client position when returning to the game.
-/// Winit has no global pointer query. For a null window, project that position
-/// onto the desktop where the compositor provides a window origin.
-pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
-    let global = window.is_null();
+/// The last pointer position in client pixels and the left, right and middle button bits.
+pub fn mouse_state() -> ([i32; 2], u32) {
+    mouse_state_at(false)
+}
+
+/// As [`mouse_state`], with the position projected onto the desktop where the compositor
+/// provides a window origin. Winit has no global pointer query. The lobby asks for this
+/// position when returning to the game.
+pub fn mouse_desktop_state() -> ([i32; 2], u32) {
+    mouse_state_at(true)
+}
+
+fn mouse_state_at(global: bool) -> ([i32; 2], u32) {
     on_main(move |_, state| {
         let mut p = state.mouse.position;
         if global {
@@ -249,16 +257,16 @@ pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
     .unwrap_or_default()
 }
 
-pub fn PlatMouseSetRelative(relative: c_int) -> c_int {
+/// Grabs the pointer for raw relative motion, or releases it. Raw motion still
+/// works when the system refuses to confine the pointer, which is the error case.
+pub fn set_mouse_relative(enable: bool) -> Result<(), WindowError> {
     on_main(move |_, state| {
-        let Some(w) = &state.window else { return 0 };
-        let enable = relative != 0;
+        let Some(w) = &state.window else { return Err(WindowError::new("no game window")) };
         let grab = if enable {
             w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined))
         } else {
             w.set_cursor_grab(CursorGrabMode::None)
         };
-        // Raw motion still works on systems that cannot confine the pointer.
         if state.mouse.relative != enable {
             state.mouse.click_position = state.mouse.position;
             state.mouse.clicks.fill(None);
@@ -273,54 +281,44 @@ pub fn PlatMouseSetRelative(relative: c_int) -> c_int {
         state.mouse.relative = enable;
         state.mouse.tracking = false;
         w.set_cursor_visible(!enable && !state.mouse.hidden);
-        if let Err(error) = grab {
-            set_last_error(error.to_string().as_bytes());
-            return 0;
-        }
-        1
+        grab.map_err(|error| WindowError::new(error.to_string()))
     })
-    .unwrap_or_default()
+    .unwrap_or_else(|| Err(WindowError::no_event_loop()))
 }
 
-pub fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
-    if window.is_null() {
-        return;
-    }
-    on_main(move |_, state| {
-        if let Some(w) = &state.window {
+impl GameWindow {
+    /// Moves the pointer to a client position.
+    pub fn warp_mouse(self, x: i32, y: i32) -> Result<(), WindowError> {
+        on_main(move |_, state| {
+            let Some(w) = &state.window else { return Err(WindowError::new("no game window")) };
             let target = Point::new(x, y);
-            match w.set_cursor_position(target) {
-                Ok(()) => {
-                    state.mouse.position = target;
-                    state.mouse.click_position = target;
-                    state.mouse.tracking = false;
-                }
-                Err(error) => set_last_error(error.to_string().as_bytes()),
-            }
-        }
-    });
+            w.set_cursor_position(target).map_err(|error| WindowError::new(error.to_string()))?;
+            state.mouse.position = target;
+            state.mouse.click_position = target;
+            state.mouse.tracking = false;
+            Ok(())
+        })
+        .unwrap_or_else(|| Err(WindowError::no_event_loop()))
+    }
 }
 
 /// The platform cursor stays hidden while the game owns relative motion.
-pub fn PlatCursorShow(show: c_int) {
+pub fn show_cursor(show: bool) {
     on_main(move |_, state| {
-        state.mouse.hidden = show == 0;
+        state.mouse.hidden = !show;
         if let Some(w) = &state.window {
             w.set_cursor_visible(!state.mouse.hidden && !state.mouse.relative);
         }
     });
 }
 
-/// The lobby resets the system pointer before handing input back to the game.
-/// Its only cursor is the default arrow, identified by a null handle.
-pub fn PlatCursorSet(cursor: *mut c_void) {
-    if cursor.is_null() {
-        on_main(|_, state| {
-            if let Some(w) = &state.window {
-                w.set_cursor(CursorIcon::Default);
-            }
-        });
-    }
+/// Restores the default arrow. The lobby resets the pointer before handing input back to the game.
+pub fn reset_cursor() {
+    on_main(|_, state| {
+        if let Some(w) = &state.window {
+            w.set_cursor(CursorIcon::Default);
+        }
+    });
 }
 
 #[cfg(test)]

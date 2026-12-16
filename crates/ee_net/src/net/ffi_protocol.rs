@@ -135,21 +135,16 @@ fn protocol_shutdown_hook(_forced: bool) {
     ee_net_pr_shutdown();
 }
 
-/// `NEInitialize`: the shutdown hook (`NEShutdown`) on the engine's shutdown list, then the protocols; the list's
-/// error if it refuses.
+/// `NEInitialize`: the shutdown hook (`NEShutdown`) on the engine's shutdown list, then the protocols.
 pub fn ee_net_initialize() -> i32 {
-    match ee_base::util::system::register_shutdown_fn(protocol_shutdown_hook) {
-        0 => pr_initialize_inner(None),
-        e => e as _,
-    }
+    ee_base::util::system::register_shutdown(protocol_shutdown_hook);
+    pr_initialize_inner(None)
 }
 
 /// Like [`ee_net_initialize`], passing `runtime` into the protocol created during network startup (C2.1).
 pub fn initialize_with_runtime(runtime: crate::runtime::NetHandle) -> i32 {
-    match ee_base::util::system::register_shutdown_fn(protocol_shutdown_hook) {
-        0 => pr_initialize_inner(Some(runtime)),
-        e => e as _,
-    }
+    ee_base::util::system::register_shutdown(protocol_shutdown_hook);
+    pr_initialize_inner(Some(runtime))
 }
 
 /// `NEShutdown`: every registered protocol freed.

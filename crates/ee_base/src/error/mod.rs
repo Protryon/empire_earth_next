@@ -118,7 +118,7 @@ pub fn ee_error_filters_loaded() -> bool {
 pub fn debug_out(text: &[u8]) {
     let (volume, directory) = (crate::ustring::startup_path(false), crate::ustring::startup_path(true));
     if !ee_error_filters_loaded() && volume.length() != 0 && directory.length() != 0 {
-        let found = crate::fs::spec::read_text_file(volume, directory, b"Filter.txt");
+        let found = crate::fs::spec::read_text_file(&volume, &directory, b"Filter.txt");
         filters().load(found.as_deref());
     }
     let cut = cut_debug_text(text);
@@ -144,7 +144,7 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
 
 /// `ESInitialize`: [`ee_error_shutdown_hook`] registered with the engine's shutdown list (ee_util).
 pub fn ee_error_initialize() {
-    crate::util::system::register_shutdown_fn(ee_error_shutdown_hook);
+    crate::util::system::register_shutdown(ee_error_shutdown_hook);
 }
 
 /// `ESShutdown` (a shutdown-list function): [`ee_error_shutdown`].

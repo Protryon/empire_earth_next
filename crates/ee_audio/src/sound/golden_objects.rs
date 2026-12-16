@@ -124,9 +124,7 @@ pub(crate) mod fakes {
 }
 
 /// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
-pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) -> i32 {
-    0
-}
+pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
 pub(crate) fn ts_section_new() -> usize {
     let id = next_ts();
     t(format!("cs+{id}"));

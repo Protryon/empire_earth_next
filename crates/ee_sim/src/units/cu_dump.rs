@@ -283,11 +283,7 @@ impl Description {
     }
 
     /// Collect the goal's line separately, keeping the destination outside the simulation.
-    pub fn append_to(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        text: &mut ee_base::ustring::EeUWideStringObj,
-    ) {
+    pub fn append_to(self, owner: &dyn crate::world::game_hooks::GameWorld, text: &mut ee_base::ustring::UWideString) {
         for line in self.lines() {
             text.append_str(&line);
         }

@@ -209,7 +209,7 @@ fn write_settings(game_options: bool) -> i32 {
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
 pub fn ee_gamecpp_prefs_is_not_korean() -> bool {
     // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
-    let os = i64::from(ee_base::util::system::ee_util_os_language());
+    let os = i64::from(ee_base::util::system::os_language());
     let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
     let resources = if strings != 0 { strings } else { os & 0xffff };
     !(resources == KOREAN || os == KOREAN)
@@ -296,7 +296,7 @@ pub fn load_g_prefs(
     // the game's own location is where it runs from (the data root), never a stored path: a play folder can move
     for (directory, to) in [(false, gobj::SET_INSTALLED_VOLUME), (true, gobj::SET_INSTALLED_DIRECTORY)] {
         let m = s + to;
-        narrow::assign(m, &narrow::bytes(ee_base::ustring::ee_ustring_startup_path(directory) as P));
+        narrow::assign(m, ee_base::ustring::startup_path(directory).bytes());
         narrow::upper(m);
     }
     apply_port_g_prefs();

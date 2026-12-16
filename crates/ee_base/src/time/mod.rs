@@ -466,7 +466,8 @@ pub fn ee_time_initialize() {
 /// (ee_util; always 0, `kErrorOK`).
 pub fn ee_time_system_initialize() -> i32 {
     ee_time_initialize();
-    crate::util::system::register_shutdown_fn(ee_time_shutdown)
+    crate::util::system::register_shutdown(ee_time_shutdown);
+    0
 }
 
 /// The Time Manager's shutdown (`URegisterShutdown`): the timer resolution restored.

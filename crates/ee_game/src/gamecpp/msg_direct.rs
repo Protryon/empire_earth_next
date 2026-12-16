@@ -232,7 +232,7 @@ pub(crate) fn with_statistics(
     use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
     let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as u32 };
     let w = records::g_fields();
-    let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+    let flags = if ee_base::util::system::shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
     } else if w.mLoadingSavedGame {
         EE_UNITS_STATS_LOADING

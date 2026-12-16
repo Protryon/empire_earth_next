@@ -20,7 +20,7 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|c| format!("{c:02x}")).collect()
 }
 
-fn state(s: &EeUWideString) -> String {
+fn state(s: &WideRecord) -> String {
     let bytes = &s.buf()[..s.capacity as usize];
     format!(" = {} {} {} {}", s.byte_length, s.length, s.capacity, hex(bytes))
 }
@@ -29,7 +29,7 @@ fn idx(k: &str) -> usize {
     k.parse::<usize>().unwrap()
 }
 
-fn split_pair(slots: &mut [EeUWideString], k: usize, j: usize) -> (&mut EeUWideString, &EeUWideString) {
+fn split_pair(slots: &mut [WideRecord], k: usize, j: usize) -> (&mut WideRecord, &WideRecord) {
     assert_ne!(k, j);
     if k < j {
         let (a, b) = slots.split_at_mut(j);
@@ -42,11 +42,11 @@ fn split_pair(slots: &mut [EeUWideString], k: usize, j: usize) -> (&mut EeUWideS
 
 struct Replay {
     mode: TextDecoding,
-    slots: Vec<EeUWideString>,
+    slots: Vec<WideRecord>,
 }
 
 impl Replay {
-    fn replace(&mut self, k: &str, s: EeUWideString) -> String {
+    fn replace(&mut self, k: &str, s: WideRecord) -> String {
         let i = idx(k);
         if !self.slots[i].string.is_empty() {
             self.slots[i].free_buffer();
@@ -68,9 +68,9 @@ impl Replay {
             }
             "new" => {
                 let s = match f[2] {
-                    "d" => EeUWideString::new(),
-                    "n" => EeUWideString::with_characters(n(3)),
-                    "s" => EeUWideString::from_bytes(&unhex(f[3])),
+                    "d" => WideRecord::new(),
+                    "n" => WideRecord::with_characters(n(3)),
+                    "s" => WideRecord::from_bytes(&unhex(f[3])),
                     _ => self.slots[idx(f[3])].clone_record(),
                 };
                 self.replace(f[1], s)
@@ -117,7 +117,7 @@ impl Replay {
             }
             "plus" => {
                 let (i, j) = (idx(f[2]), idx(f[3]));
-                let mut res = EeUWideString::with_characters(self.slots[i].length + self.slots[j].length + 1);
+                let mut res = WideRecord::with_characters(self.slots[i].length + self.slots[j].length + 1);
                 res.assign_from(&self.slots[i]);
                 res.append_bytes(self.slots[j].as_bytes());
                 self.replace(f[1], res)
@@ -125,7 +125,7 @@ impl Replay {
             "pluss" => {
                 let (i, t) = (idx(f[2]), unhex(f[3]));
                 let extra = t.len() as u32;
-                let mut res = EeUWideString::with_characters(self.slots[i].length + extra + 1);
+                let mut res = WideRecord::with_characters(self.slots[i].length + extra + 1);
                 res.assign_from(&self.slots[i]);
                 res.append_bytes(&t);
                 self.replace(f[1], res)
@@ -267,7 +267,7 @@ fn replay(golden: &str) -> (usize, usize, Option<String>) {
     let _held = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut failed, mut first) = (0, None);
     let mut count = 0;
-    let null = || EeUWideString { string: Box::default(), byte_length: 0, length: 0, capacity: 0 };
+    let null = || WideRecord { string: Box::default(), byte_length: 0, length: 0, capacity: 0 };
     let mut r = Replay { mode: TextDecoding::Auto, slots: (0..4).map(|_| null()).collect() };
     for line in golden.lines() {
         count += 1;

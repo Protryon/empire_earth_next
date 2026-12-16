@@ -370,7 +370,7 @@ pub fn ee_preload_construct(
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
-    let name: &ee_base::ustring::EeUStringObj = crate::gamecpp::records::at_head_mut(
+    let name: &ee_base::ustring::UString = crate::gamecpp::records::at_head_mut(
         core::ptr::addr_of!(crate::gamecpp::global_objects::gDataPreLoadingThreadName) as usize,
         0,
     );

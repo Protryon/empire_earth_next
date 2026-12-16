@@ -174,7 +174,7 @@ pub fn dispatch_window_events() {
 /// The thread system's start: its shutdown registered with the engine's shutdown list, then the calling (main)
 /// thread registered.
 pub fn initialize() {
-    crate::util::system::register_shutdown_fn(shutdown);
+    crate::util::system::register_shutdown(shutdown);
     SCHEDULER.initialize();
 }
 
