@@ -199,7 +199,6 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::Destroy => {
             heal::destroy(h, goal);
-            goal_drop(h.session(), goal);
             0
         }
         GoalAction::Clone => {
