@@ -107,12 +107,12 @@ pub fn share_bonus(_: &dyn ee_sim::world::game_hooks::GameWorld, _: bool) {}
 mod game {
     use super::{AlertChannels, AlertSounds};
     use crate::gamecpp::P;
-    use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
+    use ee_audio::sound::managerobj::{Node, SoundManagerId};
     use ee_audio::sound::objects::{node_dereference, node_reference};
     use ee_sim::world::outputs::PlayerAlert;
 
-    fn sound_manager() -> usize {
-        crate::gamecpp::globals::get!(gSoundManager) as usize
+    fn sound_manager() -> Option<SoundManagerId> {
+        crate::gamecpp::globals::sound_manager()
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.
@@ -135,8 +135,17 @@ mod game {
                 PlayerAlert::PlayIfIdle { channel, sound } => self.play(channel, |sounds| {
                     sounds.play_if_idle(
                         sound,
-                        |node| ee_sound_manager_node_is_playing(sound_manager(), node),
-                        |sample| ee_sound_manager_play_node(sound_manager(), sample_id(sample), 1., 0., 1., false),
+                        |node| {
+                            sound_manager()
+                                .zip(Node::from_raw(node))
+                                .and_then(|(m, n)| m.node_is_playing(n))
+                                .unwrap_or(false)
+                        },
+                        |sample| {
+                            sound_manager()
+                                .and_then(|m| m.play_node(sample_id(sample), 1., 0., 1., false))
+                                .map_or(0, |n| n.0)
+                        },
                         node_reference,
                         node_dereference,
                     );

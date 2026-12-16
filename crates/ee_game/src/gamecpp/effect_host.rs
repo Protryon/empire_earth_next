@@ -13,7 +13,7 @@ use crate::gamecpp::pobj;
 use ee_sim::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
-use ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters;
+use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
@@ -156,8 +156,9 @@ fn rain_sound_level(e: EffectPtr, sound: u64, volume: f32) {
     if rec(e).storm.elapsed < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
-    let sm = super::globals::get!(gSoundManager) as usize;
-    ee_sound_manager_node_set_parameters(sm, sound as usize, v, pan, pitch);
+    if let (Some(sm), Some(n)) = (super::globals::sound_manager(), Node::from_raw(sound as usize)) {
+        let _ = sm.node_set_parameters(n, v, pan, pitch);
+    }
 }
 
 // ---- the weather storms' map (EeGfxStormHost)
@@ -442,14 +443,9 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32)
             let node = {
                 let sample = row.sample();
                 let s = row.fields();
-                ee_audio::sound::managerobj::ee_sound_manager_play_node(
-                    super::globals::get!(gSoundManager) as usize,
-                    sample,
-                    s.mVolume,
-                    0.0,
-                    1.0,
-                    s.mLooping,
-                ) as u64
+                super::globals::sound_manager()
+                    .and_then(|sm| sm.play_node(sample, s.mVolume, 0.0, 1.0, s.mLooping))
+                    .map_or(0, |n| n.0 as u64)
             };
             let mut slot = head(e).sound;
             set_sound(&mut slot, node);
@@ -462,14 +458,9 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: &EeGfxEffectAsk, start: bool, rumble: i32)
             let node = {
                 let sample = row.sample();
                 let s = row.fields();
-                ee_audio::sound::managerobj::ee_sound_manager_play_node(
-                    super::globals::get!(gSoundManager) as usize,
-                    sample,
-                    s.mVolume,
-                    0.0,
-                    1.0,
-                    s.mLooping,
-                ) as u64
+                super::globals::sound_manager()
+                    .and_then(|sm| sm.play_node(sample, s.mVolume, 0.0, 1.0, s.mLooping))
+                    .map_or(0, |n| n.0 as u64)
             };
             let mut slot = head(e).rumble;
             set_sound(&mut slot, node);
@@ -836,11 +827,9 @@ pub fn ee_gamecpp_fx_goal_ground(_: &dyn GameWorld, point: *const Ge3DPoint, out
 
 /// A sound node stopped and dereferenced.
 pub fn ee_gamecpp_fx_sound_release(node: u64) {
-    ee_audio::sound::managerobj::ee_sound_manager_stop_node(
-        super::globals::get!(gSoundManager) as usize,
-        node as P,
-        false,
-    );
+    if let (Some(sm), Some(n)) = (super::globals::sound_manager(), Node::from_raw(node as usize)) {
+        sm.stop_node(n, false);
+    }
     crate::gamecpp::gameops_direct::node_dereference(node as P, &[], &[]);
 }
 

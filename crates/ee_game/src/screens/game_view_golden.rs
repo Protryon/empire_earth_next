@@ -97,7 +97,7 @@ impl ViewHost for Replay {
     fn conductor(&mut self, _: ConductorId, _: Sound, _: u32) -> u32 {
         panic!("the sound objects' ops are not in the golden")
     }
-    fn sound(&mut self, _: usize, _: Sound, _: u32) -> u32 {
+    fn sound(&mut self, _: SoundManagerId, _: Sound, _: u32) -> u32 {
         panic!("the sound objects' ops are not in the golden")
     }
     fn chat_log_count(&mut self) -> u32 {
