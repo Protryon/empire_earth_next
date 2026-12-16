@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 105, 2026-12-16. Code checkpoint `ee21562c31`. Fetch `origin/rust`
+Round 106, 2026-12-16. Code checkpoint `6035de36c7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -107,6 +107,7 @@ removed from the count before measuring round 65.
 | 103 (`79bb09ae98`) | 0 | 0 | 0 | 0 | 0 |
 | 104 (`360761b40e`) | 0 | 0 | 0 | 0 | 0 |
 | 105 (`ee21562c31`) | 0 | 0 | 0 | 0 | 0 |
+| 106 (`6035de36c7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -514,6 +515,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 103 | 164 | 130 | 294 | 1,349 |
 | 104 | 132 | 108 | 240 | 1,287 |
 | 105 | 107 | 92 | 199 | 1,257 |
+| 106 | 87 | 84 | 171 | 1,242 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -773,6 +775,10 @@ Scenario script and editor drivers consolidated 40 of the 72 extra sites from th
 
 The first units run diverged in CBEW, EFMU and EFST on seed 2. At byte 93,281,673 the effect used the next attachment point because delivery ran after the weapon tag advanced. Flush the trail before changing the tag or ammunition. This is a real reentry boundary even though the simulation only enqueues output there. A dedicated test now reads the live tag during delivery.
 
+## Round 106
+
+The driver consumes ordered first-tick restore tasks, including follow-up edits after release. See [the ownership decision](ee-sim-ownership-pivot.md) for the batch semantics. Game physics and town snapshots require two explicit accesses. AI timing, gathering, roster transfers and final holder release now use borrowed phases. Impact work carries the retained unit generation. Map edits recheck which surface is active after callbacks.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -833,6 +839,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 106 evidence.** The focused suite passed 4,186 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release, editor, live tour, two AI, LAN, 28 scenarios, 16 save/load cases and the 686-tick long reload passed. Units and scenario seeds 2–7 plus oracle, effects and groups seed 2 matched 728 golden digests and 671 additional Round 80 records.
 
 **Round 105 evidence.** The focused suite passed 4,171 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. An extra units run on seeds 3 and 7 matched 151 golden digests.
 
