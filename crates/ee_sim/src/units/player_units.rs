@@ -307,26 +307,6 @@ impl UnitQuery {
         owner.inspect(|world| self.read_in(world, project))
     }
 
-    /// Resolve the owner, current viewer and live group under the same read.
-    /// Queue panel notifications only after the group borrow is gone.
-    #[cfg(not(test))]
-    pub(crate) fn selected_panel_owner(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.selected_panel_for(owner, 0)
-    }
-
-    /// Loading cargo also affects a selected passenger in the same active group.
-    #[cfg(not(test))]
-    pub(super) fn selected_panel_for(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        passenger: u64,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.read_for(owner, |world, unit| selected_panel_in(world, unit, passenger)).flatten()
-    }
-
     pub(super) fn bookkeeping(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

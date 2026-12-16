@@ -826,10 +826,11 @@ impl UcHost for Mock {
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         self.health_changes.push((unit, hit_points));
     }
-    fn refresh_active_group(&mut self, unit: u64) {
-        if self.selected_unit == Some(unit) {
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        if healed && self.selected_unit == Some(unit) {
             self.panel_resets += 1;
         }
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
     fn regeneration_input(
         &mut self,

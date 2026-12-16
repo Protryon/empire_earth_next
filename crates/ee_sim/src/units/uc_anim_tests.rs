@@ -171,6 +171,12 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
     assert_eq!(h.health_changes, [(2, 9)]);
     assert_eq!(h.panel_resets, 0);
     assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
+    h.selected_unit = Some(2);
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
+    h.regeneration.timer = 4;
+    regenerate(&mut h, 1, 2);
+    assert_eq!(h.panel_resets, 1);
 }
 
 #[test]
