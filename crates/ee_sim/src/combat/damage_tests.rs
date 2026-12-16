@@ -257,33 +257,36 @@ impl DamageHost for World {
         let sample = (!self.immune(unit, victim)).then(|| self.sample_damage(unit, victim, call));
         Some((victim, sample))
     }
-    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
-        let Hit { source, target, amount, .. } = hit;
-        self.log.push((Event::Hit, target, source, amount));
-        let hp = self.reads.entry((Field::HitPoints, target)).or_default();
-        *hp = (*hp as i32 - amount).max(0) as u32;
-        if react {
-            self.log.push((Event::React, target, source, amount));
-        }
+    fn deliver(&mut self, delivery: Delivery) -> HitResult {
+        let (unit, target, strike, finish) = delivery.parts();
+        if let Some(Strike { hit, react, hunt }) = strike {
+            let Hit { source, target, amount, .. } = hit;
+            self.log.push((Event::Hit, target, source, amount));
+            let hp = self.reads.entry((Field::HitPoints, target)).or_default();
+            *hp = (*hp as i32 - amount).max(0) as u32;
+            if react {
+                self.log.push((Event::React, target, source, amount));
+            }
 
-        if self.hit_points(hit.target) <= 0 {
-            self.log.push((Event::Experience, hit.source, 0, 0));
-        }
-        if let Some(hunt) = hunt {
-            let v = hunt.victim;
-            if let Some(food) = hunt.remaining(
-                hit.before,
-                self.hit_points(v),
-                self.category(v),
-                self.resource_type(v),
-                self.resource_amount(v),
-            ) {
-                self.log.push((Event::Food, v, 0, food));
+            if self.hit_points(hit.target) <= 0 {
+                self.log.push((Event::Experience, hit.source, 0, 0));
+            }
+            if let Some(hunt) = hunt {
+                let v = hunt.victim;
+                if let Some(food) = hunt.remaining(
+                    hit.before,
+                    self.hit_points(v),
+                    self.category(v),
+                    self.resource_type(v),
+                    self.resource_amount(v),
+                ) {
+                    self.log.push((Event::Food, v, 0, food));
+                }
             }
         }
-    }
-    fn finish_hit(&mut self, unit: u64, target: u64, _: HitKind) -> HitResult {
-        self.log.push((Event::EndHit, unit, target, 0));
+        if finish.is_some() {
+            self.log.push((Event::EndHit, unit, target, 0));
+        }
         HitResult::Complete
     }
 }
@@ -453,6 +456,8 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.set(Field::ResourceAmount, OTHER, 150);
     apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     assert_eq!(w.victims, vec![OTHER]);
+    assert_eq!(w.log.iter().filter(|row| row.0 == Event::EndHit).count(), 1);
+    assert_eq!(w.log.last(), Some(&(Event::EndHit, UNIT, TARGET, 0)));
     let takes: Vec<_> = w.log.iter().filter(|l| l.0 == Event::Hit).map(|l| (l.1, l.3)).collect();
     // splash: (10 - 2) x 1.5 = 12 on the other unit, then the direct hit on the target
     assert_eq!(takes, vec![(OTHER, 12), (TARGET, 12)]);
