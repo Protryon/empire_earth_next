@@ -327,7 +327,6 @@ impl ConversionHost for Priest {
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
     }
-    fn hide_conversion(&mut self, _class: u64, _unit: u64) {}
     fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionStep> {
         if warn {
             self.events.push(Warn(target));
@@ -344,8 +343,9 @@ impl ConversionHost for Priest {
             trace: Default::default(),
         })
     }
-    fn claim_target(&mut self, unit: u64, _target: u64) -> Option<u64> {
-        self.release(unit);
+    fn finish_conversion(&mut self, priest: UnitQueries, target: Option<u64>) -> Option<u64> {
+        target?;
+        self.release(priest.unit);
         Some(3)
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue) {
@@ -564,9 +564,9 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     assert_ne!(smoke, 0);
     assert_ne!(swirl, smoke);
     assert_eq!(world.take_outputs().unwrap().len(), 3);
-    hide_conversion(&mut world, 0, unit);
+    finish_conversion(&mut world, UnitQueries { unit, class: 0 }, None);
     assert!(!world.has_outputs());
-    hide_conversion(&mut world, class, unit);
+    finish_conversion(&mut world, UnitQueries { unit, class }, None);
     assert_eq!(
         world.take_outputs().unwrap(),
         [Output::DestroyEffect(EffectHandle(swirl)), Output::DestroyEffect(EffectHandle(smoke))]
@@ -581,7 +581,7 @@ fn temple_handles_preserve_the_signed_swirl_sentinel() {
     let (mut world, class, unit) = temple_world();
     UnitEdit::Cloaked(u32::MAX).apply_in(&mut world, unit);
     UnitEdit::GrowTime(u32::MAX).apply_in(&mut world, unit);
-    hide_conversion(&mut world, class, unit);
+    finish_conversion(&mut world, UnitQueries { unit, class }, None);
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(u32::MAX))]);
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (u32::MAX, 0));
@@ -790,6 +790,7 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
                     panic!("expected one destruction")
                 };
                 let fields = &self.world.units().get_by_handle(self.unit).unwrap().complex;
+                assert_eq!(fields.mConversionEffect.mValue, if *handle == 19 { 19 } else { u32::MAX });
                 self.seen.push((*handle, fields.mCloaked, fields.mGrowTime));
                 if *handle == 7 {
                     UnitEdit::GrowTime(11).apply_in(&mut self.world, self.unit);
@@ -801,9 +802,11 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     let (mut world, class, unit) = temple_world();
     UnitEdit::Cloaked(7).apply_in(&mut world, unit);
     UnitEdit::GrowTime(8).apply_in(&mut world, unit);
+    UnitEdit::ConversionEffect(19).apply_in(&mut world, unit);
+    let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut sink = Sink { world, unit, seen: Vec::new() };
-    hide_conversion(&mut sink, class, unit);
-    assert_eq!(sink.seen, [(7, 7, 8), (11, 0, 11)]);
+    assert_eq!(finish_conversion(&mut sink, UnitQueries { unit, class }, Some(target)), Some(0));
+    assert_eq!(sink.seen, [(19, 7, 8), (7, 7, 8), (11, 0, 11)]);
     let fields = &sink.world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));
 }
