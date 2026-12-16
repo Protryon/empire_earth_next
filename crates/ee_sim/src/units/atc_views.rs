@@ -114,20 +114,6 @@ impl PlaneRecords for Planes {
 }
 
 #[cfg(not(test))]
-pub(super) fn release(owner: &dyn GameWorld, unit: Unit) {
-    super::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
-}
-
-#[cfg(test)]
-pub(super) fn release(owner: &dyn GameWorld, unit: Unit) {
-    owner.update(|world| {
-        let units = world.units_mut();
-        let id = units.id_of_handle(unit as u64).expect("registered unit");
-        units.release_holder(id).expect("live unit");
-    });
-}
-
-#[cfg(not(test))]
 pub(super) fn kill(owner: &dyn GameWorld, unit: Unit, complex: bool) {
     let handle = unit as u64;
     if complex {

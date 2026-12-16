@@ -29,7 +29,7 @@ fn selected_view_is_checked_again_after_unview() {
     ));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validated(player)),
-        Some((_, PlayerAction::TrafficAndEvents))
+        Some((_, PlayerAction::TrafficAndEvents(None)))
     ));
 }
 
@@ -103,7 +103,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         if after == 0xb {
             assert!(matches!(action, PlayerAction::KillHerd { index: 0, .. }));
         } else {
-            assert!(matches!(action, PlayerAction::TrafficAndEvents));
+            assert!(matches!(action, PlayerAction::TrafficAndEvents(None)));
         }
     }
 }

@@ -678,6 +678,30 @@ fn borrowed_departures_resume_in_their_own_world_after_release() {
     assert_eq!(first.item(0, true, 0), None);
     assert_eq!(second.item(0, true, 0), Some(live));
     assert!(second.world.units().get_by_handle(live as u64).unwrap().complex.mIsClearanceGranted);
+
+    // A retained release finishes queue cleanup in this borrow. The last
+    // holder yields to the destructor before removing the same queue item.
+    for retained in [true, false] {
+        let mut world = crate::World::new();
+        let mut planes = Planes;
+        let (queue, unit) = queued(&mut world, &mut planes);
+        let id = queue.world.units().id_of_handle(unit as u64).unwrap();
+        queue.world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        if !retained {
+            queue.world.units_mut().release_holder(id).unwrap();
+        }
+        let mut job = OneController { source: Controller::Known(queue.control), phase: Airports::default() };
+        let outcome = job.drain(queue.world);
+        if retained {
+            assert!(matches!(outcome, Continue(())));
+            assert_eq!(queue.world.units().holders(id), Some(1));
+        } else {
+            assert!(matches!(outcome,Break(Delivery::Last(p,_)) if p==unit));
+            assert_eq!(queue.item(0, true, 0), Some(unit));
+            assert!(matches!(job.drain(queue.world), Continue(())));
+        }
+        assert_eq!(queue.item(0, true, 0), None);
+    }
 }
 
 #[test]
@@ -719,7 +743,9 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let owner = TestOwner(std::sync::Mutex::new(world));
     let session: &dyn GameWorld = &owner;
-    update_player(session, player);
+    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player)) {
+        pending.finish(session);
+    }
     replace_player_units(session, player, &[]);
     let mut retire = RetireTraffic::new(player);
     let (unit, release) = session.update(|world| {

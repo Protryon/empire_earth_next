@@ -276,9 +276,31 @@ trait TrafficJob {
     type Output;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action, Self::Output>;
 
-    fn drive(&mut self, owner: &dyn GameWorld) -> Self::Output {
+    /// A retained holder needs no callback. Continue in this borrow until
+    /// teardown, an order or a kill can change the queue under the cursor.
+    fn drain(&mut self, world: &mut crate::World) -> ControlFlow<Delivery, Self::Output> {
+        use super::cu_records::Release;
         loop {
-            match owner.update(|world| self.advance(world)) {
+            match self.advance(world) {
+                Continue(result) => return Continue(result),
+                Break(Action::Release(unit)) => {
+                    let step = super::step::UnitStep::for_tick(world, unit as u64);
+                    match step.release(|_, _| ()) {
+                        None | Some(Release::Retained(())) => continue,
+                        Some(last) => return Break(Delivery::Last(unit, last)),
+                    }
+                }
+                Break(Action::Kill { unit, complex }) => return Break(Delivery::Kill { unit, complex }),
+                Break(Action::Reroute(plane, target)) => return Break(Delivery::Reroute(plane, target)),
+            }
+        }
+    }
+
+    fn drive(&mut self, owner: &dyn GameWorld) -> Self::Output {
+        use super::eu_more::{OwnedGame, UnitRecords};
+        let mut game = OwnedGame { owner };
+        loop {
+            match game.records(|world| self.drain(world)) {
                 Continue(result) => return result,
                 Break(action) => action.deliver(owner),
             }
@@ -310,10 +332,20 @@ where
     OneController { source: control.into(), phase }.drive(owner)
 }
 
-impl Action {
+enum Delivery {
+    Last(Unit, super::cu_records::Release<()>),
+    Kill { unit: Unit, complex: bool },
+    Reroute(Unit, Unit),
+}
+impl Delivery {
     fn deliver(self, owner: &dyn GameWorld) {
         match self {
-            Self::Release(unit) => atc_views::release(owner, unit),
+            Self::Last(unit, last) => {
+                #[cfg(not(test))]
+                super::cu_fwd_view::finish_release(owner, unit as u64, last);
+                #[cfg(test)]
+                let _ = (unit, last);
+            }
             Self::Kill { unit, complex } => atc_views::kill(owner, unit, complex),
             Self::Reroute(plane, target) => atc_views::reroute(owner, plane, target),
         }
@@ -1199,8 +1231,24 @@ pub(super) fn repair_player(world: &mut crate::World, player: u64) {
 pub(super) fn nearest_airport(world: &crate::World, p: AtcId, unit: Unit) -> Unit {
     find_nearest_airport(world, AtcRef(p), &Planes, unit)
 }
-pub(super) fn update_player(owner: &dyn GameWorld, player: u64) {
-    PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(player), Default::default()).drive(owner);
+/// Carry the exact queue position past a callback. A player whose traffic
+/// runs entirely in the sweep's world borrow needs no continuation.
+pub(super) struct PendingTraffic {
+    job: PlayerTraffic<Airports>,
+    callback: Delivery,
+}
+impl PendingTraffic {
+    pub(super) fn begin(world: &mut crate::World, player: u64) -> Option<Box<Self>> {
+        let mut job = PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(player), Default::default());
+        let callback = job.drain(world).break_value()?;
+        Some(Box::new(Self { job, callback }))
+    }
+
+    pub(super) fn finish(self, owner: &dyn GameWorld) {
+        let Self { mut job, callback } = self;
+        callback.deliver(owner);
+        job.drive(owner);
+    }
 }
 
 // ---- external C ABI entry points
