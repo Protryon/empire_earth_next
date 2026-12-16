@@ -245,20 +245,26 @@ fn apply(host: &mut impl TownHost, pending: Option<&PendingTowns>, player: u32) 
     }
 }
 
-/// `EESaveTowns` on the saved game's `FSFile` (`file`).
-#[cfg(not(test))]
-pub fn save_file(owner: &dyn crate::world::game_hooks::GameWorld, file: usize) -> i32 {
-    let (counter, players) = owner.inspect(super::town_split::archive);
-    write(&mut super::player_save::SaveCtx(file), counter, players)
+/// Own the town counter, hulls and area bytes before the first file write.
+pub struct TownArchive {
+    counter: i32,
+    players: Vec<Vec<SavedTown>>,
+}
+
+impl TownArchive {
+    pub fn capture(world: &crate::World) -> Self {
+        let (counter, players) = super::town_split::archive(world);
+        Self { counter, players }
+    }
+
+    pub fn save_file(self, file: usize) -> i32 {
+        write(&mut super::player_save::SaveCtx(file), self.counter, self.players)
+    }
 }
 
 /// Decode first, without a live arena borrow. The caller chooses the load destination.
 #[cfg(not(test))]
-pub fn load_file(
-    _owner: &dyn crate::world::game_hooks::GameWorld,
-    file: usize,
-    areas: bool,
-) -> (i32, Option<PendingTowns>) {
+pub fn load_file(file: usize, areas: bool) -> (i32, Option<PendingTowns>) {
     load(&mut super::player_save::SaveCtx(file), areas)
 }
 
