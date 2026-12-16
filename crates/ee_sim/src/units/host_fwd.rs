@@ -113,8 +113,16 @@ pub(crate) fn is_space_map() -> bool {
 }
 
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
-pub(crate) fn add_event(player: u64, x: i32, y: i32, from: (i32, i32), kind: i32, text: i32) {
-    crate::units::player_events::player_add_from(player, (x, y), from, kind, text);
+pub(crate) fn add_event(
+    session: Option<&dyn crate::world::game_hooks::GameWorld>,
+    player: u64,
+    x: i32,
+    y: i32,
+    from: (i32, i32),
+    kind: i32,
+    text: i32,
+) {
+    crate::units::player_events::player_add_from(session, player, (x, y), from, kind, text);
 }
 
 /// No source location (`AddEvent`'s -10000, -10000)
@@ -932,7 +940,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         is_space_map()
     }
     fn add_event(&mut self, unit: u64, event: i32) {
-        crate::units::player_events::UnitAlert::Text(event).post(unit);
+        crate::units::player_events::UnitAlert::Text(event)
+            .post(Some(crate::units::cu_body::CuHost::world_owner(self)), unit);
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue(unit, index);

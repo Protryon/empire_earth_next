@@ -423,7 +423,7 @@ impl PlayerTickHost for LivePlayer<'_> {
         crate::units::player_rest::update_air_traffic(self.owner, self.player);
     }
     fn tick_events(&mut self) {
-        crate::units::player_events::tick(self.player, self.tick.elapsed);
+        crate::units::player_events::tick(self.owner, self.player, self.tick.elapsed);
     }
     fn apply_improvement(&mut self, key: u32, improvement: u32) {
         if let Some(refs) = crate::units::player::refs_of(self.player) {

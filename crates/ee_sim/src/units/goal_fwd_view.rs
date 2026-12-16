@@ -438,7 +438,15 @@ pub(crate) fn goal_fwd(
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
                 let (tx, ty) = read_unit(world_owner, b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-                crate::units::host_fwd::add_event(a, tx, ty, crate::units::host_fwd::NO_SOURCE, 2, io.i[0] as i32);
+                crate::units::host_fwd::add_event(
+                    Some(world_owner),
+                    a,
+                    tx,
+                    ty,
+                    crate::units::host_fwd::NO_SOURCE,
+                    2,
+                    io.i[0] as i32,
+                );
                 0
             }
             GoalOp::RestoreTarget { complex } => {
