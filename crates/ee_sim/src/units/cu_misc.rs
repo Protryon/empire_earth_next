@@ -380,6 +380,21 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
+    #[cfg(not(test))]
+    if let Some((clearing, current)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+        if Query::Research.get(step.world, unit) == 100000 {
+            return None;
+        }
+        let current = step.release_current_hero();
+        Some((Query::WorldClearing.get(step.world, unit) != 0, current))
+    }) {
+        if !clearing {
+            h.post_unload_technology(unit);
+        } else if let Some(current) = current {
+            current.unload(h.world_owner());
+        }
+    }
+    #[cfg(test)]
     if h.read_record(unit, Query::Research) != 100000 {
         let node = h.current_node(unit);
         if node != 0 {

@@ -351,7 +351,7 @@ fn a_hero_slot_tracks_only_the_current_owner_and_a_live_hero_class() {
     class.fields.mAIKind = AI_KIND_HERO as u32;
     world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
     let mut change = |op: HeroSlot, index| {
-        op.apply_in(UnitStep::new(&mut world, handle, false), HeroClass(index));
+        op.apply_in(&mut UnitStep::new(&mut world, handle, false), HeroClass(index));
         world.player(player).unwrap().fields.mNumHeroesInProduction
     };
     assert_eq!(change(HeroSlot::Reserve, 65539), 0);
@@ -447,4 +447,63 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert!(search.resolve(&world, unit).is_none());
+}
+
+fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechNodeId, crate::ids::PlayerId) {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mPlayer = Some(slot);
+    source.complex.mCurrentResearch = 0;
+    let (id, unit) = world.units_mut().insert(source, true);
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let data = store.new_data();
+    store.data_mut(data).unwrap().fields.mID = 0;
+    store.data_mut(data).unwrap().fields.mUnitClass = 0;
+    store.fields_mut(epoch).mData = Some(data);
+    store.fields_mut(epoch).mIsAllowed = false;
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.objects.mTechnologies = Some(tree);
+    world.set_player(slot, owner);
+    (world, id, unit, epoch, slot)
+}
+
+#[test]
+fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
+    let (mut world, _, unit, epoch, slot) = research_queue();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAIKind = AI_KIND_HERO as u32;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(3), class);
+    let data = world.tech().fields(epoch).mData.unwrap();
+    world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 3;
+    world.player_mut(slot).unwrap().fields.mNumHeroesInProduction = 2;
+    let mut step = UnitStep::for_tick(&mut world, unit);
+    assert_eq!(step.cancel_order(0), epoch.to_raw());
+    assert!(step.world.tech().fields(epoch).mIsAllowed);
+    assert_eq!(step.world.player(slot).unwrap().fields.mNumHeroesInProduction, 1);
+    assert_eq!(step.release_current_hero().unwrap().handle(), epoch.to_raw());
+    assert_eq!(world.player(slot).unwrap().fields.mNumHeroesInProduction, 0);
+}
+
+#[test]
+fn jit_refetches_the_live_tail_and_tree_after_refunds() {
+    use std::ops::ControlFlow;
+    let (mut world, id, unit, epoch, slot) = research_queue();
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 0)]);
+    let mut jit = Jit::default();
+    assert!(
+        matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(node) if node == epoch.to_raw())
+    );
+    assert!(world.tech().fields(epoch).mIsAllowed);
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
+    // The callback replaces both the build queue and the technology tree.
+    UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 1), (0, 0)]);
+    world.player_mut(slot).unwrap().objects.mTechnologies = None;
+    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(0)));
+    assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
+    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Break(Some(_))));
+    assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
 }

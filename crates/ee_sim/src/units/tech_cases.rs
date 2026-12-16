@@ -20,7 +20,6 @@ pub(super) fn nd(handle: u64) -> Option<TechNodeId> {
     to::from_handle(handle as i64)
 }
 
-#[cfg(not(test))]
 pub(super) fn node_class(world: &crate::World, node: u64) -> i32 {
     nd(node).and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.mUnitClass)
 }
@@ -101,15 +100,33 @@ pub(crate) fn due_research(owner: &dyn crate::world::game_hooks::GameWorld, unit
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
 
-pub(crate) fn research_unit_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tech: i64) {
-    let pending = owner.inspect(|world| {
-        let handle = UnitQuery::Unit(unit).resolve(world)?;
-        let researcher = ResearchOwner::read(world, handle)?;
-        Some((researcher.bind(world)?, researcher.unit))
-    });
-    if let Some((tree, researcher)) = pending {
-        tree.walk_in(owner).research(tech as i32, Some(researcher));
+enum Completion {
+    Explicit(i32),
+    Queued,
+}
+
+impl Completion {
+    fn finish(self, owner: &dyn GameWorld, unit: u64) -> Option<u64> {
+        let (researcher, technology, product, tree) = owner.inspect(|world| {
+            let (researcher, technology, product) = match self {
+                Self::Explicit(id) => (ResearchOwner::read(world, unit)?, id, None),
+                Self::Queued => {
+                    let task = Research::read(world, unit)?;
+                    (task.owner, task.technology, task.product)
+                }
+            };
+            let tree = if product.is_none() { researcher.bind(world) } else { None };
+            Some((researcher.unit, technology, product, tree))
+        })?;
+        if let Some(tree) = tree {
+            tree.walk_in(owner).research(technology, Some(researcher));
+        }
+        product
     }
+}
+
+pub(crate) fn research_unit_in(owner: &dyn GameWorld, unit: u64, tech: i64) {
+    Completion::Explicit(tech as i32).finish(owner, unit);
 }
 
 /// Negative indices request the gate fallback. An empty or out-of-range
@@ -249,10 +266,39 @@ impl RecordQuery for ProductionTime {
     }
 }
 
+pub(super) fn queued_node(world: &crate::World, unit: u64, technology: i32) -> u64 {
+    crate::tech::nodes::PlayerTechnology(technology)
+        .query_in(world, Roster::OwnerOf(unit))
+        .map_or(0, TechNodeId::to_raw)
+}
+
+pub(super) struct CurrentResearch {
+    player: u64,
+    node: Option<TechNodeId>,
+}
+
+impl CurrentResearch {
+    pub(super) fn read(world: &crate::World, unit: u64) -> Option<Self> {
+        let researcher = ResearchOwner::read(world, unit)?;
+        Some(Self { player: researcher.player, node: researcher.current(world)?.1 })
+    }
+
+    pub(super) fn handle(&self) -> u64 {
+        self.node.map_or(0, TechNodeId::to_raw)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn unload(self, owner: &dyn GameWorld) {
+        to::unload_media_in(owner, self.node.expect("a live tech node"), self.player as usize);
+    }
+}
+
 pub trait ResearchHost {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64;
     fn class_tech_node(&mut self, unit: u64, player: u64) -> u64;
+    #[cfg(test)]
     fn current_node(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn unload_research_media(&mut self, unit: u64);
     fn citizen_tech_has_type(&mut self, unit: u64) -> bool;
     #[cfg(test)]
@@ -267,9 +313,7 @@ pub trait ResearchHost {
 #[cfg(not(test))]
 impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
-        self.world_owner()
-            .inspect(|w| crate::tech::nodes::PlayerTechnology(technology as i32).query_in(w, Roster::OwnerOf(unit)))
-            .map_or(0, TechNodeId::to_raw)
+        self.world_owner().inspect(|world| queued_node(world, unit, technology as i32))
     }
     fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
         UnitQuery::Unit(unit)
@@ -279,25 +323,6 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
             })
             .flatten()
             .map_or(0, TechNodeId::to_raw)
-    }
-    fn current_node(&mut self, unit: u64) -> u64 {
-        UnitQuery::Unit(unit)
-            .read_for(self.world_owner(), |world, handle| ResearchOwner::read(world, handle)?.current(world)?.1)
-            .flatten()
-            .map_or(0, TechNodeId::to_raw)
-    }
-    fn unload_research_media(&mut self, unit: u64) {
-        // Only world teardown unloads synchronously. Invalidation retains the
-        // session that is removing this unit, including during a saved-game swap.
-        let owner = self.world_owner();
-        let Some((player, node)) = owner.inspect(|world| {
-            let handle = UnitQuery::Unit(unit).resolve(world)?;
-            let research_owner = ResearchOwner::read(world, handle)?;
-            Some((research_owner.player, research_owner.current(world)?.1))
-        }) else {
-            return;
-        };
-        to::unload_media_in(owner, node.expect("a live tech node"), player as usize);
     }
     fn citizen_tech_has_type(&mut self, unit: u64) -> bool {
         UnitQuery::Unit(unit)
@@ -363,16 +388,7 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
 /// class, including zero if the table slot is missing. All other nodes
 /// complete their research immediately, before the building stops its effect.
 pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
-    let (task, tree) = owner.inspect(|world| {
-        let handle = UnitQuery::Unit(unit).resolve(world)?;
-        let task = Research::read(world, handle)?;
-        let tree = if task.product.is_none() { task.owner.bind(world) } else { None };
-        Some((task, tree))
-    })?;
-    if let Some(tree) = tree {
-        tree.walk_in(owner).research(task.technology, Some(task.owner.unit));
-    }
-    task.product
+    Completion::Queued.finish(owner, unit)
 }
 
 #[cfg(not(test))]
