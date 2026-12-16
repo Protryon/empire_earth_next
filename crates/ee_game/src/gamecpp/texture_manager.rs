@@ -32,8 +32,10 @@ impl Manager {
         let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
         // The address is stable for the lifetime of the manager and
         // GE takes its own reference to the startup path (alive here), if present.
-        let renderer =
-            ee_render::ge::game_hosts::new_texture_manager(manager.address(), std::ptr::with_exposed_provenance_mut(handle));
+        let renderer = ee_render::ge::game_hosts::new_texture_manager(
+            manager.address(),
+            std::ptr::with_exposed_provenance_mut(handle),
+        );
         manager.slot.store(renderer, Ordering::Release);
         manager
     }

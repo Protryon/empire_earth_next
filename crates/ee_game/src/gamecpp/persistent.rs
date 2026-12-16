@@ -423,16 +423,12 @@ fn persistent_io(
         PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
-        PS_TAG_CAMERA if save => {
-            point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
-                CppFile::from_raw(file.cast())
-            })
-        }
-        PS_TAG_CAMERA => {
-            point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
-                CppFile::from_raw(file.cast())
-            })
-        }
+        PS_TAG_CAMERA if save => point_3d_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+            CppFile::from_raw(file.cast())
+        }),
+        PS_TAG_CAMERA => point_3d_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+            CppFile::from_raw(file.cast())
+        }),
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
