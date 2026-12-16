@@ -473,7 +473,7 @@ fn repair_loaded_player(
                     ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
                 }
             }
-            RepairCallback::Refresh(town) => ee_sim::cp::town_game::refresh_patrol_group_in(owner, town),
+            RepairCallback::Refresh(route) => route.apply(owner),
             RepairCallback::Diagnostic(text) => {
                 ee_base::error::debug_out(text.as_bytes());
             }

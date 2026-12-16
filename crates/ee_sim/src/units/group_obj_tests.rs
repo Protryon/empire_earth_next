@@ -1487,7 +1487,7 @@ impl World {
     fn repair_links(
         &mut self,
         repair: &mut crate::units::player_body::PlayerRepair,
-    ) -> crate::units::player_body::RepairCallback {
+    ) -> crate::units::player_body::RepairCallback<u64> {
         use crate::units::player_body::RepairCallback;
         loop {
             self.log.push("repair borrow".into());
@@ -1502,6 +1502,7 @@ impl World {
     }
 }
 impl crate::units::player_body::RepairRecords for World {
+    type Patrol = u64;
     fn next_repair(&mut self, _: u64, _: u64, _: (u32, u32)) -> Option<crate::units::dop_repair::PendingRepair> {
         None
     }
@@ -1570,8 +1571,13 @@ impl crate::units::player_body::RepairRecords for World {
         }
         self.log.push("body recount_heroes 0x0 0 0".to_owned());
     }
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64> {
-        let cursor = remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Towns));
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut crate::units::player_rest::PatrolScan,
+    ) -> Option<u64> {
+        let cursor = scan.remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Towns));
         while *cursor != 0 {
             *cursor -= 1;
             let index = *cursor;

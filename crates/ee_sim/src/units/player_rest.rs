@@ -392,6 +392,34 @@ pub enum TownRefresh {
     Repair { adopt: bool },
 }
 
+/// The initial list length is fixed, but each slot and town generation
+/// must be read after the previous route's unit callbacks.
+#[derive(Default)]
+pub struct PatrolScan {
+    pub(super) remaining: Option<usize>,
+    pending: Option<(crate::ids::AreaId, crate::ids::PatrolGroupId)>,
+}
+
+impl PatrolScan {
+    pub(crate) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        player: u64,
+        mode: TownRefresh,
+    ) -> Option<crate::cp::town_world::PatrolPoints> {
+        if let Some((town, group)) = self.pending.take() {
+            world.towns_mut().assign_patrol(town, group);
+        }
+        while let Some(town) = mode.next(world, player, &mut self.remaining) {
+            if let Some((id, route)) = crate::cp::town_world::PatrolPoints::plan(world, town) {
+                self.pending = Some((id, route.group()));
+                return Some(route);
+            }
+        }
+        None
+    }
+}
+
 impl TownRefresh {
     pub(super) fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
         if remaining.is_none() {
