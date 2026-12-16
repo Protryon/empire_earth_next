@@ -100,8 +100,8 @@ pub trait PlayerBodyHost: SelectionHost {
     fn list_clear(&mut self, player: u64, list: PlayerList, release: bool) {
         self.list_op(player, list, ListOp::Clear(release));
     }
-    /// Clear off-map records and drain their unit references in order.
-    fn clear_off_map(&mut self, player: u64);
+    /// Release off-map units before detaching patrol groups.
+    fn clear_routes(&mut self, player: u64);
 }
 
 fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
@@ -514,8 +514,7 @@ fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
         delete_areas(h, p, false);
         h.list_clear(p, PlayerList::Repatrol, true);
     }
-    h.clear_off_map(p);
-    h.list_clear(p, PlayerList::Patrols, true);
+    h.clear_routes(p);
 }
 
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
@@ -1862,10 +1861,7 @@ pub mod game {
                     sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
-                    let mut batch = player_events::EventBatch::clear(player,owned);
-                    while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                        boundary.deliver(self.world_owner());
-                    }
+                    self.deliver_events(player_events::EventBatch::clear(player,owned));
                 }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
@@ -1882,10 +1878,7 @@ pub mod game {
                 }
                 fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
                     let _ = version;
-                    let mut batch = player_events::EventBatch::repair(player);
-                    while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
-                        boundary.deliver(self.world_owner());
-                    }
+                    self.deliver_events(player_events::EventBatch::repair(player));
                     0
                 }
                 fn requeue(&mut self, player: u64) {
@@ -1958,25 +1951,34 @@ pub mod game {
                     crate::units::atc::replace_player_units(self.world_owner(), player, swaps);
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
-                    let edit = player_lists::ListEdit::Entry(player.into(), list, op);
-                    let (result, drain) = self.update_world(|world| edit.begin(world));
-                    self.drain_list(drain);
-                    result
+                    self.drain_lists([player_lists::ListEdit::Entry(player.into(), list, op)])
                 }
-                fn clear_off_map(&mut self, player: u64) {
-                    let edit = player_lists::ListEdit::OffMap(player, player_lists::OffMapOp::Clear);
-                    let (_, drain) = self.update_world(|world| edit.begin(world));
-                    self.drain_list(drain);
+                fn clear_routes(&mut self, player: u64) {
+                    self.drain_lists([
+                        player_lists::ListEdit::OffMap(player, player_lists::OffMapOp::Clear),
+                        player_lists::ListEdit::Entry(player.into(), PlayerList::Patrols, ListOp::Clear(true)),
+                    ]);
                 }
             }
         };
     }
 
     impl OwnedGroups<'_> {
-        fn drain_list(&mut self, mut drain: player_lists::ListDrain) {
-            while drain.run(self.world_owner()) {
-                self.update_world(|world| drain.advance(world));
+        fn deliver_events(&self, mut batch: player_events::EventBatch) {
+            while let Some(boundary) = self.update_world(|world| batch.advance(world)) {
+                boundary.deliver(self.world_owner());
             }
+        }
+
+        fn drain_lists<const N: usize>(&self, edits: [player_lists::ListEdit; N]) -> u64 {
+            let mut drain = player_lists::ListDrain::new(edits);
+            while let Some(release) = self.update_world(|world| drain.advance(world)) {
+                release.finish(self.world_owner());
+                if drain.done() {
+                    break;
+                }
+            }
+            drain.result
         }
     }
 
