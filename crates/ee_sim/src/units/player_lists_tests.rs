@@ -198,9 +198,10 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
 
 #[test]
 fn scenario_towns_require_a_live_player_list_entry_and_town() {
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let vertex = crate::astar::hull::EeHullPoint::new(27, -4);
-    let (player, town) = with_world_mut(|world| {
+    let (player, town) = owner.update(|world| {
         let mut p = Box::new(crate::world::Player::new());
         let town = world.towns_mut().alloc_town(p.as_handle()).1;
         let record = world.towns_mut().get_mut(town).unwrap();
@@ -213,36 +214,35 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         assert_eq!(view.list(PlayerList::Towns), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
-    let center_x =
-        |index| crate::world::game_hooks::with_world(|w| town_area_in(w, player, index).map(|area| area.hull_center.x));
+    let center_x = |index| owner.inspect(|w| town_area_in(w, player, index).map(|area| area.hull_center.x));
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);
-    assert_eq!(first_town_patrol(player), None);
-    let patrol = with_world_mut(|world| {
+    assert_eq!(first_town_patrol(owner, player), None);
+    let patrol = owner.update(|world| {
         let id = world.patrol_groups_mut().alloc(Default::default());
         world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(id);
         id
     });
-    assert_eq!(first_town_patrol(player), None);
+    assert_eq!(first_town_patrol(owner, player), None);
     crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 0]);
-    assert_eq!(first_town_patrol(player), None);
+    assert_eq!(first_town_patrol(owner, player), None);
     crate::units::patrol_group::set_group_points(patrol.to_raw(), &[9, 2]);
-    assert_eq!(first_town_patrol(player), Some(patrol));
-    with_world_mut(|world| {
+    assert_eq!(first_town_patrol(owner, player), Some(patrol));
+    owner.update(|world| {
         world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
     });
-    assert_eq!(first_town_patrol(player), None);
-    let snapshot = player_area_snapshot(player).towns;
+    assert_eq!(first_town_patrol(owner, player), None);
+    let snapshot = player_area_snapshot(owner, player).towns;
     assert_eq!(snapshot.len(), 1);
     assert_eq!(snapshot[0].id, 16);
-    with_world_mut(|world| {
+    owner.update(|world| {
         world.towns_mut().remove_town(town).unwrap();
     });
     assert_eq!(center_x(1), None);
-    assert!(player_area_snapshot(player).towns.is_empty());
+    assert!(player_area_snapshot(owner, player).towns.is_empty());
     assert_eq!(snapshot[0].hull, [vertex]);
-    with_world_mut(|world| {
+    owner.update(|world| {
         world.take_player_by_addr(player as usize).unwrap();
     });
     assert_eq!(center_x(1), None);

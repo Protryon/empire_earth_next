@@ -140,7 +140,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             let idx = rec::g_fields().mCurrentPlayer as usize;
             let cur = if idx < 17 { rec::g_rts().mPlayers[idx] as usize } else { 0 };
             if cur != 0 {
-                ee_sim::units::player_lists::active_group(cur as u64).raw() as i64
+                ee_sim::units::player_lists::active_group(crate::sim_world::cell(), cur as u64).raw() as i64
             } else {
                 0
             }

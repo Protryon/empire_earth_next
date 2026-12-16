@@ -389,14 +389,6 @@ pub fn with_player_lists_in<R>(
     super::player::with_player_in(world, p, |pl| pl.lists.as_deref().map(f)).flatten()
 }
 
-/// Runs `f` on player `p`'s owned lists (`None` if `p` has no live lists).
-pub fn with_player_lists<R>(
-    p: impl Into<super::player::PlayerLookup>,
-    f: impl FnOnce(&EeUnitsPlayerLists) -> R,
-) -> Option<R> {
-    super::player::with_player(p, |pl| pl.lists.as_deref().map(f)).flatten()
-}
-
 /// GetHerdsOfType appends matches starting at the end of the player's list.
 pub(crate) fn matching_herds(world: &crate::World, player: &crate::world::Player, animal: u32) -> Vec<usize> {
     let Some(lists) = player.lists.as_deref() else { return Vec::new() };
@@ -524,8 +516,8 @@ impl PlayerQuery for Areas {
 }
 
 /// Capture towns, patrols and point units in list order from one generation.
-pub fn player_area_snapshot(player: u64) -> AreaSnapshot {
-    Areas.query(player)
+pub fn player_area_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> AreaSnapshot {
+    owner.inspect(|w| Areas.read(w, player))
 }
 
 struct FirstPatrol;
@@ -536,13 +528,20 @@ impl PlayerQuery for FirstPatrol {
     }
 }
 
-pub(super) fn first_town_patrol(player: u64) -> Option<crate::ids::PatrolGroupId> {
-    FirstPatrol.query(player)
+pub(super) fn first_town_patrol(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+) -> Option<crate::ids::PatrolGroupId> {
+    owner.inspect(|w| FirstPatrol.read(w, player))
 }
 
 /// Take a copy of the group handle before any operation that can re-enter the world.
-pub fn active_group(p: u64) -> super::player_objects::SelectedGroupHandle {
-    super::player::with_player(p, |pl| pl.objects.mActiveGroup)
+pub fn active_group(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: u64,
+) -> super::player_objects::SelectedGroupHandle {
+    owner
+        .inspect(|w| super::player::with_player_in(w, p, |pl| pl.objects.mActiveGroup))
         .unwrap_or(super::player_objects::SelectedGroupHandle::NONE)
 }
 
@@ -557,8 +556,8 @@ pub(super) fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) ->
 }
 
 #[cfg(not(test))]
-pub fn set_off_map_reason(unit: u64, reason: i32) {
-    super::player_native::PlayerEdit::OffMapReason { unit, reason }.apply();
+pub fn set_off_map_reason(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reason: i32) {
+    owner.update(|w| super::player_native::PlayerEdit::OffMapReason { unit, reason }.apply_in(w));
 }
 
 /// One exclusive borrow covers the saved ID walk, arena retains and list
@@ -676,8 +675,8 @@ pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
 }
 
 /// Player `p`'s list `list`, copied (the game's readers outside the player).
-pub fn player_list(p: u64, list: PlayerList) -> Vec<u64> {
-    with_player_lists(p, |l| l[list].clone()).unwrap_or_default()
+pub fn player_list(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, list: PlayerList) -> Vec<u64> {
+    owner.inspect(|w| with_player_lists_in(w, p, |l| l[list].clone())).unwrap_or_default()
 }
 
 /// The test hosts' lists and ordered reference changes for all players.

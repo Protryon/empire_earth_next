@@ -578,7 +578,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     while i < player_count(st) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
-        for ally in player_list(pl as u64, PlayerList::Allies) {
+        for ally in player_list(owner, pl as u64, PlayerList::Allies) {
             if crate::gamecpp::records::player_is_human(ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
