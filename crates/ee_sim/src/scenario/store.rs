@@ -286,7 +286,7 @@ impl ScenarioStore {
         let Some(manager) = self.managers.get(manager) else { return };
         for &id in manager.lists.list(ScenarioElementKind::Objects) {
             let object = self.elements.get_mut(id).and_then(ScenarioElement::as_object_mut).expect("live object");
-            for unit in object.mUnits.as_mut_slice() {
+            for unit in &mut object.mUnits.items {
                 if *unit == old {
                     *unit = new;
                 }
