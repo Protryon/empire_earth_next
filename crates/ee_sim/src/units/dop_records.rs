@@ -11,7 +11,7 @@ use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::GeTransformation;
 
 pub(super) enum UnitEdit {
     SavedLink(crate::units::unit_load::Link, u32),
@@ -36,7 +36,6 @@ pub(super) enum UnitEdit {
     PhysicsAction(u32),
     #[cfg(test)]
     ProductionTime(i32),
-    TurretAngle(usize, f32),
     WeaponTag(u32),
     ClearReleasedEffects,
     AreaEffects(u32),
@@ -50,15 +49,6 @@ pub(super) enum UnitEdit {
     PushCargo(u32),
     ClearLastAttacker,
     ClearOwner,
-    ConversionEffect(u32),
-    HealEffect(u32),
-    FireEffect(u32),
-    ProjectileStart(Ge3DPoint),
-    LastMapPosition(Ge3DPoint),
-    AngularVelocity(GeOrientation),
-    Orientation(GeOrientation),
-    Pair([f32; 2]),
-    Color([f32; 3]),
 }
 
 impl UnitEdit {
@@ -112,7 +102,6 @@ impl UnitEdit {
             Self::PhysicsAction(v) => x.mCurrentPhysicsAction = v,
             #[cfg(test)]
             Self::ProductionTime(v) => x.mProductionTime = v,
-            Self::TurretAngle(i, v) => x.mTurretAngles[i] = v,
             Self::WeaponTag(v) => x.mWeaponTagPoint = v,
             Self::ClearReleasedEffects => x.mAreaEffects.clear(),
             Self::AreaEffects(v) => x.mNumAreaEffects = v,
@@ -132,22 +121,6 @@ impl UnitEdit {
             Self::PushCargo(id) => u.pending_load_refs_mut().cargo.push(id),
             Self::ClearLastAttacker => x.mLastAttacker = None,
             Self::ClearOwner => x.mOwner = None,
-            Self::ConversionEffect(v) => x.mConversionEffect.mValue = v,
-            Self::HealEffect(v) => x.mHealEffect.mValue = v,
-            Self::FireEffect(v) => x.mFireEffect.mValue = v,
-            Self::ProjectileStart(v) => x.mProjectileStart = v,
-            Self::LastMapPosition(v) => x.mLastMapPosition = v,
-            Self::AngularVelocity(v) => x.mAngularVelocity = v,
-            Self::Orientation(v) => x.mOrientation = v,
-            Self::Pair([a, b]) => {
-                x.mU0DC.x = a;
-                x.mU0DC.y = b;
-            }
-            Self::Color([r, g, b]) => {
-                x.mColor.red = r;
-                x.mColor.green = g;
-                x.mColor.blue = b;
-            }
         }
     }
 }
@@ -577,8 +550,7 @@ mod tests {
             mUnitID: u32::MAX,
             mTime: 33,
         });
-        u.complex.mTurretAngles = vec![1.0, 2.0];
-        UnitEdit::TurretAngle(1, -3.25).apply(&mut u);
+        u.complex.mTurretAngles = vec![1.0, -3.25];
         let (_, h) = w.units_mut().insert(u, false);
         let saved = rec::unit_in(&w, h).unwrap();
         assert_eq!(saved.complex.mTurretAngles[1], -3.25);
@@ -720,32 +692,5 @@ mod tests {
         assert!(u.waypoints.as_ref().unwrap().is_empty());
         assert_eq!(u.physical_model.location.m[1][3], -4.0);
         assert_eq!(u.physical_model.scale, 1.25);
-    }
-
-    #[test]
-    fn decoded_parts_update_only_the_selected_components() {
-        use UnitEdit::*;
-        let mut u = Unit::new(true);
-        for edit in [
-            ConversionEffect(9),
-            HealEffect(10),
-            FireEffect(11),
-            Pair([5.0, -2.0]),
-            Color([0.25, 0.5, 0.75]),
-            ProjectileStart(Ge3DPoint { x: 7.0, ..Default::default() }),
-            LastMapPosition(Ge3DPoint { y: 8.0, ..Default::default() }),
-            AngularVelocity(GeOrientation { roll: -1.0, ..Default::default() }),
-            Orientation(GeOrientation { pitch: 1.0, ..Default::default() }),
-        ] {
-            edit.apply(&mut u);
-        }
-        let x = &u.complex;
-        assert_eq!((x.mConversionEffect.mValue, x.mHealEffect.mValue, x.mFireEffect.mValue), (9, 10, 11));
-        assert_eq!((x.mU0DC.x, x.mU0DC.y), (5.0, -2.0));
-        assert_eq!((x.mColor.red, x.mColor.green, x.mColor.blue), (0.25, 0.5, 0.75));
-        assert_eq!(
-            (x.mProjectileStart.x, x.mLastMapPosition.y, x.mAngularVelocity.roll, x.mOrientation.pitch),
-            (7.0, 8.0, -1.0, 1.0)
-        );
     }
 }

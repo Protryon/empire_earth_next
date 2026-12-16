@@ -121,16 +121,7 @@ fn queue_research_records_tqrs_around_the_body() {
 }
 
 #[test]
-fn turrets_offsets_and_heights() {
-    let mut h = Mock::default();
-    resize_turret_angles(&mut h, 1, 2);
-    assert_eq!(
-        h.ops(),
-        vec![Trace::SetClearTurrets, Trace::SetNewTurrets, Trace::SetResetTurret, Trace::SetResetTurret]
-    );
-    let mut h = Mock::default();
-    resize_turret_angles(&mut h, 1, 0);
-    assert_eq!(h.ops(), vec![Trace::SetClearTurrets, Trace::SetClearTurrets]);
+fn offsets_and_heights() {
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 3);
     assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0), (3.5, 6.5));
     let mut h = Mock::default();
