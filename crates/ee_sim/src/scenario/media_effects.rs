@@ -301,7 +301,8 @@ mod live {
             G::scenario_form();
             if section <= 2 && (clear || self.ctx.run_mut().is_some()) {
                 let effect = if clear { None } else { entry::opt_elem_id(self.ctx.host().effect) };
-                entry::edit_current_scenario(self.scene, |s, id| {
+                self.scene.edit(|edit| {
+                    let Some((s, id)) = edit.current() else { return };
                     let desc = (!clear).then(|| {
                         effect
                             .and_then(|id| s.element(id)?.as_effect().map(|e| e.mDescription.bytes_vec()))

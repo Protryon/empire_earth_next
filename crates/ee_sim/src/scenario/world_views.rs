@@ -67,10 +67,59 @@ impl ScenarioUnit {
     }
 }
 
-/// Resolve the published slot first, then validate its handle in this world's player arena.
-#[cfg(not(test))]
-fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
-    Some(WorldView::from_world(world)?.player(usize::try_from(index).ok()?)?.handle())
+/// A scenario mutation can update only the records for its operation.
+/// The calling phase releases this borrow before invoking game services.
+pub(super) struct ScenarioEdit<'a, 'view> {
+    world: &'a mut crate::World,
+    view: Option<WorldView<'view>>,
+}
+
+impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
+        Self { world, view }
+    }
+
+    /// Effects target the manager currently installed in the World. It can
+    /// differ from the manager of the round that initiated this operation.
+    pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
+        let id = super::entry::current_manager_in(self.world)?;
+        Some((self.world.scenario_mut(), id))
+    }
+
+    pub(super) fn transition(self, manager: crate::ids::ScenarioManagerId) -> super::cinematic::Transition<'a, 'view> {
+        super::cinematic::Transition::new(self.world, manager, self.view)
+    }
+
+    pub(super) fn document<'d>(
+        &'d mut self,
+        manager: crate::ids::ScenarioManagerId,
+        file: &'d mut ee_base::fs::spec::EeFsSpec,
+        message: Option<Vec<u8>>,
+    ) -> super::text_file::Document<'d> {
+        super::text_file::Document::resume(self.world, self.view, manager, file, message)
+    }
+
+    pub(super) fn object(
+        self,
+        id: crate::ids::ScenarioElementId,
+        edit: super::objeval::ObjectEdit<'_>,
+        shuffled: Option<Vec<u32>>,
+    ) {
+        edit.apply(self.world, self.view, id, shuffled);
+    }
+
+    /// Resolve a staged player through the published slot before validating
+    /// its handle in the installed player arena.
+    fn player(self, index: i64) -> Option<&'a mut crate::world::Player> {
+        let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
+        let id = self.world.player_id_of_addr(handle as usize)?;
+        self.world.player_mut(id)
+    }
+
+    fn unit<E: UnitMutation>(self, source: ScenarioUnit, edit: E) -> E::Output {
+        let part = source.handle(self.world);
+        edit.apply(self.world, part)
+    }
 }
 
 /// Write a view's `Record` in place on the simulation thread, returning the written value.
@@ -622,11 +671,14 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
+    pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
+        self.owner().update(|world| apply(ScenarioEdit::new(world, self.view)))
+    }
+
     #[cfg(not(test))]
     pub(super) fn update_player(self, index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-        self.owner().update(|world| {
-            let id = published_player_in(world, index).and_then(|handle| world.player_id_of_addr(handle as usize));
-            if let Some(player) = id.and_then(|id| world.player_mut(id)) {
+        self.edit(|edit| {
+            if let Some(player) = edit.player(index) {
                 update(player);
             }
         });
@@ -689,10 +741,7 @@ impl<'w> ScenarioContext<'w> {
     }
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
-        self.owner().update(|world| {
-            let part = source.into().handle(world);
-            edit.apply(world, part)
-        })
+        self.edit(|phase| phase.unit(source.into(), edit))
     }
 
     #[cfg(not(test))]
