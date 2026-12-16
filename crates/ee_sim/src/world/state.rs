@@ -97,6 +97,7 @@ pub struct World {
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
+    pub(crate) ai_inbox: crate::ai::chat::Inbox,
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
@@ -233,6 +234,7 @@ impl World {
             published_rts: None,
             ai_session,
             llm: Default::default(),
+            ai_inbox: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
@@ -300,7 +302,7 @@ impl World {
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
-        self.ai_session.clear();
+        self.ai_inbox = Default::default();
         self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
