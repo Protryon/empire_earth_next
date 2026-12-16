@@ -255,8 +255,18 @@ pub(crate) fn transform_to_camera(
 
 // ---- the viewports (GEViewport's inline members over its Rust record)
 
-pub(crate) fn game_viewport() -> *mut GeViewport {
-    super::global_objects::gViewport.as_mut_ptr().cast()
+/// The game's viewport (`gViewport`): the main view's camera, clipping, projections and rectangles.
+static GAME_VIEWPORT: std::sync::LazyLock<parking_lot::RwLock<GeViewport>> =
+    std::sync::LazyLock::new(|| parking_lot::RwLock::new(GeViewport::default()));
+
+/// A copy of the game's viewport.
+pub(crate) fn game_viewport() -> GeViewport {
+    *GAME_VIEWPORT.read()
+}
+
+/// The game's viewport changed by `change` (which must not read it again: the viewport is locked for the call).
+pub(crate) fn update_game_viewport<R>(change: impl FnOnce(&mut GeViewport) -> R) -> R {
+    change(&mut GAME_VIEWPORT.write())
 }
 
 /// Copy the frame's settings without holding its lock across draw calls.
@@ -269,24 +279,10 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom]
 }
 
-fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
-    super::records::at_head_mut(viewport as usize, 0)
-}
-
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
 pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
     camera.set_projection(*viewport, super::orthographic());
-}
-
-/// `&gViewport` as a shared reference.
-pub(crate) fn game_viewport_ref() -> &'static GeViewport {
-    viewport_ref(game_viewport())
-}
-
-/// `viewport.GetRearClippingDistance()`.
-pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
-    viewport_ref(viewport).rear_clipping_distance
 }
 
 // ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)

@@ -1043,7 +1043,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn viewport_inverse_apply(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let inverse = rast::game_viewport_ref().camera_inverse;
+        let inverse = rast::game_viewport().camera_inverse;
         *at::<Ge3DPoint>(a[1]) = inverse.apply_point(*at::<Ge3DPoint>(a[0]));
         0
     }

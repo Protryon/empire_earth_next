@@ -806,10 +806,11 @@ pub(crate) fn viewport_set_view_rect(
     camera: &ee_sim::world::camera_targets::CameraTargets,
     rect: &ee_base::math::types::GeRectangle,
 ) {
-    let vp =
-        records::at_head_mut::<ee_render::geval::viewport::GeViewport>(global_objects::gViewport.as_mut_ptr() as P, 0);
-    vp.set_view_rectangle(rect);
-    rast::publish_projection(camera, vp);
+    let vp = rast::update_game_viewport(|vp| {
+        vp.set_view_rectangle(rect);
+        *vp
+    });
+    rast::publish_projection(camera, &vp);
 }
 
 pub(crate) enum ColorTarget {

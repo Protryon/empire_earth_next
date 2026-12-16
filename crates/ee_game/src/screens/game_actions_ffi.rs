@@ -657,7 +657,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_A_SCREEN_TO_WORLD => {
-            let dst = crate::gamecpp::world::screen_to_world(crate::gamecpp::rast::game_viewport_ref(), [f[0], f[1]]);
+            let dst = crate::gamecpp::world::screen_to_world(&crate::gamecpp::rast::game_viewport(), [f[0], f[1]]);
             f[3..6].copy_from_slice(&dst);
             0
         }

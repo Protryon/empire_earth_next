@@ -95,7 +95,7 @@ pub(crate) fn cu_load_texture() -> u64 {
 
 /// `gViewport.GetViewRectangle()`.
 pub(crate) fn view_rect() -> GeRectangle {
-    crate::gamecpp::rast::game_viewport_ref().view_rectangle
+    crate::gamecpp::rast::game_viewport().view_rectangle
 }
 
 /// `gViewport.GetViewRectangle().Contains(GE2DPoint(x, y))`.

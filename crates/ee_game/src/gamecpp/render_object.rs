@@ -27,7 +27,7 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
+use super::rast::{game_viewport, rast, world_render_terrain, world_render_terrain_mut, world_terrain};
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
 use super::{set_position, P};
@@ -292,13 +292,6 @@ fn camera_direction() -> GeVector {
 }
 
 enum RoCmd<'a> {
-    VolumesVisible(
-        &'a GeTransformation,
-        f32,
-        &'a ee_sim::world::unit::ModelVolumes,
-        *mut ee_render::geval::viewport::GeViewport,
-        bool,
-    ),
     EffectQueuesClear(bool),
     EffectQueuesFill(&'a ee_sim::world::game_hooks::SharedWorld, &'a [[i32; 3]]),
 }
@@ -307,9 +300,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
     // SAFETY: live graphics-thread render objects, terrain mesh, effect queues, and picker
     unsafe {
         match cmd {
-            RoCmd::VolumesVisible(location, scale, volumes, vp, ortho) => {
-                ee_render::ge::physical::volumes_visible(location, scale, volumes, &*vp, ortho) as usize
-            }
             RoCmd::EffectQueuesClear(all) => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_clear(all);
                 0
@@ -329,7 +319,7 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(super::rast::game_viewport_ref(), orthographic()).unwrap_or(false)
+    placed.visible(&super::rast::game_viewport(), orthographic()).unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
@@ -516,12 +506,15 @@ pub fn frame_clocks_and_camera(
         }
     }
     super::globals::set!(gF4BE374, step.zoom);
-    let (game, r) = (game_viewport(), rast());
-    super::records::ref_mut(game).set_camera(&super::records::g_rts().mTransformation);
-    super::rast::publish_projection(camera, super::records::ref_of(game));
-    r.set_viewport(super::records::ref_of(game));
-    super::rast::scene_viewport(super::records::ref_of(game));
-    camera.frame.publish(*super::records::ref_of(game));
+    let transformation = super::records::g_rts().mTransformation;
+    let game = super::rast::update_game_viewport(|game| {
+        game.set_camera(&transformation);
+        *game
+    });
+    super::rast::publish_projection(camera, &game);
+    rast().set_viewport(&game);
+    super::rast::scene_viewport(&game);
+    camera.frame.publish(game);
     let direction = camera_direction();
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
@@ -599,7 +592,7 @@ pub fn terrain_setup(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world
         if need_cliffs {
             render.set_space_cliff_textures(&CLIFF_TEXTURES.lock().unwrap());
         }
-        render.update_visible_terrain(world_terrain(), super::records::ref_of(viewport), orthographic());
+        render.update_visible_terrain(world_terrain(), &viewport, orthographic());
         drop(render);
         apply_lighting(EeGfxLighting::Terrain);
         let lights = super::rast::light_terrain(&world_render_terrain(owner));
@@ -677,7 +670,7 @@ pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
         fog_color: color(e.fog),
         orthographic: super::orthographic(),
         unit_lighting: super::global_objects::with_pref(|p| p.mUnitLighting),
-        rear_clipping: rear_clipping(game_viewport()),
+        rear_clipping: game_viewport().rear_clipping_distance,
         zoom_lock: super::global_objects::with_pref(|p| p.mZoomLock),
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
@@ -1303,8 +1296,13 @@ impl DrawnHost for DrawnAsk<'_> {
         match volumes {
             Some(volumes) => {
                 let viewport = super::rast::game_viewport();
-                let cmd = RoCmd::VolumesVisible(&placed.location, placed.scale, volumes, viewport, orthographic());
-                exec_ro(cmd) != 0
+                ee_render::ge::physical::volumes_visible(
+                    &placed.location,
+                    placed.scale,
+                    volumes,
+                    &viewport,
+                    orthographic(),
+                )
             }
             None => placed_visible(placed),
         }

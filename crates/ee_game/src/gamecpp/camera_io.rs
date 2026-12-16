@@ -575,23 +575,25 @@ impl CameraHost for CameraIoHost<'_> {
         hit.then_some(point)
     }
     fn viewport(&mut self) -> (f32, f32, f32) {
-        let x = super::rast::game_viewport_ref().x_center;
-        let y = super::rast::game_viewport_ref().y_center;
-        let z = super::rast::game_viewport_ref().half_height;
+        let x = super::rast::game_viewport().x_center;
+        let y = super::rast::game_viewport().y_center;
+        let z = super::rast::game_viewport().half_height;
         (x, y, z)
     }
     fn viewport_camera(&mut self) -> Ge3DPoint {
-        let camera = super::rast::game_viewport_ref().camera.m;
+        let camera = super::rast::game_viewport().camera.m;
         Ge3DPoint::new(camera[0][3], camera[1][3], camera[2][3])
     }
     fn front_clipping(&mut self) -> f32 {
-        super::rast::game_viewport_ref().front_clipping_distance
+        super::rast::game_viewport().front_clipping_distance
     }
     fn set_clipping(&mut self, front: f32, rear: f32) {
-        let viewport = super::records::ref_mut(super::rast::game_viewport());
-        viewport.set_front_clipping_distance(front);
-        viewport.set_rear_clipping_distance(rear);
-        self.targets.set_projection(*viewport, super::orthographic());
+        let viewport = super::rast::update_game_viewport(|viewport| {
+            viewport.set_front_clipping_distance(front);
+            viewport.set_rear_clipping_distance(rear);
+            *viewport
+        });
+        self.targets.set_projection(viewport, super::orthographic());
     }
 }
 

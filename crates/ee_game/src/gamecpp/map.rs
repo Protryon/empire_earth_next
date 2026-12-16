@@ -297,17 +297,17 @@ pub fn map_create_map(owner: &crate::sim_world::WorldCell, m: P, width: i32, hei
 
 /// The 3D line through a screen point from the near to the far clipping plane (EEMap::GetScreenLine).
 fn screen_line(at: Ge2DPoint) -> Ge3DLine {
-    let scale = 1.0 / super::rast::game_viewport_ref().half_width;
-    let xc = super::rast::game_viewport_ref().x_center;
-    let yc = super::rast::game_viewport_ref().y_center;
+    let scale = 1.0 / super::rast::game_viewport().half_width;
+    let xc = super::rast::game_viewport().x_center;
+    let yc = super::rast::game_viewport().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
     let ortho = super::global_objects::with_pref(|p| p.mB5D6);
     // SAFETY: live game viewport
-    let vp = super::rast::game_viewport_ref();
+    let vp = super::rast::game_viewport();
     let (near, far) = if !ortho {
-        let front = super::rast::game_viewport_ref().front_clipping_distance;
-        let rear = super::rast::game_viewport_ref().rear_clipping_distance;
+        let front = super::rast::game_viewport().front_clipping_distance;
+        let rear = super::rast::game_viewport().rear_clipping_distance;
         (vp.denormalize_perspective_point(point, front), vp.denormalize_perspective_point(far_point, rear))
     } else {
         (vp.denormalize_orthographic_point(point), vp.denormalize_orthographic_point(far_point))

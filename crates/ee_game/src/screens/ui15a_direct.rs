@@ -68,7 +68,7 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
 
 /// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
 fn viewport_center() -> Ge2DPoint {
-    let vp = crate::gamecpp::rast::game_viewport_ref();
+    let vp = crate::gamecpp::rast::game_viewport();
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
@@ -936,7 +936,7 @@ pub(crate) fn portrait_improvement_name(u: usize) {
 }
 
 pub(super) fn select_visible_type(lasso: &mut super::game_actions::EeScreensGaFields, unit: usize, mode: i64) {
-    let rect = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
+    let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(ui15_owner(), r::UnitKey::Handle(unit), |world, unit| {
         let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
         Some((super::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
