@@ -368,7 +368,7 @@ pub fn prepare_save() {
 pub(super) fn map_initialize(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     map.fields.mU195650 = 0;
     // The original seeded the map's unused random generator with TMGetTime().
-    let _ = ee_base::time::ee_time_get();
+    let _ = ee_base::time::current_time();
     map.clear_unit_regions();
     map.set_effect_regions_handle(0);
     map.clear_tiles();

@@ -236,8 +236,8 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     t.mHerdIDCounter = 0;
     super::teams::state_clear();
     lists(|l| l.loaded.clear());
-    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(st, gobj::STATE_CHECKSUM);
-    let c = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(c as P, 0);
+    let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(st, gobj::STATE_CHECKSUM);
+    let c = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(c as P, 0);
     c.clear();
     c.verbose = false;
 }

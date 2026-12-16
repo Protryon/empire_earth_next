@@ -126,7 +126,7 @@ pub fn activate_mixer() -> i32 {
     }
     let name = OUTPUT_DEVICE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     // the headless simulation mixes on the game's clock, so its sounds end at the same game time in every run
-    let output = if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    let output = if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::mixer::device::Output::GameClock
     } else {
         crate::mixer::device::Output::Device

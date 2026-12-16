@@ -100,7 +100,7 @@ pub(crate) fn resource(s: P, id: i64) -> i64 {
             ee_base::lle_enums::ESError::kErrorOK as i64
         }
         None => {
-            ee_base::error::ee_error_record_native(1814);
+            ee_base::error::record_native_error(1814);
             ee_base::lle_enums::ESError::kErrorNativeError as i64
         }
     }

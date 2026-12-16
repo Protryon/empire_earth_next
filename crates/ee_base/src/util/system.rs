@@ -97,7 +97,7 @@ pub fn ee_util_shutdown(forced: bool, terminate: bool) {
     if !terminate {
         return;
     }
-    crate::plat_core::message::PlatSystemShutdown();
+    crate::plat_core::message::system_shutdown();
     #[cfg(not(test))]
     // SAFETY: the C runtime's process exits
     unsafe {
@@ -119,7 +119,7 @@ pub fn ee_util_shutdown_in_progress() -> bool {
 
 /// `UGetOSLanguage`.
 pub fn ee_util_os_language() -> u16 {
-    crate::plat_core::message::PlatSystemLanguageId()
+    crate::plat_core::message::system_language_id()
 }
 
 #[cfg(test)]

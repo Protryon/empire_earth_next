@@ -4,16 +4,16 @@
 //! time shim replaces those imports (tools/harness/timeshim), so they must stay the ones called, never std::time.
 //! POSIX runs the clocks on CLOCK_MONOTONIC and the timers on one thread started on first use, as the C++ did.
 //!
-//! The harness clock (`PlatSimSetTimeFactor`, `sim_clock`): with a factor set, the clocks here run that many times
+//! The harness clock (`set_time_factor`, `sim_clock`): with a factor set, the clocks here run that many times
 //! faster and the sleeps, timer intervals and wait timeouts last that much less real time. Without one, every
 //! function calls exactly what it called before.
 
 use crate::plat_core::sim_clock;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_void;
 
-/// `PlatDateTime`: local date and time fields.
+/// `DateTime`: local date and time fields.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct PlatDateTime {
+pub struct DateTime {
     pub year: u16,
     pub month: u16,
     pub day_of_week: u16,
@@ -24,10 +24,10 @@ pub struct PlatDateTime {
     pub milliseconds: u16,
 }
 
-/// `PlatEvent`: opaque here.
-pub type PlatEvent = c_void;
-/// `PlatTimerCallback`: NULL is rejected by `start_callback` on POSIX and never called.
-pub type PlatTimerCallback = Option<fn(*mut c_void)>;
+/// The event a timer sets: opaque here (on Win32 the event HANDLE).
+pub type TimerEvent = c_void;
+/// `TimerCallback`: NULL is rejected by `start_callback` on POSIX and never called.
+pub type TimerCallback = Option<fn(*mut c_void)>;
 
 /// FILETIME units (100 ns since 1601-01-01) of a Unix time.
 #[cfg(any(unix, test))]
@@ -184,7 +184,7 @@ mod imp {
 
     // ---- the harness clock's timers: with a factor set, a timer is a thread of its own with deadlines on the real
     // performance counter (a multimedia timer fires at most once a millisecond). Their ids start at SCALED_FIRST, as
-    // the time shim's did, so PlatTimerStop tells them apart.
+    // the time shim's did, so stop_timer tells them apart.
 
     pub const SCALED_FIRST: u32 = 0x7e00_0001;
 
@@ -217,7 +217,7 @@ mod imp {
 
     #[derive(Clone, Copy)]
     enum Fire {
-        Callback(PlatTimerCallback, usize),
+        Callback(TimerCallback, usize),
         Event(usize),
     }
 
@@ -283,10 +283,10 @@ mod imp {
         })
     }
 
-    /// Stops a timer of `scaled_start` -> 1, 0 when it is not running (any more).
-    fn scaled_stop(id: u32) -> c_int {
+    /// Stops a timer of `scaled_start` -> false when it is not running (any more).
+    fn scaled_stop(id: u32) -> bool {
         let Some(mut entry) = scaled_table().remove(&id) else {
-            return 0;
+            return false;
         };
         // SAFETY: the event lives while `entry` holds it.
         unsafe { SetEvent(entry.stop.handle()) };
@@ -295,7 +295,7 @@ mod imp {
                 let _ = thread.join(); // a callback that stops its own timer cannot wait for itself
             }
         }
-        1
+        true
     }
 
     pub fn begin_period(milliseconds: u32) {
@@ -308,14 +308,14 @@ mod imp {
         unsafe { timeEndPeriod(milliseconds) };
     }
 
-    pub fn get_local_time() -> PlatDateTime {
+    pub fn get_local_time() -> DateTime {
         let mut time = MaybeUninit::<SYSTEMTIME>::uninit();
         // SAFETY: `time` is written by `GetLocalTime`.
         let time = unsafe {
             GetLocalTime(time.as_mut_ptr());
             time.assume_init()
         };
-        PlatDateTime {
+        DateTime {
             year: time.wYear,
             month: time.wMonth,
             day_of_week: time.wDayOfWeek,
@@ -347,7 +347,7 @@ mod imp {
 
     #[derive(Clone, Copy)]
     struct Entry {
-        callback: PlatTimerCallback,
+        callback: TimerCallback,
         user: usize,
         periodic: bool,
     }
@@ -374,7 +374,7 @@ mod imp {
         }
     }
 
-    pub fn start_callback(interval_ms: u32, periodic: bool, callback: PlatTimerCallback, user: *mut c_void) -> u32 {
+    pub fn start_callback(interval_ms: u32, periodic: bool, callback: TimerCallback, user: *mut c_void) -> u32 {
         if let Some(scale) = crate::plat_core::sim_clock::scale() {
             let period = scale.real_nanoseconds(interval_ms.max(1));
             return scaled_start(period, periodic, Fire::Callback(callback, user.expose_provenance()));
@@ -392,7 +392,7 @@ mod imp {
 
     // the event is the Win32 event HANDLE, handed to timeSetEvent as its callback slot; never dereferenced here
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    pub fn start_event(interval_ms: u32, periodic: bool, event: *mut PlatEvent) -> u32 {
+    pub fn start_event(interval_ms: u32, periodic: bool, event: *mut TimerEvent) -> u32 {
         if let Some(scale) = crate::plat_core::sim_clock::scale() {
             let period = scale.real_nanoseconds(interval_ms.max(1));
             return scaled_start(period, periodic, Fire::Event(event.expose_provenance()));
@@ -405,16 +405,16 @@ mod imp {
         }
     }
 
-    pub fn stop(id: u32) -> c_int {
+    pub fn stop(id: u32) -> bool {
         if id >= SCALED_FIRST {
             return scaled_stop(id);
         }
         // SAFETY: no pointers.
         if unsafe { timeKillEvent(id) } != TIMERR_NOERROR {
-            return 0;
+            return false;
         }
         table().remove(&id);
-        1
+        true
     }
 }
 
@@ -463,7 +463,7 @@ mod imp {
 
     pub fn end_period(_milliseconds: u32) {}
 
-    pub fn get_local_time() -> PlatDateTime {
+    pub fn get_local_time() -> DateTime {
         let mut now = libc::timeval { tv_sec: 0, tv_usec: 0 };
         // SAFETY: `now` and `local` are stack-allocated and writable.
         let local = unsafe {
@@ -473,7 +473,7 @@ mod imp {
             libc::localtime_r(&seconds, &mut local);
             local
         };
-        PlatDateTime {
+        DateTime {
             year: (local.tm_year + 1900) as u16,
             month: (local.tm_mon + 1) as u16,
             day_of_week: local.tm_wday as u16,
@@ -499,7 +499,7 @@ mod imp {
         due: u64,      // ns, monotonic
         interval: u64, // ns
         periodic: bool,
-        callback: PlatTimerCallback, // or
+        callback: TimerCallback, // or
         user: usize,
         event: usize,
     }
@@ -571,7 +571,7 @@ mod imp {
         crate::plat_core::sim_clock::real_timeout_nanoseconds(interval_ms).unwrap_or(u64::from(interval_ms) * 1_000_000)
     }
 
-    pub fn start_callback(interval_ms: u32, periodic: bool, callback: PlatTimerCallback, user: *mut c_void) -> u32 {
+    pub fn start_callback(interval_ms: u32, periodic: bool, callback: TimerCallback, user: *mut c_void) -> u32 {
         if callback.is_none() {
             return 0;
         }
@@ -586,7 +586,7 @@ mod imp {
         })
     }
 
-    pub fn start_event(interval_ms: u32, periodic: bool, event: *mut PlatEvent) -> u32 {
+    pub fn start_event(interval_ms: u32, periodic: bool, event: *mut TimerEvent) -> u32 {
         if event.is_null() {
             return 0;
         }
@@ -601,83 +601,84 @@ mod imp {
         })
     }
 
-    pub fn stop(id: u32) -> c_int {
+    pub fn stop(id: u32) -> bool {
         let mut timers = lock();
         let existed = timers.table.remove(&id).is_some();
         if existed {
             WAKE.notify_one();
         }
-        existed as c_int
+        existed
     }
 }
 
-pub fn PlatTimeMilliseconds() -> u32 {
+pub fn milliseconds() -> u32 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds(imp::counter_ticks()),
         None => imp::milliseconds(),
     }
 }
 
-pub extern "C" fn PlatTimeMilliseconds64() -> u64 {
+pub fn milliseconds64() -> u64 {
     match sim_clock::scale() {
         Some(scale) => scale.milliseconds64(imp::counter_ticks()),
         None => imp::milliseconds64(),
     }
 }
 
-pub fn PlatCounterFrequency() -> i64 {
+pub fn counter_frequency() -> i64 {
     imp::counter_frequency()
 }
 
-pub fn PlatCounterTicks() -> i64 {
+pub fn counter_ticks() -> i64 {
     match sim_clock::scale() {
         Some(scale) => scale.counter(imp::counter_ticks()),
         None => imp::counter_ticks(),
     }
 }
 
-pub extern "C" fn PlatSleep(milliseconds: u32) {
+pub fn sleep(milliseconds: u32) {
     match sim_clock::real_timeout_nanoseconds(milliseconds) {
         Some(nanoseconds) => imp::sleep_nanoseconds(nanoseconds),
         None => imp::sleep(milliseconds),
     }
 }
 
-/// `PlatSimSetTimeFactor` (platform/PlatSim.h, TEST ONLY): the harness clock runs `num`/`den` times real time from
-/// now on -> 1; 0 for a factor outside 1/1000..4096, and nothing changes.
-pub fn PlatSimSetTimeFactor(num: u32, den: u32) -> c_int {
+/// The harness clock (platform/PlatSim.h `PlatSimSetTimeFactor`, TEST ONLY) runs `num`/`den` times real time from
+/// now on -> false for a factor outside 1/1000..4096, and nothing changes.
+pub fn set_time_factor(num: u32, den: u32) -> bool {
     let real = (imp::counter_ticks(), imp::counter_frequency());
-    let now = (PlatCounterTicks(), PlatTimeMilliseconds(), PlatTimeMilliseconds64());
-    sim_clock::set(num, den, real, now) as c_int
+    let now = (counter_ticks(), milliseconds(), milliseconds64());
+    sim_clock::set(num, den, real, now)
 }
 
-/// `PlatSimGetTimeFactor`: the factor in force (1/1 when none was set).
-pub fn PlatSimGetTimeFactor() -> (u32, u32) {
+/// The harness clock's factor in force (1/1 when none was set).
+pub fn time_factor() -> (u32, u32) {
     sim_clock::scale().map_or((1, 1), |s| (s.num, s.den))
 }
 
 #[cfg(windows)]
 pub use imp::sim_wait;
 
-pub fn PlatTimeBeginPeriod(milliseconds: u32) {
+pub fn begin_period(milliseconds: u32) {
     imp::begin_period(milliseconds)
 }
 
-pub fn PlatTimeEndPeriod(milliseconds: u32) {
+pub fn end_period(milliseconds: u32) {
     imp::end_period(milliseconds)
 }
 
-pub fn local_time() -> PlatDateTime {
+pub fn local_time() -> DateTime {
     imp::get_local_time()
 }
 
-pub fn PlatTimeWallClock100ns() -> u64 {
+pub fn wall_clock_100ns() -> u64 {
     imp::wall_clock_100ns()
 }
 
 pub use imp::{start_callback, start_event};
 
-pub fn PlatTimerStop(id: u32) -> c_int {
+/// Stops a timer of `start_callback` or `start_event` -> false when it is not running (any more).
+pub fn stop_timer(id: u32) -> bool {
     imp::stop(id)
 }
 
@@ -704,7 +705,7 @@ mod tests {
     /// Runs `body` with the harness clock at `num`/`den`, then back to real time.
     fn with_factor(num: u32, den: u32, body: impl FnOnce()) {
         let _guard = crate::plat_core::test_globals();
-        assert_eq!(PlatSimSetTimeFactor(num, den), 1);
+        assert!(set_time_factor(num, den));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
         sim_clock::reset();
         if let Err(panic) = result {
@@ -730,35 +731,35 @@ mod tests {
     #[test]
     fn the_harness_clock_runs_factor_times_faster_and_sleeps_shorter() {
         with_factor(20, 1, || {
-            assert_eq!(PlatSimGetTimeFactor(), (20, 1));
-            let (ms, ms64, ticks) = (PlatTimeMilliseconds(), PlatTimeMilliseconds64(), PlatCounterTicks());
+            assert_eq!(time_factor(), (20, 1));
+            let (ms, ms64, ticks) = (milliseconds(), milliseconds64(), counter_ticks());
             let start = std::time::Instant::now();
-            PlatSleep(1000); // 50 real ms
+            sleep(1000); // 50 real ms
             let real = real_ms(start);
             // scaled: under the unscaled 1,000 ms even when a loaded machine oversleeps
             assert!((40..900).contains(&real), "{real} real ms");
-            let virtual_ms = PlatTimeMilliseconds().wrapping_sub(ms);
+            let virtual_ms = milliseconds().wrapping_sub(ms);
             assert!(virtual_ms >= 950 && u128::from(virtual_ms) <= (real + 20) * 20, "{virtual_ms} virtual ms");
-            assert!(PlatTimeMilliseconds64() - ms64 >= 950);
-            assert!((PlatCounterTicks() - ticks) * 1000 / PlatCounterFrequency() >= 950);
+            assert!(milliseconds64() - ms64 >= 950);
+            assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 950);
         });
     }
 
     #[test]
     fn a_new_factor_continues_the_clocks_without_a_jump() {
         with_factor(1000, 1, || {
-            PlatSleep(2000); // 2 real ms
+            sleep(2000); // 2 real ms
             let real = std::time::Instant::now();
-            let before = PlatTimeMilliseconds64();
-            assert_eq!(PlatSimSetTimeFactor(1, 1), 1);
-            let after = PlatTimeMilliseconds64();
+            let before = milliseconds64();
+            assert!(set_time_factor(1, 1));
+            let after = milliseconds64();
             // No jump: the clock went on by no more than the real time between the two reads at the old factor (a
             // real microsecond is a virtual ms at 1000) and 50 ms. A fixed 50 ms failed when this thread lost the CPU
             // for 0.144 real ms between the reads ("568680133 -> 568680277").
             let most = real.elapsed().as_micros() as u64 + 50;
             assert!(after >= before && after - before < most, "{before} -> {after}, at most {most}");
-            assert_eq!(PlatSimSetTimeFactor(0, 1), 0, "refused");
-            assert_eq!(PlatSimSetTimeFactor(5000, 1), 0, "refused");
+            assert!(!set_time_factor(0, 1), "refused");
+            assert!(!set_time_factor(5000, 1), "refused");
         });
     }
 
@@ -777,21 +778,21 @@ mod tests {
             let id = start_callback(25, true, Some(scaled_tick), std::ptr::null_mut());
             assert_ne!(id, 0);
             wait_until(20_000, || SCALED_TICKS.load(Ordering::SeqCst) >= 40);
-            assert_eq!(PlatTimerStop(id), 1);
+            assert!(stop_timer(id));
             let real = real_ms(start);
             let count = SCALED_TICKS.load(Ordering::SeqCst);
             assert!(count >= 40, "{count} ticks in {real} real ms");
             assert!(u128::from(count) <= real * 2 + 20, "{count} ticks in {real} real ms: faster than the factor");
             std::thread::sleep(std::time::Duration::from_millis(30));
             assert!(SCALED_TICKS.load(Ordering::SeqCst) - count <= 1, "stopped");
-            assert_eq!(PlatTimerStop(id), 0);
+            assert!(!stop_timer(id));
             // a one-shot timer fires once and its id is gone
             SCALED_TICKS.store(0, Ordering::SeqCst);
             let id = start_callback(100, false, Some(scaled_tick), std::ptr::null_mut());
             wait_until(20_000, || SCALED_TICKS.load(Ordering::SeqCst) >= 1);
             std::thread::sleep(std::time::Duration::from_millis(100)); // 50 periods: a second firing would show
             assert_eq!(SCALED_TICKS.load(Ordering::SeqCst), 1);
-            assert_eq!(PlatTimerStop(id), 0);
+            assert!(!stop_timer(id));
         });
     }
 
@@ -828,16 +829,16 @@ mod tests {
     #[test]
     fn clocks_advance_with_a_sleep() {
         let _guard = crate::plat_core::test_globals();
-        assert!(PlatCounterFrequency() > 0);
-        let (ms, ms64, ticks) = (PlatTimeMilliseconds(), PlatTimeMilliseconds64(), PlatCounterTicks());
-        PlatSleep(60);
-        let elapsed = PlatTimeMilliseconds().wrapping_sub(ms);
+        assert!(counter_frequency() > 0);
+        let (ms, ms64, ticks) = (milliseconds(), milliseconds64(), counter_ticks());
+        sleep(60);
+        let elapsed = milliseconds().wrapping_sub(ms);
         assert!((40..2000).contains(&elapsed), "{elapsed} ms");
-        assert!((40..2000).contains(&(PlatTimeMilliseconds64() - ms64)));
-        assert!((PlatCounterTicks() - ticks) * 1000 / PlatCounterFrequency() >= 40);
-        PlatSleep(0);
-        PlatTimeBeginPeriod(1);
-        PlatTimeEndPeriod(1);
+        assert!((40..2000).contains(&(milliseconds64() - ms64)));
+        assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 40);
+        sleep(0);
+        begin_period(1);
+        end_period(1);
     }
 
     #[test]
@@ -848,7 +849,7 @@ mod tests {
             now.day_of_week <= 6 && now.hour <= 23 && now.minute <= 59 && now.second <= 59 && now.milliseconds <= 999
         );
         // a FILETIME after 2020-01-01
-        let wall = PlatTimeWallClock100ns();
+        let wall = wall_clock_100ns();
         assert!(wall > 132_223_104_000_000_000);
     }
 
@@ -868,15 +869,15 @@ mod tests {
         let id = start_callback(10, true, Some(tick), 0x1234 as *mut c_void);
         assert_ne!(id, 0);
         wait_until(20_000, || TICKS.load(Ordering::SeqCst) >= 5);
-        PlatSleep(100); // keeps ticking (about 10 more periods)
-        assert_eq!(PlatTimerStop(id), 1);
+        sleep(100); // keeps ticking (about 10 more periods)
+        assert!(stop_timer(id));
         let real = real_ms(start);
         let count = TICKS.load(Ordering::SeqCst);
         // at least the 5 waited for, at most one a period of 10 ms (the start's tick and slack: 2x + 5)
         assert!(count >= 5 && u128::from(count) <= real / 5 + 5, "{count} ticks in {real} ms");
-        PlatSleep(60);
+        sleep(60);
         assert!(TICKS.load(Ordering::SeqCst) - count <= 1, "stopped (one may have been in flight)");
-        assert_eq!(PlatTimerStop(id), 0, "not a running timer any more");
+        assert!(!stop_timer(id), "not a running timer any more");
     }
 
     #[test]
@@ -886,14 +887,14 @@ mod tests {
         let id = start_callback(5, false, Some(tick), 0x1234 as *mut c_void);
         assert_ne!(id, 0);
         wait_until(20_000, || TICKS.load(Ordering::SeqCst) >= 1);
-        PlatSleep(200); // 40 periods: a second firing would show
+        sleep(200); // 40 periods: a second firing would show
         assert_eq!(TICKS.load(Ordering::SeqCst), 1);
-        assert_eq!(PlatTimerStop(id), 0);
+        assert!(!stop_timer(id));
     }
 
     #[test]
     fn stop_of_an_unknown_timer_fails() {
-        assert_eq!(PlatTimerStop(0xFFFF_FFF0), 0);
+        assert!(!stop_timer(0xFFFF_FFF0));
     }
 
     #[cfg(unix)]
@@ -913,7 +914,7 @@ mod tests {
             let event = event_create(false, false);
             let id = imp::start_event(5, false, event.cast());
             assert_ne!(id, 0);
-            PlatSleep(100);
+            sleep(100);
             assert_eq!(event_wait(event, 0), 0, "the timer set the event");
             event_destroy(event);
         }

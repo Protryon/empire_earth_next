@@ -81,7 +81,7 @@ pub(crate) fn close() {
 
 #[cfg(not(test))]
 pub(crate) fn record_blink(index: u32, blinking: bool) {
-    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let now = ee_base::plat_core::time::milliseconds64();
     super::mailbox::mailbox(|m| m.hud.set_blink(index, blinking, now));
 }
 
@@ -455,7 +455,7 @@ impl HudModel {
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
         if let Some(slot) = chat::slot(ctl.index) {
-            return self.chat.lines[slot].expires > ee_base::plat_core::time::PlatTimeMilliseconds64()
+            return self.chat.lines[slot].expires > ee_base::plat_core::time::milliseconds64()
                 && self.groups.get(&ctl.group).copied().unwrap_or(true);
         }
         if ctl.index == super::hud::CTL_HELP_INFO {

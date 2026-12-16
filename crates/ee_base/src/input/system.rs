@@ -49,7 +49,7 @@ fn set_relative(relative: c_int) {
 }
 
 fn now() -> u32 {
-    crate::time::ee_time_get()
+    crate::time::current_time()
 }
 
 /// The keys' names from the resource strings `first_id`, `first_id + 1`, ... (`ISInitialize`'s loop over
@@ -62,7 +62,7 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
             match crate::util::strings::resource_string_for_get((i + first_id) as u16) {
                 Some(text) => name = text,
                 None => {
-                    crate::error::ee_error_record_native(1814);
+                    crate::error::record_native_error(1814);
                 }
             }
             name.clone()

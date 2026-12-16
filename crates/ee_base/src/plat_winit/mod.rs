@@ -65,9 +65,9 @@ pub fn dispatch_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) 
 // Only copy the value payload across threads. Resolve the opaque window token and
 // sample the game clock on the consuming thread, as with injected fixture input.
 #[derive(Default)]
-struct InputQueue(VecDeque<(u32, PlatEventData)>);
+struct InputQueue(VecDeque<(u32, EventData)>);
 impl InputQueue {
-    fn push(&mut self, event: PlatInputEvent) {
+    fn push(&mut self, event: InputEvent) {
         self.0.push_back((event.event_type, event.data));
     }
     #[cfg(any(windows, test))]
@@ -77,16 +77,16 @@ impl InputQueue {
             return;
         }
         *previous = minimized;
-        let mut event = PlatInputEvent::zeroed();
+        let mut event = InputEvent::zeroed();
         event.event_type = if minimized { PLAT_EVENT_MINIMIZED } else { PLAT_EVENT_RESTORED };
         self.push(event);
     }
-    fn poll(&mut self) -> Option<PlatInputEvent> {
+    fn poll(&mut self) -> Option<InputEvent> {
         let (event_type, data) = self.0.pop_front()?;
-        Some(PlatInputEvent {
+        Some(InputEvent {
             event_type,
             data,
-            time: crate::plat_core::time::PlatTimeMilliseconds(),
+            time: crate::plat_core::time::milliseconds(),
             window: window::token().cast(),
         })
     }
@@ -131,7 +131,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
-        let mut out = PlatInputEvent::zeroed();
+        let mut out = InputEvent::zeroed();
         out.event_type = match event {
             WindowEvent::RedrawRequested => {
                 (self.redraw)();
@@ -146,7 +146,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Occluded(false) => PLAT_EVENT_RESTORED,
             WindowEvent::Resized(size) => {
                 window::resized(size);
-                out.data = PlatSizeData { width: size.width as i32, height: size.height as i32 }.into();
+                out.data = SizeData { width: size.width as i32, height: size.height as i32 }.into();
                 PLAT_EVENT_RESIZED
             }
             _ => PLAT_EVENT_NONE,
@@ -233,19 +233,19 @@ pub mod exports {
     pub use super::services::{clipboard_text, open_url, set_clipboard_text, PlatWindowSetAppName};
     pub use super::window::*;
     use super::*;
-    use crate::plat_core::message::PlatMessageSetHandler;
+    use crate::plat_core::message::set_message_handler;
     pub fn PlatWindowSystemStart() -> i32 {
-        PlatMessageSetHandler(Some(services::show_message));
+        set_message_handler(Some(services::show_message));
         1
     }
     pub fn PlatWindowSystemStop() {
-        PlatMessageSetHandler(None);
+        set_message_handler(None);
         INPUT.lock().unwrap().0.clear();
     }
     pub fn PlatWindowLastError() -> CString {
         LAST_ERROR.lock().unwrap().clone()
     }
-    pub fn PlatWindowPollEvent(out: &mut PlatInputEvent) -> i32 {
+    pub fn PlatWindowPollEvent(out: &mut InputEvent) -> i32 {
         if let Some(e) = INPUT.lock().unwrap().poll() {
             *out = e;
             1
@@ -284,7 +284,7 @@ mod tests {
             queue.push(event);
         }
         for tag in [PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
-            let mut event = PlatInputEvent::zeroed();
+            let mut event = InputEvent::zeroed();
             event.event_type = tag;
             queue.push(event);
         }
@@ -299,7 +299,7 @@ mod tests {
         let mut queue = InputQueue::default();
         let mut minimized = false;
         for state in [Some(false), Some(true), Some(true), None, Some(false), Some(false)] {
-            let mut resize = PlatInputEvent::zeroed();
+            let mut resize = InputEvent::zeroed();
             resize.event_type = PLAT_EVENT_RESIZED;
             queue.push(resize);
             queue.push_minimize_change(&mut minimized, state);

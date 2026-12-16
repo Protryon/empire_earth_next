@@ -170,7 +170,7 @@ fn lock_leave(lock: *mut c_void) {
 }
 
 fn lock_sleep() {
-    ee_base::plat_core::time::PlatSleep(1);
+    ee_base::plat_core::time::sleep(1);
 }
 
 /// The terrains' and buttons' lock (was EEDataTextFile.cpp's `sDatabaseLock`), made on first use and kept.

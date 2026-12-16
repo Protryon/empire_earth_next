@@ -273,7 +273,7 @@ impl EeDx7Rasterizer {
                     }
                     return 0;
                 }
-                EeDx7RastOp::Time => return ee_base::time::ee_time_get() as isize,
+                EeDx7RastOp::Time => return ee_base::time::current_time() as isize,
                 _ => {}
             }
         }

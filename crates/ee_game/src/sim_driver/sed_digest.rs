@@ -1759,15 +1759,8 @@ pub fn trigger_report(owner: &crate::sim_world::WorldCell, setup: bool, out: &mu
         x::form_call(crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
     ));
     let game_path = ht(owner, O::StartupPath, 0, 0) + "ScenarioTriggers.txt";
-    #[cfg(unix)]
-    let native_path = {
-        use std::os::unix::ffi::OsStringExt;
-        ee_base::plat_core::path::resolve_path(game_path.as_bytes())
-            .map(|bytes| std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-            .unwrap_or_else(|| std::path::PathBuf::from(&game_path))
-    };
-    #[cfg(not(unix))]
-    let native_path = std::path::PathBuf::from(&game_path);
+    let native_path = ee_base::plat_core::path::native_path(game_path.as_bytes())
+        .unwrap_or_else(|_| std::path::PathBuf::from(&game_path));
     let Ok(bytes) = std::fs::read(&native_path) else {
         out.push("  no report".into());
         return;

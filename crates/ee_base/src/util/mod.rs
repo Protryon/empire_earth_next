@@ -19,7 +19,6 @@ pub mod refcount;
 pub mod strings;
 pub mod system;
 
-pub use fp::*;
 pub use fractal::*;
 pub use graph::*;
 pub use refcount::*;

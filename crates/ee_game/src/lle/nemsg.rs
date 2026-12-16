@@ -294,7 +294,7 @@ pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
 pub(crate) fn server_host(op: EeNetSvOp, a: usize, b: usize) -> isize {
     use EeNetSvOp as O;
     match op {
-        O::SimMode => ee_base::plat_core::sim::gPlatSimMode.get() as isize,
+        O::SimMode => ee_base::plat_core::sim::SIM_MODE.get() as isize,
         O::MsgType => message_type(a) as isize,
         O::MsgSetOriginatingSlot => {
             set_originating_slot(a, b as u8);

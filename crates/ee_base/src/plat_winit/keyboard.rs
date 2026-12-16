@@ -5,7 +5,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
 use crate::plat_ui::event::{
-    PlatInputEvent, PlatKeyData, PlatTextData, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_TEXT,
+    InputEvent, KeyData, TextData, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_TEXT,
     PLAT_EVENT_TEXT_EDITING,
 };
 use crate::plat_ui::keys::{
@@ -135,7 +135,7 @@ impl Keyboard {
         }
     }
 
-    pub(super) fn event(&mut self, event: &WindowEvent) -> Vec<PlatInputEvent> {
+    pub(super) fn event(&mut self, event: &WindowEvent) -> Vec<InputEvent> {
         let mut out = Vec::new();
         match event {
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
@@ -167,7 +167,7 @@ impl Keyboard {
 
     fn key(
         &mut self,
-        out: &mut Vec<PlatInputEvent>,
+        out: &mut Vec<InputEvent>,
         (scan_code, virtual_key): (u32, u32),
         state: ElementState,
         repeat: bool,
@@ -176,9 +176,9 @@ impl Keyboard {
     ) {
         let down = state == ElementState::Pressed;
         self.modifier_key(virtual_key, down, !repeat && !synthetic);
-        let mut event = PlatInputEvent::zeroed();
+        let mut event = InputEvent::zeroed();
         event.event_type = if down { PLAT_EVENT_KEY_DOWN } else { PLAT_EVENT_KEY_UP };
-        event.data = PlatKeyData { scan_code, virtual_key, modifiers: self.modifiers, repeat: repeat.into() }.into();
+        event.data = KeyData { scan_code, virtual_key, modifiers: self.modifiers, repeat: repeat.into() }.into();
         out.push(event);
 
         // Ctrl shortcuts often carry printable key text. Ctrl+Alt is also how
@@ -193,8 +193,8 @@ impl Keyboard {
     }
 }
 
-fn preedit_data(s: &str, selection: Option<(usize, usize)>) -> PlatTextData {
-    let (mut data, rest) = PlatTextData::take_prefix(s);
+fn preedit_data(s: &str, selection: Option<(usize, usize)>) -> TextData {
+    let (mut data, rest) = TextData::take_prefix(s);
     let n = s.len() - rest.len();
     // Winit and iced both address the preedit by UTF-8 byte offsets.
     (data.cursor, data.length) = selection.map_or((-1, 0), |(a, b)| {
@@ -205,19 +205,19 @@ fn preedit_data(s: &str, selection: Option<(usize, usize)>) -> PlatTextData {
     data
 }
 
-fn preedit(text: &str, selection: Option<(usize, usize)>) -> PlatInputEvent {
-    let mut event = PlatInputEvent::zeroed();
+fn preedit(text: &str, selection: Option<(usize, usize)>) -> InputEvent {
+    let mut event = InputEvent::zeroed();
     event.event_type = PLAT_EVENT_TEXT_EDITING;
     event.data = preedit_data(text, selection).into();
     event
 }
 
 // A preedit replaces the previous preedit, but a commit can span multiple events.
-fn commit(out: &mut Vec<PlatInputEvent>, mut text: &str) {
+fn commit(out: &mut Vec<InputEvent>, mut text: &str) {
     while !text.is_empty() {
-        let mut event = PlatInputEvent::zeroed();
+        let mut event = InputEvent::zeroed();
         event.event_type = PLAT_EVENT_TEXT;
-        let (prefix, rest) = PlatTextData::take_prefix(text);
+        let (prefix, rest) = TextData::take_prefix(text);
         event.data = prefix.into();
         text = rest;
         out.push(event);

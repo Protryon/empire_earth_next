@@ -67,7 +67,7 @@ thread_local! {
 /// `ESRecordNativeError(PlatGetLastError())`
 pub(crate) fn record_native() {
     let error = crate::plat_sys::thread::last_error();
-    crate::error::ee_error_record_native(error);
+    crate::error::record_native_error(error);
     #[cfg(test)]
     if error != 0 {
         LAST_NATIVE.with(|l| l.set(error));

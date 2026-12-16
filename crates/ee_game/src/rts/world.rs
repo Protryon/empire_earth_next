@@ -62,10 +62,10 @@ mod rust {
     struct Checksum(usize);
 
     impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
-        fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum {
+        fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum {
             // SAFETY: RTSWorld supplies a live ESChecksum whose first member
             // points to the output. Each borrow ends before any game callback.
-            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::EeErrorChecksum) }
+            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::ErrorChecksum) }
         }
     }
     pub fn checksum_add_world(checksum: usize, players: u32) {

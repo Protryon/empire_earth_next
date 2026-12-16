@@ -65,7 +65,7 @@ pub(crate) fn media(
         }
         Media::Epoch => unreachable!("the simulation handles epoch changes"),
         Media::Sleep => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             return;
         }
     };

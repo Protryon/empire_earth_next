@@ -79,7 +79,7 @@ pub(super) fn mem_fopen_disk(
         || !disk::create_temp_file(CStr::from_bytes_until_nul(&directory).unwrap_or(c""), c"EE_", &mut name)
     {
         file.set_open(false);
-        crate::error::ee_error_record_native(disk::last_error());
+        crate::error::record_native_error(disk::last_error());
         return 1;
     }
     let name = CStr::from_bytes_until_nul(&name).unwrap_or(c"");
@@ -100,7 +100,7 @@ pub(super) fn mem_fopen_disk(
     disk::delete_file(name);
     temporary.clear();
     file.set_open(false);
-    crate::error::ee_error_record_native(error);
+    crate::error::record_native_error(error);
     1 // kErrorNativeError
 }
 

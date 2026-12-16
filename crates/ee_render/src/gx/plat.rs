@@ -17,7 +17,7 @@ pub fn gx_log(line: &str) {
     text.truncate(1021); // the C++'s 1024-byte buffer
     text.push('\n');
     if let Ok(text) = CString::new(text) {
-        ee_base::plat_core::message::PlatDebugOutput(&text);
+        ee_base::plat_core::message::debug_output(&text);
         if std::env::var_os("EE_GX_LOG").is_some() {
             eprint!("{}", text.to_string_lossy());
         }
@@ -52,7 +52,7 @@ impl Platform for RealPlatform {
     }
 
     fn now_ms(&self) -> u64 {
-        ee_base::plat_core::time::PlatTimeMilliseconds64()
+        ee_base::plat_core::time::milliseconds64()
     }
 
     fn now_us(&self) -> u64 {

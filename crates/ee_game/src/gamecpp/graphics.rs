@@ -162,10 +162,10 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
     if result == 0 {
         crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
         while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         super::world_write_lock(true);
         crate::frame::request_redraw();

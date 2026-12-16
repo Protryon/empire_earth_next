@@ -441,9 +441,9 @@ mod ffi {
         fn failed(&mut self) {
             unsafe {
                 (self.error)(plat::PlatWindowLastError().as_ptr());
-                ee_base::error::ee_error_record_native(PlatGetLastError() as u32);
+                ee_base::error::record_native_error(PlatGetLastError() as u32);
             }
-            ee_base::error::ee_error_native();
+            ee_base::error::native_error();
         }
         fn shown(&mut self) {
             plat::PlatCursorShow(0);

@@ -275,7 +275,7 @@ pub fn ee_sound_manager_new(path: SoundPath, mixer: usize, category_count: u32, 
         exit: AtomicUsize::new(0),
         lock,
         muted: AtomicBool::new(false),
-        pace: if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+        pace: if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
             Pace::GameClock(Mutex::new(GamePace::default()))
         } else {
             Pace::RealTime
@@ -363,7 +363,7 @@ fn scavenger(m: &Arc<EeSoundManager>) {
             sys::WAIT_TIMEOUT => {
                 let muted = m.muted.load(Ordering::SeqCst);
                 m.locked(|s, h| s.scavenge(h, muted));
-                sys::PlatSleep(1);
+                sys::sleep(1);
             }
             sys::WAIT_FAILED => {
                 sys::PlatGetLastError();

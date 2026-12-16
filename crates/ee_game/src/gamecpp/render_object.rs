@@ -184,7 +184,7 @@ pub(super) struct FrameInfo {
 }
 
 fn now() -> u32 {
-    ee_base::time::ee_time_get() as u32
+    ee_base::time::current_time() as u32
 }
 
 fn world() -> P {

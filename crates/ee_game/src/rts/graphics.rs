@@ -135,7 +135,7 @@ pub(crate) fn request_pause(pause: bool) -> i32 {
                 return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
             }
         }
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
@@ -671,14 +671,14 @@ impl GraphicsPlat for Plat {
         r
     }
     fn fp_precision24(&mut self) {
-        ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        ee_base::util::fp::set_precision(FP_PRECISION_24);
     }
     fn fp_check24(&mut self) {
-        if ee_base::util::ee_util_fp_precision() != FP_PRECISION_24 {
-            ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        if ee_base::util::fp::precision() != FP_PRECISION_24 {
+            ee_base::util::fp::set_precision(FP_PRECISION_24);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -714,7 +714,7 @@ pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
         #[cfg(windows)]
         Sleep(1);
         #[cfg(not(windows))]
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
     0
 }

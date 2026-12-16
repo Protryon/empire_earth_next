@@ -1691,7 +1691,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
     persist_save::ee_gamecpp_ps_save_game(
         owner,
         name.bytes(),
-        ee_base::time::ee_time_get() as u32,
+        ee_base::time::current_time() as u32,
         true,
         b"data\\Scenarios\\",
     ) as i64
@@ -1715,9 +1715,9 @@ pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
     ee_base::ustring::find(name.text_bytes(), &scenario_extension(), 0) as u64
 }
 
-/// `gPlatSimRun`.
+/// `SIM_RUN`.
 pub(crate) fn ug_sim_run() -> bool {
-    ee_base::plat_core::sim::gPlatSimRun.get() != 0
+    ee_base::plat_core::sim::SIM_RUN.get() != 0
 }
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.

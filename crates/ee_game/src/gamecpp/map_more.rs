@@ -164,7 +164,7 @@ fn alloc_map_base(
     let mut map = crate::rts::map::new_map(0.40824828f32);
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
-    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::ee_time_get() };
+    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::current_time() };
     map.terrain = ee_sim::terrain::TerrainField::new(seed);
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.

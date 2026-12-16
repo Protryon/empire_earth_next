@@ -117,7 +117,7 @@ pub fn main_loop(me: &Pointer) -> u32 {
     if let Some(ev) = me.created.as_deref() {
         ev.set(&ee_base::ts::PlatHost);
     }
-    ee_base::util::ee_util_fp_set_precision(0x10000);
+    ee_base::util::fp::set_precision(0x10000);
     while !me.quit.load(Ordering::Acquire) {
         let mut thread_addr = me.thread.load(Ordering::Acquire);
         while thread_addr == 0 {
@@ -129,11 +129,11 @@ pub fn main_loop(me: &Pointer) -> u32 {
         }
         let thread = thread_addr as *mut c_void;
         let (r, taken) = thread_ref(thread).receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
-        if ee_base::util::ee_util_fp_precision() != 0x10000 {
-            ee_base::util::ee_util_fp_set_precision(0x10000);
+        if ee_base::util::fp::precision() != 0x10000 {
+            ee_base::util::fp::set_precision(0x10000);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
         if r == OK {
             if let Some(m) = taken {
@@ -156,7 +156,7 @@ pub fn main_loop(me: &Pointer) -> u32 {
                 gd::mouse_end_frame(me.mouse);
             }
         }
-        ee_base::plat_core::time::PlatSleep(0x19);
+        ee_base::plat_core::time::sleep(0x19);
     }
     if let Some(ev) = me.done.as_deref() {
         ev.set(&ee_base::ts::PlatHost);

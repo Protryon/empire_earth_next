@@ -196,7 +196,7 @@ impl Host for MusicHost {
         super::records::settings().mMusicVolume
     }
     fn sleep(&mut self, ms: u32) {
-        ee_base::plat_core::time::PlatSleep(ms);
+        ee_base::plat_core::time::sleep(ms);
     }
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
         let track = crate::preload_media::random_song(epoch)?;
@@ -262,7 +262,7 @@ struct Manager {
 impl Manager {
     fn spawn(conductor: usize, priority: i32) -> Self {
         let signals = Arc::new(Signals::new());
-        let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::ee_time_get());
+        let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::current_time());
         let thread = safe::thread_spawn(Box::new(move || run(host)), 0, false);
         verify(
             thread != 0,
@@ -287,20 +287,20 @@ impl Drop for Manager {
 }
 
 fn run(mut host: MusicHost) {
-    let mut last = ee_base::time::ee_time_get();
+    let mut last = ee_base::time::current_time();
     let signals = Arc::clone(&host.signals);
     signals.created.set(&PlatHost);
     let events = signals.wakeups();
-    ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
+    ee_base::util::fp::set_precision(PRECISION_53);
     loop {
-        if ee_base::util::fp::ee_util_fp_precision() != PRECISION_53 {
-            ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
+        if ee_base::util::fp::precision() != PRECISION_53 {
+            ee_base::util::fp::set_precision(PRECISION_53);
         }
-        if ee_base::util::fp::ee_util_fp_rounding() != 0 {
-            ee_base::util::fp::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
         let result = EeTsEvent::wait_any(&PlatHost, &events, host.time_to_next_song());
-        let now = ee_base::time::ee_time_get();
+        let now = ee_base::time::current_time();
         let elapsed = now.wrapping_sub(last);
         last = now;
         if host.step(result, elapsed) {

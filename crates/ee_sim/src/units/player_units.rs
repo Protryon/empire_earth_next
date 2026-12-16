@@ -625,7 +625,7 @@ pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, pl
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
-pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::EeErrorChecksum) {
+pub(super) fn checksum(pl: &crate::world::Player, out: &mut ee_base::error::checksum::ErrorChecksum) {
     let fields = &pl.rts;
     let value = fields.mPlayerID.wrapping_mul(10).wrapping_add(fields.mUnitCount).wrapping_add(fields.mNextUniqueID);
     let name = &pl.names.mName;

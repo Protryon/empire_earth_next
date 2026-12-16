@@ -89,8 +89,8 @@ impl Native {
         Some(Self { kind, display, window })
     }
 
-    fn export(self) -> PlatNativeWindow {
-        PlatNativeWindow {
+    fn export(self) -> NativeWindow {
+        NativeWindow {
             kind: self.kind,
             display: ptr::with_exposed_provenance_mut(self.display),
             window: ptr::with_exposed_provenance_mut(self.window),
@@ -368,7 +368,7 @@ pub fn PlatWindowGetDisplayLogicalSize(window: *mut PlatWindow) -> Option<(i32, 
 }
 
 /// The renderer borrows these handles for the lifetime of the active window.
-pub fn PlatWindowGetNative(window: *mut PlatWindow) -> Option<PlatNativeWindow> {
+pub fn PlatWindowGetNative(window: *mut PlatWindow) -> Option<NativeWindow> {
     let native = snapshot().as_ref().and_then(|info| info.native);
     if window.is_null() || native.is_none() {
         set_last_error(b"no native handle for this window");
@@ -450,10 +450,10 @@ mod tests {
 
     #[test]
     fn headless_client_tracks_size_without_a_display_or_event_loop() {
-        use crate::plat_core::sim::{gPlatSimMode, SIM_DISPLAY_SIZE};
+        use crate::plat_core::sim::{SIM_MODE, SIM_DISPLAY_SIZE};
 
         let _guard = crate::plat_core::test_globals();
-        gPlatSimMode.set(1);
+        SIM_MODE.set(1);
         let window = PlatWindowCreate("", 800, 600, PLAT_WINDOW_HIDDEN);
         assert!(!window.is_null());
         assert_eq!(token(), window);
@@ -471,6 +471,6 @@ mod tests {
         assert_eq!(PlatWindowGetClientSize(window), (1024, 768));
         PlatWindowDestroy(window);
         assert!(token().is_null());
-        gPlatSimMode.set(0);
+        SIM_MODE.set(0);
     }
 }

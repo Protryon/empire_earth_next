@@ -86,7 +86,7 @@ impl Host for PlatHost {
         crate::plat_sys::thread::last_error()
     }
     fn record_native(&self, error: u32) {
-        crate::error::ee_error_record_native(error);
+        crate::error::record_native_error(error);
     }
     fn verify(&self, line: u32, expression: &str) {
         crate::error::verify("crates/ee_base/src/ts/mod.rs", line, expression);
@@ -158,7 +158,7 @@ impl Host for PlatHost {
         sys::thread_terminate(thread.cast())
     }
     fn sleep(&self, milliseconds: u32) {
-        crate::plat_core::time::PlatSleep(milliseconds)
+        crate::plat_core::time::sleep(milliseconds)
     }
     fn pump(&self, pump: fn() -> bool) -> bool {
         pump()

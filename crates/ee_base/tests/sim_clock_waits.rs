@@ -13,7 +13,7 @@ use ee_base::plat_sys::thread::imp::{event_create, event_destroy, event_set, eve
 fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {
     let (a, b) = (event_create(false, false), event_create(false, false));
     assert!(!a.is_null() && !b.is_null());
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(100, 1), 1);
+    assert_eq!(ee_base::plat_core::time::set_time_factor(100, 1), true);
     let start = Instant::now();
     assert_eq!(event_wait(a, 5_000), PLAT_WAIT_TIMEOUT); // 50 real ms
     let real = start.elapsed();
@@ -27,11 +27,11 @@ fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {
     assert_eq!(event_wait(a, 0), 0, "a zero timeout polls as always");
     assert_eq!(event_wait(a, 0), PLAT_WAIT_TIMEOUT);
     // a factor below 1 makes timeouts longer
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 2), 1);
+    assert_eq!(ee_base::plat_core::time::set_time_factor(1, 2), true);
     let start = Instant::now();
     assert_eq!(event_wait(a, 30), PLAT_WAIT_TIMEOUT);
     assert!(start.elapsed() >= Duration::from_millis(50), "{:?}", start.elapsed());
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 1), 1);
+    assert_eq!(ee_base::plat_core::time::set_time_factor(1, 1), true);
     event_destroy(a);
     event_destroy(b);
 }

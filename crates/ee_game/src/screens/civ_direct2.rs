@@ -186,7 +186,7 @@ pub(crate) fn civl_buffer(o: EeScreensShimOut) {
 /// `PlatMessageShow("Empire Earth: civilization", text, PLAT_MESSAGE_ERROR)`.
 pub(crate) fn civl_message(t: EeScreensShimText) {
     let s = c_text(t);
-    ee_base::plat_core::message::show_message(Some(c"Empire Earth: civilization"), Some(&s), 0x10);
+    ee_base::plat_core::message::show_message(c"Empire Earth: civilization", &s, 0x10);
 }
 
 pub(crate) fn civl_close(s: usize) {

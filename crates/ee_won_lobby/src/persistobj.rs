@@ -1468,7 +1468,7 @@ pub(crate) fn lobby_call_text_out(call: EeWonPersistCall, a: i64) -> Vec<u32> {
 /// `LobbyGetLanBroadcastPort()`: the stored port moved by the harness slot's offset (`LobbyTestPortOffset`: TEST
 /// ONLY, 0 outside 1..4095).
 fn lan_broadcast_port(p: Option<&PersistRef>) -> isize {
-    let offset = ee_base::plat_core::sim::gPlatSimPortOffset.get();
+    let offset = ee_base::plat_core::sim::SIM_PORT_OFFSET.get();
     let offset = if offset > 0 && offset < 4096 { offset as u16 } else { 0 };
     (num_call(p, EeWonPersistCall::LanBroadcastPort, 0, 0) as u16).wrapping_add(offset) as isize
 }

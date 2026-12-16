@@ -83,7 +83,7 @@ use crate::iced_ui::{
     mailbox::mailbox,
     toolkit_text::{ControlFont, FontCache, FontScale},
 };
-use ee_base::plat_core::time::PlatTimeMilliseconds64 as now_ms;
+use ee_base::plat_core::time::milliseconds64 as now_ms;
 
 fn control() -> Option<(crate::iced_ui::hud::ControlDef, [f32; 4])> {
     // The main form checks presence first, loading the same layout used by iced.

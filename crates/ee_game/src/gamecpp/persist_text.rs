@@ -1,6 +1,6 @@
 //! Save-game filenames and local timestamps in the original header format.
 
-use ee_base::plat_core::time::{local_time, PlatDateTime};
+use ee_base::plat_core::time::{local_time, DateTime};
 use ee_base::ustring::EeUString;
 
 /// Quick saves keep their original scenario extension for the companion text lookup.
@@ -23,7 +23,7 @@ pub fn save_text_name(text: &[u8], length: u32, keep: bool) -> Vec<u8> {
 
 /// Match the English asctime format, including a space-padded day and final newline.
 /// The platform clock returns a value, so concurrent saves never share a calendar buffer.
-fn format_date(t: PlatDateTime) -> Vec<u8> {
+fn format_date(t: DateTime) -> Vec<u8> {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let failed = || b"Date/time failed.".to_vec();
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn save_date_uses_english_names_space_padded_day_and_twenty_four_hour_time() {
-        let t = PlatDateTime {
+        let t = DateTime {
             year: 2026,
             month: 12,
             day: 6,
@@ -100,8 +100,8 @@ mod tests {
             milliseconds: 999,
         };
         assert_eq!(format_date(t), b"Sun Dec  6 23:05:09 2026\n");
-        assert_eq!(format_date(PlatDateTime { day: 12, day_of_week: 6, ..t }), b"Sat Dec 12 23:05:09 2026\n");
-        assert_eq!(format_date(PlatDateTime::default()), b"Date/time failed.");
+        assert_eq!(format_date(DateTime { day: 12, day_of_week: 6, ..t }), b"Sat Dec 12 23:05:09 2026\n");
+        assert_eq!(format_date(DateTime::default()), b"Date/time failed.");
     }
 
     #[test]

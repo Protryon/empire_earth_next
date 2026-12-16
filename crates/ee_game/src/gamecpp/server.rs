@@ -256,7 +256,7 @@ impl SessHost for session_objs::Frame {
         super::message::num_players()
     }
     fn time(&self) -> u32 {
-        ee_base::time::ee_time_get()
+        ee_base::time::current_time()
     }
     fn screen_active(&self) -> bool {
         crate::gamecpp::records::world(super::message::world()).mGameScreenActive
@@ -556,7 +556,7 @@ impl SessHost for session_objs::Frame {
         super::globals::set!(gLocalPlayerOut, out);
     }
     fn sleep(&mut self, ms: u32) {
-        ee_base::plat_core::time::PlatSleep(ms);
+        ee_base::plat_core::time::sleep(ms);
     }
     fn load_protocol(&mut self) {
         protocol_0(&mut self.protocol);
@@ -574,13 +574,13 @@ impl SessHost for session_objs::Frame {
     fn resume_graphics(&mut self) {
         super::globals::graphics_post_resume();
         while crate::rts::graphics::is_paused() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
     }
     fn start_physics(&mut self) {
         super::msg_direct::physics_post(0x404);
         while !crate::gamecpp::records::g_physics_rts().timer_running() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0);
     }

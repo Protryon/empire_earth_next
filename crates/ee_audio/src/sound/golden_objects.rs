@@ -119,7 +119,7 @@ pub(crate) mod fakes {
         ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
         ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn,
         ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
-        next_module, read_plat_file, PlatGetLastError, PlatSleep,
+        next_module, read_plat_file, PlatGetLastError, sleep,
     };
 }
 
@@ -223,8 +223,7 @@ pub(crate) fn ee_ts_thread_set_name(th: usize, name: &str) {
 }
 
 // ---- the platform, the engine's leaves
-#[allow(non_snake_case)]
-pub(crate) fn PlatSleep(ms: u32) {
+pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
 }
 #[allow(non_snake_case)]

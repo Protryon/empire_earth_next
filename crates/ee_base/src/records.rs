@@ -8,5 +8,5 @@ pub use crate::math::types::{
     Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeBoundingBox, GeColor, GeOrientation, GeQuaternion, GeRectangle,
     GeTransformation, GeVector, U2DPointFloat, U2DPointLong,
 };
-pub use crate::time::EeTimePoll;
+pub use crate::time::TimePoll;
 pub use crate::ustring::{EeUStringObj, EeUWideStringObj};

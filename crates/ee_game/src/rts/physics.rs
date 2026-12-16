@@ -553,7 +553,7 @@ fn tick_once<C: TickDriver>(c: &mut C, physics: usize, scope: &WorldScope) {
 
 /// `RTSPhysics::Main`: the simulation thread. Handles its messages and, while the timer runs, ticks the game (at
 /// most twice per timer tick, limited by the communication ticks) and wakes the renderer; idles otherwise. In the
-/// headless simulation (`gPlatSimMode`) it ticks as fast as the server's ticks allow, while `gPlatSimRun` is set.
+/// headless simulation (`SIM_MODE`) it ticks as fast as the server's ticks allow, while `SIM_RUN` is set.
 fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize) -> u32 {
     let mut last_time: u32 = 0;
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
@@ -743,27 +743,27 @@ impl PhysicsPlat for Plat {
         ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), handle.cast());
     }
     fn fp_precision53(&mut self) {
-        ee_base::util::ee_util_fp_set_precision(FP_PRECISION_53);
+        ee_base::util::fp::set_precision(FP_PRECISION_53);
     }
     fn fp_check53(&mut self) {
-        if ee_base::util::ee_util_fp_precision() != FP_PRECISION_53 {
-            ee_base::util::ee_util_fp_set_precision(FP_PRECISION_53);
+        if ee_base::util::fp::precision() != FP_PRECISION_53 {
+            ee_base::util::fp::set_precision(FP_PRECISION_53);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
     }
     fn time(&mut self) -> u32 {
-        ee_base::time::ee_time_get() as u32
+        ee_base::time::current_time() as u32
     }
     fn sleep(&mut self, milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds);
+        ee_base::plat_core::time::sleep(milliseconds);
     }
     fn sim_mode(&mut self) -> bool {
-        ee_base::plat_core::sim::gPlatSimMode.get() != 0
+        ee_base::plat_core::sim::SIM_MODE.get() != 0
     }
     fn sim_run(&mut self) -> bool {
-        ee_base::plat_core::sim::gPlatSimRun.get() != 0
+        ee_base::plat_core::sim::SIM_RUN.get() != 0
     }
     fn sim_after_tick(&mut self, physics: usize) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {

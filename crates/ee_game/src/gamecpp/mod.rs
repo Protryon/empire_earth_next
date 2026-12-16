@@ -281,7 +281,7 @@ enum HostCmd<'a> {
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
     UiEditorClearSelection,
-    PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
+    MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
     TexpackSet(*const std::ffi::c_char, u32, u32),
     #[cfg(not(test))]
     CurrentThreadId,
@@ -339,8 +339,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
-            HostCmd::PlatMessageShow(title, text, flags) => {
-                ee_base::plat_core::message::PlatMessageShow(title, text, flags);
+            HostCmd::MessageShow(title, text, flags) => {
+                ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
             HostCmd::TexpackSet(dir, shift, drop) => {
@@ -355,8 +355,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     }
 }
 
-pub(crate) fn plat_message_show(title: *const std::ffi::c_char, text: *const std::ffi::c_char, flags: u32) {
-    exec_host(HostCmd::PlatMessageShow(title, text, flags));
+pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32) {
+    exec_host(HostCmd::MessageShow(title, text, flags));
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
@@ -483,7 +483,7 @@ pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
 }
 
 /// Current local time of day.
-pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
+pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
     ee_base::time::time_of_day()
 }
 

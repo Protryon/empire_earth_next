@@ -42,12 +42,12 @@ impl ui_game::UiQueue for GameHost<'_> {
     }
 
     fn update_interface(&mut self) {
-        self.0.session.clock.set_presentation_ms(ee_base::time::ee_time_get());
+        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
         super::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session);
     }
 
     fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {
-        self.0.session.clock.set_presentation_ms(ee_base::time::ee_time_get());
+        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
         super::ui_thread_ffi::ee_screens_ui_message(self.0, message);
     }
 

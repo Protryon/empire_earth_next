@@ -66,14 +66,14 @@ fn statement(
             }
             i64::from(present)
         }
-        EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
+        EE_SCREENS_SELTX_R_FP_IS53 => (fp::precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
-            fp::ee_util_fp_set_precision(FP_PRECISION53);
+            fp::set_precision(FP_PRECISION53);
             0
         }
-        EE_SCREENS_SELTX_R_FP_ROUNDING => fp::ee_util_fp_rounding() as i64,
+        EE_SCREENS_SELTX_R_FP_ROUNDING => fp::rounding() as i64,
         EE_SCREENS_SELTX_R_FP_ROUND0 => {
-            fp::ee_util_fp_set_rounding(0);
+            fp::set_rounding(0);
             0
         }
         EE_SCREENS_SELTX_RELEASE_EVENT => {
@@ -90,7 +90,7 @@ fn statement(
             !crate::gamecpp::records::g_rts().mMap.is_null() as i64
         }
         EE_SCREENS_SELTX_R_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             0
         }
         EE_SCREENS_SELTX_R_EDIT_TEXT => {

@@ -986,15 +986,15 @@ impl Host for TokioHost {
     }
 
     fn record_native_error(&self, error: u32) {
-        ee_base::error::ee_error_record_native(error);
+        ee_base::error::record_native_error(error);
     }
 
     fn native_error(&self) -> u32 {
-        ee_base::error::ee_error_native() as u32
+        ee_base::error::native_error()
     }
 
     fn port_offset(&self) -> i32 {
-        self.port_offset_override.unwrap_or_else(|| ee_base::plat_core::sim::gPlatSimPortOffset.get())
+        self.port_offset_override.unwrap_or_else(|| ee_base::plat_core::sim::SIM_PORT_OFFSET.get())
     }
 }
 

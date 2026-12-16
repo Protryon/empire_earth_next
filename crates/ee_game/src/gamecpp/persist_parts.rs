@@ -13,7 +13,7 @@
 use crate::gamecpp::pobj;
 use std::ffi::{c_void, CStr};
 
-use ee_base::error::checksum::EeErrorChecksum;
+use ee_base::error::checksum::ErrorChecksum;
 use ee_base::ustring::{EeUString, EeUStringObj, EeUWideStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 
@@ -1027,7 +1027,7 @@ pub(super) fn pch<'a>(helper: P) -> &'a mut PchRecord {
     super::records::at_head_mut(helper, 0)
 }
 
-fn checksum_set_mut<'a>(chunk: P) -> &'a mut EeErrorChecksum {
+fn checksum_set_mut<'a>(chunk: P) -> &'a mut ErrorChecksum {
     let p = *super::records::at_head_mut::<P>(chunk, core::mem::size_of::<P>());
     super::records::at_head_mut(p, 0)
 }

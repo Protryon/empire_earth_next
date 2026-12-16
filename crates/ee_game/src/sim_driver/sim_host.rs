@@ -206,7 +206,7 @@ pub fn prepare_human(
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
-    let time = i64::from(ee_base::time::ee_time_get());
+    let time = i64::from(ee_base::time::current_time());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
         V::integer(0),
@@ -222,18 +222,18 @@ pub fn request_save(name: &str) {
     h(O::DerefMessage, message, &[]);
 }
 
-/// The platform switches (`gPlatSimMode` on). No fixed ports by default: a pair checked free at start could be taken
+/// The platform switches (`SIM_MODE` on). No fixed ports by default: a pair checked free at start could be taken
 /// by another process (another sim, a connection's ephemeral port) before the random-map screen's local server bound
 /// it; that server then was not published and its first input crashed (NERecordPlayback::Process on its NULL
 /// recorder).
 pub fn set_switches(s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
-    plat::gPlatSimMode.set(1);
-    plat::gPlatSimSeedSet.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
-    plat::gPlatSimSeed.set(s.seed);
+    plat::SIM_MODE.set(1);
+    plat::SIM_SEED_SET.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
+    plat::SIM_SEED.set(s.seed);
     h(O::SetScenarioDialogs, 0, &[s.scenario_dialogs as i64]);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
-    plat::gPlatSimPortOffset.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
+    plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
 }
 
 // the world constants the sweeps read (include/ee/EEWorldConstants.h: kWorldConversionFaithCost, ...)

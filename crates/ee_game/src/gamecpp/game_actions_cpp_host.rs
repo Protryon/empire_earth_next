@@ -11,7 +11,7 @@ use std::sync::{Condvar, Mutex};
 use std::thread::ThreadId;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
-use ee_base::time::{ee_time_get, EeTimePoll};
+use ee_base::time::{current_time, TimePoll};
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -23,7 +23,7 @@ pub(crate) struct ActionData {
     pub(crate) owner: usize,
     point: Ge2DPoint,
     pub edges: GeRectangle,
-    poll: EeTimePoll,
+    poll: TimePoll,
     pub text: Vec<u8>,
     pub player_name: Vec<u8>,
     pub game_name: Vec<u8>,
@@ -170,7 +170,7 @@ impl GameAction {
             .expect("action handles exhausted");
         let mut payload = Box::new(EeScreensGaFields::zeroed(kind));
         payload.data.owner = id;
-        payload.data.poll = EeTimePoll::new(&ee_base::time::TIME, &ee_base::time::PlatClock, 10, 0, false);
+        payload.data.poll = TimePoll::new(&ee_base::time::TIME, &ee_base::time::SystemClock, 10, 0, false);
         #[cfg(not(test))]
         crate::screens::game_actions_ffi::ee_screens_ga_init(&mut payload, kind);
         let entry = Entry { references: 1, payload: Some(payload), thread: None };
@@ -461,10 +461,10 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_POLL_RUNNING) => i64::from(r.data.poll.running),
         x if x == ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_POLL) => {
-            r.data.poll.poll(&ee_base::time::TIME, &ee_base::time::PlatClock) as i64
+            r.data.poll.poll(&ee_base::time::TIME, &ee_base::time::SystemClock) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_POLL_START) => {
-            r.data.poll.start(&ee_base::time::PlatClock);
+            r.data.poll.start(&ee_base::time::SystemClock);
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_POLL_STOP) => {
@@ -555,7 +555,7 @@ pub(crate) fn ga(
             crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
                 owner.expect("editor save requires world owner"),
                 &r.data.file_name,
-                ee_time_get() as u32,
+                current_time() as u32,
                 r.mFlag,
                 &r.data.description,
             ) as i64
@@ -582,7 +582,7 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_E_WRITE => {
             let file = p as *mut c_void;
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(&r.data.file_name, ee_time_get() as u32, file, file);
+            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(&r.data.file_name, current_time() as u32, file, file);
             0
         }
         EE_SCREENS_GAH_E_SAVE_INTO => {

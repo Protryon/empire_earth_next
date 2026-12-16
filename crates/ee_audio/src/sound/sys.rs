@@ -17,7 +17,7 @@ pub(crate) const WAIT_FAILED: i32 = -2;
 pub use ee_base::fs::spec::read_plat_file;
 
 #[cfg(not(test))]
-pub use ee_base::plat_core::time::PlatSleep;
+pub use ee_base::plat_core::time::sleep;
 
 #[cfg(not(test))]
 #[allow(non_snake_case)]
@@ -142,13 +142,13 @@ pub fn ee_soundcpp_verify(expression: &str, line: u32) {
 /// `UMSetFloatingPointPrecision(kFPPrecision53)`.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_precision53() {
-    ee_base::util::ee_util_fp_set_precision(0x10000);
+    ee_base::util::fp::set_precision(0x10000);
 }
 
 /// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_check() {
-    ee_base::util::ee_util_fp_check();
+    ee_base::util::fp::check();
 }
 
 #[cfg(test)]
@@ -162,7 +162,7 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new,
     ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn, ee_util_register_shutdown, first_module,
     general_midi_set, load_spim, module_is_valid, module_unload, next_module, read_plat_file, PlatGetLastError,
-    PlatSleep,
+    sleep,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).

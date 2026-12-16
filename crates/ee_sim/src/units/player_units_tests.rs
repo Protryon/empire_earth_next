@@ -858,7 +858,7 @@ fn rts_checksum_writes_the_name_then_both_fixed_tags() {
     p.rts.mPlayerID = 2;
     p.rts.mUnitCount = 2;
     p.rts.mNextUniqueID = 0x81;
-    let mut out = ee_base::error::checksum::EeErrorChecksum::new(true);
+    let mut out = ee_base::error::checksum::ErrorChecksum::new(true);
     checksum(&p, &mut out);
     assert_eq!(out.entries.len(), 3);
     assert!(out.entries[0].description.starts_with(b"UWideString ("));
