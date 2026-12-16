@@ -231,20 +231,10 @@ pub mod game {
     use crate::scenario::{
         cinematic::{Cinematic, Media},
         manager_compose::{self as mc, ManagerOps},
-        round::Round,
+        round::{self, Due, Tick, TriggerRound},
         store, world_views as v,
     };
     impl<G> EeScenarioRoundHost<'_, G> {
-        fn element(&self, kind: lists::ScenarioElementKind, index: usize) -> Option<crate::ids::ScenarioElementId> {
-            self.scene
-                .owner()
-                .inspect(|world| world.scenario().manager(self.manager)?.lists.list(kind).get(index).copied())
-        }
-        fn len(&self, kind: lists::ScenarioElementKind) -> usize {
-            self.scene
-                .owner()
-                .inspect(|world| world.scenario().manager(self.manager).map_or(0, |m| m.lists.list(kind).len()))
-        }
         /// Resolve the current message and its target together. The camera
         /// can replace the queue, so the caller must ask again after clearing it.
         fn dialog_target(&self, index: usize) -> Option<(u64, i32)> {
@@ -263,86 +253,88 @@ pub mod game {
             copy.destroy();
         }
     }
-    impl<G: ScenarioGame> Round for EeScenarioRoundHost<'_, G> {
-        fn game_speed(&mut self) -> f32 {
-            self.world().game_speed()
+    /// A manual dialog request clears the flag even when the game is paused.
+    pub fn show_dialog<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
+        use crate::scenario::round::ManagerState;
+        host.edit_manager(|m| m.fields.mIsShowingDialog = false);
+        present_dialog(host);
+    }
+
+    fn present_dialog<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
+        if G::dialog_paused() {
+            return;
         }
-        fn tick_seconds(&mut self) -> f32 {
-            G::tick_seconds()
+        let choice = host.scene.owner().inspect(|world| {
+            let manager = world.scenario().manager(host.manager)?;
+            if manager.messages.items.is_empty() {
+                return None;
+            }
+            round::dialog(manager, host.world().in_cinematic())
+        });
+        if let Some((index, voiced)) = choice {
+            cinematic::show_message(host, index, voiced);
+        } else {
+            cinematic::hide_messages(host);
         }
-        fn message_count(&mut self) -> usize {
-            Cinematic::message_count(self)
+    }
+
+    fn update_round<G: ScenarioGame>(host: &mut EeScenarioRoundHost<'_, G>) {
+        use crate::scenario::round::ManagerState;
+        let scene = host.scene;
+        let mid = host.manager;
+        let owner = scene.owner();
+        let view = host.world();
+        let speed = view.game_speed();
+        let tick = G::tick_seconds() * 1000.;
+        if owner.inspect(|world| {
+            world.scenario().manager(mid).is_some_and(|m| !m.messages.items.is_empty() && !m.fields.mIsShowingDialog)
+        }) {
+            present_dialog(host);
         }
-        fn dialog_paused(&mut self) -> bool {
-            G::dialog_paused()
-        }
-        fn message_cinematic(&mut self, index: usize) -> bool {
-            Cinematic::message_cinematic(self, index)
-        }
-        fn show_message(&mut self, index: usize) {
-            cinematic::show_message(self, index)
-        }
-        fn hide_messages(&mut self) {
-            cinematic::hide_messages(self)
-        }
-        fn human_playing(&mut self) -> bool {
-            self.scene.owner().inspect(|world| cinematic::human_playing(world, self.world()))
-        }
-        fn in_cinematic(&mut self) -> bool {
-            self.world().in_cinematic()
-        }
-        fn move_camera(&mut self) {
-            mc::move_camera_to_start(self)
-        }
-        fn trigger_count(&mut self) -> usize {
-            Cinematic::trigger_count(self)
-        }
-        fn evaluate_trigger(&mut self, index: usize) {
-            let (trigger, time) = self.scene.owner().inspect(|world| {
-                let m = world.scenario().manager(self.manager).expect("live manager");
-                (m.lists.list(lists::ScenarioElementKind::Triggers)[index], m.fields.mTime)
-            });
-            ee_scenario_en_trigger_evaluate::<G>(elem_ptr(trigger), time, self.difficulty(), self.scene);
-        }
-        type Effect = crate::ids::ScenarioElementId;
-        fn next_due(&mut self, cursor: &mut i32) -> Option<(Self::Effect, bool)> {
-            let cinematic = self.world().in_cinematic();
-            self.scene.owner().update(|world| {
-                let manager = world.scenario_mut().manager_mut(self.manager).expect("live manager");
-                let effects = manager.lists.list(lists::ScenarioElementKind::Effects);
-                crate::scenario::round::next_due(&mut manager.timed, cursor, manager.fields.mTime, cinematic, |index| {
-                    effects.get(index as usize).copied()
-                })
-            })
-        }
-        fn execute(&mut self, effect: Self::Effect, cinematic: bool) {
-            ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(effect), cinematic);
-        }
-        fn finish_round(&mut self) {
-            self.scene.owner().update(|world| {
-                let mgr = world.scenario_mut().manager_mut(self.manager).expect("live manager");
-                mgr.timed.erase_run();
-                mgr.fields.mTriggerTimer = 0.0;
-                elements::clear_wide(&mut mgr.data.mLastChatText);
-            });
-        }
-        fn capture(&mut self, human: bool) {
-            if self.scene.capturing() {
+        // Posting the dialog can change both the human roster and cinematic mode.
+        let step = owner.update(|world| {
+            let human = cinematic::human_playing(world, view);
+            let cinematic = view.in_cinematic();
+            let manager = world.scenario_mut().manager_mut(mid).expect("live manager");
+            round::advance(manager, tick, speed, cinematic, human)
+        });
+        let ready = match step {
+            Tick::Idle => None,
+            Tick::Ready(round) => Some(round),
+            Tick::MoveCamera => {
+                mc::move_camera_to_start(host);
+                owner.inspect(|world| TriggerRound::start(world.scenario().manager(mid).expect("live manager")))
+            }
+        };
+        if let Some(mut cursor) = ready {
+            // The cursor owns only indices. Every call outside the borrow can
+            // change the queue, trigger IDs, the time or cinematic state.
+            while let Some(due) = owner.update(|world| {
+                let manager = world.scenario_mut().manager_mut(mid).expect("live manager");
+                cursor.next(manager, view.in_cinematic())
+            }) {
+                match due {
+                    Due::Trigger(id, time) => {
+                        ee_scenario_en_trigger_evaluate::<G>(elem_ptr(id), time, host.difficulty(), scene)
+                    }
+                    Due::Effect(id, cinematic) => ee_scenario_en_effect_execute::<G>(scene, elem_ptr(id), cinematic),
+                }
+            }
+            if scene.capturing() {
                 cap::ee_scenario_cap_update::<G>(
-                    self.scene,
-                    core::ptr::without_provenance_mut(self.manager.to_raw() as usize),
-                    human,
+                    scene,
+                    core::ptr::without_provenance_mut(mid.to_raw() as usize),
+                    true,
                     save_version(),
                 );
             }
         }
-        fn letterbox(&mut self) -> f32 {
-            G::letterbox()
-        }
-        fn exit_cinematic(&mut self) {
-            cinematic::exit_cinematic(self)
+        if host.edit_manager(|m| m.fields.mIsEndingCinematic) && G::letterbox() == 1. {
+            host.edit_manager(|m| m.fields.mIsEndingCinematic = false);
+            cinematic::exit_cinematic(host);
         }
     }
+
     impl<G: ScenarioGame> Cinematic for EeScenarioRoundHost<'_, G> {
         fn in_cinematic(&mut self) -> bool {
             self.world().in_cinematic()
@@ -353,40 +345,11 @@ pub mod game {
         fn latency(&mut self, ms: u32) {
             G::latency(ms)
         }
-        fn trigger_count(&mut self) -> usize {
-            self.len(lists::ScenarioElementKind::Triggers)
-        }
-        fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId> {
-            self.element(lists::ScenarioElementKind::Triggers, index)
-        }
-        fn edit_trigger(
-            &mut self,
-            id: crate::ids::ScenarioElementId,
-            edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
-        ) {
-            self.scene.owner().update(|world| {
-                if let Some(tr) = world.scenario_mut().element_mut(id).and_then(|e| e.as_trigger_mut()) {
-                    edit(&mut tr.mFields);
-                }
-            });
+        fn delay_timers(&mut self, shift: i32) {
+            self.scene.owner().update(|world| cinematic::delay_timers(world.scenario_mut(), self.manager, shift));
         }
         fn post_hide(&mut self) {
             G::hide_messages()
-        }
-        fn message_count(&mut self) -> usize {
-            self.scene.owner().inspect(|world| world.scenario().manager(self.manager).map_or(0, |m| m.messages.len()))
-        }
-        fn message_cinematic(&mut self, index: usize) -> bool {
-            self.scene.owner().inspect(|world| {
-                world.scenario().manager(self.manager).expect("live manager").messages.items[index].mFields.mIsCinematic
-            })
-        }
-        fn message_erase(&mut self, index: usize) {
-            self.scene.owner().update(|world| {
-                if let Some(m) = world.scenario_mut().manager_mut(self.manager) {
-                    m.messages.erase(index);
-                }
-            });
         }
         fn num_players(&mut self) -> u32 {
             self.world().num_players() as u32
@@ -452,21 +415,19 @@ pub mod game {
         fn letterbox_in(&mut self) {
             G::letterbox_in()
         }
-        fn pending_count(&mut self) -> usize {
-            self.len(lists::ScenarioElementKind::Pending)
-        }
         fn execute_pending(&mut self, index: usize) {
-            if let Some(id) = self.element(lists::ScenarioElementKind::Pending, index) {
+            let effect = self.scene.owner().inspect(|world| {
+                world
+                    .scenario()
+                    .manager(self.manager)?
+                    .lists
+                    .list(lists::ScenarioElementKind::Pending)
+                    .get(index)
+                    .copied()
+            });
+            if let Some(id) = effect {
                 ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(id), false);
             }
-        }
-        fn message_voiced(&mut self, index: usize) -> bool {
-            self.scene.owner().update(|world| {
-                world
-                    .scenario_mut()
-                    .manager_mut(self.manager)
-                    .is_some_and(|m| !m.messages.as_mut_slice()[index].mSound.bytes_vec().is_empty())
-            })
         }
         fn post_dialog(&mut self, index: usize) {
             self.with_message(index, |msg| G::post_dialog(self.scene.owner(), msg))
@@ -497,33 +458,8 @@ pub mod game {
                 .expect("live manager");
             G::unload_media(self.scene.owner(), entry.mPlayer as u32, entry.mUnitClass as i32);
         }
-        fn media_clear(&mut self) {
-            let manager = self.manager;
-            self.scene.owner().update(|w| {
-                if let Some(m) = w.scenario_mut().manager_mut(manager) {
-                    m.data.mUnitClassMedia.clear();
-                }
-            });
-        }
     }
     impl<G: ScenarioGame> ManagerOps for EeScenarioRoundHost<'_, G> {
-        fn delete_list(&mut self, kind: lists::ScenarioElementKind) {
-            let manager = self.manager;
-            self.scene.owner().update(|world| world.scenario_mut().delete_list(manager, kind));
-        }
-        fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
-            self.scene
-                .owner()
-                .inspect(|w| {
-                    w.scenario()
-                        .manager(self.manager)?
-                        .lists
-                        .list(lists::ScenarioElementKind::Effects)
-                        .iter()
-                        .position(|id| *id == effect)
-                })
-                .map(|i| i as u32)
-        }
         fn line_start(&mut self) -> [f32; 2] {
             G::line_start()
         }
@@ -692,10 +628,8 @@ pub mod game {
         manager: crate::ids::ScenarioManagerId,
     ) {
         let scene = v::ScenarioContext { owner: Some(owner), ..Default::default() };
-        mc::destroy(&mut EeScenarioRoundHost::<G>::new(manager, None, scene));
-        owner.update(|world| {
-            world.scenario_mut().remove_manager(manager);
-        });
+        cinematic::unload_media(&mut EeScenarioRoundHost::<G>::new(manager, None, scene), false);
+        owner.update(|world| mc::destroy(world.scenario_mut(), manager));
     }
 
     fn null() -> *mut c_void {
@@ -1168,7 +1102,7 @@ pub mod game {
     ) {
         let scene = v::ScenarioContext::live(view, owner, shared);
         let mut host = EeScenarioRoundHost::<G>::new(manager, Some(difficulty), scene);
-        crate::scenario::round::update(&mut host);
+        update_round(&mut host);
     }
 
     /// Queue a detached effect copy. Editor replay also uses this with no running game.

@@ -1,35 +1,13 @@
 use super::*;
-use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedEntry, EeScenarioTimedQueue};
+use crate::scenario::{manager::EeScenarioTimedEntry, store::ScenarioManager};
 
 #[derive(Default)]
 struct Mock {
-    f: EeScenarioManagerFields,
-    q: EeScenarioTimedQueue,
-    deleted: Vec<(u32, usize)>,
-    effects: Vec<crate::ids::ScenarioElementId>,
+    manager: ScenarioManager,
     start: [f32; 2],
     moved: Option<[f32; 2]>,
-    unloaded: bool,
-}
-impl crate::scenario::cinematic::Media for Mock {
-    fn media_count(&mut self) -> usize {
-        1
-    }
-    fn media_unload(&mut self, _index: usize) {
-        assert!(self.deleted.is_empty());
-        self.unloaded = true;
-    }
-    fn media_clear(&mut self) {
-        panic!("destructor should not clear media")
-    }
 }
 impl ManagerOps for Mock {
-    fn delete_list(&mut self, kind: crate::scenario::lists::ScenarioElementKind) {
-        self.deleted.push((kind.code(), self.q.entries.len()))
-    }
-    fn effect_index(&mut self, effect: crate::ids::ScenarioElementId) -> Option<u32> {
-        self.effects.iter().position(|id| *id == effect).map(|i| i as u32)
-    }
     fn line_start(&mut self) -> [f32; 2] {
         self.start
     }
@@ -44,22 +22,30 @@ impl ManagerOps for Mock {
     }
 }
 impl crate::scenario::round::ManagerState for Mock {
-    fn fields<R>(&mut self, f: impl FnOnce(&mut EeScenarioManagerFields) -> R) -> R {
-        f(&mut self.f)
-    }
-    fn queue<R>(&mut self, f: impl FnOnce(&mut EeScenarioTimedQueue) -> R) -> R {
-        f(&mut self.q)
+    fn edit_manager<R>(&mut self, edit: impl FnOnce(&mut ScenarioManager) -> R) -> R {
+        edit(&mut self.manager)
     }
 }
 
 #[test]
-fn the_destructor_unloads_then_deletes_in_order() {
-    let mut m = Mock::default();
-    m.q.add(1, 10, false);
-    destroy(&mut m);
-    assert!(m.unloaded);
-    assert_eq!(m.deleted, [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 0)]);
+fn teardown_releases_the_manager_and_its_elements_only() {
+    use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
+    let mut store = ScenarioStore::new();
+    let active = store.new_manager();
+    let other = store.new_manager();
+    let mut ids = Vec::new();
+    for kind in ScenarioElementKind::EDITABLE.into_iter().chain([ScenarioElementKind::Pending]) {
+        let id = store.new_element(kind);
+        ids.push(id);
+        store.manager_mut(active).unwrap().lists.list_mut(kind).push(id);
+    }
+    store.manager_mut(active).unwrap().timed.add(1, 10, false);
+    destroy(&mut store, active);
+    assert!(store.manager(active).is_none());
+    assert!(ids.iter().all(|&id| store.element(id).is_none()));
+    assert!(store.manager(other).is_some());
 }
+
 #[test]
 fn a_pending_copy_unless_blocked() {
     use crate::scenario::{lists::ScenarioElementKind, store::ScenarioStore};
@@ -94,33 +80,40 @@ fn a_pending_copy_unless_blocked() {
 #[test]
 fn the_timed_flag_by_the_effects_index() {
     let id = |n| crate::ids::ScenarioElementId::from_raw((1u64 << 32) + n);
-    let fixture = || Mock { effects: [10, 20, 30].into_iter().filter_map(id).collect(), ..Default::default() };
+    let fixture = || {
+        let mut m = Mock::default();
+        m.manager
+            .lists
+            .list_mut(crate::scenario::lists::ScenarioElementKind::Effects)
+            .extend([10, 20, 30].into_iter().filter_map(id));
+        m
+    };
     let mut m = fixture();
-    m.q.add(1, 100, false);
-    m.q.add(2, 200, false);
+    m.manager.timed.add(1, 100, false);
+    m.manager.timed.add(2, 200, false);
     set_timed_has_run(&mut m, id(20), true);
-    let runs: Vec<bool> = (0..2).map(|i| m.q.entries[i].mHasRun).collect();
+    let runs: Vec<bool> = (0..2).map(|i| m.manager.timed.entries[i].mHasRun).collect();
     assert_eq!(runs, vec![true, false]);
     // not in the list, and null: nothing found
     let mut m = fixture();
-    m.q.add(1, 100, false);
+    m.manager.timed.add(1, 100, false);
     set_timed_has_run(&mut m, id(99), true);
     set_timed_has_run(&mut m, None, true);
-    let e: EeScenarioTimedEntry = m.q.entries[0];
+    let e: EeScenarioTimedEntry = m.manager.timed.entries[0];
     assert!(!e.mHasRun);
 }
 
 #[test]
 fn the_camera_moves_one_step_or_stops() {
     let mut m = Mock { start: [13., 24.], ..Default::default() };
-    m.f.mStartX = 10.0;
-    m.f.mStartY = 20.0;
-    m.f.mIsMovingCamera = true;
+    m.manager.fields.mStartX = 10.0;
+    m.manager.fields.mStartY = 20.0;
+    m.manager.fields.mIsMovingCamera = true;
     move_camera_to_start(&mut m);
     assert_eq!(m.moved, Some([13.0 - 3.0 * 5.0 / 7.0, 24.0 - 4.0 * 5.0 / 7.0]));
     let mut m = Mock { start: [10., 20.], ..Default::default() };
-    m.f.mStartX = 10.0;
-    m.f.mStartY = 20.0;
+    m.manager.fields.mStartX = 10.0;
+    m.manager.fields.mStartY = 20.0;
     move_camera_to_start(&mut m);
     assert!(m.moved.is_none());
 }
