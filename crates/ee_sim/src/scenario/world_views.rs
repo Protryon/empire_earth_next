@@ -122,6 +122,14 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Some(super::area::AreaCache::new(self.world, self.view, id))
     }
 
+    pub(super) fn install_group_task(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        task: super::group_orders::GroupTask,
+    ) {
+        task.install(self.world, state);
+    }
+
     pub(super) fn group_member(
         self,
         state: &mut super::run_state::EeScenarioRunState,
