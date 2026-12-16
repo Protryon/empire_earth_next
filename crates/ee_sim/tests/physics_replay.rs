@@ -213,7 +213,11 @@ impl Driver {
         }
         let area_due = tick.area_check_due();
         let shift_due = tick.shift_check_due();
-        tick.player_tick().update_units(owner, None, 16).unwrap();
+        let mut updates = tick.player_tick().update_units(None, 16);
+        while let Some(phase) = updates.run(owner) {
+            owner.update(|world| phase.prepare(world));
+        }
+        updates.finish().unwrap();
         let income = shared.random.generate_int(10, 20);
         owner.update(|world| {
             player_kind::add_resource_in(world, self.player, 2, income);
@@ -525,4 +529,28 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
     assert!(Tick::begin_in(&world, 11_000, false, &8).is_none());
     assert!(!run.advance_in(&mut restored));
     assert!(Tick::begin_in(&restored, 11_000, false, &8).is_some());
+}
+
+#[test]
+fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
+    use ee_sim::units::player_tick::PlayerTick;
+    use std::sync::atomic::Ordering;
+
+    let store = WorldStore::new(World::new());
+    let shared = store.shared();
+    let tick = PlayerTick { game_time: 0, elapsed: 0.0, tick_ms: 16 };
+    for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
+        store.update(|world| active_set_list_in(world, StepList::Update, ids));
+        shared.stepping_unit.store(42, Ordering::Relaxed);
+        let mut updates = tick.update_units(None, 16);
+        let mut phases = 0;
+        while let Some(phase) = updates.run(&store) {
+            store.update(|world| phase.prepare(world));
+            phases += 1;
+        }
+        updates.finish().unwrap();
+        assert_eq!(phases, ids.len().max(1));
+        assert_eq!(store.inspect(World::tick_count), expected_ticks);
+        assert_eq!(shared.stepping_unit.load(Ordering::Relaxed), 0);
+    }
 }

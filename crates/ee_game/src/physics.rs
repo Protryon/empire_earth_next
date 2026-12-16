@@ -1117,7 +1117,13 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     }
     let shared = object(p).shared.clone();
     let period = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let result = frame.owner.defer_outputs(|| step.player_tick().update_units(frame.owner, Some(view), period));
+    let result = frame.owner.defer_outputs(|| {
+        let mut updates = step.player_tick().update_units(Some(view), period);
+        while let Some(phase) = updates.run(frame.owner) {
+            frame.owner.update(std::panic::Location::caller(), |world| phase.prepare(world));
+        }
+        updates.finish()
+    });
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(

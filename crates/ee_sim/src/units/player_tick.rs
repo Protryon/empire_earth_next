@@ -386,48 +386,135 @@ impl PlayerTick {
             ),
         }
     }
+}
 
-    /// Only the player count is fixed at entry. The last player phase also
-    /// resolves the first unit, after all player callbacks have completed.
-    pub fn update_units(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        roster: Option<crate::world::WorldView<'_>>,
-        detection_unit: u32,
-    ) -> Result<(), crate::app::capture::Divergence> {
-        enum Work {
-            Player(u64, PlayerAction),
-            Unit(u32, usize, super::tick::UnitTurn),
-        }
-        let mut sweep = PlayerSweep::new(self, roster);
-        let mut resume = Some(PlayerResume::Start(detection_unit));
-        let mut units = super::tick::UnitSweep::default();
-        let mut session = None;
-        while !units.finished() {
-            let next = owner.update(|world| {
-                session.get_or_insert_with(|| world.shared.clone());
-                if let Some(state) = resume.take() {
-                    if let Some((player, action)) = sweep.advance(world, state) {
-                        return Some(Work::Player(player, action));
-                    }
-                }
-                units.next(world).map(|(id, address, turn)| Work::Unit(id, address, turn))
-            });
-            match next {
-                Some(Work::Player(player, action)) => resume = Some(self.run_action(owner, player, action)),
-                Some(Work::Unit(id, address, turn)) => {
-                    let shared = session.as_ref().expect("tick began");
-                    let unit = address as u64;
-                    shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
-                    turn.run(owner, unit);
-                    super::notes::ee_units_note_update_commit(id, &shared.recording);
-                }
-                None => break,
+#[cfg(not(test))]
+pub use sweep::{UnitPhase, UnitUpdates};
+
+#[cfg(not(test))]
+mod sweep {
+    use super::{PlayerAction, PlayerResume, PlayerSweep, PlayerTick};
+    use crate::units::{
+        ai, notes,
+        tick::{UnitSweep, UnitTurn},
+        uck_kinds,
+    };
+    use crate::world::game_hooks::{GameWorld, SharedWorld};
+    use std::ops::ControlFlow;
+    use std::sync::{atomic::Ordering, Arc};
+
+    impl PlayerTick {
+        /// Only the player count is fixed at entry. Unit count freezes when
+        /// the last player callback finishes, before the first unit is resolved.
+        pub fn update_units(self, roster: Option<crate::world::WorldView<'_>>, detection_unit: u32) -> UnitUpdates<'_> {
+            UnitUpdates {
+                players: PlayerSweep::new(self, roster),
+                units: UnitSweep::default(),
+                session: None,
+                work: Some(Work::Begin(detection_unit)),
             }
         }
-        let shared = session.expect("tick began");
-        shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
-        super::notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
+    }
+
+    struct ActiveAi {
+        id: u32,
+        unit: u64,
+        step: ai::AiStep,
+    }
+
+    enum Work {
+        Begin(u32),
+        Player(u64, PlayerAction),
+        Unit(u32, u64, UnitTurn),
+        Effect(ActiveAi, ai::Effect),
+        Class(u32, Option<uck_kinds::ClassUpdate>),
+    }
+
+    enum Resume {
+        Player(PlayerResume),
+        Ai(ActiveAi, Option<ai::Answer>),
+        NextUnit,
+    }
+
+    pub struct UnitUpdates<'a> {
+        players: PlayerSweep<'a>,
+        units: UnitSweep,
+        session: Option<Arc<SharedWorld>>,
+        work: Option<Work>,
+    }
+
+    /// The driver supplies one exclusive world borrow per phase. The only
+    /// values retained between phases are the sweep cursors and pending work.
+    #[must_use]
+    pub struct UnitPhase<'s, 'a> {
+        sweep: &'s mut UnitUpdates<'a>,
+        resume: Resume,
+    }
+
+    impl UnitPhase<'_, '_> {
+        pub fn prepare(self, world: &mut crate::World) {
+            let sweep = self.sweep;
+            sweep.session.get_or_insert_with(|| world.shared.clone());
+            match self.resume {
+                Resume::Player(state) => {
+                    if let Some((player, action)) = sweep.players.advance(world, state) {
+                        sweep.work = Some(Work::Player(player, action));
+                        return;
+                    }
+                }
+                Resume::Ai(mut active, answer) => {
+                    sweep.work = Some(match active.step.tick(world, active.unit, answer) {
+                        ControlFlow::Continue(effect) => Work::Effect(active, effect),
+                        ControlFlow::Break(class) => Work::Class(active.id, class),
+                    });
+                    return;
+                }
+                Resume::NextUnit => {}
+            }
+            sweep.work = sweep.units.next(world).map(|(id, address, turn)| Work::Unit(id, address as u64, turn));
+        }
+    }
+
+    impl<'a> UnitUpdates<'a> {
+        fn shared(&self) -> &SharedWorld {
+            self.session.as_deref().expect("unit sweep started")
+        }
+
+        /// Release the arena before every callback, including between a
+        /// condition and the next evaluation of the live script.
+        pub fn run(&mut self, owner: &dyn GameWorld) -> Option<UnitPhase<'_, 'a>> {
+            let resume = match self.work.take()? {
+                Work::Begin(period) => Resume::Player(PlayerResume::Start(period)),
+                Work::Player(player, action) => Resume::Player(self.players.tick.run_action(owner, player, action)),
+                Work::Unit(id, unit, turn) => {
+                    self.shared().stepping_unit.store(if unit == 0 { 0 } else { id }, Ordering::Relaxed);
+                    match turn {
+                        UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
+                        UnitTurn::Class(class) => self.commit_unit(owner, id, class)?,
+                    }
+                }
+                Work::Effect(active, effect) => {
+                    let answer = effect.deliver(owner, active.unit);
+                    Resume::Ai(active, answer)
+                }
+                Work::Class(id, class) => self.commit_unit(owner, id, class)?,
+            };
+            Some(UnitPhase { sweep: self, resume })
+        }
+
+        fn commit_unit(&self, owner: &dyn GameWorld, id: u32, class: Option<uck_kinds::ClassUpdate>) -> Option<Resume> {
+            if let Some(update) = class {
+                uck_kinds::game::run_update(owner, update);
+            }
+            notes::ee_units_note_update_commit(id, &self.shared().recording);
+            (!self.units.finished()).then_some(Resume::NextUnit)
+        }
+
+        pub fn finish(self) -> Result<(), crate::app::capture::Divergence> {
+            let shared = self.shared();
+            shared.stepping_unit.store(0, Ordering::Relaxed);
+            notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
+        }
     }
 }
 
