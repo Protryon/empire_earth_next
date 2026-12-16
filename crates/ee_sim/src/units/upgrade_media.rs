@@ -757,7 +757,7 @@ impl UpgradeRequest {
 
     /// Resolve the original handle once. The button pass remembers the
     /// class slot, but must resolve its upgrade only after the first pass.
-    pub fn prepare(self, world: &crate::World) -> (Option<MediaJob>, Option<Self>) {
+    fn prepare(self, world: &crate::World) -> (Option<MediaJob>, Option<Self>) {
         let mut buttons = None;
         let (session, stage) = match self.0 {
             Order::Begin { source, player, request, preload } => {
@@ -783,21 +783,14 @@ impl UpgradeRequest {
     }
 }
 
-pub struct PendingMedia(Arc<Completion>);
-impl PendingMedia {
-    pub fn wait(self) {
-        self.0.wait();
-    }
-}
-
 /// No store reference is kept while waiting, acquiring the recursive
 /// loader section or dispatching assets. The signal belongs to one load.
-pub struct MediaJob {
+struct MediaJob {
     cursor: MediaCursor,
     assets: Arc<SharedWorld>,
     locks: Arc<UpgradeLocks>,
     domain: Option<LoadKind>,
-    signal: Option<PendingMedia>,
+    signal: Option<Arc<Completion>>,
     guard: Option<ee_base::ts::ReentrantArcGuard>,
 }
 
@@ -810,33 +803,97 @@ impl MediaJob {
             Stage::Destroy | Stage::Members { destroying: true, .. } => (None, false),
             _ => unreachable!("invalid first media stage"),
         };
-        let signal = domain.filter(|_| wait).and_then(|k| k.completion(world, upgrade)).map(PendingMedia);
+        let signal = domain.filter(|_| wait).and_then(|k| k.completion(world, upgrade));
         Self { cursor: MediaCursor { upgrade, player, stage }, assets, locks, domain, signal, guard: None }
     }
 
-    pub fn initial_wait(&mut self) -> Option<PendingMedia> {
+    fn take_signal(&mut self) -> Option<Arc<Completion>> {
         self.signal.take()
     }
-    pub fn pending(&self, world: &crate::World) -> Option<PendingMedia> {
-        self.domain?.completion(world, self.cursor.upgrade).map(PendingMedia)
+    fn pending(&self, world: &crate::World) -> Option<Arc<Completion>> {
+        self.domain?.completion(world, self.cursor.upgrade)
     }
-    pub fn enter(&mut self) {
+    fn enter(&mut self) {
         self.guard = self
             .domain
             .map(|kind| self.locks.enter(if kind == LoadKind::Media { Lock::Database } else { Lock::Upgrade }));
     }
-    pub fn advance(&mut self, world: &mut crate::World) -> Delivery {
+    fn advance(&mut self, world: &mut crate::World) -> Delivery {
         Delivery(self.cursor.advance(world))
     }
 }
 
 pub struct Delivery(Work);
 
-#[derive(PartialEq, Eq)]
-pub enum Progress {
-    Continue,
-    Join,
-    Done,
+/// Both connected and standalone sessions execute the same cursor.
+/// Only the owner knows how to commit an edit and deliver its outputs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MediaPhase {
+    Prepare,
+    Wait,
+    Advance,
+}
+
+pub struct UpgradeDriver {
+    next: Option<UpgradeRequest>,
+    job: Option<MediaJob>,
+    phase: Option<MediaPhase>,
+    joining: bool,
+}
+
+impl UpgradeDriver {
+    pub fn new(request: UpgradeRequest) -> Self {
+        Self { next: Some(request), job: None, phase: Some(MediaPhase::Prepare), joining: false }
+    }
+
+    pub fn phase(&self) -> Option<MediaPhase> {
+        self.phase
+    }
+
+    /// A wait refreshes only the signal. Never rebind a slot that could
+    /// have been replaced while another thread was finishing its load.
+    pub fn read(&mut self, world: &crate::World) {
+        match self.phase {
+            Some(MediaPhase::Prepare) => {
+                (self.job, self.next) = self.next.take().expect("pending upgrade").prepare(world);
+            }
+            Some(MediaPhase::Wait) => {
+                let job = self.job.as_mut().expect("pending load");
+                job.signal = job.pending(world);
+            }
+            _ => unreachable!("media read outside prepare or wait"),
+        }
+    }
+
+    /// Called after releasing the read borrow. A joining load has already
+    /// acquired its reference and only needs the final lock round trip.
+    pub fn resume(&mut self) {
+        let Some(job) = self.job.as_mut() else {
+            self.finish();
+            return;
+        };
+        if let Some(signal) = job.take_signal() {
+            signal.wait();
+            self.phase = Some(MediaPhase::Wait);
+            return;
+        }
+        job.enter();
+        if self.joining {
+            self.finish();
+        } else {
+            self.phase = Some(MediaPhase::Advance);
+        }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Delivery {
+        self.job.as_mut().expect("active upgrade").advance(world)
+    }
+
+    fn finish(&mut self) {
+        self.job = None;
+        self.joining = false;
+        self.phase = self.next.as_ref().map(|_| MediaPhase::Prepare);
+    }
 }
 
 #[cfg(not(test))]
@@ -857,17 +914,19 @@ pub mod game {
 
     use crate::ids::StatsHandle;
 
-    impl Delivery {
+    impl UpgradeDriver {
         /// Called only after the world edit and its sound outputs have returned.
-        pub fn apply(self, owner: &dyn GameWorld, job: &mut MediaJob) -> Progress {
+        pub fn deliver(&mut self, owner: &dyn GameWorld, delivery: Delivery) {
+            let job = self.job.as_mut().expect("active upgrade");
             let assets = &job.assets;
             let cursor = &mut job.cursor;
-            match self.0 {
+            match delivery.0 {
                 Work::Unlock => drop(job.guard.take()),
                 Work::Join(kind) => {
                     debug_assert_eq!(job.domain, Some(kind));
                     drop(job.guard.take());
-                    return Progress::Join;
+                    self.joining = true;
+                    self.phase = Some(MediaPhase::Wait);
                 }
                 Work::Relock => job.enter(),
                 Work::SoundQueued => {}
@@ -885,11 +944,10 @@ pub mod game {
                 Work::Research { asset, data, load } => asset.apply(owner, assets, cursor.player, &data, load),
                 Work::Removed(removed) => {
                     drop(removed);
-                    return Progress::Done;
+                    self.finish();
                 }
-                Work::Done => return Progress::Done,
+                Work::Done => self.finish(),
             }
-            Progress::Continue
         }
     }
 
@@ -944,7 +1002,7 @@ mod tests {
         assert!(buttons.is_none());
         let mut job = job.unwrap();
         assert!(Arc::ptr_eq(&job.assets, &world.shared));
-        assert!(job.initial_wait().is_none());
+        assert!(job.take_signal().is_none());
         job.enter();
         assert!(matches!(job.advance(&mut world).0, Work::Done));
         drop(job);
@@ -1078,14 +1136,14 @@ mod tests {
             let done = done.clone();
             std::thread::spawn(move || {
                 let owner: &dyn GameWorld = &*owner;
-                let mut job = owner.inspect(|world| {
-                    UpgradeRequest::begin(MediaSource::Handle(upgrade), 0, Request::Unload).prepare(world).0.unwrap()
-                });
-                let mut signal = job.initial_wait();
-                while let Some(wait) = signal {
-                    wait.wait();
-                    signal = owner.inspect(|w| job.pending(w));
+                let request = UpgradeRequest::begin(MediaSource::Handle(upgrade), 0, Request::Unload);
+                let mut driver = UpgradeDriver::new(request);
+                for phase in [MediaPhase::Prepare, MediaPhase::Wait] {
+                    assert_eq!(driver.phase(), Some(phase));
+                    owner.inspect(|world| driver.read(world));
+                    driver.resume();
                 }
+                assert_eq!(driver.phase(), Some(MediaPhase::Advance));
                 done.send(()).unwrap();
             })
         });
@@ -1106,6 +1164,32 @@ mod tests {
         for joiner in joiners {
             joiner.join().unwrap();
         }
+    }
+
+    #[test]
+    fn a_waiting_driver_follows_a_restarted_load_on_the_original_upgrade() {
+        let (mut world, cursor) = fixture(Stage::Done);
+        let key = cursor.upgrade.raw_u64();
+        let other = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.upgrades = vec![key];
+        let player = world.register_unplaced_player(p);
+        world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
+        let mut driver = UpgradeDriver::new(UpgradeRequest::slot(player, 0, Request::Unload));
+        driver.read(&world);
+        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = other;
+        // Replacing the token completes the old load but starts a new one.
+        world.upgrade_mut(key).unwrap().pending_media = Some(PendingLoad::default());
+        driver.resume();
+        assert_eq!(driver.phase(), Some(MediaPhase::Wait));
+        driver.read(&world);
+        world.upgrade_mut(key).unwrap().pending_media = None;
+        driver.resume();
+        assert_eq!(driver.phase(), Some(MediaPhase::Wait));
+        driver.read(&world);
+        driver.resume();
+        assert_eq!(driver.phase(), Some(MediaPhase::Advance));
+        assert_eq!(driver.job.as_ref().unwrap().cursor.upgrade.raw_u64(), key);
     }
 
     #[test]

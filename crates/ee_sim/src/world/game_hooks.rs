@@ -339,30 +339,17 @@ impl WorldStore {
 #[cfg(not(test))]
 impl WorldStore {
     pub(crate) fn apply_upgrade(&self, request: crate::units::upgrade_media::UpgradeRequest) {
-        use crate::units::upgrade_media::Progress;
-        let mut next = Some(request);
-        while let Some(request) = next.take() {
-            let (job, buttons) = self.read_at(Location::caller(), |w| request.prepare(w));
-            next = buttons;
-            let Some(mut job) = job else { continue };
-            let mut pending = job.initial_wait();
-            while let Some(signal) = pending {
-                signal.wait();
-                pending = self.read_at(Location::caller(), |world| job.pending(world));
-            }
-            job.enter();
-            loop {
-                let delivery = self.write_at(Location::caller(), |world| job.advance(world));
-                match delivery.apply(self, &mut job) {
-                    Progress::Continue => {}
-                    Progress::Join => {
-                        while let Some(signal) = self.read_at(Location::caller(), |world| job.pending(world)) {
-                            signal.wait();
-                        }
-                        job.enter();
-                        break;
-                    }
-                    Progress::Done => break,
+        use crate::units::upgrade_media::{MediaPhase, UpgradeDriver};
+        let mut driver = UpgradeDriver::new(request);
+        while let Some(phase) = driver.phase() {
+            match phase {
+                MediaPhase::Prepare | MediaPhase::Wait => {
+                    self.read_at(Location::caller(), |world| driver.read(world));
+                    driver.resume();
+                }
+                MediaPhase::Advance => {
+                    let delivery = self.write_at(Location::caller(), |world| driver.advance(world));
+                    driver.deliver(self, delivery);
                 }
             }
         }
