@@ -313,7 +313,7 @@ impl ActionReads<'_> {
                 }
                 #[cfg(test)]
                 {
-                    crate::units::goals::queue_len(r.object, 0)
+                    crate::units::goals::fixture_queue(r.object, 0, |q| q.len())
                 }
             })
             .map_or_else(|| self.host.queued_goals(), |n| n > 1)
@@ -1710,7 +1710,7 @@ mod tests {
         assert!(ops(&m.log).contains(&ActionNote::ClearGoals));
         assert_eq!(m.queued_goals_reads, 0);
         assert!(rec::with_units_mut(|units| units.remove(id)).is_some());
-        assert_eq!(goals::queue_len(object, 0), None);
+        assert_eq!(goals::fixture_queue(object, 0, |q| q.len()), None);
         // Without an arena queue the action must ask its host.
         let mut m = unit(ACTION_IDLE);
         m.queued_goals = true;

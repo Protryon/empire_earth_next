@@ -15,10 +15,10 @@ struct Repair<'a> {
 
 impl GoalRepair for Repair<'_> {
     fn queues(&self) -> usize {
-        goals::unit_queues(self.unit).len()
+        goals::queue_count(self.owner, self.unit)
     }
     fn goal(&self, queue: usize, index: usize) -> Option<u64> {
-        goals::with_queue(self.unit, queue, |q| q.goal(index)).flatten()
+        goals::with_queue(self.owner, self.unit, queue, |q| q.goal(index)).flatten()
     }
     fn repair(&mut self, goal: u64) -> i32 {
         goal_obj::invoke_in(
@@ -29,7 +29,7 @@ impl GoalRepair for Repair<'_> {
         ) as i32
     }
     fn kind(&self, goal: u64) -> u8 {
-        goal_obj::goal_kind_at(goal as usize)
+        self.owner.inspect(|w| goal_obj::goal_kind_at_in(w, goal as usize))
     }
     fn restore_attacker(&mut self, goal: u64) {
         use crate::combat::goal_attack::*;
@@ -51,7 +51,7 @@ impl GoalRepair for Repair<'_> {
         self.edit(UnitEdit::CurrentResearch(crate::units::build::technology(goal)));
     }
     fn clear(&mut self, queue: usize) {
-        goals::clear_queue(self.unit, queue);
+        goals::clear_queue_in(self.owner, self.unit, queue);
     }
     fn idle_after_failure(&mut self) {
         if self.has_class() && self.command() != 6000 {
@@ -215,14 +215,16 @@ impl Repair<'_> {
                 self.edit(UnitEdit::AreaEffects(saved));
             }
         }
-        goals::refresh_both(self.unit);
+        goals::refresh_both_for(Some(self.owner), self.unit);
         if auto {
-            trim_waypoints(goals::queue_len(self.unit, 0).unwrap_or(0), || {
-                let goal = goals::with_queue(self.unit, 0, |q| q.goal(q.len().wrapping_sub(1))).flatten().unwrap_or(0);
+            trim_waypoints(goals::queue_len(self.owner, self.unit, 0).unwrap_or(0), || {
+                let goal = goals::with_queue(self.owner, self.unit, 0, |q| q.goal(q.len().wrapping_sub(1)))
+                    .flatten()
+                    .unwrap_or(0);
                 if goal == 0 || self.kind(goal) != Goal::kGoalLocation as u8 || !self.auto(goal) {
                     return false;
                 }
-                goals::pop_delete_queue(self.unit, 0, false);
+                goals::pop_delete_queue(self.owner, self.unit, 0, false);
                 true
             });
         }

@@ -386,7 +386,7 @@ fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mu
                 player_rest::removing_unit(&mut player_rest::game::RemoveUnit(owner), unit);
             }
             Action::Removed { unit, .. } => {
-                player_rest::unit_removed(&mut player_rest::game::Game, unit);
+                player_rest::unit_removed(&mut player_rest::game::RemoveUnit(owner), unit);
             }
             Action::Release { unit, .. } => {
                 game::invalidate(owner, unit);

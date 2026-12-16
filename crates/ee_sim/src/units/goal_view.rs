@@ -15,7 +15,7 @@ use crate::units::{
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view_in(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     op: GoalOp,
     a: u64,
     b: u64,
@@ -27,7 +27,6 @@ pub(crate) fn goal_view_in(
         if let Some(v) = crate::units::goal_fwd_view::goal_fwd(owner, op, a, b, io) {
             return Some(v);
         }
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
         match op {
             GoalOp::LineToUnitBlocked => {
                 return Some(i64::from(crate::units::uu_line::line_blocked_for(Some(owner), a, b)));
@@ -43,8 +42,12 @@ pub(crate) fn goal_view_in(
         Some(match op {
             GoalOp::FindAction => Query::FindAction(i0 as i32).live_in(owner, a).unwrap_or(0),
             GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live_in(owner, a).unwrap_or(0),
-            GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
-            GoalOp::PlayerHasTech => crate::units::rec::with_player(a, |p| i64::from(p.tech_tree_id().is_some()))?,
+            GoalOp::ClassTechnology => {
+                owner.inspect(|w| crate::world::ClassView::from_world_handle(w, a).map(|c| c.technology()))?
+            }
+            GoalOp::PlayerHasTech => owner.inspect(|w| {
+                crate::world::PlayerView::from_world_handle(w, a).map(|p| i64::from(p.tech_tree_id().is_some()))
+            })?,
             GoalOp::SetWorkTimer => {
                 EditTarget::Direct(a)
                     .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::WorkTimer(i0 as i32))?;

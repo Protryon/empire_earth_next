@@ -251,7 +251,12 @@ impl Writer for Context<'_> {
                 .read(|u| u.owned_goal_queue(i).cloned())
                 .flatten()
                 .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-            crate::units::goals::ee_units_gq_save_file(&q, ctx.file.as_ptr(), ctx.major, ctx.minor)
+            crate::units::goals::save_queue_in(
+                ctx.owner,
+                &q,
+                ee_base::fs::CppFile(ctx.file.as_ptr()),
+                (ctx.major, ctx.minor),
+            )
         })
     }
     fn save_ignored_targets(&mut self) -> i32 {
@@ -398,9 +403,19 @@ impl Loader for Context<'_> {
             let file = ctx.file.as_ptr();
             let Some(mut q) = ctx.apply(TakeSavedQueue(index as usize)) else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
-                return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
+                return crate::units::goals::load_queue_in(
+                    ctx.owner,
+                    q,
+                    ee_base::fs::CppFile(file),
+                    (ctx.major, ctx.minor),
+                );
             };
-            let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
+            let r = crate::units::goals::load_queue_in(
+                ctx.owner,
+                &mut q,
+                ee_base::fs::CppFile(file),
+                (ctx.major, ctx.minor),
+            );
             ctx.apply(crate::units::goals::QueueChange::Restore(index as usize, q));
             r
         });

@@ -683,8 +683,8 @@ fn prepare_call_for_owner(
 }
 
 /// Use the caller's diagnostic service with the arena that supplied the kind.
-pub fn dump_goal(goal: u64, host: &EeUnitsGoalHost) {
-    let (owner, order) = GoalOrder::read_bound(None, goal);
+pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
+    let order = owner.inspect(|world| GoalOrder::read_in(world.goals(), goal));
     let kind = order.base.map_or(0, |base| base.kind);
     crate::units::rust_goal::run_goal_in(
         owner,
@@ -994,19 +994,15 @@ pub use crate::units::gather::{gather_units, gather_units_in};
 
 /// One body (`GoalAction`) of `goal` with the goal arena’s service over `context` (a file body's context: the
 /// goal queue's record loads and saves, goals.rs): its result.
-pub(crate) fn call_in(op: GoalAction, goal: u64, a: u64, b: u64, context: EeUnitsGoalContext) -> i64 {
-    call_for_owner(None, op, goal, (a, b), context)
-}
-
 pub(crate) fn call_for_owner(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     action: GoalAction,
     goal: u64,
     targets: (u64, u64),
     context: EeUnitsGoalContext,
 ) -> i64 {
     let mut io = EeUnitsGoalIo::default();
-    dispatch_goal(owner, action, goal, targets, &mut io, context)
+    dispatch_goal(Some(owner), action, goal, targets, &mut io, context)
 }
 
 /// Deletes the goal `goal`: its kind's destroy (the references it holds dropped), then the object.

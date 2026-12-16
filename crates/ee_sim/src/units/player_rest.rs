@@ -124,11 +124,15 @@ pub trait TownSearch {
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
 }
 
+pub trait RemovedUnitOrders {
+    fn is_complex(&mut self, unit: u64) -> bool;
+    fn goal_queues(&mut self, unit: u64) -> u32;
+    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
+}
+
 pub trait RestHost {
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
-    fn goal_queues(&mut self, unit: u64) -> u32;
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
     fn load_media(&mut self, player: u64, media: LoadedClass);
     /// Reattach to the AI and return the group to leave when there is no pending work.
@@ -145,7 +149,6 @@ pub trait RestHost {
     fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
     /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
     /// `mInfluence`
-    fn is_complex(&mut self, u: u64) -> bool;
     fn tile(&mut self, u: u64) -> (i32, i32);
     /// the player's `mPlayerID`; the C string at `text`
     fn player_id(&mut self, p: u64) -> u32;
@@ -234,7 +237,7 @@ pub fn register<H: ListHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
 }
 
 /// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
-pub fn unit_removed<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
     if unit == 0 || !h.is_complex(unit) {
         return;
     }
@@ -1256,6 +1259,25 @@ pub mod game {
         }
     }
 
+    impl RemovedUnitOrders for RemoveUnit<'_> {
+        fn goal_queues(&mut self, unit: u64) -> u32 {
+            crate::units::goals::queue_count(self.0, unit) as u32
+        }
+        fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
+            crate::units::cu_misc::clear_goal_queue(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                unit,
+                i64::from(queue),
+            );
+        }
+        fn is_complex(&mut self, u: u64) -> bool {
+            crate::units::rec::with_unit_in(self.0, u, |v| {
+                v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            })
+            .unwrap_or(false)
+        }
+    }
+
     impl RestHost for Game {
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
@@ -1265,16 +1287,6 @@ pub mod game {
         fn tech_checksum(&mut self, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
             PlayerTechChecksum.query(player).verified()
-        }
-        fn goal_queues(&mut self, unit: u64) -> u32 {
-            crate::units::goals::unit_queues(unit).len() as u32
-        }
-        fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-            crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                i64::from(queue),
-            );
         }
         fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass> {
             use crate::units::player::PlayerQuery;
@@ -1318,10 +1330,6 @@ pub mod game {
         }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
-        }
-        fn is_complex(&mut self, u: u64) -> bool {
-            crate::units::rec::with_unit(u, |v| v.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                .unwrap_or(false)
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))

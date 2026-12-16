@@ -1116,11 +1116,14 @@ pub trait UcHost {
             *out = matrix;
         }
     }
-    fn queued_goal_at(&mut self, unit: u64, queue: usize, index: usize) -> Option<u64> {
-        crate::units::goals::with_queue(unit, queue, |q| q.goal(index)).flatten()
+    #[cfg(not(test))]
+    fn queued_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> Option<u64>;
+    #[cfg(test)]
+    fn queued_goal_at(&mut self, _: u64, _: (usize, usize)) -> Option<u64> {
+        unreachable!("unexpected queued goal read")
     }
     fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
-        crate::units::goals::queued_goal(unit, queue)
+        self.queued_goal_at(unit, (queue, 0)).unwrap_or(0)
     }
     fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3]) {
         crate::units::goal_calls::ee_units_goal_point(
@@ -1948,6 +1951,10 @@ pub(crate) mod game {
                 BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
                 BreathWeather::MissingUnit => false,
             }
+        }
+        fn queued_goal_at(&mut self, unit: u64, (queue, index): (usize, usize)) -> Option<u64> {
+            self.records
+                .records(|world| crate::units::goals::with_queue_in(world, unit, queue, |q| q.goal(index)).flatten())
         }
         fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
             self.records.session_owner()

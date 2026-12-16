@@ -145,7 +145,7 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
             record_group(&mut r, world, self.player, g, probes);
             world.shared.random.clone()
         });
-        record_call(self.h, &mut r, g, units, &random);
+        record_call(self.groups, self.h, &mut r, g, units, &random);
         r.commit();
     }
 }
@@ -389,6 +389,7 @@ fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g
 /// Finish the record with each unit's goals, command, formation place and group, then one draw.
 #[allow(clippy::unnecessary_cast)]
 fn record_call(
+    groups: &impl crate::units::group_obj::GroupHost,
     h: &mut dyn GroupCapture,
     r: &mut capture_record::Record,
     g: u64,
@@ -404,7 +405,9 @@ fn record_call(
             let queues = v.goal_queues();
             r.u32(queues.len() as u32);
             for qi in 0..queues.len() {
-                let goals = queue_goals(v.handle(), qi);
+                let goals = groups.inspect(|w, _| {
+                    crate::units::goals::with_queue_in(w, v.handle(), qi, |q| q.goals.clone()).unwrap_or_default()
+                });
                 r.u32(goals.len() as u32);
                 for goal in goals {
                     record_goal(h, r, goal);
@@ -420,16 +423,6 @@ fn record_call(
         }
     });
     r.i32(random.generate_int(0, 0x3fff_ffff));
-}
-
-/// A goal queue's goals in order.
-#[cfg(not(test))]
-fn queue_goals(unit: u64, index: usize) -> Vec<u64> {
-    crate::units::goals::with_queue(unit, index, |q| q.goals.clone()).unwrap_or_default()
-}
-#[cfg(test)]
-fn queue_goals(_unit: u64, _index: usize) -> Vec<u64> {
-    Vec::new()
 }
 
 /// `EEActiveGroupCaptureSweep()` (EE-SIM's game end, with the capture's groups profile): the capture only takes AGPL

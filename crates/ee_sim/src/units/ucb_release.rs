@@ -642,7 +642,7 @@ pub(crate) mod game {
     use super::*;
 
     use crate::units::uc_body::game::Game;
-    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, unit_geom::with_unit, uu_cloak};
+    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
     use crate::units::{goals, player_kind::EeUnitsPlayerKindTag};
     fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
         rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
@@ -710,38 +710,47 @@ pub(crate) mod game {
         }
     }
 
-    impl<R: crate::units::eu_more::UnitRecords> UcbRust for crate::units::uc_body::game::ClassGame<R> {
+    impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
         fn passenger_at(&self, carrier: u64, index: usize) -> (u64, Passenger) {
-            rec::with_unit_and_class(rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
+            rec::with_unit_and_class_in(self.records.owner, rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
                 (u.as_handle(), passenger_state(w, u, class))
             })
             .unwrap_or_default()
         }
         fn passenger(&self, cargo: u64) -> Passenger {
-            rec::with_unit_and_class(cargo, passenger_state).unwrap_or_default()
+            rec::with_unit_and_class_in(self.records.owner, cargo, passenger_state).unwrap_or_default()
         }
         fn computer_player(&self, unit: u64) -> bool {
-            with_unit(unit, |u| u.player().is_some_and(|p| p.computer_player_handle() != 0)).unwrap_or_default()
+            self.records.owner.inspect(|w| {
+                crate::world::UnitView::from_world_handle(w, unit)
+                    .and_then(|u| u.player_in(w))
+                    .is_some_and(|p| p.computer_player_handle() != 0)
+            })
         }
         fn shift_mode(&self, unit: u64, queue: usize) -> bool {
-            let owner = goals::with_queue(unit, queue, |q| q.unit).unwrap_or(0);
-            with_unit(owner, |u| u.player().is_some_and(|p| p.player().fields.mShiftMode)).unwrap_or_default()
+            self.records.owner.inspect(|w| {
+                goals::with_queue_in(w, unit, queue, |q| q.unit)
+                    .and_then(|h| crate::world::UnitView::from_world_handle(w, h))
+                    .and_then(|u| u.player_in(w))
+                    .is_some_and(|p| p.player().fields.mShiftMode)
+            })
         }
         fn clear_orders(&mut self, cargo: u64, refresh: bool) {
-            goals::clear_queue(cargo, 0);
+            goals::clear_queue_in(self.records.owner, cargo, 0);
             if refresh {
-                goals::refresh_both(cargo);
+                goals::refresh_both_for(Some(self.records.owner), cargo);
             }
         }
         fn queue_length(&self, unit: u64, queue: usize) -> usize {
-            goals::queue_len(unit, queue).unwrap_or_default()
+            goals::queue_len(self.records.owner, unit, queue).unwrap_or_default()
         }
         fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
-            goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or_default()).unwrap_or_default()
+            goals::with_queue(self.records.owner, unit, queue, |q| q.goal(index).unwrap_or_default())
+                .unwrap_or_default()
         }
         fn rally(&mut self, goal: u64) -> Rally {
             use crate::unit_ids::EEUnitGoalKind as K;
-            let k = self.records.records(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
+            let k = self.records.owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
             if k == K::kGoalAttackUnit as u8 {
                 Rally::Attack
             } else if k == K::kGoalExplore as u8 {
@@ -753,13 +762,13 @@ pub(crate) mod game {
             }
         }
         fn alive(&self, target: u64) -> bool {
-            rec::with_unit(target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
+            rec::with_unit_in(self.records.owner, target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
         }
         fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(cargo, at)
+            crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }
         fn exit(&self, unit: u64) -> Exit {
-            rec::with_unit_and_class(unit, |_, u, class| Exit {
+            rec::with_unit_and_class_in(self.records.owner, unit, |_, u, class| Exit {
                 id: u.complex.mExitingUnitID as u32,
                 traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
                 facing: u.complex.mFacing as u32,
@@ -769,23 +778,20 @@ pub(crate) mod game {
             .unwrap_or_default()
         }
         fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-            cu_world::find_passenger(
-                &mut cu_body::game::Game { owner: self.records.session_owner() },
-                unit,
-                i64::from(id),
-            )
+            cu_world::find_passenger(&mut cu_body::game::Game::for_owner(self.records.owner), unit, i64::from(id))
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
             let tag = *self.tags.first()?;
-            let (scale, frame, assets) = crate::units::player_units::UnitQuery::Unit(cargo).read(|world, handle| {
-                let scale = world
-                    .units()
-                    .get_by_handle(unit)
-                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                    .map(|upgrade| upgrade.fields.mScale);
-                let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
-                (scale, frame, world.shared.clone())
-            })?;
+            let (scale, frame, assets) =
+                crate::units::player_units::UnitQuery::Unit(cargo).read_for(self.records.owner, |world, handle| {
+                    let scale = world
+                        .units()
+                        .get_by_handle(unit)
+                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                        .map(|upgrade| upgrade.fields.mScale);
+                    let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
+                    (scale, frame, world.shared.clone())
+                })?;
             if let Some(scale) = scale {
                 crate::geom::graphic::scale(matrix, scale);
             }
@@ -793,7 +799,7 @@ pub(crate) mod game {
             Some([point.x, point.y, point.z])
         }
         fn scale_passenger(&mut self, cargo: u64, height: f32) {
-            if let Some((scale, cruise)) = rec::with_unit_and_class(cargo, |w, u, class| {
+            if let Some((scale, cruise)) = rec::with_unit_and_class_in(self.records.owner, cargo, |w, u, class| {
                 let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
                 Some((w.upgrade(stats)?.fields.mScale, class?.fields.mCruiseAltitude))
             })
@@ -803,86 +809,106 @@ pub(crate) mod game {
             }
         }
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
-            cu_body::game::unload_cargo_by_id_matrix(self.records.session_owner(), unit, i64::from(id), &location.m)
+            cu_body::game::unload_cargo_by_id_matrix(Some(self.records.owner), unit, i64::from(id), &location.m)
         }
 
         fn set_home(&mut self, cargo: u64, base: u64) {
-            cu_world::set_home_base(&mut cu_body::game::Game { owner: self.records.session_owner() }, cargo, base)
+            cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base)
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(self.records.session_owner(), unit);
+            cu_body::game::clear_built(Some(self.records.owner), unit);
         }
         fn airport_quarter(&mut self, unit: u64) -> i32 {
-            let at = tile(self.records.session_owner().expect("airport placement requires a session"), unit);
+            let at = tile(self.records.owner, unit);
             self.quarter(at)
         }
         fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let owner = self.records.session_owner().expect("dock placement requires a session");
+            let owner = self.records.owner;
             let [x, y] = tile(owner, unit);
             ucn_noted::navy_yard_facing(owner, x, y)
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let owner = self.records.session_owner().expect("dock placement requires a session");
+            let owner = self.records.owner;
             let [x, y] = tile(owner, unit);
             uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(owner), x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(self.records.session_owner(), at[0], at[1])
+            ucn_noted::facing_quarter(Some(self.records.owner), at[0], at[1])
         }
         fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
-            let mut first = rec::complex_handle(unit);
-            while let Some(previous) = with_unit(first, |u| u.previous_part_handle()).filter(|&p| p != 0) {
-                first = previous
-            }
-            with_unit(first, |u| {
+            self.records.owner.inspect(|world| {
+                let mut first = rec::complex_handle_in(world, unit);
+                while let Some(previous) = world
+                    .units()
+                    .get_by_handle(first)
+                    .and_then(|u| u.complex.mPreviousPart)
+                    .and_then(|id| world.units().get(id))
+                {
+                    first = previous.as_handle();
+                }
+                let Some(u) = crate::world::UnitView::from_world_handle(world, first) else {
+                    return Default::default();
+                };
                 let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.class().map_or(0, |k| k.tile_size() as i32))
+                ([x as i32, y as i32], u.class_in(world).map_or(0, |k| k.tile_size() as i32))
             })
-            .unwrap_or_default()
         }
         fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
             uc_rest::base_surrounding(self, objects.0, objects.1, tiles, corners as i32, append);
         }
         fn disabled(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mIsDisabled).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mIsDisabled).unwrap_or(false)
         }
         fn moving(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mCurrentPhysicsAction == 2).unwrap_or(false)
         }
         fn turn_turrets(&mut self, unit: u64) {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = self
+                .records
+                .owner
+                .inspect(|world| crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit)));
             if model.assets.graphics.turret_count(model.handle) != 0 {
-                crate::units::uc_anim::turn_turrets(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    rec::unit_class_handle(unit),
-                    unit,
-                )
+                let class = self.records.owner.inspect(|w| rec::unit_class_handle_in(w, unit));
+                crate::units::uc_anim::turn_turrets(self, class, unit)
             }
         }
         fn is_medic(&mut self, class: u64) -> bool {
-            rec::with_class(class, |k| k.unit_class().fields.mIsMedic).unwrap_or(false)
+            self.records.owner.inspect(|w| {
+                crate::world::ClassView::from_world_handle(w, class).is_some_and(|k| k.unit_class().fields.mIsMedic)
+            })
         }
         fn heal_search(&mut self, unit: u64) {
-            self.records.records(|world| ucp_people::game::heal_search(world, unit));
+            self.records.owner.update(|world| ucp_people::game::heal_search(world, unit));
         }
 
         fn regenerates(&mut self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for_owner(self.records.session_owner(), |target| {
+                .inspect_target_for(self.records.owner, |target| {
                     target.stats().is_some_and(|stats| stats.mRegeneration > 0)
                 })
         }
 
         fn converting(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
         }
         fn end_conversion(&mut self, class: u64, unit: u64) {
-            cu_world::release_conversion_effect(&mut cu_body::game::Game { owner: self.records.session_owner() }, unit);
+            cu_world::release_conversion_effect(&mut cu_body::game::Game::for_owner(self.records.owner), unit);
             ucp_people::game::hide_effects(self, class, unit);
         }
 
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(None, corners, ring[0], ring[1], ring[2], ring[3], tiles, append, false);
+            let recording = self.records.owner.inspect(|world| world.shared.recording.clone());
+            crate::units::uu_ffi::block_ring(
+                Some(&recording),
+                corners,
+                ring[0],
+                ring[1],
+                ring[2],
+                ring[3],
+                tiles,
+                append,
+                false,
+            );
         }
     }
 

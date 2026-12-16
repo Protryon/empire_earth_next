@@ -39,11 +39,6 @@ pub(crate) fn notice_foreign(player: u64, unit: u64) {
     }
 }
 
-/// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
-pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    crate::units::goal_calls::attack(arg, attacker, target, false) as usize
-}
-
 /// The internal transform and bounding box come from one model frame.
 pub(super) fn sunk_top_z(unit: u64) -> f32 {
     let (assets, source) = crate::units::player_units::UnitQuery::Unit(unit)

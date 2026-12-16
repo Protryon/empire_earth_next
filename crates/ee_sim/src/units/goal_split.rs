@@ -621,7 +621,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
             return v;
         }
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view_in(Some(self.owner), op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
         }
         let request = match op {

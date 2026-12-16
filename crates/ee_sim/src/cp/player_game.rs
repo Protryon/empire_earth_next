@@ -947,8 +947,11 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
         let goal = crate::units::goal_calls::ee_units_goal_new_location(
             false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,
         );
-        let queued =
-            crate::units::goals::append_and_set_owner(unit, crate::units::goals::QueueEntry { index: 0, goal });
+        let queued = crate::units::goals::append_and_set_owner_in(
+            cp.owner,
+            unit,
+            crate::units::goals::QueueEntry { index: 0, goal },
+        );
         cp.owner.update(|world| ops::ReturnToBase { unit, queued }.apply_in(world));
     }
 }
@@ -958,7 +961,7 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
     let uid = cp.read_unit(unit, |_, u| u.unit_id()).flatten();
-    let goals = || crate::units::goals::queue_len(unit, 0).unwrap_or(0);
+    let goals = || crate::units::goals::queue_len(owner, unit, 0).unwrap_or(0);
     let cargo = || uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
     let count = goals();
     let class = uid.and_then(|id| class_of_in(owner, id, |c| c.handle())).unwrap_or(0);

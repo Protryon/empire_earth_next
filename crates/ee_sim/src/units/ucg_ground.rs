@@ -160,7 +160,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
     if h.tile_coords(unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (h.queued_goal_at(unit, 0, 1).is_some() && {
+            || (h.queued_goal_at(unit, (0, 1)).is_some() && {
                 let goal = h.current_goal(unit);
                 goal != 0 && h.goal_type(goal) == GOAL_LOCATION
             }))
