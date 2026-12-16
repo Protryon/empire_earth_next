@@ -328,8 +328,10 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let mut unit = Box::new(Unit::new(true));
         unit.complex.mCloaked = 123;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (_, unit) = world.units_mut().insert(unit, false);
+        let (id, unit) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();
         p.stats_store.set(0x10, 1, 1, 0);

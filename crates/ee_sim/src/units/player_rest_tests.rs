@@ -862,8 +862,10 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     class.fields.mUnitType = 5;
     world.unit_classes_mut().insert(id, class);
     let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(id);
     let (id, unit) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
     assert_eq!(death_series(&world, unit), 0);
