@@ -1508,9 +1508,7 @@ mod recording {
                 | Self::PartSetAway
                 | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
-                | Self::PlayerSelectedViews
                 | Self::PlayerUpdateSelection
-                | Self::PlayerViews
                 | Self::SetOffMapReason
                 | Self::UnitChecksum
                 | Self::UnitContainerDereference

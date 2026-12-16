@@ -62,8 +62,9 @@ impl Lifecycle for Fixture {
         assert_eq!(self.world.units().holders(id), Some(0));
         self.log.push(Retire(id))
     }
-    fn removed(&mut self, _: u64) {
-        self.log.push(Removed)
+    fn removal_media(&mut self, unit: u64, complex: bool) -> bool {
+        self.log.push(Removed);
+        removal_media(&mut self.world, unit, complex, 81)
     }
     fn media(&mut self, _: u64, load: bool, bg: bool) {
         self.log.push(Media(load, bg))
@@ -120,12 +121,14 @@ impl Forest for Fixture {
 fn remove_unloads_in_the_background_unless_shutting_down() {
     let mut h = Fixture::new();
     let (_, u) = h.add();
+    h.world.units_mut().get_by_handle_mut(u).unwrap().complex.mIsFoundation = true;
     remove(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, true), Invalidate]);
     h.log.clear();
     h.world.shared.begin_shutdown();
     let class = crate::ids::ClassId::new(1);
     h.world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    h.world.class_mut(class).unwrap().fields.mNumUnits = 2;
     let unit = h.world.units_mut().get_by_handle_mut(u).unwrap();
     unit.unit.mUnitClass = Some(class);
     unit.rts.mUnitID = u32::MAX;
@@ -135,6 +138,7 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
     h.log.clear();
     remove(&mut h, u, false);
+    assert_eq!(h.world.class(class).unwrap().fields.mLastUnitGoneTime, 81);
     load_media(&mut h, u, true);
     assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);
 }

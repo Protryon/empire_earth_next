@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
+use crate::combat::capture_units::game::{capture_read_for, capture_read_with, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
@@ -166,17 +166,6 @@ pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
     crate::units::rec::ClassRef::Handle(class).resolve(world).is_some_and(crate::units::cls_dispatch::is_aircraft)
 }
 
-/// Runs `f` on `player`'s owned [`EeUnitsPlayerObjects`] in `World`.
-fn with_player_objects<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    f: impl FnOnce(&crate::units::player_objects::EeUnitsPlayerObjects) -> R,
-) -> Option<R> {
-    owner.inspect(|w| {
-        crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| f(&p.objects))
-    })
-}
-
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
     owner.inspect(|w| {
@@ -196,13 +185,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn part_unit_completed(&mut self, part: u64, player: u64) {
         crate::units::player_kind::unit_completed(self.world_owner(), player, part);
-    }
-    fn player_views(&mut self, part: u64, player: i64) -> bool {
-        with_player_objects(self.world_owner(), player as u64, |o| o.mViewedUnit.raw() as u64 == part).unwrap_or(false)
-    }
-    fn player_selected_views(&mut self, part: u64, player: i64) -> bool {
-        with_player_objects(self.world_owner(), player as u64, |o| o.mSelectedViewedUnit.raw() as u64 == part)
-            .unwrap_or(false)
     }
     fn player_update_selection(&mut self, _part: u64, player: i64) {
         crate::units::selection::update_selection(
@@ -232,20 +214,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
-        let tag = self
-            .world_owner()
-            .inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint as u64 as u32));
-        capture_read_for(
-            self.world_owner(),
-            ReadCapture {
-                which: 0,
-                func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
-                unit,
-                target,
-                result: i32::from(reach),
-                extra: [before as u32, tag, 0],
-            },
-        );
+        capture_read_with(self.world_owner(), |w| ReadCapture {
+            which: 0,
+            func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
+            unit,
+            target,
+            result: i32::from(reach),
+            extra: [before as u32, rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+        });
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
@@ -299,8 +275,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::eu_body::game::kill_in(self.world_owner(), unit, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0);
     }
     fn unit_remove(&mut self, unit: u64) {
-        let foundation = self.world_owner().inspect(|w| rec::unit_in(w, unit).is_some_and(|u| u.complex.mIsFoundation));
-        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, foundation);
+        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, true);
     }
     fn unit_load_media(&mut self, unit: u64, foundation: bool) {
         eu_more::load_media(&mut Simple::for_owner(self.world_owner()), unit, foundation);
@@ -501,38 +476,20 @@ pub(super) struct OwnedLiveUnit<'a> {
 }
 
 impl Relocation for OwnedLiveUnit<'_> {
-    fn prepare(&mut self, origin: &MoveOrigin, (x, y): (i64, i64)) {
-        use crate::app::minimap::live::{move_unit, Movement};
-        use crate::units::{cu_view, player_lists};
+    fn off_map(&mut self, origin: &MoveOrigin, leaving: bool) {
+        use crate::units::player_lists::{player_off_map_in, OffMapOp};
         let unit = self.unit;
-        let (tx, ty) = origin.coords;
-        if x == crate::units::eu_body::OFF_MAP {
-            let time = origin.off_map_time;
-            player_lists::player_off_map_in(
-                self.owner,
-                origin.owner,
-                player_lists::OffMapOp::Add { unit, x: tx as i32, y: ty as i32, time },
-            );
-        } else if tx == crate::units::eu_body::OFF_MAP {
-            player_lists::player_off_map_in(self.owner, origin.owner, player_lists::OffMapOp::Remove { unit });
-        }
-        // Updating the minimap only edits the display. Both decisions use the
-        // old tile, after the off-map list and collision updates.
-        let Some((draw, sight_origin)) = self.owner.update(|w| {
-            if origin.complex && (tx == OFF_MAP || x == OFF_MAP) {
-                cu_view::UnitEdit::FinishCollisionPass.apply_in(w, unit);
-            }
-            let u = rec::unit_in(w, unit)?;
-            let local = cu_view::LocalOwnership.resolve(w, unit);
-            let draw = u.unit.mHitPoints != 0
-                && !local.viewer.is_some_and(|viewer| crate::units::uu_reads::cloaked_enemy_in(w, u, viewer))
-                && (local.viewer == Some(local.owner) || !is_foundation_in(w, unit));
-            let sight_origin =
-                (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
-            Some((draw, sight_origin))
-        }) else {
-            return;
+        let change = if leaving {
+            let (x, y) = origin.coords;
+            OffMapOp::Add { unit, x: x as i32, y: y as i32, time: origin.off_map_time }
+        } else {
+            OffMapOp::Remove { unit }
         };
+        player_off_map_in(self.owner, origin.owner, change);
+    }
+    fn refresh_visibility(&mut self, MoveVisibility { draw, sight_origin }: MoveVisibility, (x, y): (i64, i64)) {
+        use crate::app::minimap::live::{move_unit, Movement};
+        let unit = self.unit;
         if draw {
             move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]));
         }
@@ -575,7 +532,8 @@ impl Relocation for OwnedLiveUnit<'_> {
             game::region_membership(self.owner, class, unit, false);
             crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
         }
-        game::tile_membership(self.owner, class_for(self.owner, unit), unit, false);
+        let current_class = if same_region { class } else { class_for(self.owner, unit) };
+        game::tile_membership(self.owner, current_class, unit, false);
         same_region
     }
     fn enter(&mut self, to: (i64, i64), same_region: bool) {

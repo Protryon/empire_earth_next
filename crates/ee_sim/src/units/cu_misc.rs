@@ -28,6 +28,84 @@ const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_GATE: i64 = 0x19;
 const UNIT_TYPE_MARKET_CP: i64 = 0x321;
 
+/// A refresh can change the selected view or the rest of the roster. Keep
+/// only the player's handle and the next slot across that callback.
+#[derive(Clone, Copy)]
+struct ViewerScan {
+    part: u64,
+    index: i64,
+    recheck: Option<i64>,
+}
+
+enum ViewChange {
+    Refresh(i64),
+    Clear(i64),
+}
+
+impl ViewerScan {
+    fn next<R>(
+        mut self,
+        mut records: R,
+        mut player_at: impl FnMut(&mut R, i64) -> Option<i64>,
+        mut viewed: impl FnMut(&mut R, i64) -> bool,
+        mut selected: impl FnMut(&mut R, i64) -> bool,
+    ) -> Option<(Self, ViewChange)> {
+        if let Some(player) = self.recheck.take() {
+            if selected(&mut records, player) {
+                return Some((self, ViewChange::Clear(player)));
+            }
+        }
+        while let Some(player) = player_at(&mut records, self.index) {
+            self.index += 1;
+            if viewed(&mut records, player) {
+                self.recheck = Some(player);
+                return Some((self, ViewChange::Refresh(player)));
+            }
+            if selected(&mut records, player) {
+                return Some((self, ViewChange::Clear(player)));
+            }
+        }
+        None
+    }
+}
+
+impl super::cu_records::RecordQuery for ViewerScan {
+    type Value = Option<(Self, ViewChange)>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        use super::player::{with_player_in, PlayerLookup};
+        let count = Query::NumPlayers.get(world, unit);
+        self.next(
+            world,
+            |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
+            |w, player| {
+                with_player_in(w, PlayerLookup::SlotOf(player as u64), |p| {
+                    p.objects.mViewedUnit.raw() as u64 == self.part
+                })
+                .unwrap_or(false)
+            },
+            |w, player| {
+                with_player_in(w, PlayerLookup::SlotOf(player as u64), |p| {
+                    p.objects.mSelectedViewedUnit.raw() as u64 == self.part
+                })
+                .unwrap_or(false)
+            },
+        )
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        use super::cu_records::Trace;
+        self.next(
+            read,
+            |r, index| {
+                (index < Query::NumPlayers.recorded(peer, &mut *r))
+                    .then(|| Query::PlayerAt(index as u16).recorded(peer, r))
+            },
+            |r, player| r(Trace::PlayerViews, self.part, player) != 0,
+            |r, player| r(Trace::PlayerSelectedViews, self.part, player) != 0,
+        )
+    }
+}
+
 /// `TakeOffMap()`: the unit and its parts deselected (by every player's view), moved away and deactivated; idle
 /// unless casting the 0x77c calamity; stopped, its effects and tint released.
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
@@ -46,16 +124,13 @@ pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut part = unit;
     while part != 0 {
         h.deselect(unit, part);
-        let mut i: i64 = 1;
-        while i < h.read_record(unit, Query::NumPlayers) {
-            let player = h.read_record(unit, Query::PlayerAt(i as u16));
-            if h.player_views(part, player) {
-                h.player_update_selection(part, player);
+        let mut scan = ViewerScan { part, index: 1, recheck: None };
+        while let Some((next, change)) = h.read_record(unit, scan) {
+            match change {
+                ViewChange::Refresh(player) => h.player_update_selection(part, player),
+                ViewChange::Clear(player) => h.player_clear_selected_viewed(part, player),
             }
-            if h.player_selected_views(part, player) {
-                h.player_clear_selected_viewed(part, player);
-            }
-            i += 1;
+            scan = next;
         }
         #[cfg(test)]
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition);

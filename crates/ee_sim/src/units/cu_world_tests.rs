@@ -815,6 +815,20 @@ fn effect_count_updates_follow_each_install_before_resuming_the_scan() {
 }
 
 #[test]
+fn effect_destruction_is_queued_before_the_handle_is_cleared() {
+    use crate::world::{effects::EffectHandle, outputs::Output};
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.complex.mHealEffect.mValue = 17;
+    u.complex.mFireEffect.mValue = 0;
+    let (_, unit) = world.units_mut().insert(u, false);
+    assert!(!AttachedEffect::Fire.enqueue_release(&mut world, unit));
+    assert!(AttachedEffect::Heal.enqueue_release(&mut world, unit));
+    assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(17))]);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mHealEffect.mValue, 17);
+}
+
+#[test]
 fn attached_graphics_use_distinct_empty_handles() {
     use crate::world::effects::EffectHandle;
     let mut unit = crate::world::Unit::new(true);

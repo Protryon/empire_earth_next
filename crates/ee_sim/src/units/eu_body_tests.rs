@@ -79,7 +79,10 @@ impl Default for Moves<'_> {
 }
 
 impl Relocation for Moves<'_> {
-    fn prepare(&mut self, _: &MoveOrigin, _: (i64, i64)) {
+    fn off_map(&mut self, _: &MoveOrigin, leaving: bool) {
+        self.log.push(if leaving { "off map" } else { "on map" });
+    }
+    fn refresh_visibility(&mut self, _: MoveVisibility, _: (i64, i64)) {
         self.log.push("sight")
     }
     fn leave(&mut self, o: &MoveOrigin, to: (i64, i64)) -> bool {
@@ -182,8 +185,8 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
             MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() },
             (OFF_MAP, 0),
         );
-        assert_eq!(owner.edits, 1);
-        assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
+        assert_eq!(owner.edits, 2); // post-list collision and visibility, then position
+        assert_eq!(h.log, ["off map", "sight", "leave region", "leave tile", "relocate"]);
         assert_eq!(
             world.borrow().units().first_placed().unwrap().as_handle(),
             if destination.is_some() { unit } else { other }
@@ -203,7 +206,8 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
         MoveOrigin { coords: (OFF_MAP, 0), complex: true, ..Default::default() },
         (9, 0),
     );
-    assert_eq!(owner.edits, 2);
+    assert_eq!(owner.edits, 3); // post-list visibility, position, activation and sort
+    assert_eq!(&h.log[..2], &["on map", "sight"]);
     let w = world.borrow();
     assert_eq!(w.units().first_placed().unwrap().as_handle(), other);
     assert_eq!(crate::app::active_ffi::active_list_in(&w, crate::app::active::StepList::Activate), [1]);
@@ -218,15 +222,18 @@ fn unchanged_initial_and_normal_moves_have_distinct_collision_and_visibility_wor
     unit.rts.mTileY = 4;
     unit.unit.mComplexUnit = Some(key);
     unit.complex.mCollisionResolutionCount = 7.0;
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mHitPoints = 3;
     assert!(begin_move(&mut world, handle, (3, 4), true).is_none());
     assert!(begin_move(&mut world, handle, (5, 6), false).is_none());
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
     assert_eq!(unit.complex.mCollisionResolutionCount, 7.0);
-    assert!(begin_move(&mut world, handle, (OFF_MAP, 6), true).is_some());
+    assert_eq!(begin_move(&mut world, handle, (OFF_MAP, 6), true).unwrap().visibility, MoveVisibility::default());
     assert_eq!(world.units().get(key).unwrap().complex.mCollisionResolutionCount, 7.0);
     let origin = begin_move(&mut world, handle, (8, 9), true).unwrap();
     assert_eq!(origin.coords, (5, 6));
+    assert_eq!(origin.visibility, MoveVisibility { draw: true, sight_origin: Some((5, 6)) });
     let unit = world.units().get(key).unwrap();
     assert_eq!((unit.complex.mF24C, unit.complex.mCollisionResolutionCount), (7.0, 0.0));
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (5, 6));
@@ -367,7 +374,15 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
     let origin = MoveOrigin::read(&world, world.units().get(id).unwrap());
     assert_eq!(
         origin,
-        MoveOrigin { off_map_time: 0, coords: (12, -17), regions: 0, on_tile: false, complex: true, owner: 0 }
+        MoveOrigin {
+            off_map_time: 0,
+            coords: (12, -17),
+            regions: 0,
+            on_tile: false,
+            complex: true,
+            owner: 0,
+            visibility: MoveVisibility::default()
+        }
     );
     let u = world.units_mut().get_mut(id).unwrap();
     set_moved_coordinates(u, (i64::from(i32::MAX) + 1, -10000));

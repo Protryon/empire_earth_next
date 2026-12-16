@@ -27,6 +27,28 @@ pub struct MoveOrigin {
     pub on_tile: bool,
     pub complex: bool,
     pub owner: u64,
+    pub(super) visibility: MoveVisibility,
+}
+
+#[derive(Default, Debug, PartialEq, Clone, Copy)]
+pub(super) struct MoveVisibility {
+    pub draw: bool,
+    pub sight_origin: Option<(i32, i32)>,
+}
+
+fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveVisibility {
+    if complex {
+        crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
+    }
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return MoveVisibility::default() };
+    let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.handle());
+    let owner = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let sight_origin =
+        (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
+    let draw = u.unit.mHitPoints != 0
+        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, v))
+        && (viewer == Some(owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
+    MoveVisibility { draw, sight_origin }
 }
 
 impl MoveOrigin {
@@ -34,6 +56,7 @@ impl MoveOrigin {
         let map = world.map();
         Self {
             off_map_time: 0,
+            visibility: MoveVisibility::default(),
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
             regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
@@ -82,15 +105,16 @@ fn begin_move(world: &mut crate::World, unit: u64, to: (i64, i64), update: bool)
     }
     // Off-map list changes can release a reference. Only ordinary moves can
     // finish the collision pass before those callbacks.
-    if origin.complex && origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
-        crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
+    if origin.coords.0 != OFF_MAP && to.0 != OFF_MAP {
+        origin.visibility = finish_collision(world, unit, origin.complex);
     }
     Some(origin)
 }
 
 /// Each phase releases its world borrow before a callback can reenter movement.
 pub(super) trait Relocation {
-    fn prepare(&mut self, origin: &MoveOrigin, to: (i64, i64));
+    fn off_map(&mut self, origin: &MoveOrigin, leaving: bool);
+    fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64));
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
     fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
@@ -122,7 +146,14 @@ fn update_move(
     to: (i64, i64),
 ) {
     use super::placement::Change::Resort;
-    h.prepare(&origin, to);
+    let visibility = if origin.coords.0 == OFF_MAP || to.0 == OFF_MAP {
+        h.off_map(&origin, to.0 == OFF_MAP);
+        // A list update may release the unit, so refresh the old tile and owner now.
+        owner.records(|world| finish_collision(world, unit, origin.complex))
+    } else {
+        origin.visibility
+    };
+    h.refresh_visibility(visibility, to);
     let same_region = h.leave(&origin, to);
     let resort = (origin.on_tile || origin.coords.0 == OFF_MAP) && origin.coords.0 != to.0;
     let entered = owner.records(|world| {

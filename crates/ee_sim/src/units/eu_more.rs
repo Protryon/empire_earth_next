@@ -27,7 +27,7 @@ pub(super) trait Lifecycle: UnitRecords {
     fn move_to(&mut self, unit: u64, tile: (i32, i32));
     fn free_node(&mut self, unit: u64);
     fn retire(&mut self, id: crate::ids::UnitId);
-    fn removed(&mut self, unit: u64);
+    fn removal_media(&mut self, unit: u64, complex: bool) -> bool;
     fn media(&mut self, unit: u64, load: bool, background: bool);
     fn invalidate(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
@@ -237,12 +237,16 @@ pub(super) fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
         h.retire(id)
     }
 }
-pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, background: bool) {
-    h.removed(unit);
-    let deferred = background
-        && !h.records(|w| {
-            w.shared.shutting_down() || crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing())
-        });
+fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
+    let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
+    crate::units::uc_rest::unit_removed(world, unit, || now);
+    foundation
+        && !world.shared.shutting_down()
+        && !crate::world::WorldView::from_world(world).is_some_and(|v| v.clearing())
+}
+
+pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool) {
+    let deferred = h.removal_media(unit, complex);
     h.media(unit, false, deferred);
     h.records(|w| {
         UnitEdit::HitPoints(0).apply_in(w, unit);
@@ -452,11 +456,11 @@ pub mod game {
         fn retire(&mut self, id: crate::ids::UnitId) {
             self.retire_unit(id)
         }
-        fn removed(&mut self, unit: u64) {
+        fn removal_media(&mut self, unit: u64, complex: bool) -> bool {
             self.records(|world| {
                 let now = world.shared.clock.presentation_ms() as i32;
-                crate::units::uc_rest::unit_removed(world, unit, || now)
-            });
+                removal_media(world, unit, complex, now)
+            })
         }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
             host_fwd::unit_media(self.owner, unit, load, background)

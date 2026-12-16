@@ -351,12 +351,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn part_unit_completed(&mut self, part: u64, player: u64) {
         self.record(Trace::PartUnitCompleted, 0, part, player as i64, 0, &mut [0.0; 4]);
     }
-    fn player_views(&mut self, part: u64, player: i64) -> bool {
-        self.record(Trace::PlayerViews, 0, part, player, 0, &mut [0.0; 4]) != 0
-    }
-    fn player_selected_views(&mut self, part: u64, player: i64) -> bool {
-        self.record(Trace::PlayerSelectedViews, 0, part, player, 0, &mut [0.0; 4]) != 0
-    }
     fn player_update_selection(&mut self, part: u64, player: i64) {
         self.record(Trace::PlayerUpdateSelection, 0, part, player, 0, &mut [0.0; 4]);
     }
