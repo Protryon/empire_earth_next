@@ -729,6 +729,33 @@ pub fn can_delete<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 }
 
 /// `ReleaseHeld(other)`: a unit removed from those this one holds; whether it was held.
+#[cfg(not(test))]
+pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
+    detach_held(h.world_owner(), Some(unit), other)
+}
+
+#[cfg(not(test))]
+pub(super) fn detach_held(owner: &dyn crate::world::game_hooks::GameWorld, holder: Option<u64>, other: u64) -> bool {
+    let (removed, pending) = super::step::UnitStep::for_owner(owner, other, |step| step.detach_held(holder));
+    if let Some(pending) = pending {
+        pending.finish(owner);
+    }
+    removed
+}
+
+impl super::step::UnitStep<'_> {
+    /// An explicit holder can differ from the unit's own reciprocal link.
+    /// Remove only the first match and defer any destructor until after removal.
+    fn detach_held(self, holder: Option<u64>) -> (bool, Option<super::cu_records::FinalRelease>) {
+        let holder = holder.unwrap_or_else(|| Query::Holder.get(self.world, self.handle) as u64);
+        let index = Query::FindHeld(self.handle).get(self.world, holder);
+        let Ok(index) = usize::try_from(index) else { return (false, None) };
+        super::step::UnitStep::for_tick(self.world, holder).change(Change::Field(Field::RemoveHeld(index)));
+        (true, super::cu_records::FinalRelease::take(self.world, self.handle))
+    }
+}
+
+#[cfg(test)]
 pub fn release_held<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) -> bool {
     let s = &mut S { h, unit };
     let index = s.h.read_record(s.unit, Query::FindHeld(other));

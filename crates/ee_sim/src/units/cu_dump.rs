@@ -378,8 +378,12 @@ mod tests {
         });
         assert_eq!(calls.into_inner(), [a.to_raw(), b.to_raw(), a.to_raw(), a.to_raw()]);
         assert!(text.starts_with("first section\n"));
-        assert!(text.contains("GOAL Queue(     1) Number Of Goals(     0)"));
-        assert!(text.contains("detail\nsecond section\nOUT OF SYNCH DUMP:  Waypoint Size:0\n"));
+        // The empty second queue still prints its header after the final detail.
+        assert!(text.contains(concat!(
+            "detail\n",
+            "OUT OF SYNCH DUMP:  ************** GOAL Queue(     1) Number Of Goals(     0) *************\n",
+            "second section\nOUT OF SYNCH DUMP:  Waypoint Size:0\n"
+        )));
         assert_eq!(text.matches("Goal Location (x)").count(), 2);
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
         assert_eq!(text.matches("Location Goal Is An AutoWaypoint").count(), 1);

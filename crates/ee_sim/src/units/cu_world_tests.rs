@@ -718,6 +718,24 @@ fn borrowed_growth_caps_a_small_sphere_but_preserves_nan_and_missing_spheres() {
 }
 
 #[test]
+fn detach_held_removes_one_slot_and_releases_only_on_a_match() {
+    use crate::units::step::UnitStep;
+    use crate::world::Unit;
+    let mut w = crate::World::new();
+    let (owner, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (held, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(owner).unwrap().complex.mHeldUnits = vec![Some(held), None, Some(held)];
+    w.units_mut().get_mut(held).unwrap().complex.mHolder = Some(owner);
+    w.units_mut().set_holders(held, 3);
+    let (removed, pending) = UnitStep::new(&mut w, unit, false).detach_held(None);
+    assert!(removed && pending.is_none());
+    assert_eq!(w.units().get(owner).unwrap().complex.mHeldUnits, vec![None, Some(held)]);
+    assert!(UnitStep::new(&mut w, unit, false).detach_held(Some(handle)).0);
+    assert!(!UnitStep::new(&mut w, unit, false).detach_held(None).0);
+    assert_eq!(w.units().get(held).unwrap().reference_count, 1);
+}
+
+#[test]
 fn held_units_recheck_the_slot_after_clearing_a_reciprocal_link() {
     use crate::world::Unit;
     let mut w = crate::World::new();

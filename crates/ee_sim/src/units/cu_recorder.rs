@@ -101,8 +101,13 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn unit_start_action(&mut self, other: u64, action: i64) {
         self.record(Trace::UnitStartAction, 0, other, action, 0, &mut [0.0; 4]);
     }
-    fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64)) {
-        let (player, traffic) = controller;
+    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
+        let (unit, part) = parts;
+        use crate::units::cu_records::{ClassField, Query};
+        let traffic = self.read_peer(unit, part, Query::Class(ClassField::AirTrafficType));
+        if traffic == 0 {
+            return;
+        }
         self.record(Trace::PartAtcAddAirport, 0, part, player as i64, traffic, &mut [0.0; 4]);
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
@@ -493,9 +498,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn is_land_building(&mut self, unit: u64) -> bool {
         self.record(Trace::IsLandBuilding, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool {
-        self.record(Trace::PartIsLandBuilding, unit, part, 0, 0, &mut [0.0; 4]) != 0
     }
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         self.record(Trace::TransportHasRoom, unit, check.complex, 0, 0, &mut [0.0; 4]) != 0
