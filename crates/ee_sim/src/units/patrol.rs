@@ -5,6 +5,7 @@ use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::world::goal::GoalKind;
+use std::ops::ControlFlow;
 
 /// `kActionGetNextPatrolPoint`, `kActionPrepareToMove`
 const ACTION_GET_NEXT_PATROL_POINT: i64 = 8020;
@@ -102,11 +103,20 @@ pub trait PatrolHost: GoalHost {
         InstallRoute { goal, patrol, retain_point }.commit_for(self.world_owner());
     }
     fn details(&mut self, goal: u64, info: RouteInfo) -> (Patrol, RouteDetails);
-    fn advance(&mut self, goal: u64, unit: u64) -> Option<(Patrol, u64)> {
-        Advance { goal, unit }.commit_for(self.world_owner())
-    }
-    fn select_point(&mut self, goal: u64, patrol: Patrol, point: PatrolPoint) -> bool {
-        SelectPoint { goal, patrol, point }.commit_for(self.world_owner())
+    fn choose_point(&mut self, goal: u64, unit: u64, movement: PatrolMove) -> bool {
+        let mut change = PointChange::Begin { goal, unit, movement };
+        loop {
+            match change.commit_for(self.world_owner()) {
+                ControlFlow::Break(selected) => return selected,
+                ControlFlow::Continue((release, selection)) => {
+                    #[cfg(not(test))]
+                    release.finish(self.world_owner());
+                    #[cfg(test)]
+                    let _ = release;
+                    change = PointChange::Resume(selection);
+                }
+            }
+        }
     }
     fn attach_empty(&mut self, goal: u64) {
         NewPatrol(goal).commit_for(self.world_owner());
@@ -119,15 +129,59 @@ pub trait PatrolHost: GoalHost {
     }
 }
 
+pub enum PatrolMove {
+    Start,
+    Step,
+}
+
+/// Retained points need no callbacks. Only a final release splits the change
+/// into two borrows. Keep a step's destination across teardown, but resolve
+/// the nearest point for a fresh start after teardown has finished.
+enum PointChange {
+    Begin { goal: u64, unit: u64, movement: PatrolMove },
+    Resume(SelectPoint),
+}
+
+impl GoalMutation for PointChange {
+    type Pending = ControlFlow<bool, (super::cu_records::FinalRelease, SelectPoint)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let (goal, unit, movement) = match self {
+            Self::Begin { goal, unit, movement } => (goal, unit, movement),
+            Self::Resume(selection) => return ControlFlow::Break(selection.prepare_in(world)),
+        };
+        let (patrol, point) = match movement {
+            PatrolMove::Start => {
+                let patrol = match world.goals().kind_state(goal) {
+                    Some(GoalKind::Patrol(p)) => *p,
+                    _ => Patrol { group: Held::None, target: Held::None, forward: true },
+                };
+                (patrol, PatrolPoint::Nearest { unit })
+            }
+            PatrolMove::Step => {
+                let Some((p, next)) = (Advance { goal, unit }).prepare_in(world) else {
+                    return ControlFlow::Break(false);
+                };
+                (p, PatrolPoint::Next(next))
+            }
+        };
+        let selection = SelectPoint { goal, patrol, point };
+        if let Held::Object(old) = patrol.target {
+            if let Some(release) = super::cu_records::FinalRelease::take(world, old) {
+                return ControlFlow::Continue((release, selection));
+            }
+        }
+        ControlFlow::Break(selection.prepare_in(world))
+    }
+}
+
 /// Publish the new direction before the previous point's release can reenter.
 /// A missing neighbor still changes the direction at the end of a route.
 struct Advance {
     goal: u64,
     unit: u64,
 }
-impl GoalMutation for Advance {
-    type Pending = Option<(Patrol, u64)>;
-    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+impl Advance {
+    fn prepare_in(self, world: &mut crate::World) -> Option<(Patrol, u64)> {
         let actor = crate::world::UnitView::from_world_handle(world, self.unit).expect("a unit handle");
         let (p, next) = advance_in(world, self.goal, &actor)?;
         if next == 0 || p.target.object() != 0 {
@@ -138,7 +192,7 @@ impl GoalMutation for Advance {
 }
 
 #[derive(Clone, Copy)]
-pub enum PatrolPoint {
+enum PatrolPoint {
     Nearest { unit: u64 },
     Next(u64),
 }
@@ -148,8 +202,7 @@ struct SelectPoint {
     patrol: Patrol,
     point: PatrolPoint,
 }
-impl GoalMutation for SelectPoint {
-    type Pending = bool;
+impl SelectPoint {
     fn prepare_in(self, world: &mut crate::World) -> bool {
         let Self { goal, mut patrol, point } = self;
         let next = match point {
@@ -348,22 +401,14 @@ pub(super) fn advance_in(world: &crate::World, goal: u64, unit: &crate::world::U
 
 /// `Step`: turn back at either end and stay on a one-point patrol already reached.
 pub fn step(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
-    let Some((p, next)) = host.advance(goal, unit) else { return };
-    if p.target.object() != 0 {
-        host.dereference(p.target.object());
-    }
-    if host.select_point(goal, p, PatrolPoint::Next(next)) {
+    if host.choose_point(goal, unit, PatrolMove::Step) {
         host.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
 }
 
 /// `Start`: the point nearest the unit, the unit moves (nothing without one).
 pub fn start(goal: u64, unit: u64, host: &mut dyn PatrolHost) {
-    let p = state(host, goal);
-    if let Held::Object(t) = p.target {
-        host.dereference(t);
-    }
-    if host.select_point(goal, p, PatrolPoint::Nearest { unit }) {
+    if host.choose_point(goal, unit, PatrolMove::Start) {
         host.start_action(unit, ACTION_PREPARE_TO_MOVE);
     }
 }
@@ -739,6 +784,48 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_releases_before_retargeting_and_only_yields_for_the_last_holder() {
+        let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
+        for retained in [false, true] {
+            let mut world = crate::World::new();
+            let mut actor = Box::new(crate::world::Unit::new(true));
+            actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            actor.complex.mCommand = crate::ids::ActionHandle::from_raw(std::ptr::from_ref(command.as_ref()) as usize);
+            let (_, unit) = world.units_mut().insert(actor, true);
+            let (first_id, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
+            let (last_id, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), true);
+            let group = world
+                .patrol_groups_mut()
+                .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![first, last]))
+                .to_raw();
+            let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+            let patrol = Patrol { group: Held::Object(group), target: Held::Object(last), forward: true };
+            world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
+            world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 7;
+            if retained {
+                world.units_mut().add_holder(last_id);
+            }
+            let result = PointChange::Begin { goal, unit, movement: PatrolMove::Step }.prepare_in(&mut world);
+            if retained {
+                assert!(matches!(result, ControlFlow::Break(true)));
+                assert_eq!(world.units().holders(last_id), Some(1));
+            } else {
+                let ControlFlow::Continue((release, selection)) = result else { panic!("expected a final release") };
+                assert_eq!(release.unit, last);
+                let turned = Patrol { forward: false, ..patrol };
+                assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==turned));
+                assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 7);
+                assert_eq!(world.units().holders(first_id), Some(1));
+                world.units_mut().remove(last_id);
+                assert!(matches!(PointChange::Resume(selection).prepare_in(&mut world), ControlFlow::Break(true)));
+            }
+            assert_eq!(order_point(&world, goal), first);
+            assert_eq!(world.units().holders(first_id), Some(2));
+            assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 0);
+        }
+    }
+
+    #[test]
     fn a_patrol_reads_its_points_and_turns_back_in_the_goal_world() {
         let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
         let mut world = crate::World::new();
@@ -791,29 +878,7 @@ mod tests {
         }
     }
 
-    impl PatrolHost for World {
-        fn details(&mut self, goal: u64, info: RouteInfo) -> (Patrol, RouteDetails) {
-            let p = state(self, goal);
-            let group = p.group.object();
-            let mut d = RouteDetails::default();
-            if matches!(info, RouteInfo::Identity) {
-                d.id = self.group_id(group);
-            } else if group != 0 {
-                d.count = self.group_count(group);
-                if matches!(info, RouteInfo::SavedId) && d.count != 0 {
-                    d.id = self.group_id(group);
-                }
-                if matches!(info, RouteInfo::Tiles) {
-                    for i in 0..self.group_points(group) {
-                        let point = self.group_point(group, i);
-                        if point != 0 {
-                            d.tiles.push(self.unit_tile(point));
-                        }
-                    }
-                }
-            }
-            (p, d)
-        }
+    impl World {
         fn select_point(&mut self, goal: u64, mut p: Patrol, point: PatrolPoint) -> bool {
             let next = match point {
                 PatrolPoint::Nearest { unit } => {
@@ -856,6 +921,44 @@ mod tests {
                 put(self, goal, p);
             }
             (next != 0).then_some((p, next))
+        }
+    }
+
+    impl PatrolHost for World {
+        fn details(&mut self, goal: u64, info: RouteInfo) -> (Patrol, RouteDetails) {
+            let p = state(self, goal);
+            let group = p.group.object();
+            let mut d = RouteDetails::default();
+            if matches!(info, RouteInfo::Identity) {
+                d.id = self.group_id(group);
+            } else if group != 0 {
+                d.count = self.group_count(group);
+                if matches!(info, RouteInfo::SavedId) && d.count != 0 {
+                    d.id = self.group_id(group);
+                }
+                if matches!(info, RouteInfo::Tiles) {
+                    for i in 0..self.group_points(group) {
+                        let point = self.group_point(group, i);
+                        if point != 0 {
+                            d.tiles.push(self.unit_tile(point));
+                        }
+                    }
+                }
+            }
+            (p, d)
+        }
+        fn choose_point(&mut self, goal: u64, unit: u64, movement: PatrolMove) -> bool {
+            let (p, point) = match movement {
+                PatrolMove::Start => (state(self, goal), PatrolPoint::Nearest { unit }),
+                PatrolMove::Step => {
+                    let Some((p, next)) = self.advance(goal, unit) else { return false };
+                    (p, PatrolPoint::Next(next))
+                }
+            };
+            if let Held::Object(old) = p.target {
+                self.dereference(old);
+            }
+            self.select_point(goal, p, point)
         }
 
         fn release_route(&mut self, group: u64) {
