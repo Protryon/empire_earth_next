@@ -84,8 +84,9 @@ pub struct TileRequest {
 /// Pending requests recover their origin and graph policy after dropping the old path.
 #[derive(Clone, Copy, Debug)]
 pub enum PathOrigin {
-    Pending,
-    Explicit { from: (i32, i32), graph: bool },
+    Pending { to: (i32, i32) },
+    AutoWaypoint,
+    Explicit { from: (i32, i32), to: (i32, i32), graph: bool },
 }
 
 struct PathOptions {
@@ -97,6 +98,7 @@ struct PathOptions {
 
 pub struct UnitStart {
     pub from: (i32, i32),
+    pub raw_to: (i32, i32),
     pub endpoints: Endpoints,
     pub search: UnitSearch,
 }
@@ -587,20 +589,13 @@ impl PathManager {
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let Some(input) = host.begin_unit_path(unit, PathOrigin::Explicit { from, graph: use_graph }, to) else {
+        let Some(input) = host.begin_unit_path(unit, PathOrigin::Explicit { from, to, graph: use_graph }) else {
             return;
         };
-        self.start_unit_path(host, unit, input, to, PathOptions { unlimited, revs, modifier, arg8 });
+        self.start_unit_path(host, unit, input, PathOptions { unlimited, revs, modifier, arg8 });
     }
 
-    fn start_unit_path(
-        &mut self,
-        host: &mut dyn PathHost,
-        unit: u64,
-        input: UnitStart,
-        raw_to: (i32, i32),
-        options: PathOptions,
-    ) {
+    fn start_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, input: UnitStart, options: PathOptions) {
         let PathOptions { unlimited, revs, modifier, arg8 } = options;
         let Endpoints { map, tiles: [mut from, to] } = input.endpoints;
         let (request, graph) = match input.search {
@@ -624,7 +619,7 @@ impl PathManager {
         let to = request.to;
         let kind = request.kind;
         if let Some((id, time)) = request.history {
-            self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
+            self.record.add_history(id as i32, input.raw_to.0, input.raw_to.1, time);
         }
         self.cancel_paths(host, unit, false);
         if !unlimited && (!arg8 || unit == 0 || host.path_position(unit, None).count < 7) {
@@ -668,21 +663,22 @@ impl PathManager {
         let result =
             self.during_callback(|| host.apply_graph(node.graph_machine, GraphTarget { unit, request: node.request }));
         if unit != 0 && self.auto_paths.contains(&n) {
-            if let Some((from, to)) = host.auto_path(unit) {
-                self.request_unit_path(host, unit, from, to, false, -1, false, None, false);
-            }
+            self.resume_unit_path(host, unit, PathOrigin::AutoWaypoint);
         }
         result
     }
 
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
-        let Some(input) = host.begin_unit_path(unit, PathOrigin::Pending, tile) else { return };
+        self.resume_unit_path(host, unit, PathOrigin::Pending { to: tile });
+    }
+
+    fn resume_unit_path(&mut self, host: &mut dyn PathHost, unit: u64, origin: PathOrigin) {
+        let Some(input) = host.begin_unit_path(unit, origin) else { return };
         self.start_unit_path(
             host,
             unit,
             input,
-            tile,
             PathOptions { unlimited: false, revs: -1, modifier: None, arg8: false },
         );
     }
