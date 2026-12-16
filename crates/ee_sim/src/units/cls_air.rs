@@ -955,6 +955,7 @@ mod tests {
         base_class.fields.mUnitType = TYPE_NAVY_YARD;
         world.unit_classes_mut().insert(ClassId::new(2), base_class);
         let mut base = Box::new(crate::world::Unit::new(true));
+        base.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         base.unit.mUnitClass = Some(ClassId::new(2));
         let (base, _) = world.units_mut().insert(base, false);
         let mut plane = Box::new(crate::world::Unit::new(true));
