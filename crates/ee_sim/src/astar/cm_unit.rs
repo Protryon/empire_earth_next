@@ -317,13 +317,19 @@ mod game {
                 UnitStep::for_owner(owner, unit, |step| crate::astar::cm_passes::queue_wall_tiles(step.world, &points));
             }
         }
-        crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
+        let update = crate::astar::pm::PathCall::SetRegionUpdates { on: true, now };
         if q.on() {
-            owner.inspect(|world| {
-                if let Some(r) = RegisteredManager::in_world(world).record() {
-                    q.state_in(world, r);
-                }
-            });
+            crate::astar::pm::call_then(
+                owner,
+                |_| (update, ()),
+                |world, _| {
+                    if let Some(r) = RegisteredManager::in_world(world).record() {
+                        q.state_in(world, r);
+                    }
+                },
+            );
+        } else {
+            crate::astar::pm::call(owner, update);
         }
     }
 

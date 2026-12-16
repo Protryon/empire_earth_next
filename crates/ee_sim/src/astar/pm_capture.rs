@@ -68,6 +68,14 @@ pub(crate) struct Scope<'a> {
     before: Vec<Entry>,
 }
 
+impl Scope<'_> {
+    /// Transfer the held queue references to the caller's final edit.
+    /// Unwinding before transfer still releases them in Drop.
+    pub(super) fn take_requests(&mut self) -> impl Iterator<Item = u64> + 'static {
+        std::mem::take(&mut self.before).into_iter().map(|e| e.request)
+    }
+}
+
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
         request::release_many(self.owner, self.before.iter().map(|e| e.request));
@@ -173,7 +181,7 @@ pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &
     open(world, host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
-pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+pub(super) fn close<'a>(mut s: Scope<'a>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> Scope<'a> {
     drop(s.active.take());
     let emit = s.owner.inspect(|world| {
         if let Some((c, reply)) = result {
@@ -218,6 +226,7 @@ pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall
     if emit {
         s.rec.commit();
     }
+    s
 }
 
 /// Begin the outer call's record before yielding to its implementation.
@@ -322,7 +331,7 @@ pub(super) fn bounded<R>(
         return Some(search(&mut host, None));
     };
     let result = search(&mut host, Some(&mut scope.rec));
-    with_manager(owner, |m, _| close(scope, m, None));
+    with_manager(owner, |m, _| drop(close(scope, m, None)));
     Some(result)
 }
 
