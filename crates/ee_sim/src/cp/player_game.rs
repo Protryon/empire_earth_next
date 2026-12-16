@@ -673,20 +673,67 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool) {
     }
 }
 
-pub(crate) fn units_swapped_in(cp: Cp<'_>, swaps: &[(u64, u64)]) {
-    let (owner, player) = (cp.owner, cp.me());
-    let s = cp.scope(cpev::UNITS_SWAPPED);
-    s.i(swaps.len() as i64);
-    cp.notify(crate::ai::units_bind::swaps_notice(cp.cp_handle(), swaps));
-    for &(_, new) in swaps {
-        if cp
-            .read_unit(new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
-            .unwrap_or(false)
-        {
-            pg::centers_adopt_in(&cp, new);
+/// Retain only the original ordered pairs and the recipient currently
+/// receiving them. Look up the next player after all callbacks for this one.
+pub(crate) struct SwapNotifications {
+    slots: std::ops::Range<usize>,
+    pairs: Vec<(u64, u64)>,
+    current: Option<SwapRecipient>,
+    scope: Option<EeCpPlaceScope>,
+}
+
+struct SwapRecipient {
+    player: u64,
+    computer: Option<EeCpPlaceCtx>,
+    remaining: std::ops::Range<usize>,
+    adopt: Option<u64>,
+}
+
+impl SwapNotifications {
+    pub(crate) fn new(limit: usize, swaps: Vec<[usize; 2]>) -> Self {
+        let pairs = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
+        Self { slots: 1..limit, pairs, current: None, scope: None }
+    }
+
+    /// A computer's event surrounds its AI notification, adoptions and
+    /// base-player notification. Only the latter two need game callbacks.
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> bool {
+        if self.current.is_none() {
+            if let Some(scope) = self.scope.take() {
+                scope.finish_event(world);
+            }
+            let Some((player, computer)) = self.slots.find_map(|slot| pk::Recipient::Slot(slot).select_in(world))
+            else {
+                return false;
+            };
+            let computer = computer.map(|p| context_in(world, p).expect("registered computer player"));
+            if let Some(ctx) = &computer {
+                self.scope = pc::event_in(world, &ctx.session.shared.recording, ctx.player, cpev::UNITS_SWAPPED);
+                if let Some(note) = self.scope.as_mut() {
+                    note.word(self.pairs.len() as u32);
+                }
+                crate::ai::units_bind::swaps_notice(crate::ai::CpHandle(ctx.player), &self.pairs).apply_in(world);
+            }
+            self.current = Some(SwapRecipient { player, computer, remaining: 0..self.pairs.len(), adopt: None });
+        }
+        let recipient = self.current.as_mut().unwrap();
+        if recipient.computer.is_some() {
+            recipient.adopt = ops::next_drop_site(world, &self.pairs, &mut recipient.remaining);
+        }
+        true
+    }
+
+    pub(crate) fn deliver(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let recipient = self.current.as_mut().expect("pending swap notification");
+        if let Some(new) = recipient.adopt.take() {
+            let mut ctx = recipient.computer.clone().expect("computer adoption");
+            ctx.capture = ctx.session.shared.recording.active();
+            pg::centers_adopt_in(&Cp { owner, ctx }, new);
+        } else {
+            pk::own_units_swapped(owner, recipient.player, &self.pairs);
+            self.current = None;
         }
     }
-    pk::own_units_swapped(owner, player, swaps);
 }
 
 pub(crate) fn unit_stranded_in(cp: Cp<'_>, unit: u64) {

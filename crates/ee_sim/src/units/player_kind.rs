@@ -281,18 +281,6 @@ pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, uni
     }
 }
 
-/// Resolve the recipient and its dispatch kind together after the previous
-/// notification. Every recipient gets the original ordered pairs.
-#[cfg(not(test))]
-pub(crate) fn notify_swaps(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize, pairs: &[(u64, u64)]) {
-    let Some(recipient) = cp::recipient(owner, Recipient::Slot(slot), |_, _| ()) else { return };
-    if let Some((cp, ())) = recipient.computer {
-        cp::units_swapped_in(cp, pairs);
-    } else {
-        own_units_swapped(owner, recipient.player, pairs);
-    }
-}
-
 #[cfg(not(test))]
 pub use crate::cp::player_game::{epoch_media, pay, pay_improvement};
 
