@@ -183,14 +183,11 @@ fn ground_height<H: HeightMap + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoin
 
 /// The world the landable's flight plans ask and change (the game's: cls_host.rs).
 pub trait FlightHost: AirHost {
-    /// the unit's `mHomeBase` (0: none), `mWaypoints.size()`, `GetNextWaypointPoint(out)`
+    /// The unit's `mHomeBase` (0: none) and `mWaypoints.size()`.
     fn home_base(&mut self, unit: u64) -> u64;
     fn waypoints(&mut self, unit: u64) -> i32;
-    fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint;
-    /// where the goal (no waypoints left) leads: a location or ground attack goal's ground target, an attacked
-    /// unit's location (a simple unit's tile centre at its tile's height), a patrol target's location, the explore
-    /// goal's tile centre; None for no goal, no attacked unit or another goal
-    fn flight_target(&mut self, unit: u64) -> Option<Ge3DPoint>;
+    /// Prefer the next waypoint, then fall back to the goal's current target.
+    fn flight_turn(&mut self, unit: u64) -> Option<FlightTurn>;
     /// `unit->DropPath()`; the class's `AddWaypointAt(unit, x, y, z, snap)`, `PathToward(unit, from, to, snap)`,
     /// `FlyToGoal(point, unit)`
     fn drop_path(&mut self, unit: u64);
@@ -218,21 +215,21 @@ pub fn runway_direction(facing: u32) -> (i32, i32) {
     }
 }
 
+pub struct FlightTurn {
+    pub(super) speeds: (f32, f32),
+    pub(super) target: Ge3DPoint,
+    pub(super) location: GeTransformation,
+}
+
 /// `GetNextFlightState`: 0 (left) or 1 (right) when the next waypoint or goal lies inside the turning circle beside or
 /// behind the plane, else 5.
 pub fn next_flight_state<H: FlightHost + ?Sized>(h: &mut H, unit: u64) -> u32 {
-    let (velocity, angular) = h.turn_speeds(unit);
+    let Some(FlightTurn { speeds: (velocity, angular), target, location }) = h.flight_turn(unit) else {
+        return 5;
+    };
     let radius = velocity / angular;
     let radius2 = radius * radius;
-    let target = if h.waypoints(unit) > 0 {
-        h.next_waypoint(unit)
-    } else {
-        match h.flight_target(unit) {
-            Some(p) => p,
-            None => return 5,
-        }
-    };
-    let inverse = h.location(unit).inverse();
+    let inverse = location.inverse();
     let mut offset = inverse.apply_point(target);
     offset.z = 0.0;
     let left = Ge3DPoint { x: -radius, y: 0.0, z: 0.0 };
@@ -358,14 +355,72 @@ pub(super) fn bomb_spent(world: &crate::World, class: u64, unit: Option<&crate::
     Some(remaining < source.fields.mAmmunition as u32)
 }
 
+/// Animals use the physical transformation. Landable units use virtual
+/// position and only consult the terrain for ground or air triggers.
+#[derive(Clone, Copy)]
+pub enum AltitudeCheck {
+    Animal,
+    Landable,
+    Climb,
+}
+
+#[derive(Default)]
+pub struct WaypointState {
+    plane: Plain,
+    count: i32,
+    target: Option<Ge3DPoint>,
+    climb: f32,
+    ground: f32,
+}
+
+impl WaypointState {
+    pub(super) fn read(source: super::unit_queries::Target<'_>, check: AltitudeCheck) -> Self {
+        let (world, unit) = (source.world, source.handle);
+        use super::uu::PlacementReader;
+        let z = match check {
+            AltitudeCheck::Animal => super::uu_cases::View(world).transform(unit).m[2][3],
+            _ => super::unit_geom::position_of_in(world, unit)[2],
+        };
+        let Some(u) = source.unit() else { return Self::default() };
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        let path = u.waypoints.as_deref();
+        let target = path.and_then(|p| p.front()).map(|w| {
+            let [x, y, z] = w.location;
+            Ge3DPoint { x, y, z }
+        });
+        let ground =
+            target.filter(|_| !matches!(check, AltitudeCheck::Climb)).map_or(0., |t| waypoint_ground(world, t));
+        Self {
+            plane: Plain::read(world, u, class),
+            count: path.map_or(0, |l| l.len() as i32),
+            target,
+            climb: target.map_or(0., |t| t.z - z),
+            ground,
+        }
+    }
+}
+
+/// The closest published tile supplies off-map ground. Water is at sea level.
+fn waypoint_ground(world: &crate::World, point: Ge3DPoint) -> f32 {
+    use super::rec;
+    let xy = [floor(point.x), floor(point.y)];
+    let height = if let Some((_, tile)) = super::uc_body::placement_tile(world, xy) {
+        tile.height()
+    } else {
+        let map = rec::MapSource::Published.select(world).expect("terrain map");
+        let (tile, _, _) = crate::terrain::ground::closest_tile_in(map, [point.x, point.y, point.z]);
+        rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
+    };
+    if height < 0. {
+        0.
+    } else {
+        height
+    }
+}
+
 /// The landing kinds' trigger questions (the game's: cls_host.rs).
 pub trait ConditionHost: FlightHost {
-    /// `GetNextWaypointPoint(out)`: the point when it answers 0
-    fn next_flight_point(&mut self, unit: u64) -> Option<Ge3DPoint>;
-    /// `GetPosition(out)` (virtual)
-    fn position(&mut self, unit: u64) -> Ge3DPoint;
-    /// `GetGroundHeight(point)`: the point's tile's height (the closest tile's off the map), 0 under water
-    fn ground_height(&mut self, point: Ge3DPoint) -> f32;
+    fn waypoint_state(&mut self, unit: u64, check: AltitudeCheck) -> WaypointState;
     /// The class's `IsBombOnTarget(unit)` and `IsAwayFromGoal(unit)`.
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool;
     fn away_from_goal(&mut self, class: u64, unit: u64) -> bool;
@@ -412,6 +467,26 @@ pub struct Plain {
     pub domains: u8,
     pub traffic: i32,
     pub category: u32,
+}
+
+impl Plain {
+    pub(super) fn read(w: &crate::World, u: &crate::world::Unit, cls: Option<&crate::world::UnitClass>) -> Self {
+        let mut p = Plain {
+            tile: crate::units::rec::tile_handle_in(w, u.rts.mTile),
+            velocity: u.complex.mVelocity,
+            arrived: u.complex.mHasArrived,
+            flight_time: u.complex.mFlightTime,
+            clearance: u.complex.mIsClearanceGranted,
+            hit_points: u.unit.mHitPoints,
+            ..Default::default()
+        };
+        if let Some(c) = cls {
+            p.domains = c.fields.mDomains;
+            p.traffic = c.fields.mAirTrafficType as i32;
+            p.category = c.fields.mCategory;
+        }
+        p
+    }
 }
 
 fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
@@ -526,45 +601,22 @@ pub fn landable_condition<H: ConditionHost + ?Sized>(h: &mut H, class: u64, unit
         | TRIGGER_WAYPOINT_IS_SAME_ELEVATION
         | TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
             // `GetNextFlightPoint`: the next waypoint and the climb to it
-            let position = h.position(unit);
-            match h.next_flight_point(unit) {
-                None => false,
-                Some(target) => {
-                    let climb = target.z - position.z;
-                    match event {
-                        TRIGGER_WAYPOINT_ON_GROUND | TRIGGER_WAYPOINT_IN_AIR => {
-                            let ground = h.ground_height(target);
-                            let on = if event == TRIGGER_WAYPOINT_ON_GROUND {
-                                target.z == ground
-                            } else {
-                                target.z > ground
-                            };
-                            plain(h, unit).arrived && h.waypoints(unit) > 0 && on
-                        }
-                        TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => {
-                            plain(h, unit).arrived && h.waypoints(unit) > 0 && climb > 0.0
-                        }
-                        _ => {
-                            let count = h.waypoints(unit);
-                            let p = plain(h, unit);
-                            if p.traffic == 2 || p.traffic == 4 {
-                                if event == TRIGGER_WAYPOINT_IS_SAME_ELEVATION {
-                                    count <= 1
-                                } else {
-                                    count > 0
-                                }
-                            } else {
-                                p.arrived
-                                    && count > 0
-                                    && if event == TRIGGER_WAYPOINT_IS_SAME_ELEVATION {
-                                        climb == 0.0
-                                    } else {
-                                        climb < 0.0
-                                    }
-                            }
-                        }
-                    }
-                }
+            let check = if matches!(event, TRIGGER_WAYPOINT_ON_GROUND | TRIGGER_WAYPOINT_IN_AIR) {
+                AltitudeCheck::Landable
+            } else {
+                AltitudeCheck::Climb
+            };
+            let WaypointState { plane, target, count, climb, ground } = h.waypoint_state(unit, check);
+            let Some(target) = target else { return Some(0) };
+            let arrived = plane.arrived && count > 0;
+            match event {
+                TRIGGER_WAYPOINT_ON_GROUND => arrived && target.z == ground,
+                TRIGGER_WAYPOINT_IN_AIR => arrived && target.z > ground,
+                TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => arrived && climb > 0.,
+                TRIGGER_WAYPOINT_IS_SAME_ELEVATION if matches!(plane.traffic, 2 | 4) => count <= 1,
+                TRIGGER_WAYPOINT_IS_SAME_ELEVATION => arrived && climb == 0.,
+                _ if matches!(plane.traffic, 2 | 4) => count > 0,
+                _ => arrived && climb < 0.,
             }
         }
         TRIGGER_UNIT_IN_WEAPON_RANGE => h.bomb_spent(class, unit)? || h.bomb_on_target(class, unit),
@@ -600,17 +652,8 @@ pub fn landable_condition<H: ConditionHost + ?Sized>(h: &mut H, class: u64, unit
 
 /// `AirAnimalEvaluateCondition`: the flying animal's waypoint triggers; None for the others.
 pub fn air_animal_condition<H: ConditionHost + ?Sized>(h: &mut H, unit: u64, event: u32) -> Option<i32> {
-    let z = h.location(unit).m[2][3];
-    let count = h.waypoints(unit);
-    let mut target = Ge3DPoint::default();
-    let mut delta = 0.0f32;
-    let mut ground = 0.0f32;
-    if let Some(t) = h.next_flight_point(unit) {
-        target = t;
-        delta = t.z - z;
-        ground = h.ground_height(t);
-    }
-    let p = plain(h, unit);
+    let WaypointState { plane: p, count, target, climb: delta, ground } = h.waypoint_state(unit, AltitudeCheck::Animal);
+    let target = target.unwrap_or_default();
     let flag = match event {
         TRIGGER_WAYPOINT_IS_LOWER_ELEVATION => {
             if p.traffic != 2 {
@@ -629,7 +672,7 @@ pub fn air_animal_condition<H: ConditionHost + ?Sized>(h: &mut H, unit: u64, eve
         TRIGGER_WAYPOINT_IS_HIGHER_ELEVATION => p.arrived && count > 0 && delta > 0.0,
         TRIGGER_WAYPOINT_IN_AIR => p.arrived && count > 0 && target.z > ground,
         TRIGGER_WAYPOINT_ON_GROUND => p.arrived && count > 0 && target.z == ground,
-        TRIGGER_MOVE_PREPARATION_COMPLETE => h.waypoints(unit) > 0,
+        TRIGGER_MOVE_PREPARATION_COMPLETE => count > 0,
         TRIGGER_DYING_ANIMATION_FINISHED => p.velocity == 0.0,
         _ => return None,
     };
@@ -725,14 +768,15 @@ mod tests {
     }
 
     impl ConditionHost for Mock {
-        fn next_flight_point(&mut self, _unit: u64) -> Option<Ge3DPoint> {
-            self.waypoints.first().copied()
-        }
-        fn position(&mut self, _unit: u64) -> Ge3DPoint {
-            Ge3DPoint { x: self.at.m[0][3], y: self.at.m[1][3], z: self.at.m[2][3] }
-        }
-        fn ground_height(&mut self, _point: Ge3DPoint) -> f32 {
-            1.0
+        fn waypoint_state(&mut self, unit: u64, _: AltitudeCheck) -> WaypointState {
+            let target = self.waypoints.first().copied();
+            WaypointState {
+                plane: self.plain(unit),
+                count: self.waypoints.len() as i32,
+                target,
+                climb: target.map_or(0., |t| t.z - self.at.m[2][3]),
+                ground: 1.,
+            }
         }
         fn bomb_on_target(&mut self, _class: u64, _unit: u64) -> bool {
             self.log.push("bomb".into());
@@ -762,11 +806,12 @@ mod tests {
         fn waypoints(&mut self, _unit: u64) -> i32 {
             self.waypoints.len() as i32
         }
-        fn next_waypoint(&mut self, _unit: u64) -> Ge3DPoint {
-            self.waypoints[0]
-        }
-        fn flight_target(&mut self, _unit: u64) -> Option<Ge3DPoint> {
-            self.target
+        fn flight_turn(&mut self, unit: u64) -> Option<FlightTurn> {
+            Some(FlightTurn {
+                speeds: self.turn_speeds(unit),
+                target: self.waypoints.first().copied().or(self.target)?,
+                location: self.location(unit),
+            })
         }
         fn drop_path(&mut self, _unit: u64) {
             self.log.push("drop".into());
@@ -1059,5 +1104,33 @@ mod tests {
         assert_eq!(landable_condition(&mut m, 9, 1, TRIGGER_HOLDING_PATTERN_COMPUTED), Some(1));
         assert_eq!(landable_condition(&mut m, 9, 1, 4242), None);
         assert_eq!(air_animal_condition(&mut m, 1, TRIGGER_FLIGHT_TIME_ALARM), None);
+    }
+
+    #[test]
+    fn waypoint_ground_clamps_water_and_climb_does_not_need_a_map() {
+        use crate::world::{Map, Unit};
+        let mut world = crate::World::new();
+        let mut plane = Box::new(Unit::new(true));
+        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        plane.physical_model.location.m[2][3] = 4.;
+        plane
+            .waypoints
+            .get_or_insert_with(Default::default)
+            .push_back(super::super::waypoints::EeUnitsWaypoint { location: [1.5, 0.5, 3.], ..Default::default() });
+        let (_, unit) = world.units_mut().insert(plane, true);
+        let query = crate::units::unit_queries::UnitQueries { class: 0, unit };
+        let state = WaypointState::read(query.resolve(&world), AltitudeCheck::Climb);
+        assert_eq!(state.climb, -1.);
+        assert_eq!(state.count, 1);
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 2;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (slot, _) = map.take_next_tile(-2.).unwrap();
+        map.set_grid_slot(1, 0, Some(slot));
+        world.install_map(map);
+        let water = WaypointState::read(query.resolve(&world), AltitudeCheck::Landable);
+        assert_eq!(water.ground, 0.);
+        assert_eq!(water.climb, -1.);
     }
 }
