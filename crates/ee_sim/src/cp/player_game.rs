@@ -833,7 +833,7 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                 {
                     continue;
                 }
-                pw::clear_goals(complex);
+                pw::clear_goals(cp.owner, complex);
                 pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
                 changed = true;
             }
@@ -856,14 +856,14 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                     );
                     let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
                     crate::units::cu_cargo::unload_cargo_at_tile(
-                        &mut crate::units::cu_body::game::Game::default(),
+                        &mut crate::units::cu_body::game::Game::for_owner(cp.owner),
                         unit,
                         x,
                         y,
                         true,
                     );
                 }
-                pw::clear_goals(unit);
+                pw::clear_goals(cp.owner, unit);
             }
         }
         (g, Some(ops::GOAL_UNLOAD_TRANSPORT)) => {
@@ -970,7 +970,7 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
         if cp.read_unit(unit, |w, u| u.goal_in(w).map(|g| g.0)).flatten() == Some(ops::GOAL_LOAD_TRANSPORT)
             && cargo() == 0
         {
-            pw::clear_goals(unit);
+            pw::clear_goals(cp.owner, unit);
         }
     }
     if goals() <= 1 {

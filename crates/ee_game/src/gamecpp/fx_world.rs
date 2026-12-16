@@ -250,7 +250,7 @@ fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
         return;
     };
     let volumes = ee_render::gfx::raster_direct::farm_volumes(ground, &store);
-    crate::gamecpp::sim_calls::cu_set_scaled_model(complex, 0);
+    crate::gamecpp::sim_calls::cu_set_scaled_model(owner, complex, 0);
     if volumes.is_some() {
         super::records::with_unit_mut_in(owner, complex, |u| u.physical_model.built_volumes = volumes);
     }

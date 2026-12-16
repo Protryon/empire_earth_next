@@ -21,8 +21,8 @@ pub(crate) fn total_population(owner: &dyn crate::world::game_hooks::GameWorld, 
 pub(crate) fn base_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
     refs(owner, player).base_population_limit(owner)
 }
-pub(crate) fn clear_goals(unit: u64) {
-    crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
 }
 /// StartAction can replace the unit's class. Resolve it after the action,
 /// then release the read before notifying the class.

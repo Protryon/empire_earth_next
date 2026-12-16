@@ -748,11 +748,11 @@ pub mod game {
                 .inspect_target_for_owner(self.session_owner(), ConversionEffects::enemy_target)
         }
         fn release(&mut self, unit: u64) {
-            let mut host = cu_body::game::Game { owner: self.session_owner() };
+            let mut host = cu_body::game::Game::for_owner(self.action_owner());
             crate::units::cu_world::release_conversion_effect(&mut host, unit);
         }
         fn clear_goals(&mut self, unit: u64) {
-            let mut host = cu_body::game::Game { owner: self.session_owner() };
+            let mut host = cu_body::game::Game::for_owner(self.action_owner());
             crate::units::cu_life::clear_goals(&mut host, unit, 0);
         }
         fn conversion_effects(&self, unit: u64) -> ConversionEffects {
@@ -935,7 +935,7 @@ pub mod game {
             if let Some(levels) = levels {
                 let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
                 i.adaptation = i32::from(levels.is_some_and(|v| crate::tech::civ::ee_tech_civ_has_power(&v, power)));
-                let mut host = cu_body::game::Game { owner: self.session_owner() };
+                let mut host = cu_body::game::Game::for_owner(self.action_owner());
                 i.shielded = i32::from(crate::units::u12a_small::has_effect(&mut host, target, 4));
             }
             (i, trace)

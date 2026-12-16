@@ -1459,7 +1459,7 @@ pub mod game {
                         let id = i64::from(h.player_id(player));
                         cargo = convert_unit(h, cargo, id, true);
                     }
-                    board(Some(owner), unit, cargo, conversion);
+                    board(owner, unit, cargo, conversion);
                 });
             });
         }
@@ -1522,9 +1522,9 @@ pub mod game {
         crate::units::uu_cases::clear_garrison_in(owner, other);
     }
 
-    fn board(owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64, cargo: u64, conversion: bool) {
+    fn board(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, conversion: bool) {
         crate::units::cu_cargo::load_cargo(
-            &mut crate::units::cu_body::game::Game { owner },
+            &mut crate::units::cu_body::game::Game::for_owner(owner),
             unit,
             cargo,
             false,
@@ -1660,7 +1660,7 @@ pub mod game {
         }
 
         fn start_action(&mut self, unit: u64, action: i64) {
-            crate::units::uai_fwd_view::start_action(unit, action);
+            crate::units::uai_fwd_view::start_action(self.owner, unit, action);
         }
         fn action_changed(&mut self, class: u64, unit: u64) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit)
@@ -1997,10 +1997,8 @@ pub mod game {
         let (owner, count) =
             query.inspect_bound(owner, |target| target.unit().map_or(0, |u| u.complex.mCargo.len() as u32));
         let Some(first) = unload_last(owner, container, count) else { return };
-        board(Some(owner), unit, first, false);
-        move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| {
-            board(Some(owner), unit, cargo, false)
-        });
+        board(owner, unit, first, false);
+        move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
     }
 
     pub fn host(owner: &dyn GameWorld) -> impl UbHost + '_ {

@@ -550,7 +550,7 @@ pub mod game {
             self.owner.update(|w| UnitStep::for_tick(w, self.unit).note_ai(note));
         }
         fn start_action(&mut self, action: u32) {
-            uai_fwd_view::start_action(self.unit, i64::from(action));
+            uai_fwd_view::start_action(self.owner, self.unit, i64::from(action));
         }
         fn action_changed(&mut self) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, self.current_class(), self.unit);
@@ -560,7 +560,7 @@ pub mod game {
         }
         fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.unit,
                 crate::units::cu_misc::CamouflageCommand::Script(action),
             );

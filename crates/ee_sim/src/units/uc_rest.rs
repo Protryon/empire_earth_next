@@ -849,7 +849,7 @@ pub mod game {
         }
         fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
             crate::units::cu_small::reach(
-                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
                 unit,
                 other,
                 false,

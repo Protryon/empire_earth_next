@@ -348,7 +348,7 @@ mod live {
             }
             fn clear_build_targets(&mut self, unit: u64) {
                 #[cfg(not(test))]
-                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), unit);
+                crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), unit);
                 #[cfg(test)]
                 let _ = unit;
             }
@@ -548,7 +548,7 @@ mod live {
                 });
             }
             fn make_area_effects(&mut self, complex: u64) {
-                crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
+                crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::for_owner(self.world_owner()), complex);
             }
         }
 

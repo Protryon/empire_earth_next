@@ -145,14 +145,22 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         if let Some((actor, target)) =
             self.inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
         {
-            crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), actor, target);
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                actor,
+                target,
+            );
         }
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         if let Some((actor, target)) =
             self.inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
         {
-            crate::units::cu_cargo::order_repair(&mut crate::units::cu_body::game::Game::default(), actor, target);
+            crate::units::cu_cargo::order_repair(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                actor,
+                target,
+            );
         }
     }
     fn set_goal(&mut self, id: u32, goal: u64) {

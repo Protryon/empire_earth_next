@@ -359,8 +359,8 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, creat
         world.units().get_by_handle(unit).is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
     });
     if contacts {
-        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
-        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
     }
 }
 

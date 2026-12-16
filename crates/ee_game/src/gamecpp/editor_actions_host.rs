@@ -237,6 +237,7 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_RAISE => {
             let mut l = SEAX.with(|s| s.borrow().longs);
             crate::gamecpp::map_more::ee_gamecpp_map_raise(
+                cell,
                 rec::g_rts().mMap.cast(),
                 &mut l[0],
                 &mut l[1],

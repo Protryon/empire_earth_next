@@ -65,7 +65,7 @@ pub(super) fn set_flight_goal(
         && UnitQueries { unit, class: 0 }
             .inspect_target_for(owner, |target| target.current_goal().is_kind(K::kGoalExplore));
     if !keep {
-        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, 0);
     }
     crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { index: 0, goal }, keep);
 }
@@ -733,16 +733,21 @@ impl CondHost for ClsGame<'_> {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
             Default::default(),
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             unit,
             target,
         )
     }
     fn can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, target, false)
+        crate::units::cu_small::reach(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            unit,
+            target,
+            false,
+        )
     }
     fn condition_target(&mut self, unit: u64) -> u64 {
-        crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), unit)
+        crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
     fn distance_3d(&mut self, unit: u64, point: [f32; 3]) -> f32 {
         crate::units::uai_fwd_view::distance_3d(unit, point)

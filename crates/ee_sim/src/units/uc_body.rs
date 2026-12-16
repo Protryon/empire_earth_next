@@ -645,7 +645,7 @@ pub trait UcHost {
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
         crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             i64::from(frame),
         );
@@ -939,7 +939,7 @@ pub trait UcHost {
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         #[cfg(not(test))]
         crate::units::u12a_small::set_owner(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             shot,
             owner,
         );
@@ -986,7 +986,7 @@ pub trait UcHost {
             .unwrap_or(false)
         {
             crate::units::cu_body::start_production(
-                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
                 unit,
             );
         }
@@ -1096,7 +1096,7 @@ pub trait UcHost {
     fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         #[cfg(not(test))]
         crate::units::u12a_small::set_transformation(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             m,
             true,
@@ -1165,7 +1165,7 @@ pub trait UcHost {
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
         crate::units::cu_misc::play_effect(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             100000,
         );
@@ -1175,7 +1175,7 @@ pub trait UcHost {
     fn start_unit_action(&mut self, unit: u64, action: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             i64::from(action as i32),
         );
@@ -1227,7 +1227,7 @@ pub trait UcHost {
     fn clear_goal_queue(&mut self, unit: u64) {
         #[cfg(not(test))]
         crate::units::cu_misc::clear_goal_queue(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             0,
         );
@@ -1295,7 +1295,7 @@ pub trait UcHost {
     fn play_animation(&mut self, unit: u64, animation: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
             i64::from(animation as i32),
             -1,
@@ -1347,7 +1347,7 @@ pub trait UcHost {
         }
         #[cfg(not(test))]
         crate::units::cu_small::release_sound(
-            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
             unit,
         );
         #[cfg(test)]
@@ -1359,7 +1359,7 @@ pub trait UcHost {
             // SetSound retains its own reference before we release the temporary one.
             let id = catalog.referenced(sound as usize, params);
             crate::units::cu_small::set_sound(
-                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
                 unit,
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
