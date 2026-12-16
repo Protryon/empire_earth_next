@@ -589,7 +589,7 @@ impl WorldHost for PwCtx<'_> {
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
         self.owner().inspect(std::panic::Location::caller(), |world| {
-            ee_sim::astar::cm_queries::forest_at_in(world, ee_sim::astar::continent_grid::EePoint { x, y })
+            ee_sim::astar::cm_queries::forest_at_in(world, ee_sim::astar::continent_grid::TilePoint { x, y })
         })
     }
     fn set_renewal(&mut self, forest: u64, time: u32) {

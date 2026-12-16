@@ -3,7 +3,7 @@
 //! the C++'s float operations in order, its `URandom` stream seeded raw (`theRandom.mSeed = inSeed`, no 0 -> 1
 //! fix-up) and drawn once per value, its clamp's comparisons.
 //!
-//! The C++ class holds one [`EeUtilFractal`] pointer. Its values were `new float[]` rows the computation does not
+//! The C++ class holds one [`Fractal`] pointer. Its values were `new float[]` rows the computation does not
 //! all reach for a dimension that is not a power of two (and it wrote past them); here they start at 0 and an index
 //! past the map panics. The game's dimensions are powers of two (the random map's grid sizes, the mesh's 64).
 
@@ -11,15 +11,15 @@ use crate::random::URandom;
 
 /// A `U2DFractal`: `dimension` x `dimension` values, column `x` first as the C++'s `mValues[x][y]`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EeUtilFractal {
+pub struct Fractal {
     dimension: u32,
     values: Vec<f32>,
 }
 
-impl EeUtilFractal {
+impl Fractal {
     pub fn new(dimension: u32) -> Self {
         let d = dimension as usize;
-        EeUtilFractal { dimension, values: vec![0.0; d * d] }
+        Fractal { dimension, values: vec![0.0; d * d] }
     }
 
     fn at(&self, x: u32, y: u32) -> usize {
@@ -116,10 +116,10 @@ mod tests {
 
     #[test]
     fn small_maps() {
-        let mut f = EeUtilFractal::new(1);
+        let mut f = Fractal::new(1);
         f.compute(0.5, 1.0, 7);
         assert_eq!(f.value(0, 0), 0.5);
-        let mut f = EeUtilFractal::new(2);
+        let mut f = Fractal::new(2);
         f.compute(0.25, 0.0, 7); // no range: every value is the average of its (wrapped) neighbours
         assert_eq!(f.values, vec![0.25; 4]);
         for v in &f.values {
@@ -131,8 +131,8 @@ mod tests {
     fn clamp_and_seed() {
         let mut r = URandom { seed: 0 };
         // seed 0 is kept raw: the first draw is the increment over the modulus
-        let v = EeUtilFractal::generate(&mut r, 10.0, 1.0, 0.5);
+        let v = Fractal::generate(&mut r, 10.0, 1.0, 0.5);
         assert!(v == 0.0 || v == 1.0);
-        assert_eq!(EeUtilFractal::generate(&mut URandom { seed: 1 }, f32::NAN, 1.0, 0.0), 0.0);
+        assert_eq!(Fractal::generate(&mut URandom { seed: 1 }, f32::NAN, 1.0, 0.0), 0.0);
     }
 }

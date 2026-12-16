@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um::lrintf;
-use ee_base::util::fractal::EeUtilFractal;
+use ee_base::util::fractal::Fractal;
 
 use crate::terrain::mesh::{self, GeTerrainLoad, GeTmTile};
 use crate::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
@@ -68,7 +68,7 @@ pub struct TerrainField {
     /// left, top, right, bottom: x + y, y - x, x + y, x - y on each edge
     edges: [i32; 4],
     color_sets: Vec<Vec<u32>>,
-    fractal: Option<EeUtilFractal>,
+    fractal: Option<Fractal>,
     fractal_seed: u32,
     space_tile_count: u32,
     water_texture_scale: f32,
@@ -121,8 +121,7 @@ impl Default for TerrainField {
 impl TerrainField {
     /// Empty terrain with a 64 x 64 colour fractal using the caller's visual seed.
     pub fn new(seed: u32) -> Self {
-        let mut field =
-            Self { fractal: Some(EeUtilFractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
+        let mut field = Self { fractal: Some(Fractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
         field.compute_colour_fractal();
         field
     }

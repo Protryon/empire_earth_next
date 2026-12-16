@@ -37,7 +37,7 @@ pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
 fn view_area_at(world: &crate::World, kind: crate::astar::cm_queries::CmArea, x: i32, y: i32) -> u64 {
     RegisteredManager::in_world(world)
         .record()
-        .map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::EePoint { x, y }))
+        .map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
 }
 
 #[cfg(test)]
@@ -476,7 +476,7 @@ pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_
 fn continent_id(v: &CView<'_>, x: i32, y: i32) -> u16 {
     v.owner.inspect(|world| {
         let manager = RegisteredManager::in_world(world);
-        manager.record().map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+        manager.record().map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
     })
 }
 
@@ -543,7 +543,7 @@ fn continent_at(v: &CView<'_>, x: i32, y: i32) -> EeAStarContinentInfo {
         .inspect(|world| {
             let manager = RegisteredManager::in_world(world);
             let r = manager.record()?;
-            let c = r.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+            let c = r.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
             world.areas().continent(c).map(|o| EeAStarContinentInfo { id: o.rec.id, category: o.rec.category })
         })
         .unwrap_or_default();
@@ -776,7 +776,7 @@ fn rank_probe_blocked(v: &CView<'_>, walker: Unit, continent: u16, x: i32, y: i3
                 || continent
                     != manager
                         .record()
-                        .map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+                        .map_or(0, |r| r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
         });
         (blocked, unit.map_or(0, |w| w.id() as i32))
     });

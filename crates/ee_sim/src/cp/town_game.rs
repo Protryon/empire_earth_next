@@ -5,7 +5,7 @@
 
 use super::town::{EeTownFields, EeTownUnit, Point, Town, TownHost};
 use super::town_world;
-use crate::astar::{continent_grid::EePoint, hull::EeHullPoint, objects};
+use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects};
 
 use crate::astar::objects::AreaEdit;
 use crate::astar::world_view::RegisteredManager;
@@ -53,18 +53,18 @@ impl TownHost for Game<'_> {
     }
     fn insert_tile(&mut self, (x, y): Point) {
         self.update(|w| {
-            objects::with_area_in(w, self.town, |_, tiles| tiles.set.insert(EePoint { x, y }));
+            objects::with_area_in(w, self.town, |_, tiles| tiles.set.insert(TilePoint { x, y }));
         });
     }
     fn contains_tile(&self, (x, y): Point) -> bool {
         self.inspect(|w| {
             objects::area_ref_in(w.areas(), w.towns(), self.town)
-                .is_some_and(|a| a.tiles.set.contains(EePoint { x, y }))
+                .is_some_and(|a| a.tiles.set.contains(TilePoint { x, y }))
         })
     }
     fn remove_tile(&mut self, (x, y): Point) {
         self.update(|w| {
-            objects::with_area_in(w, self.town, |_, tiles| tiles.set.remove(EePoint { x, y }));
+            objects::with_area_in(w, self.town, |_, tiles| tiles.set.remove(TilePoint { x, y }));
         });
     }
     fn tiles(&self, other: Option<u64>) -> Vec<Point> {
@@ -78,7 +78,7 @@ impl TownHost for Game<'_> {
         points.into_iter().map(|p| (p.x, p.y)).collect()
     }
     fn create(&mut self, points: &[Point]) {
-        let points: Vec<_> = points.iter().map(|&(x, y)| EePoint { x, y }).collect();
+        let points: Vec<_> = points.iter().map(|&(x, y)| TilePoint { x, y }).collect();
         self.update(|w| crate::astar::cm_host::area_create_in(w, self.town, &points));
     }
     fn set_hull(&mut self, points: &[Point]) {
@@ -97,7 +97,7 @@ impl TownHost for Game<'_> {
         (q.x, q.y)
     }
     fn continent_at(&self, (x, y): Point) -> u16 {
-        self.with_manager(|w, manager| manager.record().map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y })))
+        self.with_manager(|w, manager| manager.record().map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y })))
     }
     fn connected(&self, id: u16) -> Vec<u16> {
         self.with_manager(|_, manager| {

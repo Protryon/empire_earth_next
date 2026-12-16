@@ -2,14 +2,14 @@
 //! LLE 0x100549b6..0x10056369), line by line: one sorted run list per x column, the columns in an array starting
 //! at `offset`. The AI's areas (continents, path areas, hills, forests, choke points), the path sub sectors and the
 //! explore goal's bad tiles hold their tiles in one. The C++ class keeps its name and vtable and owns a handle to
-//! this (`sparse::EeSparseArray`); its column lists and their node pool are gone.
+//! this (`sparse::SparsePoints`); its column lists and their node pool are gone.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): every list keeps the C++'s order (the point lists walk the
 //! columns from the last to the first, each column's runs from the lowest), `long` is `i32` (wrapping, as the
 //! Windows build's), and the random picks draw from the caller's `URandom` in the C++'s order and number, with
 //! the C++'s float expression `(long)(Generate() * (max + 1 - min) + min)`.
 
-use crate::sparse::EePoint;
+use crate::sparse::TilePoint;
 
 /// One run of a column: the y values `start..=end` (`U2DSparseArrayPointContainerNode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,23 +151,23 @@ impl Column {
         false
     }
 
-    fn element(&self, x: i32, index: i32) -> EePoint {
+    fn element(&self, x: i32, index: i32) -> TilePoint {
         let mut count = 0i32;
         for run in &self.runs {
             let next = count.wrapping_add(run.size());
             if index < next {
-                return EePoint { x, y: run.start.wrapping_sub(count).wrapping_add(index) };
+                return TilePoint { x, y: run.start.wrapping_sub(count).wrapping_add(index) };
             }
             count = next;
         }
-        EePoint::default()
+        TilePoint::default()
     }
 
-    fn random_point(&self, x: i32, random: &mut dyn FnMut() -> f32) -> EePoint {
+    fn random_point(&self, x: i32, random: &mut dyn FnMut() -> f32) -> TilePoint {
         let index = random_between(random, 0, (self.runs.len() as i32).wrapping_sub(1));
         // the C++ walks min(index, count) nodes from the head; a column is never empty
         let run = self.runs[(index.max(0) as usize).min(self.runs.len() - 1)];
-        EePoint { x, y: random_between(random, run.start, run.end) }
+        TilePoint { x, y: random_between(random, run.start, run.end) }
     }
 }
 
@@ -290,7 +290,7 @@ impl SparseArray {
     }
 
     /// `Contains`.
-    pub fn contains(&self, p: EePoint) -> bool {
+    pub fn contains(&self, p: TilePoint) -> bool {
         self.column(p.x).is_some_and(|c| c.contains(p.y))
     }
 
@@ -316,7 +316,7 @@ impl SparseArray {
     }
 
     /// `InsertIntoBucket` with `Insert`'s count: adds the point to its column.
-    fn insert_into_bucket(&mut self, index: usize, p: EePoint) {
+    fn insert_into_bucket(&mut self, index: usize, p: TilePoint) {
         match &mut self.columns[index] {
             slot @ None => {
                 let mut column = Column::default();
@@ -334,7 +334,7 @@ impl SparseArray {
     }
 
     /// `Insert(point)`: a point left of the array with x <= 0 is ignored, as the C++ ignored it.
-    pub fn insert(&mut self, p: EePoint) {
+    pub fn insert(&mut self, p: TilePoint) {
         let index = p.x.wrapping_sub(self.offset);
         if index < 0 && p.x <= 0 {
             return;
@@ -349,14 +349,14 @@ impl SparseArray {
     }
 
     /// `Insert(list)`: the points from the last to the first.
-    pub fn insert_all(&mut self, points: &[EePoint]) {
+    pub fn insert_all(&mut self, points: &[TilePoint]) {
         for &p in points.iter().rev() {
             self.insert(p);
         }
     }
 
     /// `Create`: the set rebuilt from `points`, the column array sized from their x range.
-    pub fn create(&mut self, points: &[EePoint]) {
+    pub fn create(&mut self, points: &[TilePoint]) {
         self.clear();
         let Some(&last) = points.last() else { return };
         let (mut min, mut max) = (last.x, last.x);
@@ -374,7 +374,7 @@ impl SparseArray {
     }
 
     /// `Remove`: deletes the column it empties; false when the point was not there.
-    pub fn remove(&mut self, p: EePoint) -> bool {
+    pub fn remove(&mut self, p: TilePoint) -> bool {
         let index = p.x.wrapping_sub(self.offset);
         if index < 0 || index as usize >= self.columns.len() {
             return false;
@@ -392,7 +392,7 @@ impl SparseArray {
     }
 
     /// `BuildPointList` / `GetOnlyExtremeEdgePoints` into `out` (cleared first): the columns from the last.
-    pub fn points(&self, list: PointList, out: &mut Vec<EePoint>) {
+    pub fn points(&self, list: PointList, out: &mut Vec<TilePoint>) {
         out.clear();
         for i in (0..self.columns.len()).rev() {
             let Some(column) = &self.columns[i] else { continue };
@@ -402,15 +402,15 @@ impl SparseArray {
                     for run in &column.runs {
                         let mut y = run.start;
                         while y <= run.end {
-                            out.push(EePoint { x, y });
+                            out.push(TilePoint { x, y });
                             y = y.wrapping_add(step);
                         }
                     }
                 }
                 PointList::Extremes => {
                     if let (Some(first), Some(last)) = (column.runs.first(), column.runs.last()) {
-                        out.push(EePoint { x, y: first.start });
-                        out.push(EePoint { x, y: last.end });
+                        out.push(TilePoint { x, y: first.start });
+                        out.push(TilePoint { x, y: last.end });
                     }
                 }
             }
@@ -418,7 +418,7 @@ impl SparseArray {
     }
 
     /// `operator[]`: the point at `index` over the columns from the first, (0, 0) out of range.
-    pub fn get(&self, index: i32) -> EePoint {
+    pub fn get(&self, index: i32) -> TilePoint {
         let mut count = 0i32;
         for (i, column) in self.columns.iter().enumerate() {
             let Some(column) = column else { continue };
@@ -427,7 +427,7 @@ impl SparseArray {
             }
             count = count.wrapping_add(column.size);
         }
-        EePoint::default()
+        TilePoint::default()
     }
 
     /// `CountContainerNodes`: the runs over all columns.
@@ -437,13 +437,13 @@ impl SparseArray {
 
     /// `GetClosestPoint`: the point itself when it is in the set (or the set is empty), else the set's point at the
     /// least squared distance, the last of the point list's ties (walked from its end, `<=`).
-    pub fn closest_point(&self, p: EePoint) -> EePoint {
+    pub fn closest_point(&self, p: TilePoint) -> TilePoint {
         if self.count <= 0 || self.contains(p) {
             return p;
         }
         let mut points = Vec::new();
         self.points(PointList::All(1), &mut points);
-        let distance = |q: EePoint| {
+        let distance = |q: TilePoint| {
             let (dx, dy) = (p.x.wrapping_sub(q.x), p.y.wrapping_sub(q.y));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
@@ -462,9 +462,9 @@ impl SparseArray {
 
     /// `GetRandomPoint`: up to 16 random columns until one exists, then a random run and y in it; after 16 misses
     /// the first point; (0, 0) for no columns.
-    pub fn random_point(&self, random: &mut dyn FnMut() -> f32) -> EePoint {
+    pub fn random_point(&self, random: &mut dyn FnMut() -> f32) -> TilePoint {
         if self.columns.is_empty() {
-            return EePoint::default();
+            return TilePoint::default();
         }
         for _ in 0..16 {
             let index = random_between(random, 0, (self.columns.len() as i32).wrapping_sub(1));
@@ -482,8 +482,8 @@ impl SparseArray {
 mod tests {
     use super::*;
 
-    fn pt(x: i32, y: i32) -> EePoint {
-        EePoint { x, y }
+    fn pt(x: i32, y: i32) -> TilePoint {
+        TilePoint { x, y }
     }
 
     fn runs(s: &SparseArray, x: i32) -> Vec<(i32, i32)> {

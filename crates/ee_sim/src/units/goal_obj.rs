@@ -1399,7 +1399,7 @@ mod tests {
     #[test]
     fn explore_goal_step_runs_isolated_on_independent_worlds_with_equal_ids() {
         use crate::astar::cm::EeAStarCmTable;
-        use crate::astar::continent_grid::EePoint;
+        use crate::astar::continent_grid::TilePoint;
         struct Owner(std::sync::Mutex<World>);
         impl crate::world::game_hooks::GameWorld for Owner {
             fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
@@ -1412,7 +1412,7 @@ mod tests {
         const CONTINENT: u64 = 0xc201;
         let action = Box::new(crate::units::script::Action::new(11002));
         let action_addr = std::ptr::from_ref(action.as_ref()).addr();
-        let make_world = |target: EePoint| {
+        let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
             let (goal, unit) = owner.update(|w| {
@@ -1453,8 +1453,8 @@ mod tests {
             });
             (cell, goal, unit)
         };
-        let (first_cell, goal_a, unit_a) = make_world(EePoint { x: 19, y: 23 });
-        let (second_cell, goal_b, unit_b) = make_world(EePoint { x: 61, y: 67 });
+        let (first_cell, goal_a, unit_a) = make_world(TilePoint { x: 19, y: 23 });
+        let (second_cell, goal_b, unit_b) = make_world(TilePoint { x: 61, y: 67 });
         assert_eq!(goal_a, goal_b);
         let first: &dyn crate::world::game_hooks::GameWorld = &first_cell;
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;

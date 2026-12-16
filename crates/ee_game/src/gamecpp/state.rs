@@ -678,7 +678,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
-        let mut random = ee_base::random::EeURandom {
+        let mut random = ee_base::random::LcgRandom {
             seed: super::records::user_interface().seed() as i64 as u32,
             multiplier: 0x343fd,
             modulus: 0x8000_0000,

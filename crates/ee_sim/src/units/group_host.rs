@@ -205,23 +205,23 @@ mod live {
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
             crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
-                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::EePoint { x, y }))
+                .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }
         fn continent_at(&self, x: i64, y: i64) -> u16 {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.region_id_in(self, point, 4))
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             let sub = crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.sub_sector_of_id(r.sub_sector_id_at_in(self, point)));
             self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
         }
         fn path_area_at(&self, x: i64, y: i64) -> u16 {
-            let point = crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 };
+            let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             let area = crate::astar::world_view::RegisteredManager::in_world(self)
                 .record()
                 .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
@@ -412,7 +412,7 @@ mod live {
                         crate::astar::world_view::RegisteredManager::in_world(world)
                             .record()
                             .expect("the continent manager's record is registered")
-                            .region_id_in(world, crate::astar::continent_grid::EePoint { x, y }, 4)
+                            .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
                     },
                     &mut runs,
                 );

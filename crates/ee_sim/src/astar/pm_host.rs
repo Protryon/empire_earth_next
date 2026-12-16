@@ -5,7 +5,7 @@
 //! lookups use the typed callbacks installed with the path manager.
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
@@ -116,8 +116,8 @@ fn unit_tiles(_owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64, _mar
     Vec::new()
 }
 
-fn points(tiles: Vec<(i64, i64)>) -> Vec<EePoint> {
-    tiles.into_iter().map(|(x, y)| EePoint { x: x as i32, y: y as i32 }).collect()
+fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
+    tiles.into_iter().map(|(x, y)| TilePoint { x: x as i32, y: y as i32 }).collect()
 }
 
 impl TileWorld for PathServices<'_> {
@@ -151,11 +151,11 @@ impl TileWorld for PathServices<'_> {
             let continent = RegisteredManager::in_world(w)
                 .record()
                 .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
-                .map_or(0, |r| r.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 }));
+                .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
             (continent, !computer || transport)
         })
     }
-    fn unit_tiles(&self, unit: u64) -> Vec<EePoint> {
+    fn unit_tiles(&self, unit: u64) -> Vec<TilePoint> {
         let sea = self.owner.inspect(|w| {
             UnitView::from_world_handle(w, unit)
                 .and_then(|u| u.class_in(w))
@@ -167,7 +167,7 @@ impl TileWorld for PathServices<'_> {
             Vec::new()
         }
     }
-    fn blocked_tiles(&self, unit: u64, goal: EePoint, wide: bool) -> Vec<EePoint> {
+    fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint> {
         points(
             blocked_tiles(self.owner, unit, (goal.x.into(), goal.y.into()), wide, self.clock().time)
                 .unwrap_or_default(),
@@ -219,7 +219,7 @@ fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> 
 
 /// Resolve the grid or sparse sector list against the same world as the manager.
 pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
-    RegisteredManager::in_world(world).record().map_or(0, |r| r.sub_sector_at_in(world, EePoint { x, y }))
+    RegisteredManager::in_world(world).record().map_or(0, |r| r.sub_sector_at_in(world, TilePoint { x, y }))
 }
 
 /// `EEGraphObjectOf` / `EESubSectorOf`: sub sector `id`, 0 for none.
@@ -288,7 +288,7 @@ fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
         let tile = world.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
         let handle = sub_sector_at(world, tile) as Obj;
         let sub = sector(world, handle);
-        GraphEnd { tile, handle, id: sub.id, center: EePoint { x: sub.center.0, y: sub.center.1 } }
+        GraphEnd { tile, handle, id: sub.id, center: TilePoint { x: sub.center.0, y: sub.center.1 } }
     })
 }
 
@@ -462,7 +462,7 @@ impl PathUnits for PathServices<'_> {
         let to = (i64::from(to.0), i64::from(to.1));
         self.owner.inspect(|w| {
             let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
-                let continent = |(x, y): (i64, i64)| r.continent_at_in(w, EePoint { x: x as i32, y: y as i32 });
+                let continent = |(x, y): (i64, i64)| r.continent_at_in(w, TilePoint { x: x as i32, y: y as i32 });
                 continent(from) == continent(to)
             });
             let Some(u) = UnitView::from_world_handle(w, unit) else {
@@ -620,7 +620,7 @@ mod tests {
         let entry = world.areas_mut().sub_mut(sub).unwrap();
         entry.rec.id = 1;
         entry.rec.sector = sector;
-        entry.tiles.set.create(&[EePoint { x: 2, y: 3 }]);
+        entry.tiles.set.create(&[TilePoint { x: 2, y: 3 }]);
         crate::astar::world_view::install_manager(&mut world, |mut r| {
             r.width = 8;
             r.height = 8;

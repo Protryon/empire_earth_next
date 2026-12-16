@@ -1270,7 +1270,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
-        use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint, world_view::RegisteredManager};
+        use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint, world_view::RegisteredManager};
         self.action_session()
             .inspect(|world| {
                 let r = RegisteredManager::in_world(world).record()?;
@@ -1279,7 +1279,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
                 if x as u32 >= r.width || y as u32 >= r.height {
                     return None;
                 }
-                match r.continent_id_at_in(world, EePoint { x, y }) {
+                match r.continent_id_at_in(world, TilePoint { x, y }) {
                     0 => None,
                     id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
                 }

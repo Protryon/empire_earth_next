@@ -71,7 +71,7 @@ fn continent(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32, se
     owner.inspect(|w| {
         crate::astar::world_view::RegisteredManager::in_world(w)
             .record()
-            .map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, if sea { 1 } else { 2 }))
+            .map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, if sea { 1 } else { 2 }))
     })
 }
 
