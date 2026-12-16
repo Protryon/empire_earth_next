@@ -1537,8 +1537,9 @@ impl crate::units::player_body::PlayerBodyHost for World {
         let l = self.body_lists.entry(list).or_default();
         crate::units::player_lists::apply_vec(l, list, op)
     }
-    fn clear_off_map(&mut self, _: u64) {
+    fn clear_routes(&mut self, player: u64) {
         self.log.push("clear off map".to_string());
+        self.list_clear(player, PlayerList::Patrols, true);
     }
 }
 

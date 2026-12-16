@@ -444,12 +444,19 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
         }
         unit
     });
-    let (_, mut drain) = ListEdit::OffMap(owner, OffMapOp::Clear).begin(&mut world);
-    assert!(matches!(drain.pending.take(), Some(ListRelease::Unit(r)) if r.unit == a));
+    let mut drain = ListDrain::new([
+        ListEdit::OffMap(owner, OffMapOp::Clear),
+        ListEdit::Entry(owner.into(), PlayerList::Patrols, ListOp::Clear(true)),
+    ]);
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == a));
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
-    drain.advance(&mut world);
-    assert!(matches!(drain.pending.take(), Some(ListRelease::Unit(r)) if r.unit == b));
-    assert!(drain.changes.as_slice().is_empty());
+    world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(81);
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == b));
+    assert!(!drain.done());
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [81]);
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(81))));
+    assert!(drain.done());
+    assert_eq!(drain.result, 0);
     let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].mUnit.raw() as u64, c);
