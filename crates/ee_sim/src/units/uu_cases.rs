@@ -418,13 +418,7 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: u64) {
-            let class = self.0.inspect(|w| {
-                rec::unit_in(w, unit)
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| w.class(id))
-                    .map_or(0, crate::world::UnitClass::as_handle)
-            });
-            crate::units::uck_kinds::game::action_for_owner(self.0, class, unit);
+            crate::units::uck_kinds::game::current_action(self.0, unit, false);
         }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false);
