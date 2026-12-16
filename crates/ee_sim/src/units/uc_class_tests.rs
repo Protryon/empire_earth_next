@@ -46,6 +46,19 @@ fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
 }
 
 #[test]
+fn class_rows_own_enabled_data_and_preserve_empty_slots() {
+    let mut source = [row(1, 2).0, row(-1, 2).0, row(0, 1).0];
+    let rows = ClassRows::decode(&source);
+    source[0].fill(0);
+    assert_eq!(rows.slots, Some(3));
+    assert_eq!(rows.specs.len(), 2);
+    assert_eq!(rows.specs[0].row.integer(offset_of!(D, mUnitType)), 1);
+    assert_eq!(rows.specs[1].kind, 0);
+    assert_eq!(ClassRows::decode(&[]).slots, Some(0));
+    assert_eq!(ClassRows::default().slots, None);
+}
+
+#[test]
 fn publish_sparse_slots_before_linking_forward_references() {
     let mut first = row(5, 2);
     set(&mut first, offset_of!(D, mScaffoldingType), 900);

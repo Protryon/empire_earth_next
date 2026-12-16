@@ -134,6 +134,7 @@ pub mod patrol;
 pub mod patrol_group;
 pub mod physics;
 pub mod physics_save;
+pub mod physics_tick;
 pub mod pick_sweep;
 pub mod placement;
 pub mod player;
@@ -230,8 +231,8 @@ pub mod unit_fields;
 pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;
-#[cfg(not(test))]
 pub(crate) mod unit_queries;
+pub use unit_queries::UnitMembership;
 pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;

@@ -58,14 +58,14 @@ fn clear_drops_every_reference_in_the_cs_order() {
 fn pending_deactivation_holds_one_reference_until_the_unit_has_an_id() {
     let (l, o) = (RefCell::new(ActiveLists::new()), RefCell::new(UpdateOrder::new()));
     let s = Lists::Local { lists: &l, order: &o };
-    assert!(s.deactivate_unit(10, u32::MAX));
-    assert!(!s.deactivate_unit(10, u32::MAX));
-    assert!(s.deactivate_unit(20, u32::MAX));
-    assert!(!s.deactivate_unit(10, 4));
+    assert!(l.borrow_mut().deactivate_unit(10, u32::MAX));
+    assert!(!l.borrow_mut().deactivate_unit(10, u32::MAX));
+    assert!(l.borrow_mut().deactivate_unit(20, u32::MAX));
+    assert!(!l.borrow_mut().deactivate_unit(10, 4));
     assert!(s.list(StepList::Deactivate).is_empty());
     assert_eq!(s.take_unborn(), [10, 20]);
     assert!(s.deactivate(4));
-    assert!(!s.deactivate_unit(10, 4));
+    assert!(!l.borrow_mut().deactivate_unit(10, 4));
     assert_eq!(s.list(StepList::Deactivate), [4]);
     assert!(s.take_unborn().is_empty());
 }
@@ -83,4 +83,30 @@ fn save_order_and_index_reads_distinguish_pending_lists_from_the_tick() {
     );
     assert_eq!(StepList::SAVE_ORDER.map(|kind| active_at_in(&world, kind, 1)), [7, 17, 19]);
     assert_eq!(active_at_in(&world, StepList::Update, 2), u32::MAX);
+}
+
+#[test]
+fn activation_checks_the_class_and_retains_only_new_queue_entries() {
+    let mut world = crate::World::new();
+    let cid = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 0xdf;
+    world.unit_classes_mut().insert(cid, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(cid);
+    unit.rts.mUnitID = 11;
+    let (key, handle) = world.units_mut().insert(unit, false);
+    let world = RefCell::new(&mut world);
+    let lists = Lists::InWorld(&world);
+    lists.queue_unit(handle, true);
+    lists.queue_unit(handle, false);
+    assert_eq!(world.borrow().units().holders(key), Some(1));
+    world.borrow_mut().class_mut(cid).unwrap().fields.mUnitType = 7;
+    for _ in 0..2 {
+        lists.queue_unit(handle, true);
+        lists.queue_unit(handle, false);
+    }
+    assert_eq!(lists.list(StepList::Activate), [11]);
+    assert_eq!(lists.list(StepList::Deactivate), [11]);
+    assert_eq!(world.borrow().units().holders(key), Some(3));
 }

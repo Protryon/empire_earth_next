@@ -465,20 +465,20 @@ mod game {
     use crate::astar::pm::{self, PathCall};
     use crate::units::cu_records::RecordQuery;
     use crate::units::dop_records::RecordUpdate;
-    use crate::units::goal_obj;
+    use crate::units::goal_obj::{self, GoalMutation};
     use crate::units::kinds::*;
-    use crate::units::rec::{self, unit_view};
-    use crate::world::WorldRead;
-
-    fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-        crate::units::uu_host::read(f)
-    }
+    use crate::units::rec;
 
     /// Starting the action may change the unit's class. Resolve it afterwards.
-    pub(crate) fn prepare_to_move(unit: u64) {
-        crate::units::uai_fwd_view::start_action(unit, crate::units::location::ACTION_PREPARE_TO_MOVE);
-        let class = crate::units::rec::unit_class_handle(unit);
-        crate::units::uck_kinds::game::action_changed(class, unit);
+    pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use crate::units::cu_body;
+        cu_body::start_action(
+            &mut cu_body::game::Game::for_owner(owner),
+            unit,
+            crate::units::location::ACTION_PREPARE_TO_MOVE,
+        );
+        let class = owner.inspect(|w| rec::unit_class_handle_in(w, unit));
+        crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
     }
 
     #[derive(Clone, Copy)]
@@ -508,56 +508,63 @@ mod game {
 
     /// `EEComplexUnit::RefreshPath`: complete the group's pending path, then
     /// the unit's own path when at most two waypoints remain.
-    pub fn refresh_path(unit: u64) {
-        let (pending, count) = Refresh::Always.live(unit);
-        complete(unit, pending, count);
+    pub fn refresh_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let (pending, count) = Refresh::Always.live_in(owner, unit);
+        complete(owner, unit, pending, count);
     }
-    fn complete(unit: u64, pending: Option<crate::ids::PathRequestId>, count: usize) {
+    fn complete(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        pending: Option<crate::ids::PathRequestId>,
+        count: usize,
+    ) {
         let count = if let Some(request) = pending {
             let path = request.to_raw();
-            pm::call(PathCall::CompleteAutoPath { request: path });
+            pm::call(owner, PathCall::CompleteAutoPath { request: path });
             // Completion can replace or clear the path.
-            with_list(unit, |l| l.len()).unwrap_or(0)
+            owner.inspect(|w| {
+                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
+            })
         } else {
             count
         };
         if count <= 2 {
-            pm::call(PathCall::CompletePath { unit });
+            pm::call(owner, PathCall::CompletePath { unit });
         }
     }
 
     /// `gPathManager.IsPathDone(unit)`, `HasAutoPath(unit)`, `CancelPaths(unit, true)`
-    pub fn is_path_done(unit: u64) -> bool {
-        pm::call(PathCall::IsPathDone { unit }).flag()
+    pub fn is_path_done(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        pm::call(owner, PathCall::IsPathDone { unit }).flag()
     }
-    pub fn has_auto_path(unit: u64) -> bool {
-        pm::call(PathCall::HasAutoPath { unit }).flag()
+    pub fn has_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        pm::call(owner, PathCall::HasAutoPath { unit }).flag()
     }
-    pub fn cancel_paths(unit: u64) {
-        pm::call(PathCall::CancelPaths { unit, auto_paths: true });
+    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true });
     }
 
     /// The current order is an automatic waypoint with a following goal.
     /// Run path manager callbacks before sampling the remaining path.
-    pub(crate) fn can_advance_auto_path(unit: u64) -> bool {
-        if !is_path_done(unit) || has_auto_path(unit) {
+    pub(crate) fn can_advance_auto_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        if !is_path_done(owner, unit) || has_auto_path(owner, unit) {
             return false;
         }
-        // The archived region size can differ from the live influence map.
-        let map = crate::astar::world_view::cm();
-        CanAdvance(map).live(unit)
+        CanAdvance.live_in(owner, unit)
     }
 
     #[derive(Clone, Copy)]
-    struct CanAdvance<'a>(Option<&'a crate::astar::cm::EeAStarCmRecord>);
+    struct CanAdvance;
 
-    impl RecordQuery for CanAdvance<'_> {
+    impl RecordQuery for CanAdvance {
         type Value = bool;
         fn resolve(self, world: &crate::World, unit: u64) -> bool {
             let Some(list) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
                 return false;
             };
-            let region_size = self.0.map_or(5, |cm| cm.archive_region_size());
+            // The archived region size can differ from the live influence map.
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+            let region_size = manager.map_or(5, |cm| cm.archive_region_size());
             let n = list.len() as i32;
             if n <= region_size || n <= 0 {
                 return n <= region_size;
@@ -565,8 +572,8 @@ mod game {
             let back = list.back().expect("a waypoint").location;
             let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
             let (tx, ty) = u.tile_xy();
-            let from = sector_at(self.0, tx, ty);
-            let to = sector_at(self.0, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+            let from = sector_at(manager, tx, ty);
+            let to = sector_at(manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
             if from == 0 || to == 0 {
                 return false;
             }
@@ -578,49 +585,57 @@ mod game {
     }
 
     /// Waypoint trigger checks may refresh the route before inspecting it.
-    pub fn waypoint_step(unit: u64, check: crate::units::cls_condition::WaypointCheck) -> bool {
+    pub fn waypoint_step(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        check: crate::units::cls_condition::WaypointCheck,
+    ) -> bool {
         use crate::units::cls_condition::WaypointCheck;
-        let len = || with_list(unit, |l| l.len()).unwrap_or(0);
+        let len = || {
+            owner.inspect(|w| {
+                w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).map_or(0, EeUnitsWaypoints::len)
+            })
+        };
         let flag = match check {
             WaypointCheck::Empty => {
                 let mut f = len() == 0;
-                if f && (!has_auto_path(unit) || !is_path_done(unit)) {
-                    refresh_path(unit);
+                if f && (!has_auto_path(owner, unit) || !is_path_done(owner, unit)) {
+                    refresh_path(owner, unit);
                     f = len() == 0;
                 }
                 f
             }
             WaypointCheck::Next => {
-                let (pending, count) = Refresh::ForNext.live(unit);
+                let (pending, count) = Refresh::ForNext.live_in(owner, unit);
                 if count <= 1 {
-                    complete(unit, pending, count);
+                    complete(owner, unit, pending, count);
                 }
                 return count != 0 || len() > 0;
             }
             WaypointCheck::Arrived => true,
-            WaypointCheck::Last => return len() == 1 && is_path_done(unit),
+            WaypointCheck::Last => return len() == 1 && is_path_done(owner, unit),
         };
         if !flag {
             return false;
         }
-        UnitStep::live(unit, |mut step| {
+        UnitStep::for_owner(owner, unit, |mut step| {
             step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
         })
     }
 
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
-    pub fn at_tile(unit: u64, x: i64, y: i64) -> Option<usize> {
-        let points = with_list(unit, |l| l.locations())?;
+    pub fn at_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i64, y: i64) -> Option<usize> {
+        let points = rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(|l| l.locations()))??;
         let mut i = 0;
         while i < points.len() {
             if crate::units::rec::MapSource::Active(0)
-                .read(|_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
+                .read(owner, |_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
                 .unwrap_or(false)
             {
                 return Some(i);
             }
             let point = *points.get(i)?;
-            let (_, qx, qy) = crate::terrain::ground::closest_tile(point);
+            let (_, qx, qy) = crate::terrain::ground::closest_tile(owner, point);
             if (i64::from(qx), i64::from(qy)) == (x, y) {
                 return Some(i);
             }
@@ -631,87 +646,100 @@ mod game {
 
     /// The landing aircraft's path check: a next waypoint it cannot reach (unless
     /// an empty paratrooper bomber's) is replaced by its landing point.
-    pub fn fly_check_path(unit: u64) {
-        let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };
-        let Some(ok) = read(|t| {
-            let u = unit_view(t, unit)?;
-            let bomber = u.class().is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
-            Some(!bomber || u.cargo_len() != 0)
-        }) else {
-            return;
-        };
-        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as i32, next[1] as i32) {
-            drop_path_safe(unit);
-            let mut target = next;
-            // SAFETY: a live unit, three floats
-            crate::units::landing::ee_units_find_landing_point(unit, &mut target);
-            add(unit, target, false);
+    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let next = owner.inspect(|world| {
+            let u = rec::unit_in(world, unit)?;
+            let (next, _) = u.waypoints.as_deref()?.path_start()?;
+            let view = crate::world::UnitView::from_world_handle(world, unit)?;
+            let bomber = view.class_in(world).is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
+            (!bomber || view.cargo_len() != 0).then_some(next)
+        });
+        let Some(mut target) = next else { return };
+        if !crate::astar::cm_unit::can_get_to_unit(owner, unit, target[0] as i32, target[1] as i32) {
+            UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+            crate::units::landing::find_landing_point_in(owner, unit, &mut target);
+            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at: target, snap: false }));
         }
     }
 
-    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
-        goal_obj::allocate(|world| {
-            let (arg, forced_move) = waypoint_flags(world, unit, source);
+    struct AutoWaypoint {
+        unit: u64,
+        source: WaypointSource,
+        at: [f32; 3],
+    }
+
+    impl GoalMutation for AutoWaypoint {
+        type Pending = u64;
+        fn prepare_in(self, world: &mut crate::World) -> u64 {
+            let (arg, forced_move) = waypoint_flags(world, self.unit, self.source);
             let record = crate::units::location::EeUnitsLocationGoal {
-                location: at,
+                location: self.at,
                 forced_move,
                 auto_waypoint: true,
                 ..Default::default()
             };
-            Some((goal_obj::GoalSeed::Location(record), arg, ()))
-        })
-        .expect("waypoints need no target")
-        .0
+            goal_obj::GoalSeed::Location(record).insert_in(world, arg).expect("waypoints need no target")
+        }
     }
 
-    fn finish(unit: u64) {
-        crate::units::goals::refresh_both(unit);
+    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
+    pub(crate) fn new_auto_waypoint(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        source: WaypointSource,
+        at: [f32; 3],
+    ) -> u64 {
+        AutoWaypoint { unit, source, at }.commit_for(owner)
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
-    pub fn group_path_goals(unit: u64, path: &[[f32; 3]]) {
-        let request = GroupPath { map: crate::astar::world_view::cm(), path };
-        let Some(route) = request.commit(unit) else { return finish(unit) };
+    pub fn group_path_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, path: &[[f32; 3]]) {
+        use crate::units::goals::{self, QueueEntry};
+        let finish = || goals::refresh_both_for(owner, unit);
+        let route = owner.update(|world| {
+            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
+            GroupPath { map, path }.apply(world, unit)
+        });
+        let Some(route) = route else { return finish() };
         let replaced = !route.keep_attack && !route.points.is_empty();
         for p in route.points.iter().rev() {
-            let g = new_auto_waypoint(unit, WaypointSource::Group(route.original), *p);
+            let goal = new_auto_waypoint(owner, unit, WaypointSource::Group(route.original), *p);
+            let entry = QueueEntry { index: 0, goal };
             if route.keep_attack {
-                crate::units::goals::add_goal(unit, 0, 1, g);
+                goals::add_goal_in(owner, unit, entry, 1);
             } else {
-                crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
+                goals::unit_set_goal_in(owner, unit, entry, true);
             }
         }
-        if (ResumeRoute { replaced }).commit(unit) {
-            prepare_to_move(unit);
-            finish(unit);
+        if owner.update(|w| ResumeRoute { replaced }.apply(w, unit)) {
+            prepare_to_move_in(owner, unit);
+            finish();
         }
     }
 
     /// External callers only inspect the deque. The mutable path lives in the unit.
-    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&EeUnitsWaypoints) -> R) -> Option<R> {
-        rec::with_unit(unit, |u| u.waypoints.as_deref().map(f)).flatten()
+    pub fn with_list_in<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        f: impl FnOnce(&EeUnitsWaypoints) -> R,
+    ) -> Option<R> {
+        rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(f)).flatten()
     }
 
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
-    pub fn add(unit: u64, at: [f32; 3], snap: bool) {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
+    pub fn add(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, at: [f32; 3], snap: bool) {
+        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
     }
 
     /// Remove the front waypoint if present. An empty path still resets collision recovery.
-    pub fn advance_waypoint(unit: u64) -> bool {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
+    pub fn advance_waypoint_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
     }
 
-    pub(crate) fn drop_path_safe(unit: u64) {
-        UnitStep::live(unit, |mut step| step.drop_path());
-    }
-
-    /// `DropPath()`
-    pub fn drop_path(unit: u64) {
-        drop_path_safe(unit);
+    pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
     }
 
     #[derive(Clone, Copy)]
@@ -728,32 +756,37 @@ mod game {
 
     /// Resolving the location can replace the path and the current goal.
     /// If no snap is needed, the first read can prepare PathTaken itself.
-    pub fn snap_and_take(unit: u64, taken: bool) {
-        let after = match (StartSnap { taken }).live(unit) {
+    pub fn snap_and_take(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, taken: bool) {
+        let after = match (StartSnap { taken }).live_in(owner, unit) {
             Snap::Ready(call) => call,
             Snap::Location(call) => {
-                let at = call.location();
-                UnitStep::live(unit, |step| step.finish_snap(at, taken))
+                let at = call.location_for_owner(owner);
+                UnitStep::for_owner(owner, unit, |step| step.finish_snap(at, taken))
             }
         };
         if let Some(call) = after {
-            call.invoke((unit, 0));
+            call.invoke_in(owner, (unit, 0));
         }
     }
 
     /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
-    pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((kinds, sphere, class)) = read(|t| {
-            let u = unit_view(t, unit)?;
-            let c = u.class()?;
+    pub fn adjust_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) {
+        let Some((kinds, sphere, class)) = owner.inspect(|world| {
+            let u = crate::world::UnitView::from_world_handle(world, unit)?;
+            let c = u.class_in(world)?;
             Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
         }) else {
             return;
         };
         if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
-            crate::units::ucg_sea::sea_animal_path(class, unit, path);
+            crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
         } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-            let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
+            let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
             if smooth {
                 *path = kept.iter().map(|&i| path[i as usize]).collect();
             }
@@ -770,36 +803,35 @@ mod game {
 
     /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
     /// start (and the unit's own tile).
-    pub fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
+    pub fn take_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) {
+        let tile = owner
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy()));
         let skip = take_path_skip(tile, path);
-        adjust_path(unit, path, smooth);
+        adjust_path(owner, unit, path, smooth);
         let end = path.len().saturating_sub(skip - 1);
         if end > 0 {
-            UnitStep::live(unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
+            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
         }
     }
 }
 
 // ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
 
-/// `DropPath()` of the complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_drop(unit: u64) {
-    drop_path_safe(unit)
-}
-
-/// `SetGroupPathGoals(path)` of complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
-    group_path_goals(unit, path);
-}
-
 /// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
 #[cfg(not(test))]
-pub fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
-    let i = at_tile(unit, x as i64, y as i64)?;
-    with_list(unit, |l| l.get(i).copied()).flatten()
+pub fn waypoint_at_tile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    x: i32,
+    y: i32,
+) -> Option<EeUnitsWaypoint> {
+    let i = at_tile(owner, unit, x as i64, y as i64)?;
+    crate::units::rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref()?.get(i).copied()).flatten()
 }
 
 /// Safe read-only lookup of a complex unit's waypoint at tile `(x, y)` inside an already-held `&World`.

@@ -201,7 +201,8 @@ impl PendingSight {
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::scenario::world_views::{read_world, write_world, ScenarioContext};
+    use crate::scenario::world_views::ScenarioContext;
+    use crate::world::game_hooks::GameWorld;
     use crate::world::view::{PlayerView, UnitView};
 
     #[derive(Default)]
@@ -219,7 +220,7 @@ mod live {
             };
             let mut target = Self { player: owner.handle(), id: owner.id() as i32, ..Self::default() };
             if let Some(ty) = ty {
-                read_world(|world| {
+                scene.owner().inspect(|world| {
                     let Some(player) = world.player_by_handle(target.player) else { return };
                     let Some(&upgrade) = player.objects.upgrades.get(ty as i32 as usize) else { return };
                     target.upgrade = upgrade;
@@ -244,22 +245,22 @@ mod live {
         result: f32,
     }
     impl SightChange {
-        fn remove(self) -> PendingSight {
+        fn remove(self, arena: &dyn GameWorld) -> PendingSight {
             let Self { class, result, first } = self;
             PendingSight::remove(
                 result,
                 first,
                 |node| {
-                    read_world(|w| {
+                    arena.inspect(|w| {
                         let u = UnitView::from_world_handle(w, node)?;
                         let owner = u.complex_unit_handle_in(w);
                         (owner != 0 && u.class_in(w).map_or(0, |c| c.handle()) == class).then_some(owner)
                     })
                 },
                 |node| {
-                    read_world(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
+                    arena.inspect(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
                 },
-                crate::units::unit_calls::game::sight_here,
+                |u, on| crate::units::unit_calls::game::sight_here_in(arena, u, on),
             )
         }
     }
@@ -274,8 +275,9 @@ mod live {
             if sight_change.is_some() && target.sight.is_none() {
                 return true;
             }
-            let sight = target.sight.map(SightChange::remove);
-            let updated = write_world(|world| {
+            let owner = self.scene.owner();
+            let sight = target.sight.map(|s| s.remove(owner));
+            let updated = owner.update(|world| {
                 let (u, classes) = world.upgrade_and_class_table_mut(target.upgrade)?;
                 let (class, projectile) = u.linked_classes(classes);
                 if let Some(pending) = &sight {
@@ -286,17 +288,16 @@ mod live {
                 Some((class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized))
             });
             if let Some(pending) = sight {
-                pending.restore(crate::units::unit_calls::game::sight_here);
+                pending.restore(|u, on| crate::units::unit_calls::game::sight_here_in(owner, u, on));
             }
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
                 let (ty, active) = updated.unwrap_or_default();
-                if let Some(animal) = ee_data::db_tables::find_animal_id(ty as i32) {
-                    write_world(|w| {
-                        let Some(player) = w.player_by_handle(target.player) else { return };
-                        let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
-                        set_herd_activity(w, &herds, active);
-                    });
-                }
+                owner.update(|w| {
+                    let Some(animal) = w.data.find_animal_id(ty as i32) else { return };
+                    let Some(player) = w.player_by_handle(target.player) else { return };
+                    let herds = crate::units::player_lists::matching_herds(w, player, animal as u32);
+                    set_herd_activity(w, &herds, active);
+                });
             }
             true
         }
@@ -305,19 +306,20 @@ mod live {
             let target = Target::resolve(self.scene, slot, Some(ty), None);
             let unit_type = target.unit_type.unwrap_or(0);
             let id = target.id;
-            crate::scenario::entry::edit_current_scenario(|s, manager| queue_change(s, manager, id, unit_type, change));
+            crate::scenario::entry::edit_current_scenario(self.scene, |s, manager| {
+                queue_change(s, manager, id, unit_type, change)
+            });
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
             let target = Target::resolve(self.scene, slot, ty, None);
             let id = if target.player == 0 { -1 } else { target.id };
             let args = capture_args(change, id, target.unit_type);
-            crate::scenario::entry::ee_scenario_en_cap_unit_change::<G>(
-                1,
+            crate::scenario::entry::capture_class_change::<G>(
+                self.scene,
                 &args,
-                std::ptr::null(),
-                std::ptr::with_exposed_provenance(target.player as usize),
-                std::ptr::with_exposed_provenance(target.upgrade as usize),
+                id,
+                crate::ids::StatsHandle::from_u64(target.upgrade),
                 seed,
             );
         }

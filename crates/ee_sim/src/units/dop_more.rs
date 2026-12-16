@@ -11,11 +11,16 @@ impl EeUnitsComplexDopFields {
     }
 }
 
-pub(super) fn release_model(dop: u64, model: GraphicObjectHandle, unload: impl FnOnce(GraphicObjectHandle)) {
+pub(super) fn release_model_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    dop: u64,
+    model: GraphicObjectHandle,
+    unload: impl FnOnce(GraphicObjectHandle),
+) {
     if !model.is_null() {
         unload(model);
     }
-    RecordEdit::Model(ModelView::Unloaded).commit(dop);
+    RecordEdit::Model(ModelView::Unloaded).commit_in(owner, dop);
 }
 
 /// Read both serialized links while clearing the saved model index. A failed
@@ -58,19 +63,23 @@ impl RecordUpdate for PlaceModel {
     }
 }
 
-fn restore_model(
+/// A complex image cannot be placed until its saved model has been
+/// reloaded. The caller supplies the actual frame count or a load failure.
+#[must_use]
+pub struct ModelRepair {
     dop: u64,
-    index: u32,
-    repair: impl FnOnce() -> bool,
-    load: impl FnOnce(u32) -> Option<GraphicObjectHandle>,
-    frames: impl FnOnce(GraphicObjectHandle) -> u32,
-) -> Option<(bool, i32, i32)> {
-    if !repair() {
-        return None;
+    model: GraphicObjectHandle,
+}
+
+impl ModelRepair {
+    pub fn handle(&self) -> usize {
+        self.model.raw()
     }
-    let model = load(index)?;
-    let last = frames(model).wrapping_sub(1);
-    PlaceModel { model, last }.commit(dop)
+
+    fn place(&self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) -> Option<(bool, i32, i32)> {
+        let last = frames?.wrapping_sub(1);
+        PlaceModel { model: self.model, last }.commit_in(owner, self.dop)
+    }
 }
 
 pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u32) -> bool {
@@ -84,45 +93,50 @@ pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u3
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, rec, upgrade_media};
+    use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, upgrade_media};
 
-    pub fn repair_pointers(dop: u64) {
-        let mut host = Game::default();
-        let saved = TakeImage.commit(dop);
-        let Some(index) = saved.model else {
-            dm_dop::repair_pointers(&mut host, dop, saved);
-            return;
-        };
-        let placed = restore_model(
-            dop,
-            index,
-            || dm_dop::repair_pointers(&mut host, dop, saved) == 0,
-            |index| {
-                let model = GraphicObjectHandle::from_media_index(index);
-                (!model.is_null() && upgrade_media::object_media(model.raw(), true) == 0).then_some(model)
-            },
-            |model| {
-                let assets = crate::world::game_hooks::shared();
-                assets.models.frame(assets.graphics.main(model.raw() as u64), 0).count
-            },
-        );
-        if let Some((airport, x, y)) = placed {
-            dm_body::tiles(&mut host, dop, i64::from(x), i64::from(y), airport, true);
-        } else {
-            dm_body::free(&mut host, dop);
+    pub fn repair_pointers_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        dop: u64,
+        assets: &crate::world::game_hooks::SharedWorld,
+    ) -> Option<ModelRepair> {
+        let mut host = Game::for_owner(owner);
+        let saved = TakeImage.commit_in(owner, dop);
+        let index = saved.model;
+        let repaired = dm_dop::repair_pointers(&mut host, dop, saved) == 0;
+        let index = index?;
+        if repaired {
+            let model = GraphicObjectHandle::from_media_index(&assets.data(), index);
+            if !model.is_null() {
+                return Some(ModelRepair { dop, model });
+            }
+        }
+        dm_body::free(&mut host, dop);
+        None
+    }
+
+    impl ModelRepair {
+        pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, frames: Option<u32>) {
+            let mut host = Game::for_owner(owner);
+            if let Some((airport, x, y)) = self.place(owner, frames) {
+                dm_body::tiles(&mut host, self.dop, i64::from(x), i64::from(y), airport, true);
+            } else {
+                dm_body::free(&mut host, self.dop);
+            }
         }
     }
 
-    pub(crate) fn finish_load(unit: u64, major: u32, minor: u32) {
+    #[cfg(not(test))]
+    pub(crate) fn finish_load_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        (major, minor): (u32, u32),
+    ) {
         let edit = RecordEdit::FinishFractions { legacy: major == 0 && minor <= 200 };
-        if let Some(media) = edit.commit(unit) {
-            host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
+        if let Some(media) = edit.commit_in(owner, unit) {
+            host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
             // Unloading media can re-enter. Resolve the new owner and class together.
-            let (player, kind) = rec::with_unit_and_class(unit, |world, u, class| {
-                (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType))
-            })
-            .unwrap_or_default();
-            host_fwd::preload_post(crate::world::preload::MediaPost::LoadClass, player, kind as i32);
+            host_fwd::unit_media(owner, unit, true, true);
         }
     }
 }

@@ -419,7 +419,12 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
 
 /// `EESMTrigger::Save`: the settings, the condition entries (NOT flag, operator, index), the effect entries (delay,
 /// operator, index); the effects' count is written only after no error.
-pub fn trigger_save<S: Stream>(s: &mut S, f: &EeScenarioTriggerFields) -> i32 {
+pub fn trigger_save<S: Stream>(
+    s: &mut S,
+    f: &EeScenarioTriggerFields,
+    conditions: &[EeScenarioEntry],
+    effects: &[EeScenarioEntry],
+) -> i32 {
     let mut q = Seq::new(s);
     q.put_string(0);
     q.put_string(1);
@@ -430,50 +435,23 @@ pub fn trigger_save<S: Stream>(s: &mut S, f: &EeScenarioTriggerFields) -> i32 {
     q.put_ulong(f.mConditionDuration);
     q.put_ulong(f.mConditionStartTime);
     q.put_ulong(f.mID);
-    let count = q.s.entry_count(TriggerList::Conditions);
-    q.put_ulong(count);
-    if q.ok() {
-        let mut i: u32 = 0;
-        while i < q.s.entry_count(TriggerList::Conditions) {
-            let e = q.s.entry_at(TriggerList::Conditions, i);
-            q.r = q.s.write_bool(e.first != 0);
-            if q.r == 0 {
-                q.r = q.s.write_ulong(e.op as u32);
-            }
-            if q.r != 0 {
-                break;
-            }
-            q.r = q.s.write_ulong(e.value);
-            if q.r != 0 {
-                break;
-            }
-            i += 1;
+    q.put_ulong(conditions.len() as u32);
+    for e in conditions {
+        q.put_bool(e.first != 0);
+        q.put_ulong(e.op as u32);
+        q.put_ulong(e.value);
+        if !q.ok() {
+            return q.r;
         }
     }
-    if q.r != 0 {
-        return q.r;
-    }
-    let count = q.s.entry_count(TriggerList::Effects);
-    q.r = q.s.write_ulong(count);
-    if q.r != 0 {
-        return q.r;
-    }
-    let mut i: u32 = 0;
-    while i < q.s.entry_count(TriggerList::Effects) {
-        let e = q.s.entry_at(TriggerList::Effects, i);
-        let mut r = q.s.write_ulong(e.first);
-        if r == 0 {
-            r = q.s.write_ulong(e.op as u32);
+    q.put_ulong(effects.len() as u32);
+    for e in effects {
+        q.put_ulong(e.first);
+        q.put_ulong(e.op as u32);
+        q.put_ulong(e.value);
+        if !q.ok() {
+            return q.r;
         }
-        if r != 0 {
-            return r;
-        }
-        r = q.s.write_ulong(e.value);
-        if r != 0 {
-            return r;
-        }
-        q.r = r;
-        i += 1;
     }
     q.r
 }
@@ -881,8 +859,9 @@ mod tests {
         let mut b = Bytes::default();
         b.strings = vec![b"t".to_vec(), Vec::new()];
         let e = |first, op, value| EeScenarioEntry { first, op, value };
-        b.entries = [vec![e(1, 1, 4), e(0, 0, 0xffff_ffff)], vec![e(30, 2, 1), e(0, 0, 2)]];
-        assert_eq!(trigger_save(&mut b, &f), 0);
+        let conditions = [e(1, 1, 4), e(0, 0, 0xffff_ffff)];
+        let effects = [e(30, 2, 1), e(0, 0, 2)];
+        assert_eq!(trigger_save(&mut b, &f, &conditions, &effects), 0);
         // 2 strings (6 + 5), 4 bools, 3 numbers, 2 counts, 2 conditions of 9 bytes, 2 effects of 12
         assert_eq!(b.data.len(), 11 + 4 + 12 + 8 + 18 + 24);
         let mut r = Bytes::over(b.data.clone());

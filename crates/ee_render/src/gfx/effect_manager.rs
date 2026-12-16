@@ -15,134 +15,12 @@
 //! the destruction queue is released twice (once for `AddEffect`'s reference, once in `RemoveEffect`).
 
 use crate::gfx::effect_state::EffectFile;
-use crate::gfx::effect_store::{EffectPtr, EffectStore};
+use ee_sim::world::effect_store::{EffectKey as EffectPtr, EffectStore};
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
 /// `Step`'s and `RepairPointers`' "remove me".
 const REMOVE: i32 = 7;
-/// An entry point's "not this kind / not without a unit".
-const REFUSED: i32 = 10;
-/// `kEffect3DMultiEffect`: created unsaved.
-const MULTI_EFFECT: i32 = 0x3b;
-
-/// The manager's creation entry points (the effects' constructors differ by entry; the C++ keeps them).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGfxEffectEntry {
-    /// `CreateUnitEffect`: on a unit
-    Unit = 0,
-    /// `CreateEffectBetweenUnits`: from a unit to a unit
-    BetweenUnits = 1,
-    /// `CreateEffect`: from a unit to a point
-    UnitToPoint = 2,
-    /// `CreatePlacedEffect`: at a point
-    Placed = 3,
-    /// `CreateTransformationEffect`: at a transformation
-    Transformation = 4,
-    /// `CreateLineEffect`: along a line
-    Line = 5,
-    /// `CreateEffectBetween`: between two points
-    Between = 6,
-    /// `CreateWeatherEffect`: over tiles
-    Weather = 7,
-}
-
-/// What an entry point does for a kind: create the effect (saved or not), or return `result`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeGfxEffectPlan {
-    pub create: bool,
-    pub saved: bool,
-    pub result: i32,
-}
-
-/// The units a kind needs to be created by an entry point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Needs {
-    Nothing,
-    /// a living (complex) first unit
-    From,
-    /// both units living
-    Both,
-}
-
-/// The kinds an entry point creates and the units each needs (None: the entry's default).
-fn needs(entry: EeGfxEffectEntry, kind: i32) -> Option<Needs> {
-    use EeGfxEffectEntry::*;
-    use Needs::*;
-    match entry {
-        Unit => match kind {
-            4 | 5 | 6 | 7 | 3 | 14 | 13 | 8 | 2 | 0x28 | 0x2e | 0x41 | 0x3f | 0x3e | 0x3b | 0x3a | 0x44 => {
-                Some(Nothing)
-            }
-            9 | 18 | 10 | 16 | 15 | 0x18 | 0x27 | 0x24 | 0x23 | 0x1e | 0x29 | 0x34 | 0x2f | 0x2c | 0x2b | 0x35
-            | 0x42 | 0x47 | 0x46 | 0x45 => Some(From),
-            _ => None,
-        },
-        // muzzle blast, tracers, 2D projectile, tracer beam: both; winter breath: the first; shells: none
-        BetweenUnits => match kind {
-            0x14 | 0x21 | 0x30 | 0x40 => Some(Both),
-            0x16 => Some(From),
-            0x26 => Some(Nothing),
-            _ => None,
-        },
-        // muzzle blast, 2D projectile, citizen beam, tracer beam, pulse cannon ball: the unit; confirmation: none
-        UnitToPoint => match kind {
-            0x14 | 0x30 | 0x33 | 0x40 | 0x43 => Some(From),
-            0x41 => Some(Nothing),
-            _ => None,
-        },
-        Placed => match kind {
-            2 | 6 | 8 | 0xb | 0x12 | 0x18 | 0x1b | 0x20 | 0x22 | 0x2b | 0x2e | 0x31 | 0x32 | 0x39 | 0x3a | 0x3b
-            | 0x3c => Some(Nothing),
-            _ => None,
-        },
-        Transformation => match kind {
-            0x22 | 0x32 => Some(Nothing),
-            _ => None,
-        },
-        Line => match kind {
-            0xc | 0x2e | 0x39 | 0x3a | 0x3b => Some(Nothing),
-            _ => None,
-        },
-        // earthquake, 3D projectile, marching line
-        Between => match kind {
-            0x1a | 0x25 | 0x2d => Some(Nothing),
-            _ => None,
-        },
-        // rain, snow
-        Weather => match kind {
-            0x2a | 0x3d => Some(Nothing),
-            _ => None,
-        },
-    }
-}
-
-/// The entry point's choice for a graphic effect of `kind`: nothing above the detail setting (0); a kind the entry
-/// does not create (10, but 0 for the point pair and the weather); a kind without the living units it needs (10);
-/// else create it (the multi-effect unsaved).
-pub fn plan(entry: EeGfxEffectEntry, kind: i32, detail_ok: bool, from_alive: bool, to_alive: bool) -> EeGfxEffectPlan {
-    let none = |result| EeGfxEffectPlan { create: false, saved: true, result };
-    if !detail_ok {
-        return none(0);
-    }
-    let units_ok = match needs(entry, kind) {
-        None => {
-            let default = match entry {
-                EeGfxEffectEntry::Between | EeGfxEffectEntry::Weather => 0,
-                _ => REFUSED,
-            };
-            return none(default);
-        }
-        Some(Needs::Nothing) => true,
-        Some(Needs::From) => from_alive,
-        Some(Needs::Both) => from_alive && to_alive,
-    };
-    if !units_ok {
-        return none(REFUSED);
-    }
-    EeGfxEffectPlan { create: true, saved: kind != MULTI_EFFECT, result: 0 }
-}
-
 /// The store, borrowed for one operation at a time.
 pub trait StoreAccess {
     fn with<R>(&mut self, f: impl FnOnce(&mut EffectStore) -> R) -> R;
@@ -189,7 +67,13 @@ pub fn remove_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: Ef
 
 /// The registration of an entry point's new effect (null: none, 0): unsaved when the plan says so, set up, added
 /// under a new handle even when the set-up fails; returns the set-up's result and the handle (`None`: no effect).
-pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, saved: bool) -> (i32, Option<u32>) {
+pub fn create<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    saved: bool,
+    reserved: Option<u32>,
+) -> (i32, Option<u32>) {
     if e == 0 {
         return (0, None);
     }
@@ -197,7 +81,10 @@ pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr
         h.set_saved(e, false);
     }
     let result = h.set_up(e);
-    add_effect(s, h, e, true);
+    if let Some(handle) = reserved {
+        h.set_handle(e, handle);
+    }
+    add_effect(s, h, e, reserved.is_none());
     (result, Some(h.handle(e)))
 }
 
@@ -586,65 +473,46 @@ mod tests {
 
     fn made(s: &mut Plain, h: &mut Host, kind: i32) -> EffectPtr {
         let e = h.new_fx(Fx { kind, saved: true, ..Fx::default() });
-        let p = plan(EeGfxEffectEntry::Placed, kind, true, false, false);
-        create(s, h, e, p.saved);
-        e
-    }
-
-    #[test]
-    fn plans_follow_the_entry_points() {
-        use EeGfxEffectEntry::*;
-        let c = |saved| EeGfxEffectPlan { create: true, saved, result: 0 };
-        let n = |result| EeGfxEffectPlan { create: false, saved: true, result };
-        // above the detail setting: nothing, 0, whatever the kind
-        assert_eq!(plan(Unit, 4, false, true, true), n(0));
-        assert_eq!(plan(Unit, 99, false, true, true), n(0));
-        // unknown kinds: 10, but 0 for the point pair and the weather
-        for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
-            assert_eq!(plan(entry, 0x11, true, true, true), n(10), "{entry:?}");
-            assert_eq!(plan(entry, -1, true, true, true), n(10), "{entry:?}");
-        }
-        assert_eq!(plan(Between, 0x11, true, true, true), n(0));
-        assert_eq!(plan(Weather, 4, true, true, true), n(0));
-        // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, 4, true, false, false), c(true));
-        assert_eq!(plan(Unit, 9, true, false, false), n(10));
-        assert_eq!(plan(Unit, 9, true, true, false), c(true));
-        assert_eq!(plan(Unit, 0x3b, true, false, false), c(false));
-        // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, 0x16, true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, 0x26, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x41, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x43, true, false, false), n(10));
-        assert_eq!(plan(Placed, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Placed, 0x3c, true, false, false), c(true));
-        assert_eq!(plan(Line, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Transformation, 0x32, true, false, false), c(true));
-        assert_eq!(plan(Between, 0x2d, true, false, false), c(true));
-        assert_eq!(plan(Weather, 0x3d, true, false, false), c(true));
-        // every kind each entry creates (the C++ switches' cases)
-        let count = |entry| (-1..0x60).filter(|&k| needs(entry, k).is_some()).count();
-        assert_eq!(
-            [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line, Between, Weather].map(count),
-            [37, 6, 6, 17, 2, 5, 3, 2]
+        let p = ee_sim::world::effect_store::plan(
+            ee_sim::world::effect_store::EffectEntry::Placed,
+            ee_sim::world::graphic_effects::GraphicKind(kind),
+            true,
+            false,
+            false,
         );
+        create(s, h, e, p.saved, None);
+        e
     }
 
     #[test]
     fn creation_sets_up_then_adds_under_a_new_handle() {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true), (0, None));
+        assert_eq!(create(&mut s, &mut h, 0, true, None), (0, None));
         let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, a, false, None), (0x3b, Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
         let b = made(&mut s, &mut h, 6);
         assert_eq!(h.fx[&b].handle, 2);
         assert_eq!(list(&s), vec![b, a]);
+    }
+
+    #[test]
+    fn a_reserved_effect_keeps_its_handle_even_on_setup_failure() {
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        s.0.set_last_handle(12);
+        let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12)), (3, Some(12)));
+        assert_eq!(s.0.find(12), fx);
+        let next = made(&mut s, &mut h, 5);
+        assert_eq!(h.fx[&next].handle, 13);
+        s.0.queue_destroy(12);
+        assert_eq!(destroy_queued(&mut s, &mut h), 3);
+        assert_eq!(s.0.find(12), 0);
+        assert_eq!(list(&s), vec![next]);
     }
 
     #[test]
@@ -664,7 +532,7 @@ mod tests {
         update(&mut s, &mut h);
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true);
+            create(&mut s, &mut h, e, true, None);
         }
         assert_eq!(
             h.log,

@@ -36,25 +36,25 @@ impl UnitChanges for World {
     fn activate(&mut self, unit: u64) {
         self.log.push(format!("activate {unit}"));
     }
-    fn placed(&mut self, unit: u64) {
+    fn placed(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("placed {unit}"));
     }
     fn reset_deaths(&mut self, unit: u64) {
         self.log.push(format!("reset_deaths {unit}"));
     }
-    fn join_town(&mut self, unit: u64) {
+    fn join_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("join_town {unit}"));
     }
-    fn join_herd(&mut self, unit: u64) {
+    fn join_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("join_herd {unit}"));
     }
-    fn leave_town(&mut self, unit: u64) {
+    fn leave_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("leave_town {unit}"));
     }
-    fn leave_herd(&mut self, unit: u64) {
+    fn leave_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("leave_herd {unit}"));
     }
-    fn remove_site(&mut self, unit: u64) {
+    fn remove_site(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("remove_site {unit}"));
     }
     fn lost(&mut self, unit: u64) {
@@ -63,25 +63,25 @@ impl UnitChanges for World {
     fn pulse(&mut self, unit: u64) {
         self.log.push(format!("pulse {unit}"));
     }
-    fn wall(&mut self, unit: u64, remove: bool) {
+    fn wall(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         self.log.push(format!("wall {unit} {remove}"));
     }
     fn recompute(&mut self) {
         self.log.push("recompute".into());
     }
-    fn remove_tree(&mut self, unit: u64) {
+    fn remove_tree(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("remove_tree {unit}"));
     }
     fn camouflage(&mut self, on: bool) {
         self.log.push(format!("camouflage {on}"));
     }
-    fn register_wonder(&mut self, unit: u64) {
+    fn register_wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("register_wonder {unit}"));
     }
-    fn clear_footprint(&mut self, unit: u64) {
+    fn clear_footprint(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("clear_footprint {unit}"));
     }
-    fn wonder(&mut self, unit: u64, add: bool) {
+    fn wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool) {
         self.log.push(format!("wonder {unit} {add}"));
     }
     fn heal_set(&mut self, index: Option<u32>) {
@@ -138,9 +138,6 @@ impl PlayerHost for World {
             0
         }
     }
-    fn generate(&mut self) -> f32 {
-        self.draws.remove(0)
-    }
     fn node(&mut self, tech: i32) -> u64 {
         self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
     }
@@ -163,19 +160,19 @@ impl PlayerHost for World {
     fn allow(&mut self, tech: i64, on: bool) {
         self.log.push(format!("allow {tech} {on}"));
     }
-    fn set_available(&mut self, tech: i32, on: bool) {
+    fn set_available(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32, on: bool) {
         self.log.push(format!("available {tech} {on}"));
     }
-    fn research(&mut self, tech: i32) {
+    fn research(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32) {
         self.log.push(format!("research {tech}"));
     }
     fn local(&self) -> bool {
         true
     }
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
-    fn complex_sight(&mut self, u: u64, on: bool) {
+    fn complex_sight(&mut self, _: &dyn crate::world::game_hooks::GameWorld, u: u64, on: bool) {
         self.log.push(format!("sight {u} {on}"));
     }
 
@@ -194,7 +191,7 @@ impl PlayerHost for World {
             self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
         })
     }
-    fn produce(&mut self, source: u64, made: usize) -> bool {
+    fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
         self.log.push(format!("produce {source} {made}"));
         self.produces.remove(0)
     }
@@ -280,8 +277,8 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     w.units = vec![capitol, king];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.add_unit(1, false);
-        p.add_unit(2, true);
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false);
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2, true);
     });
     assert_eq!(r.saved.mPopulationCount, 2);
     assert_eq!(r.saved.mEndOfGameCount, 1, "the king (not a land building) is vital");
@@ -309,7 +306,9 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, ..Default::default() };
     w.units = vec![unit(TYPE_CAPITOL)];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.add_unit(1, false));
+    r.run(&mut w, |p| {
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+    });
     let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
     assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
     assert!(!w.log.iter().any(|l| l.starts_with("reset_deaths ")), "no complex unit: no statistic");
@@ -321,13 +320,16 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
         ..Default::default()
     };
     w.units = vec![unit(TYPE_CAPITOL)];
-    r.run(&mut w, |p| p.add_unit(1, false));
+    r.run(&mut w, |p| {
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+    });
     assert_eq!(r.saved.mNumCapitols, 2);
     assert!(!w.log.iter().any(|l| l.starts_with("allow ")));
 }
 
 #[test]
 fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
@@ -339,21 +341,22 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     w.units = vec![hero, gate];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_placed(1);
-        p.unit_placed(2);
+        p.unit_placed(owner, 1);
+        p.unit_placed(owner, 2);
     });
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
     assert_eq!(w.log, ["join_town 1", "join_herd 1", "join_town 2", "join_herd 2", "wall 2 false"]);
     // while loading nothing
     w.state.loading = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_placed(1));
+    r.run(&mut w, |p| p.unit_placed(owner, 1));
     assert!(w.log.is_empty());
     assert_eq!(r.fields.mNumHeroes, 1);
 }
 
 #[test]
 fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
         citizens: vec![TYPE_TOWN_CENTER],
@@ -370,7 +373,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     r.saved.mEndOfGameCount = 1;
     r.saved.mNumVitalBuildings = 1;
     r.saved.mNumCapitols = 1;
-    r.run(&mut w, |p| p.unit_taken(1, false));
+    r.run(&mut w, |p| p.unit_taken(owner, 1, false));
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (4, 0, 0));
     assert_eq!(r.saved.mNumCapitols, 0);
     assert_eq!(
@@ -390,6 +393,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
 
 #[test]
 fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
@@ -406,19 +410,20 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     w.units = vec![tree, wall];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_taken(1, true);
-        p.unit_taken(2, true);
+        p.unit_taken(owner, 1, true);
+        p.unit_taken(owner, 2, true);
     });
     assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_taken(1, true));
+    r.run(&mut w, |p| p.unit_taken(owner, 1, true));
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         players: 3,
@@ -431,7 +436,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.unit_completed(1));
+    r.run(&mut w, |p| p.unit_completed(owner, 1));
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
@@ -474,6 +479,7 @@ fn recounts_walk_the_living_units() {
 
 #[test]
 fn wonders_count_per_type_and_grant_their_power_once() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { players: 4, me: 1, ..Default::default() };
     let mut sight = complex(1, unit(0x80));
     sight.wonder_bonus = 5;
@@ -483,16 +489,16 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     r.saved.mEnemies[2] = 1;
     r.saved.mEnemies[3] = 0;
     r.run(&mut w, |p| {
-        p.add_wonder(1, false);
-        p.add_wonder(2, true);
+        p.add_wonder(owner, 1, false);
+        p.add_wonder(owner, 2, true);
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
-        p.remove_wonder(1);
-        p.remove_wonder(2);
+        p.remove_wonder(owner, 1);
+        p.remove_wonder(owner, 2);
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
@@ -501,6 +507,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
 
 #[test]
 fn wonder_powers_set_their_members() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { upgrades: vec![5, -1, 6, 7], set: vec![5, 7], ..Default::default() };
     let mut u = complex(1, unit(0x81));
     w.units = vec![u];
@@ -508,7 +515,7 @@ fn wonder_powers_set_their_members() {
     for bonus in 1..=6 {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.add_wonder_power(1));
+        r.run(&mut w, |p| p.add_wonder_power(owner, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
@@ -518,7 +525,7 @@ fn wonder_powers_set_their_members() {
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.remove_wonder_power(1));
+        r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
@@ -526,7 +533,7 @@ fn wonder_powers_set_their_members() {
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
-    r.run(&mut w, |p| p.remove_wonder_power(1));
+    r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }
@@ -599,26 +606,26 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, true));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true));
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false));
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(0x90, 11, false);
-        p.apply_improvement(0x90, 3, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false);
     });
     assert_eq!(
         w.log,
@@ -627,33 +634,34 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn the_slavery_power_makes_a_citizen_every_interval() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { draws: vec![0.7, 0.2], produces: vec![false, true], ..Default::default() };
     w.units = vec![unit(TYPE_TOWN_CENTER), unit(TYPE_CAPITOL)];
     w.order = vec![1, 2];
     let mut r = Records::new();
     r.saved.mFreeUnitInterval = 2;
     // without the power nothing counts
-    r.run(&mut w, |p| p.update_free_unit_power());
+    r.run(&mut w, |p| p.update_free_unit_power(owner));
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
         fn next_unit(&mut self, previous: u64) -> u64 {
             self.0.next_unit(previous)
         }
-        fn generate(&mut self) -> f32 {
-            self.0.generate()
+        fn producer_draw(&mut self, unit: u64, producer: u32) -> Option<f32> {
+            (self.0.unit_info(unit).unit_type == producer).then(|| self.0.draws.remove(0))
         }
         fn local(&self) -> bool {
             true
         }
-        fn produce(&mut self, source: u64, made: usize) -> bool {
-            self.0.produce(source, made)
+        fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
+            self.0.produce(_owner, source, made)
         }
 
         fn play_slavery_sound(&mut self) {
@@ -677,14 +685,15 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
             stats: Some(&r.stats),
         },
     };
-    p.update_free_unit_power();
-    p.update_free_unit_power();
+    p.update_free_unit_power(owner);
+    p.update_free_unit_power(owner);
     *r.saved = saved.take();
     *r.fields = fields.take();
     // the capitol first (a male citizen: refused), then the town center (a female one)
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     assert_eq!(r.saved.mFreeUnitInterval, 3);
     assert_eq!(h.0.log, ["produce 2 32", "produce 1 480", "slavery"]);
+    assert!(h.0.draws.is_empty(), "one draw per matching producer");
 }
 
 #[test]
@@ -760,59 +769,67 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut pl = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending] = vec![11, 12];
     pl.lists = Some(lists);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
-    visit_pending(player, PendingPass::Add { release: false }, |_, unit| {
+    visit_pending(owner, player, PendingPass::Add { release: false }, |_, unit| {
         seen.push(unit);
         if unit == 11 {
-            crate::units::player::with_player_mut(player, |p| {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+            owner.update(|world| {
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+                })
             });
         }
     });
     assert_eq!(seen, [11, 12, 13]);
-    assert_eq!(pending_unit(player, 3), None);
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
+    owner.update(|w| {
         assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
         assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
     });
-    with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
 }
 
 #[test]
 fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     use crate::units::player_lists::PlayerList;
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     use PendingPass::{Add, Release};
     let mut pl = Box::new(crate::world::Player::new());
     let groups = pl.group_lists.get_or_insert_with(Default::default);
     groups.pending.push(20);
     pl.lists = Some(Box::default());
     pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(1);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
     let add = Add { release: true };
-    visit_pending(player, add, |pass, u| {
+    visit_pending(owner, player, add, |pass, u| {
         seen.push((pass, u));
-        crate::units::player::with_player_mut(player, |p| {
-            let groups = p.group_lists.as_ref().unwrap();
-            assert_eq!(groups.running, [20]);
-            assert_eq!(groups.pending.is_empty(), pass == Release);
-            if pass == Release && u == 1 {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
-            }
+        owner.update(|world| {
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                let groups = p.group_lists.as_ref().unwrap();
+                assert_eq!(groups.running, [20]);
+                assert_eq!(groups.pending.is_empty(), pass == Release);
+                if pass == Release && u == 1 {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
+                }
+            })
         });
     });
     assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
-    assert_eq!(pending_unit(player, 0), None);
-    crate::units::player::with_player_mut(player, |p| p.group_lists.as_mut().unwrap().pending.push(21));
-    visit_pending(player, add, |_, _| panic!("no units queued"));
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 0), None));
+    owner.update(|world| {
+        crate::units::player::with_player_mut_in(world, player, |p| p.group_lists.as_mut().unwrap().pending.push(21))
+    });
+    visit_pending(owner, player, add, |_, _| panic!("no units queued"));
+    owner.update(|w| {
         let p = w.take_player_by_addr(player as usize).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [20, 21]);
@@ -983,15 +1000,19 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(roster.read(&w, 0), 1);
     w.player_by_handle_mut(observer).unwrap().saved.mGameResult = 1;
     assert_eq!(ActivePopulation(&[0, player, observer]).read(&w, 0), 2);
-    assert_eq!(CountPopulation.read(&w, player).units, 7);
+    assert_eq!(Population::scan(&w, player).units, 7);
     let mut gaia = Box::new(crate::world::Player::new());
     gaia.saved.mPopulationCount = 15;
     let gaia = w.register_unplaced_player(gaia);
     w.player_by_handle_mut(observer).unwrap().saved.mPopulationCount = 22;
-    RecountRoster(&[player, 0, observer]).update(&mut w);
+    RecountRoster(&[player, 0, observer]).apply_in(&mut w);
     assert_eq!(w.player_by_handle(gaia).unwrap().saved.mPopulationCount, 15);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
+
+    assert_eq!(TakePopulation { player, unit: tail }.apply_in(&mut w), Some(tail));
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
+    RecountRoster(&[player]).apply_in(&mut w);
 
     let fortress = crate::ids::ClassId::new(8);
     let mut cls = crate::world::unit_class::UnitClass::new();
@@ -999,8 +1020,8 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     w.unit_classes_mut().insert(fortress, cls);
     w.units_mut().get_mut(first).unwrap().unit.mUnitClass = Some(fortress);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = Some(first);
-    assert_eq!(CountPopulation.read(&w, player).units, 0);
-    RecountRoster(&[player]).update(&mut w);
+    assert_eq!(Population::scan(&w, player).units, 0);
+    RecountRoster(&[player]).apply_in(&mut w);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     let mut lists = Box::<super::super::player_lists::EeUnitsPlayerLists>::default();
     lists[super::super::player_lists::PlayerList::Pending].push(tail);
@@ -1013,7 +1034,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(total(&w, true, false), 7);
     w.units_mut().get_mut(second).unwrap().complex.mContainer = None;
     w.units_mut().get_mut(second).unwrap().unit.mHitPoints = 0;
-    assert_eq!(CountPopulation.read(&w, player).units, 0);
+    assert_eq!(Population::scan(&w, player).units, 0);
 }
 
 #[test]
@@ -1038,7 +1059,6 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
 
 #[test]
 fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
-    use super::super::player::PlayerQuery;
     use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
@@ -1067,9 +1087,46 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     p.objects.mTechnologies = Some(tree);
     let player = w.register_unplaced_player(p);
-    assert_eq!(CountHeroes.read(&w, player), HeroCounts { living: 1, in_production: 2, teleporters: 1 });
+    let recount = |w: &mut crate::World| {
+        RecountHeroes(player).apply_in(w);
+        let fields = &w.player_by_handle(player).unwrap().fields;
+        (fields.mNumHeroes, fields.mNumHeroesInProduction, fields.mNumTeleporters)
+    };
+    assert_eq!(recount(&mut w), (1, 2, 1));
     w.player_by_handle_mut(player).unwrap().objects.mTechnologies = None;
-    assert_eq!(CountHeroes.read(&w, player).in_production, 0);
+    assert_eq!(recount(&mut w), (1, 0, 1));
     w.units_mut().get_mut(unit).unwrap().unit.mHitPoints = 0;
-    assert_eq!(CountHeroes.read(&w, player), HeroCounts::default());
+    assert_eq!(recount(&mut w), (0, 0, 0));
+}
+
+#[test]
+fn deferred_owner_follows_staged_installed_and_removed_players() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mPlayer = Some(slot);
+    let (_, handle) = world.units_mut().insert(u, false);
+    let source = || Roster::OwnerOf(handle);
+    let query = super::super::unit_queries::UnitQueries { unit: handle, class: 0 };
+
+    assert_eq!(source().resolve(&world), 0);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), None);
+    assert!(!world.units().get_by_handle(handle).unwrap().rts.mIsQueuedForDelete);
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    player.lists = Some(Box::<EeUnitsPlayerLists>::default());
+    let staged = world.register_unplaced_player(player);
+    world.stage_player(slot, staged as usize);
+    assert_eq!(source().resolve(&world), staged);
+    assert_eq!(query.resolve(&world).owner().unwrap().raw_id(), 7);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
+    world.install_player_from_handle(slot, staged);
+    assert_eq!(source().resolve(&world), staged);
+    assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));
+    assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [handle]);
+    world.take_player(slot);
+    assert_eq!(source().resolve(&world), 0);
+    assert!(query.resolve(&world).owner().is_none());
+    assert_eq!(queue_kill_in(&mut world, source(), handle, true), None);
 }

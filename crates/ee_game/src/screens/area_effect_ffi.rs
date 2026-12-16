@@ -2,53 +2,74 @@
 //! Each entry is a retained handle into the effect store.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use std::sync::atomic::AtomicBool;
-
 use super::area_effect_lists::EffectList;
 use ee_sim::ids::AreaEffectHandle;
 use ee_sim::tech::area_effect::UnitEffectList;
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
-use crate::screens::game_cpp::Ffi;
+use crate::screens::game_cpp::AreaFfi;
+use ee_sim::tech::area_records::AreaRecords;
 
-pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
-    ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
+pub(crate) fn ee_screens_ael_add(
+    owner: &crate::sim_world::WorldCell,
+    records: &AreaRecords,
+    unit: usize,
+    effect: AreaEffectHandle,
+) {
+    ae_direct::ael_add(Some(owner), records, EffectList(unit, UnitEffectList::Generated), effect)
 }
 
 /// `GetStrength` (`ael_strength`).
-pub fn ee_screens_ae_strength(effect: usize) -> i64 {
-    obj::strength(&mut Ffi, effect) as i64
+pub fn ee_screens_ae_strength(records: &AreaRecords, effect: usize) -> i64 {
+    obj::strength(&mut AreaFfi { owner: None, records }, effect) as i64
 }
 
-pub fn ee_screens_ae_radius(effect: usize) -> f32 {
-    obj::radius(&mut Ffi, effect)
+pub fn ee_screens_ae_radius(records: &AreaRecords, effect: usize) -> f32 {
+    obj::radius(&mut AreaFfi { owner: None, records }, effect)
 }
 
 /// `Recount(arg)` (`ael_recount`; the argument unread).
-pub fn ee_screens_ae_recount(effect: usize, _value: f32) {
-    ee_sim::world::game_hooks::area_records().recount(AreaEffectHandle::from_raw(effect).expect("live effect"))
+pub fn ee_screens_ae_recount(
+    owner: Option<&crate::sim_world::WorldCell>,
+    records: &AreaRecords,
+    effect: usize,
+    _value: f32,
+) {
+    records.recount_in(
+        owner.expect("area effect recount requires world owner"),
+        AreaEffectHandle::from_raw(effect).expect("live effect"),
+    )
 }
 
 /// `Tick(unit, elapsed)` (`ael_tick`).
-pub fn ee_screens_ae_tick(effect: usize, unit: usize, elapsed: f32) {
-    obj::tick(&mut Ffi, effect, unit, elapsed)
+pub(crate) fn ee_screens_ae_tick(
+    owner: Option<&crate::sim_world::WorldCell>,
+    records: &AreaRecords,
+    effect: usize,
+    unit: usize,
+    elapsed: f32,
+) {
+    obj::tick(&mut AreaFfi { owner, records }, effect, unit, elapsed)
 }
 
-pub fn ee_screens_aem_tick(elapsed: f32) {
-    obj::manager_tick(&mut Ffi, ae_direct::aem_manager(), elapsed)
+pub(crate) fn ee_screens_aem_tick(
+    world: &crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    elapsed: f32,
+) {
+    let mut host = AreaFfi { owner: Some(world), records: &shared.areas };
+    obj::manager_tick(&mut host, ae_direct::aem_manager(&shared.areas), elapsed);
+    let owner = &shared.recording;
+    super::area_effect_capture::tick(world, &mut host, elapsed, owner.begin_area_tick(), &mut |tag, payload| {
+        owner.commit(tag, payload)
+    });
 }
 
-pub fn ee_screens_aem_clear(manager: usize) {
-    obj::manager_clear(&mut Ffi, manager)
+pub(crate) fn ee_screens_aem_clear(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
+    obj::manager_clear(&mut AreaFfi { owner: Some(owner), records }, manager)
 }
 
-pub fn ee_screens_aem_clear_effects(manager: usize) {
-    obj::clear_effects(&mut Ffi, manager)
-}
-
-/// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-pub fn ee_screens_ae_capture_tick(elapsed: f32) {
-    static TEMPLATES: AtomicBool = AtomicBool::new(false);
-    crate::screens::area_effect_capture::tick(&mut Ffi, elapsed, &TEMPLATES, &mut ee_sim::app::capture::commit)
+pub(crate) fn ee_screens_aem_clear_effects(owner: &crate::sim_world::WorldCell, records: &AreaRecords, manager: usize) {
+    obj::clear_effects(&mut AreaFfi { owner: Some(owner), records }, manager)
 }

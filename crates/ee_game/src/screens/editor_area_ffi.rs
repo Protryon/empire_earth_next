@@ -5,26 +5,26 @@ use super::editor_form::SharedEditorModel;
 use crate::screens::editor_area::AreaScreen;
 use crate::screens::editor_players::SeplHost;
 
-struct Host;
+struct Host(&'static crate::sim_world::WorldCell);
 
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        crate::screens::editor_trigx_ffi::sear(op, i, f)
+        crate::screens::editor_trigx_ffi::sear(self.0, op, i, f)
             .unwrap_or_else(|| crate::screens::editor_hosts::searx(op, p, i, f))
     }
 }
 
-pub(super) struct AreaPage(AreaScreen);
+pub(super) struct AreaPage(AreaScreen, &'static crate::sim_world::WorldCell);
 impl AreaPage {
-    pub(super) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
+    pub(super) fn new(owner: &'static crate::sim_world::WorldCell, index: &mut u32, model: SharedEditorModel) -> Self {
         // Reserve the label, combo and button indices.
         *index += 3;
-        Self(AreaScreen::new(model))
+        Self(AreaScreen::new(model), owner)
     }
     pub(super) fn call(&self, what: u32, sel: i32, a: i32) {
-        self.0.call(&mut Host, what, sel, a);
+        self.0.call(&mut Host(self.1), what, sel, a);
     }
     pub(super) fn mouse_move(&self, x: f32, y: f32) {
-        self.0.mouse_move(&mut Host, x, y);
+        self.0.mouse_move(&mut Host(self.1), x, y);
     }
 }

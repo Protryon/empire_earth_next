@@ -376,8 +376,13 @@ impl PlaceHost for Fake {
         order.sort_by_key(|&i| keys[i]);
         order
     }
-    fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, _player: u32) -> bool {
-        self.effects.contains(&(kind, x, y))
+    fn has_area_effect(&mut self, kind: i32, site: super::place_host::AreaSite, _player: u32) -> bool {
+        use super::place_host::AreaSite;
+        let (tile, size) = match site {
+            AreaSite::Unit(u) => (self.unit(u).tile, 1),
+            AreaSite::Footprint(class, t) => (t, self.class_tile_size(class)),
+        };
+        super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
     }
     fn morale_radius(&mut self, _unit: u64) -> Option<f32> {
         self.morale.map(|m| m.2)

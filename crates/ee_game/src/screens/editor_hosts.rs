@@ -179,7 +179,6 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
         }
         EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
-        EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::sim_world::shared().camera.set_following(false),
         EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
         EE_SCREENS_SETSX_MINIMAP => return crate::rts::minimap::installed() as i32,
         EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
@@ -198,11 +197,13 @@ pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &
             calls::sets_call(trigger_tab(), i[0] as u32, 0);
         }
         EE_SCREENS_SEETX_CALAMITY => {
-            let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-            call.found(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
-        }
-        EE_SCREENS_SEETX_GRAPHIC => {
-            call.found(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
+            let class = super::ui_objects::ui().map_or(0, |ui| {
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
+                    &ui.session.environment.calamities,
+                    i[0] as u32,
+                ) as usize
+            });
+            call.found(class);
         }
         _ => return seetx_set(op, i).unwrap_or(0),
     }
@@ -246,10 +247,8 @@ pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>) -> i3
             calls::with_players(players, |tab, _| tab.player_count()) as i32
         }
         EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
-            crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager()).class_count()
-                as i32
+            super::ui_objects::ui().map_or(0, |ui| ui.session.environment.calamities.class_count() as i32)
         }
-        EE_SCREENS_SEET_OP_GRAPHIC_COUNT => ee_render::gfx::geffect_table::ee_gfx_geffect_count() as i32,
         EE_SCREENS_SEET_OP_BEHAVIOR_COUNT => 129,
         _ => 0,
     }

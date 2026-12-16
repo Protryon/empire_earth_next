@@ -28,10 +28,7 @@ pub fn split_more<H: GoalSplitHost + ?Sized>(
         GoalOp::ResourceOfKind => h.raw(GoalOp::LookupResourceOfKind, a, b, io),
         GoalOp::MiningBeam => {
             // the beam from the unit to the resource's position, kept as the unit's fire effect
-            let at = h.position(b);
-            let mut q = EeUnitsGoalIo::default();
-            q.f[..3].copy_from_slice(&at);
-            let handle = h.raw(GoalOp::MiningBeamEffect, a, 0, &mut q) as u32;
+            let handle = h.beam_effect(a, b);
             op0(h, GoalOp::SetFireEffect, a, u64::from(handle));
             0
         }

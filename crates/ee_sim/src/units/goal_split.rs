@@ -26,10 +26,6 @@ pub enum UnitRead {
     ActiveGroup,
     HitPoints,
     CommandType,
-    GarrisonCount,
-    CargoRoom,
-    IsDisabled,
-    Animation,
     TileX,
     TileY,
     Id,
@@ -69,7 +65,8 @@ pub(super) const RESOURCE_ANY: u64 = 1;
 #[derive(Clone, Copy, Default)]
 pub struct GatherTime {
     pub ticks: i32,
-    pub stone: bool,
+    /// Stone uses raw ticks and never reads the game variant table.
+    work_factor: Option<f32>,
 }
 
 impl GatherTime {
@@ -84,12 +81,125 @@ impl GatherTime {
             .and_then(|u| u.stats())
             .and_then(|s| s.upgrade().fields.mGatherTimes.get(index as usize).copied())
             .unwrap_or_default();
-        Self { ticks, stone: kind == RESOURCE_STONE }
+        let work_factor = (kind != RESOURCE_STONE)
+            .then(|| crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor);
+        Self { ticks, work_factor }
     }
+
+    fn work_ticks(self) -> i32 {
+        self.work_factor.map_or(self.ticks, |factor| ee_base::math::um::lrintf(factor * self.ticks as f32))
+    }
+}
+
+use super::audio::Cue;
+use super::uc_body::UnitSound;
+
+#[derive(Clone, Copy)]
+pub enum GoalSound {
+    Spatial(i64),
+    Clock,
+    Creation,
+}
+
+#[cfg(not(test))]
+impl crate::units::cu_records::RecordQuery for GoalSound {
+    type Value = (Cue, u64);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let id = match self {
+            Self::Spatial(id) => id,
+            Self::Clock => SOUND_WONDER_CLOCK,
+            Self::Creation => return (super::audio::UnitCue::Creation.resolve(world, unit), 0),
+        };
+        let class = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| u.unit.mUnitClass)
+            .and_then(|id| world.class(id))
+            .map_or(0, |c| c.as_handle());
+        (Cue::new(world, world.shared.sounds.handle(id as u32) as u64), class)
+    }
+}
+
+/// Ground units stay on their own continent. Space fighters may always
+/// sample another one, even when a terrain restriction would ground a flier.
+fn local_continent(domains: i64, space_blocked: bool, kind: impl FnOnce() -> i64) -> bool {
+    (domains & MOVEMENT_AIR == 0 || space_blocked) && kind() != UNIT_TYPE_SP15_SPACE_FIGHTER
 }
 
 /// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
 pub trait GoalSplitHost {
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn continent(&mut self, a: u64) -> u64 {
+        let h = self;
+        let domains = op0(h, GoalOp::ClassDomains, a, 0);
+        let blocked = domains & MOVEMENT_AIR != 0
+            && op0(h, GoalOp::SpaceMap, 0, 0) != 0
+            && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0;
+        let ground = local_continent(domains, blocked, || op0(h, GoalOp::ClassUnitType, a, 0));
+        (if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) }) as u64
+    }
+    /// Create at the resource position and return the fire slot value.
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
+    #[cfg(test)]
+    fn beam_effect(&mut self, _: u64, _: u64) -> u32 {
+        panic!("unexpected mining beam")
+    }
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64;
+    #[cfg(test)]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        let node = op_ints(self, GoalOp::PlayerTech, unit, 0, &[io.i[0]]) as u64;
+        if node == 0 {
+            return 0;
+        }
+        io.i[0] = op0(self, GoalOp::NodeCalamity, node, 0);
+        self.raw(GoalOp::CalamityClassOf, 0, 0, io)
+    }
+
+    #[cfg(not(test))]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64);
+    #[cfg(test)]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
+        let id = match sound {
+            GoalSound::Spatial(id) => op_ints(self, GoalOp::SoundGet, 0, 0, &[id]),
+            GoalSound::Clock => op_ints(self, GoalOp::SoundGet, 0, 0, &[SOUND_WONDER_CLOCK]),
+            GoalSound::Creation => op0(self, GoalOp::CreationSound, unit, 0),
+        };
+        (Cue::mock(id as u64), 0)
+    }
+    #[cfg(not(test))]
+    fn sound_parameters(&mut self, source: UnitSound) -> [f32; 3];
+    #[cfg(test)]
+    fn sound_parameters(&mut self, UnitSound { unit, sound, .. }: UnitSound) -> [f32; 3] {
+        let mut io = EeUnitsGoalIo::default();
+        self.raw(GoalOp::SoundParameters, unit, sound, &mut io);
+        [io.f[0], io.f[1], io.f[2]]
+    }
+    #[cfg(not(test))]
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>);
+    #[cfg(test)]
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
+        match params {
+            Some(at) => {
+                let mut io = EeUnitsGoalIo::default();
+                io.f[..3].copy_from_slice(&at);
+                self.raw(GoalOp::SoundPlay, cue.handle, 0, &mut io);
+            }
+            None => {
+                op0(self, GoalOp::PlaySample, cue.handle, 0);
+            }
+        }
+    }
+    #[cfg(not(test))]
+    fn clock(&mut self, cue: Cue);
+    #[cfg(test)]
+    fn clock(&mut self, cue: Cue) {
+        op0(self, GoalOp::SoundPlayPlain, cue.handle, 0);
+    }
+
     /// one `GoalOp` case
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
     /// unit `unit`'s member
@@ -99,7 +209,7 @@ pub trait GoalSplitHost {
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime;
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32;
 }
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64) -> i64 {
@@ -126,11 +236,10 @@ fn with_tiles<H: GoalSplitHost + ?Sized>(
 
 /// `GetSoundParameters` then `Play` of sound `sound` for unit `unit` (nothing for no sound).
 fn play_unit_sound<H: GoalSplitHost + ?Sized>(h: &mut H, unit: u64, sound_id: i64) {
-    let sound = op_ints(h, GoalOp::SoundGet, 0, 0, &[sound_id]) as u64;
-    if sound != 0 {
-        let mut io = EeUnitsGoalIo::default();
-        h.raw(GoalOp::SoundParameters, unit, sound, &mut io);
-        h.raw(GoalOp::SoundPlay, sound, 0, &mut io);
+    let (cue, class) = h.goal_sound(unit, GoalSound::Spatial(sound_id));
+    if cue.handle != 0 {
+        let params = h.sound_parameters(UnitSound { class, unit, sound: cue.handle });
+        h.play_cue(cue, Some(params));
     }
 }
 
@@ -152,15 +261,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         // the cast calamity's
-        GoalOp::CalamityClass => {
-            let node = op_ints(h, GoalOp::PlayerTech, a, 0, &[io.i[0]]) as u64;
-            if node == 0 {
-                return Some(0);
-            }
-            let calamity = op0(h, GoalOp::NodeCalamity, node, 0);
-            io.i[0] = calamity;
-            h.raw(GoalOp::CalamityClassOf, 0, 0, io)
-        }
+        GoalOp::CalamityClass => h.calamity_class(a, io),
         GoalOp::CreateCalamity => {
             let calamity = io.i[1];
             let source = h.read(a, UnitRead::Id);
@@ -207,11 +308,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             )
         }
         GoalOp::ContinentPoint => {
-            let ground = ((op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) == 0
-                || (op0(h, GoalOp::SpaceMap, 0, 0) != 0 && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0))
-                && op0(h, GoalOp::ClassUnitType, a, 0) != UNIT_TYPE_SP15_SPACE_FIGHTER;
-            let area =
-                if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) } as u64;
+            let area = h.continent(a);
             if area == 0 {
                 return Some(0);
             }
@@ -250,21 +347,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             play_unit_sound(h, a, io.i[0]);
             0
         }
-        // the load goals' (zeros for no unit)
-        GoalOp::LoadUnit => {
-            if a != 0 {
-                let fields = [
-                    h.read(a, UnitRead::GarrisonCount),
-                    h.read(a, UnitRead::CargoRoom),
-                    h.read(a, UnitRead::HitPoints),
-                    h.read(a, UnitRead::IsDisabled),
-                    op0(h, GoalOp::NoWaypoints, a, 0),
-                    h.read(a, UnitRead::Animation),
-                ];
-                io.i[..6].copy_from_slice(&fields);
-            }
-            0
-        }
+        // Load goals
         GoalOp::CanLoad => {
             i64::from(op0(h, GoalOp::IsTransport, a, 0) != 0 && op0(h, GoalOp::TransportCanLoad, a, b) != 0)
         }
@@ -332,9 +415,9 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
                 op0(h, GoalOp::SpaceWall, b, 0);
             }
             if player == op0(h, GoalOp::CurrentPlayer, 0, 0) as u64 {
-                let sound = op0(h, GoalOp::CreationSound, b, 0) as u64;
-                if sound != 0 {
-                    op0(h, GoalOp::PlaySample, sound, 0);
+                let (cue, _) = h.goal_sound(b, GoalSound::Creation);
+                if cue.handle != 0 {
+                    h.play_cue(cue, None);
                 }
             }
             op0(h, GoalOp::RefreshGroup, 0, 0);
@@ -369,9 +452,9 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
                 if op0(h, GoalOp::UnitPlayer, a, 0) != op0(h, GoalOp::CurrentPlayer, 0, 0) {
                     op0(h, GoalOp::WonderChat, a, b);
                 }
-                let sound = op_ints(h, GoalOp::SoundGet, 0, 0, &[SOUND_WONDER_CLOCK]) as u64;
-                if sound != 0 {
-                    op0(h, GoalOp::SoundPlayPlain, sound, 0);
+                let (cue, _) = h.goal_sound(a, GoalSound::Clock);
+                if cue.handle != 0 {
+                    h.clock(cue);
                 }
             }
             op0(h, GoalOp::LoadClassMedia, a, b);
@@ -423,13 +506,7 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         GoalOp::WorkTimer => {
-            // the gather time of the resource (variant-scaled except stone)
-            let GatherTime { ticks: mut rate, stone } = h.gather_time(a, b);
-            if !stone {
-                let mut args = EeUnitsGoalIo::default();
-                h.raw(GoalOp::WorkTimeFactor, 0, 0, &mut args);
-                rate = ee_base::math::um::lrintf(args.f[0] * rate as f32);
-            }
+            let rate = h.gather_time(a, b);
             op_ints(h, GoalOp::SetWorkTimer, a, 0, &[i64::from(rate)]);
             0
         }
@@ -437,71 +514,183 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
     })
 }
 
-/// The game's: `GoalOp` (the wrapped table) and the world views.
-pub struct FfiSplit<'a>(pub &'a EeUnitsGoalHost);
+/// Compound operations resolve all handles in the initiating world.
+pub(super) struct ScopedFfiSplit<'a> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
+}
 
-impl GoalSplitHost for FfiSplit<'_> {
+impl GoalSplitHost for ScopedFfiSplit<'_> {
+    #[cfg(not(test))]
+    fn clock(&mut self, cue: Cue) {
+        cue.one_shot(self.owner, [1., 0., 1.]);
+    }
+    #[cfg(not(test))]
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
+        match params {
+            Some(at) => cue.one_shot(self.owner, at),
+            None => cue.play(self.owner, super::audio::Playback::DefaultVolume),
+        }
+    }
+    #[cfg(not(test))]
+    fn continent(&mut self, unit: u64) -> u64 {
+        use super::cu_records::RecordQuery;
+        use super::goal_view::Query;
+        // Resolve movement and the manager together. Draw only after releasing the world
+        // because the random trace can call back into the simulation.
+        enum Source {
+            Local(u64),
+            Random(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
+        }
+        let source = self.owner.inspect(|world| {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("registered continent manager");
+            let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
+            let domains = value(Query::Domains);
+            let blocked = domains & MOVEMENT_AIR != 0
+                && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
+                && value(Query::CanMoveOnTerrain(12)) == 0;
+            let ground = local_continent(domains, blocked, || value(Query::UnitType));
+            if ground {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+                Source::Local(manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+            } else {
+                Source::Random(
+                    crate::astar::cm_query::matching_continents_in(world, manager, 0),
+                    world.shared.random.clone(),
+                )
+            }
+        });
+        match source {
+            Source::Local(c) => c,
+            Source::Random(candidates, random) => crate::astar::cm_query::random_of(&candidates, || random.generate()),
+        }
+    }
+
+    #[cfg(not(test))]
+    fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
+        let Some(super::tech_cases::Caster { index, class, .. }) =
+            super::tech_cases::Caster::read(self.owner, unit, io.i[0] as i32)
+        else {
+            return 0;
+        };
+        io.i[0] = i64::from(index);
+        let Some(class) = class else {
+            return 0;
+        };
+        io.i[1] = i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind));
+        io.i[2] = i64::from(class.cost);
+        io.i[3] = i64::from(class.range);
+        io.i[4] = i64::from(class.kind == crate::tech::calamity_update::kind::VOLCANO);
+        io.i[5] = i64::from(class.unit_class);
+        class.handle as i64
+    }
+
+    #[cfg(not(test))]
+    fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        let ([x, y, z], catalog) = super::unit_geom::geometry_for(self.owner, resource, |world, source| {
+            Some((super::unit_geom::position(source), world.shared.graphic_effects.clone()))
+        })
+        .expect("a live unit");
+        let graphic_effect =
+            catalog.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32) as u64;
+        self.owner.emit_effect(EffectRequest {
+            graphic_effect,
+            place: EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint { x, y, z }, goal_index: 0 },
+        });
+        // The original beam request always stored zero, even after successful creation.
+        0
+    }
+    #[cfg(not(test))]
+    fn goal_sound(&mut self, unit: u64, sound: GoalSound) -> (Cue, u64) {
+        use super::cu_records::RecordQuery;
+        sound.live_in(self.owner, unit)
+    }
+    #[cfg(not(test))]
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        let mut params = [0.; 3];
+        let [volume, pan, pitch] = &mut params;
+        super::uck_dispatch::game::sound_params(
+            self.owner,
+            [class, unit, sound],
+            &mut super::uc_rest::SoundOuts { volume, pan, pitch },
+        );
+        params
+    }
+
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        if let Some(v) = crate::units::tech_cases::goal(op, a, b, io.i[0]) {
+        if let Some(v) =
+            crate::units::tech_cases::goal_in(self.owner, crate::units::tech_cases::GoalCall { op, a, b, arg: io.i[0] })
+        {
             return v;
         }
         #[cfg(not(test))]
-        if let Some(v) = crate::units::goal_view::goal_view(op, a, b, io) {
+        if let Some(v) = crate::units::goal_view::goal_view_in(self.owner, op, a, b, io) {
             return v;
         }
-        let request = match op {
-            GoalOp::RandomContinent => GoalService::RandomContinent,
-            GoalOp::ReplaceUnit => GoalService::ReplaceUnit { unit: a, class: b },
-            GoalOp::SetBuilt => GoalService::FinishBuilding { building: a },
-            GoalOp::RefreshGroup => GoalService::RefreshGroup,
-            GoalOp::WonderChat => GoalService::WonderChat { unit: a, building: b },
-            _ => return 0,
-        };
-        (self.0.op)(request)
+        match op {
+            #[cfg(not(test))]
+            GoalOp::ReplaceUnit => {
+                use crate::units::uu_body::{game::replace_for_owner, Replacement};
+                // Capture the original owner before replacement can change ownership.
+                let player = self
+                    .owner
+                    .inspect(|w| {
+                        let id = w.units().get_by_handle(a)?.rts.mPlayer?;
+                        Some(i64::from(w.player_by_handle(w.player_handle(id))?.rts.mPlayerID))
+                    })
+                    .unwrap_or(0);
+                replace_for_owner(self.owner, Replacement { unit: a, player, class: b });
+            }
+            #[cfg(not(test))]
+            GoalOp::SetBuilt => crate::units::cu_body::game::complete_building(self.owner, a, true, true),
+            GoalOp::RefreshGroup => self.owner.update(|w| w.refresh_group()),
+            GoalOp::WonderChat => self.owner.update(|w| w.announce_wonder(a, b)),
+            _ => {}
+        }
+        0
     }
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
-        crate::units::goal_obj::with_world_read(|token| {
-            let u = crate::units::rec::unit_view(token, unit).expect("a unit handle");
-            match what {
-                UnitRead::ActiveGroup => u.active_group_handle() as i64,
-                UnitRead::HitPoints => u.hit_points(),
-                UnitRead::CommandType => i64::from(u.command_type()),
-                UnitRead::GarrisonCount => i64::from(u.complex_fields().mGarrisonCount),
-                UnitRead::CargoRoom => i64::from(u.complex_fields().mCargoRoom),
-                UnitRead::IsDisabled => i64::from(u.complex_fields().mIsDisabled),
-                UnitRead::Animation => u.complex_fields().mAnimation as i64,
-                UnitRead::TileX => u.tile_xy().0,
-                UnitRead::TileY => u.tile_xy().1,
-                UnitRead::Id => i64::from(u.id()),
-            }
+        let project = |u: &crate::world::UnitView<'_>| match what {
+            UnitRead::ActiveGroup => u.active_group_handle() as i64,
+            UnitRead::HitPoints => u.hit_points(),
+            UnitRead::CommandType => i64::from(u.command_type()),
+            UnitRead::TileX => u.tile_xy().0,
+            UnitRead::TileY => u.tile_xy().1,
+            UnitRead::Id => i64::from(u.id()),
+        };
+        self.owner.inspect(|w| {
+            let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
+            project(&u)
         })
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of(unit)
+        crate::units::unit_geom::position_of_for(self.owner, unit)
     }
     fn deposit_load(&mut self, unit: u64, container: u64) {
         #[cfg(not(test))]
-        crate::units::uu_ffi::ee_units_uu_deposit_load(unit, container);
+        crate::units::uu_direct::deposit_load(self.owner, unit, container);
         #[cfg(test)]
         let _ = (unit, container);
     }
     #[cfg(not(test))]
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::DepositAt(container).live(unit)
+        crate::units::goal_view::DepositAt(container).live_in(self.owner, unit)
     }
     #[cfg(test)]
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        crate::world::game_hooks::with_world(|world| Deposit::read(world, unit, container))
+        self.owner.inspect(|world| Deposit::read(world, unit, container))
     }
     #[cfg(not(test))]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::goal_view::GatherFrom(resource).live(unit)
+        crate::units::goal_view::GatherFrom(resource).live_in(self.owner, unit).work_ticks()
     }
     #[cfg(test)]
-    fn gather_time(&mut self, unit: u64, resource: u64) -> GatherTime {
-        crate::world::game_hooks::with_world(|world| GatherTime::read(world, unit, resource))
+    fn gather_time(&mut self, unit: u64, resource: u64) -> i32 {
+        self.owner.inspect(|world| GatherTime::read(world, unit, resource)).work_ticks()
     }
 }
 

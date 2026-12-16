@@ -21,6 +21,8 @@
 //! - `decisions`: the capture's NMDC records, the decisions over edge values and the real players (TEST ONLY);
 //! - `ffi`: the C ABI.
 
+#[cfg(not(test))]
+pub(crate) mod ai_units;
 pub mod bodies;
 pub mod capture;
 pub mod classes;

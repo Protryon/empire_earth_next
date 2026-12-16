@@ -4,7 +4,6 @@
 //! ([`EeCalamityOp::TargetHandle`], [`EeCalamityOp::CasterHandle`], [`EeCalamityOp::WorldHandle`]) and every world
 //! call; a read whose object is missing goes on to the C++ (which read through it as the original did).
 
-#[cfg(not(test))]
 use crate::tech::calamity_update::EeCalamityCall;
 use crate::tech::calamity_update::{EeCalamityOp, EeCalamityReply};
 
@@ -69,7 +68,6 @@ pub struct Facts {
 }
 
 /// Reads [`UnitFacts`] for typed [`crate::ids::UnitId`] from `world`'s `Units` arena.
-#[cfg(not(test))]
 pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<UnitFacts> {
     let units = world.units();
     let u = units.get(id)?;
@@ -82,7 +80,6 @@ pub fn read_unit_id_in(world: &crate::World, id: crate::ids::UnitId) -> Option<U
 }
 
 /// Reads [`UnitFacts`] for unit handle `h` from `world`'s `Units` arena.
-#[cfg(not(test))]
 pub fn read_unit_in(world: &crate::World, h: u64) -> Option<UnitFacts> {
     let id = crate::scenario::world_views::unit_id_in(world, h)?;
     read_unit_id_in(world, id)
@@ -90,14 +87,17 @@ pub fn read_unit_in(world: &crate::World, h: u64) -> Option<UnitFacts> {
 
 /// The views' answer to `call`, the host asked for the handles through `handle(op)` (its reply's key); None:
 /// the host answers.
-#[cfg(not(test))]
-pub fn answer(handle: &mut dyn FnMut(EeCalamityOp) -> u64, call: &EeCalamityCall) -> Option<EeCalamityReply> {
+pub fn answer(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    handle: &mut dyn FnMut(EeCalamityOp) -> u64,
+    call: &EeCalamityCall,
+) -> Option<EeCalamityReply> {
     let (target, caster, tile) = needs(call.op)?;
     // Resolve host-owned handles before borrowing the World. A missing map delegates to the
     // host, while a tile outside an existing map is a valid negative answer.
     let target = target.then(|| handle(EeCalamityOp::TargetHandle));
     let caster = caster.then(|| handle(EeCalamityOp::CasterHandle));
-    crate::scenario::world_views::read_world(|world| {
+    owner.inspect(|world| {
         let terrain = if tile {
             let map = crate::world::MapView::from_world(world)?;
             map.tile(i64::from(call.index), i64::from(call.index2)).map(|t| t.terrain_type())
@@ -117,6 +117,18 @@ pub fn answer(handle: &mut dyn FnMut(EeCalamityOp) -> u64, call: &EeCalamityCall
 mod tests {
     use super::*;
     use EeCalamityOp::*;
+
+    #[test]
+    fn a_target_handle_belongs_to_one_session() {
+        use crate::world::game_hooks::TestOwner;
+        let mut world = crate::World::new();
+        let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let first = TestOwner(std::sync::Mutex::new(world));
+        let second = TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let query = EeCalamityCall::new(TargetExists);
+        assert!(answer(&first, &mut |_| target, &query).unwrap().ok);
+        assert!(!answer(&second, &mut |_| target, &query).unwrap().ok);
+    }
 
     fn unit(hp: i64, complex: Option<(i64, bool, i64)>) -> Option<UnitFacts> {
         Some(UnitFacts {

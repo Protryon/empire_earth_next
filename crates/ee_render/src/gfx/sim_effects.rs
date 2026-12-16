@@ -1,56 +1,55 @@
-//! The effect manager as the simulation calls it: ee_sim's narrow effect interface (`ee_sim::world::effects`)
-//! over the game's current manager (`gEffectManager`, through the manager's world, ffi_manager.rs). ee_game's
-//! `ee_rust_init` registers its scoped effects adapter; a unit, goal or calamity body in ee_sim then makes its
-//! `CreateUnitEffect` .. `DestroyEffect` calls through it, as the C++ does through `EEEffectManager`'s methods
-//! (ee/EEEffectManager.h builds the same arguments).
+//! Present ordered simulation requests on the active manager. Retained
+//! requests already carry their session handle. Other effects receive one
+//! from the same sequence during registration, after their setup runs.
 
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use crate::gfx::effect_reads::EffectScope;
+use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
+use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
 pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
     let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
-            a.entry = EeGfxEffectEntry::Unit;
+            a.entry = EffectEntry::Unit;
             a.unit = unit;
             a.keeps_unit = keeps_unit;
             a.tag_point = tag_point;
             a.goal_index = goal_index;
         }
         EffectPlace::BetweenUnits { from, to } => {
-            a.entry = EeGfxEffectEntry::BetweenUnits;
+            a.entry = EffectEntry::BetweenUnits;
             a.unit = from;
             a.to_unit = to;
         }
         EffectPlace::UnitToPoint { unit, at, goal_index } => {
-            a.entry = EeGfxEffectEntry::UnitToPoint;
+            a.entry = EffectEntry::UnitToPoint;
             a.unit = unit;
             a.at = at;
             a.goal_index = goal_index;
         }
         EffectPlace::Placed { at } => {
-            a.entry = EeGfxEffectEntry::Placed;
+            a.entry = EffectEntry::Placed;
             a.at = at;
         }
         EffectPlace::Transformation(t) => {
-            a.entry = EeGfxEffectEntry::Transformation;
+            a.entry = EffectEntry::Transformation;
             a.transformation = t;
         }
         EffectPlace::Line(l) => {
-            a.entry = EeGfxEffectEntry::Line;
+            a.entry = EffectEntry::Line;
             a.line = l;
         }
         EffectPlace::Between { from, to } => {
-            a.entry = EeGfxEffectEntry::Between;
+            a.entry = EffectEntry::Between;
             a.at = from;
             a.to = to;
         }
         EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         EffectPlace::Weather { tiles } => {
-            a.entry = EeGfxEffectEntry::Weather;
+            a.entry = EffectEntry::Weather;
             a.tiles = tiles.as_ptr() as *const i32;
             a.tile_count = tiles.len() as u32;
         }
@@ -60,7 +59,7 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
-fn place_decal(token: &ee_sim::world::WorldRead, request: &EffectRequest) {
+fn place_decal(token: EffectScope<'_>, request: &EffectRequest) {
     use crate::gfx::{effect_obj, effect_placement};
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
     if !visibility.battlefield || request.graphic_effect == 0 {
@@ -110,14 +109,12 @@ impl RenderEffects {
         Some(f(unsafe { &mut *(*e).record }))
     }
 
-    pub fn create(token: &ee_sim::world::WorldRead, request: &EffectRequest) -> EffectCreated {
+    pub fn create(token: EffectScope<'_>, request: &EffectRequest, reserved: Option<EffectHandle>) {
         let Some(args) = args_of(request) else {
             place_decal(token, request);
-            return EffectCreated::default();
+            return;
         };
-        let mut handle = 0u32;
-        let result = fm::create(token, fm::current(), &args, &mut handle);
-        EffectCreated { result, handle: EffectHandle(handle) }
+        fm::create(token, fm::current(), &args, std::ptr::null_mut(), reserved.map(|id| id.0));
     }
 
     pub fn destroy(handle: EffectHandle) {

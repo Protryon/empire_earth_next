@@ -291,10 +291,10 @@ pub struct EeClientFields {
     pub mWasBooted: bool,
 }
 
-/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
+/// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the
 /// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct EeEnvironmentFields {
     pub mState: i32,
     pub mWind: f32,
@@ -314,6 +314,9 @@ pub struct EeEnvironmentFields {
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
     pub mC18: m::GeColor,
     pub mC24: m::GeColor,
+    /// Kept through loading, activation and teardown. Only the preceding
+    /// weather values are serialized by the manager's field-wise codec.
+    pub environment: std::sync::Arc<crate::world::environment::Environment>,
 }
 
 impl Default for EeGameStateFields {

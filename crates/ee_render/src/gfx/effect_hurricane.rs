@@ -14,7 +14,7 @@ use ee_base::math::um::lrintf;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, turn_orbitals, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, random, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile, EffectRandom};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, CULL_CW, ZBUFFER_TEST_AND_WRITE};
 
@@ -129,9 +129,10 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
         r.orbit.spawn_time
     };
     if spawn <= 0.0 && g.has_linked1 {
-        let point = spawn_point(h, old);
+        let rng = h.effect_random();
+        let point = spawn_point(h, old, &rng);
         result = h.spawn(&point);
-        let spread = (0.5 - random()) * g.int_param2 as f32 + g.int_param1 as f32;
+        let spread = (0.5 - rng.random()) * g.int_param2 as f32 + g.int_param1 as f32;
         r.orbit.spawn_time = spread;
     }
     let frame_time = animation.frame_time as f32;
@@ -152,12 +153,12 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
 
 /// `GetSpawnPoint`: a random tag point of kind 6 of the graphic at `frame` around the unit (scaled by the graphic
 /// effect's size); the origin when the graphic has none (no draw then).
-fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32) -> ee_base::math::types::Ge3DPoint {
+fn spawn_point<H: Effect3DHost>(h: &mut H, frame: u32, rng: &EffectRandom) -> ee_base::math::types::Ge3DPoint {
     let count = h.spawn_count();
     if count == 0 {
         return ee_base::math::types::Ge3DPoint::default();
     }
-    let mut index = lrintf(random() * count as f32) as u32;
+    let mut index = lrintf(rng.random() * count as f32) as u32;
     if index == count {
         index = count - 1;
     }

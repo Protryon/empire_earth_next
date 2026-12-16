@@ -1,3 +1,4 @@
+const PLAYER: u64 = 0x100;
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::Link;
@@ -132,9 +133,9 @@ impl WorldHost for World {
         self.log.push(Ring(range));
         self.ring
     }
-    fn tracks_visibility(&mut self, _: u64) -> bool {
+    fn tracked_viewer(&mut self, viewer: Option<u64>) -> Option<u64> {
         self.log.push(Map);
-        self.track
+        self.track.then_some(viewer.unwrap_or(PLAYER))
     }
     fn footprint(&mut self, _: u64) -> Vec<[i32; 2]> {
         self.log.push(Footprint);
@@ -307,7 +308,7 @@ fn lead_position_falls_back_when_no_root_is_ahead() {
 }
 
 fn class(category: i32, unit_type: u32) -> EeCombatTargetableIn {
-    EeCombatTargetableIn { category, unit_type, family: 1, can_be_attacked: 1, ..Default::default() }
+    EeCombatTargetableIn { category, unit_type, anti_air_damage: 1.0, can_be_attacked: 1, ..Default::default() }
 }
 
 #[test]
@@ -329,11 +330,14 @@ fn targetable_excludes_shots_storms_and_markers() {
     assert!(!targetable(&i));
     // anti-air ammunition: a flare class never; else by the damage table (a row past any table: factor 0)
     i.ammo_type = AMMO_ANTI_AIR;
-    i.family = 100_000;
     i.can_be_attacked = 0;
     assert!(!targetable(&i));
     i.can_be_attacked = 1;
+    assert!(targetable(&i));
+    i.anti_air_damage = 0.0;
     assert!(!targetable(&i));
+    i.anti_air_damage = f32::NAN;
+    assert!(targetable(&i), "the original rejection test is <= 0");
 }
 
 #[test]
@@ -430,50 +434,50 @@ fn firing_position_ring_at_half_the_range_then_the_target() {
 }
 
 #[test]
+
 fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
     const COMPLEX: u64 = 0x30;
-    const PLAYER: u64 = 0x100;
     const OWNER: u64 = 0x200;
     // no map (or a player without visibility): seen, nothing else asked
     let mut w = World::default();
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     assert_eq!(w.log, [Map]);
     // no complex unit (a simple unit): its tile
     w.track = true;
     w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     // a cloaked enemy: never; a cloaked ally: its tile
     w.handles.insert((Link::Complex, TARGET), COMPLEX);
     w.handles.insert((Link::Player, TARGET), OWNER);
     w.set(Field::Cloakable, COMPLEX, 1).set(Field::Cloaked, COMPLEX, 1);
     w.set(Field::PlayerId, OWNER, 3).set(Field::Enemy, PLAYER, 1);
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
+    assert!(!is_seen_by(&mut w, TARGET, None, true));
     w.set(Field::Enemy, PLAYER, 0);
     w.set(Field::TileX, TARGET, 7).set(Field::TileY, TARGET, 9);
     w.log.clear();
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, false));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), false));
     assert!(w.log.contains(&Seen(PLAYER, [7, 9], false)));
     w.seen = false;
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, false));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), false));
 }
 
 #[test]
 fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
     const COMPLEX: u64 = 0x30;
-    const PLAYER: u64 = 0x100;
     let mut w = World { track: true, ..Default::default() };
     w.handles.insert((Link::Complex, TARGET), COMPLEX);
     w.set(Field::TileSize, TARGET, 2);
     w.footprint = 4;
     w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     // the first tile seen ends the walk
     assert_eq!(w.log, [Map, Footprint, Seen(PLAYER, [0, 0], true)]);
     // none seen: every tile asked; a gate's footprint too
     w.log.clear();
     w.seen = false;
     w.set(Field::TileSize, TARGET, 1).set(Field::Category, TARGET, 0x19);
-    assert!(!is_seen_by(&mut w, TARGET, PLAYER, true));
+    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
     assert_eq!(w.log.iter().filter(|c| matches!(c, Seen(..))).count(), 4);
 }
 
