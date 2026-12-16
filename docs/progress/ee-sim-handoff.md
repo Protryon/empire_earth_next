@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 67, 2026-12-16. Code checkpoint `424b8f3f21`. Fetch `origin/rust`
+Round 68, 2026-12-16. Code checkpoint `10b515125b`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -64,6 +64,7 @@ removed from the count before measuring round 65.
 | 65 (`c8cb19bb1b`) | 11 | 2 | 47 | 17 | 77 |
 | 66 (`f24e9a4090`) | 6 | 2 | 27 | 8 | 43 |
 | 67 (`bbd870f692`) | 0 | 0 | 0 | 0 | 0 |
+| 68 (`10b515125b`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -98,34 +99,53 @@ in `ee_sim`. There is one thread-local test arena. Run standalone tests
 without the `test-world` feature as well as the workspace gate to ensure
 production compiles without the fixture.
 
+## Round 68 gameplay inputs
+
+The shared database count fell from **78 to zero**. Run
+`python3 -I tools/port/sim_globals.py --ratchet 21838f8298` to reproduce it.
+The previous list covered 58 calls. The expanded guard also counts 15 calls
+for animals, buttons and media, three aliased healing lookups and two combat
+rule conversions that used the process-wide world table.
+
+| Source of inputs | Round 67 | Round 68 |
+| --- | ---: | ---: |
+| World entries, including the three healing calls | 25 | 0 |
+| Variants, upgrades, unit behaviors and colors | 22 | 0 |
+| Animals, buttons and media | 15 | 0 |
+| Rules and conversions | 6 | 0 |
+| Computer player behavior | 4 | 0 |
+| Object staging | 4 | 0 |
+| Targeting and hit factors | 2 | 0 |
+
+The [game loader](../../crates/ee_game/src/gamecpp/startup.rs) captures
+[SimulationData](../../crates/ee_data/src/simulation_data.rs) after loading
+buttons so the tech tree can resolve links. It publishes the complete data
+after upgrades, computer player behavior and variants, before loading premade
+civilizations. Class rows belong to the loader. The old shared staging table
+was removed. Database teardown installs defaults.
+
+Use `World::install_data` between loading phases. It invalidates cached reload
+limits and publishes the same immutable rows to the session for callbacks
+that can run during an existing World borrow. Map reset retains the inputs.
+A reader holding an older snapshot can finish with its original rules.
+Use `data.rule_float(...)` for rule numbers referencing world constants.
+Keep the tests for replacement, staged AI players, pricing, media and behavior
+IDs when changing ownership or startup order.
+
+The human-defeat override and its hit count also belong to the session.
+Legacy text decoding now follows each save and its chunks. Name and description
+precede the version field and use automatic detection. Tests cover interleaved
+files, versions 0.254 and 0.255, and a truncated header.
+
 ## Remaining inputs to audit
 
-A zero source count cannot establish replay determinism. The scan follows
-one level of short free-function wrappers and cannot resolve arbitrary
-aliases, callbacks or macros. It also stops at the crate boundary.
-[ee_data rules](../../crates/ee_data/src/ffi.rs) and
-[database tables](../../crates/ee_data/src/tables.rs) still use shared
-mutable storage. Here are 58 identified calls from `ee_sim/src` at round 67.
-Count direct calls to the named table accessors, including the two imported
-calls in `scenario/sm_capture_game.rs`. Exclude tests, pure data parsing,
-constant lookups and downstream wrappers such as `civ::rules()`.
-
-| Shared data | Sites | Examples |
-| --- | ---: | --- |
-| World entries | 22 | Pricing, population limits, AI and timing |
-| List tables | 22 | Variants, upgrades, unit behaviors and colors |
-| Rules | 4 | Civilization defaults, difficulty scaling and epoch media |
-| Computer player behaviors | 4 | Placement and AI choices |
-| Object staging | 4 | Class loading reads the rows and clears the staging table |
-| Targeting and hit factors | 2 | Combat inputs |
-
-The first follow-up should separate data loading from gameplay. Have the
-game hand each session an immutable set of loaded rows. Start with the
-world entries used by pricing and player logic. Keep loading order, missing
-row defaults, rules overrides and address-backed references intact. Test
-two sessions with different values for the same row, then interleave ticks.
-Move cleanup of the temporary object table to the loader that owns it.
-Review other dependencies, callbacks and published record addresses too.
+Source counts alone cannot establish replay determinism. The World scan follows
+one level of short free-function wrappers. The database guard recognizes known
+accessors and common imports. Macros, arbitrary aliases and new wrappers in
+dependencies still need review. The host still loads content through shared
+`ee_data` tables. Serialize that loading work. Opaque record addresses and weak
+button references remain for legacy links and presentation. Review callbacks
+and resource lifetimes before allowing simultaneous independent database loads.
 A render snapshot remains separate work.
 
 Prefer a borrowed World or the fields needed by a leaf. Where a callback can
@@ -178,25 +198,37 @@ startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
 
-**Round 67 evidence.** Linux release and test builds passed. The Rust
-workspace gate passed after formatting three argument lists. It reported
-8,591 passes, eight ignored and no failures. The standalone run without
-`test-world` passed nine tests. The Windows x64 MSVC cross-target Clippy
-check passed. Native Windows execution and resource packaging remain untested.
-The unsafe and globals ratchets, 18 simulation guard tests, WON host coverage,
-28/28 scenarios plus corrupt-file checks and the 9,358-line editor comparison
-passed. So did the rendering and input tour, two-AI game and LAN game.
-Seed 2 save/load matched for 686 ticks after the 2,100-second save.
+**Round 68 evidence.** Both Linux builds passed. The Rust gate reported
+8,608 passes, eight ignored and zero failures. Nine standalone tests passed
+without the test fixture. Windows x64 MSVC cross-target Clippy passed.
+Native Windows execution and resource packaging remain untested.
+The unsafe and globals ratchets, 19 simulation guard tests and WON host
+coverage passed. All 28 scenario checks passed, including corrupt-file
+handling. The editor matched 9,358 lines. The live tour, AI game and LAN
+game passed.
 
-Linux runtime checks used `bbd870f692`. The Rust changes through `424b8f3f21`
-were whitespace only. Units and scenario seeds 2–7 matched all available
-goldens, including all six TCST digests. Groups, oracle, effects, calamity,
-missile, app and placement passed on seed 2. Across these runs 865 digests
-matched and 986 had no golden. No reference files changed.
+At seed 2 the 2,100-second save matched for all 686 remaining ticks. The
+six-setting matrix passed the checked-in expectations. Eleven of 12 saves
+matched to the end. Oracle at 1,900 seconds still diverges after 74 ticks
+at game time 1,966,125 ms in the units checksum. Both late and next saves
+matched to the end. Preserve the original expectations.
+
+The host lacked retail `data.ssa`. For a local round trip, import `data/db`
+with `eedata.py import` and pass the resulting folder to `check` and
+`cppgate` with `--db`. All 39 tables round-tripped. The content dumps
+matched, with 146 edited-table cases and 104 rules cases passing. This
+does not verify the original retail bytes.
+
+Units and scenario seeds 2–7 matched all available references, including
+the six TCST digests. Groups, oracle, effects, calamity, missile, app and
+placement passed on seed 2. Late passed on seeds 2, 4 and 6. Space passed
+on seeds 3, 4, 6 and 7. Transport passed on seeds 2 and 3. Across these
+captures, 1,735 digests matched and 1,119 had no reference. No reference
+files changed.
 
 **Before main.** This was a focused checkpoint. Follow the full matrix in
-[The checks](../PORTING.md#the-checks) on the new tip, including late,
-transport, the other capture profiles, both save/load runs, data checks and
+[The checks](../PORTING.md#the-checks) on the new tip, including the remaining
+capture seeds, both save/load runs, retail data checks and
 UI tours. Report exact coverage and any missing checks to the coordinator.
 Fetch again before publishing, confirm `origin/rust` is an ancestor of the
 tested commit, push that commit to `refs/heads/rust` and verify the remote
