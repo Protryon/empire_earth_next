@@ -605,7 +605,7 @@ impl Cm {
 
 impl Cm {
     /// `CreatePathAreas(map)`.
-    fn create_path_areas(&mut self, p: &Pass<'_>) {
+    fn create_path_areas(&mut self, p: &Pass<'_>) -> Vec<super::choke::EeChokeTileInfo> {
         let mut pf = PathAreaFill {
             fill: Fill::new(EeAStarFloodKind::PathArea, 0xe, p),
             path_areas: BTreeMap::new(),
@@ -625,21 +625,7 @@ impl Cm {
                 self.path_area_create(&mut pf, p);
             }
         }
-        let count = pf.fill.state().next_id as u16;
-        self.resize(EeAStarCmTable::PathAreas, count as usize);
-        self.rec_mut().next_path_area_id = count;
-        p.session.update(|w| {
-            self.register_areas(
-                w.areas_mut(),
-                pf.path_areas,
-                EeAStarCmTable::PathAreas,
-                EeAStarContinentList::PathAreas,
-            );
-            self.resize(EeAStarCmTable::Forests, pf.fill.state().path_area.next_forest_id as usize);
-            self.register_areas(w.areas_mut(), pf.forests, EeAStarCmTable::Forests, EeAStarContinentList::Forests);
-        });
-        let areas = std::sync::Arc::from(pf.fill.f);
-        self.create_path_sectors(p, areas);
+        self.create_path_sectors(p, pf)
     }
 }
 
@@ -714,12 +700,24 @@ pub(super) fn sector_rect_in(world: &crate::World, s: u64) -> AStarRect {
 }
 
 impl Cm {
-    /// `CreatePathSectors(map, areas)`: `areas` the path area fill (its id grid).
-    fn create_path_sectors(&mut self, p: &Pass<'_>, areas: std::sync::Arc<EeAStarFlood>) {
+    /// Register the path areas and forests before building the sector grid.
+    /// Only the fill's ID grid is needed once the two tables are published.
+    fn create_path_sectors(&mut self, p: &Pass<'_>, pf: PathAreaFill<'_>) -> Vec<super::choke::EeChokeTileInfo> {
         let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, p);
         let mut subs: BTreeMap<u16, u64> = BTreeMap::new();
         let mut id: u16 = 1;
         p.session.update(|world| {
+            let count = pf.fill.state_ref().next_id as u16;
+            self.resize(EeAStarCmTable::PathAreas, count as usize);
+            self.rec_mut().next_path_area_id = count;
+            self.register_areas(
+                world.areas_mut(),
+                pf.path_areas,
+                EeAStarCmTable::PathAreas,
+                EeAStarContinentList::PathAreas,
+            );
+            self.resize(EeAStarCmTable::Forests, pf.fill.state_ref().path_area.next_forest_id as usize);
+            self.register_areas(world.areas_mut(), pf.forests, EeAStarCmTable::Forests, EeAStarContinentList::Forests);
             self.rec_mut().delete_path_sectors(world.areas_mut());
             let sizes = crate::astar::sectors::sector_sizes(p.edges.half);
             self.rec_mut().set_archive_region_size(sizes.region_size as i32);
@@ -746,7 +744,7 @@ impl Cm {
             }
         });
         fill.corners(false);
-        fill.state().sector.path_area_storage = Some(areas);
+        fill.state().sector.path_area_storage = Some(std::sync::Arc::from(pf.fill.f));
         let mut row = Vec::new();
         for i in (0..p.size).rev() {
             p.row(i, &mut row);
@@ -799,7 +797,10 @@ impl Cm {
                     }
                 }
             }
-        });
+            // Release the flood grids before allocating the choke tile buffer.
+            drop(fill);
+            self.choke_inputs(w, p)
+        })
     }
 }
 
@@ -1052,32 +1053,30 @@ fn choke_forest(
 }
 
 impl Cm {
-    /// `EEAIBuildChokePoints(map, passes)`: the tiles classified, smoothed, flood-filled into choke points.
-    fn build_choke_points(&mut self, p: &Pass<'_>, passes: i32) {
+    /// Classify tiles against the sectors just linked. Smoothing and floods
+    /// run after the region tables have been released.
+    fn choke_inputs(&mut self, world: &crate::World, p: &Pass<'_>) -> Vec<super::choke::EeChokeTileInfo> {
         let size = p.size;
         let mut infos =
             vec![crate::astar::choke::EeChokeTileInfo::default(); (size.max(0) as usize) * (size.max(0) as usize)];
         let manager = self.rec();
         // For a missing ID grid the sparse lookup emits hull records.
         // Keep them in reverse tile order with the corresponding forest query.
-        p.session.inspect(|world| {
-            for x in (0..size).rev() {
-                for y in (0..size).rev() {
-                    let Some(tile) = p.tile_in(world, x, y) else { continue };
-                    let point = TilePoint { x, y };
-                    let id = manager.continent_id_at_in(world, point);
-                    let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
-                    let mut info = choke_tile_info(world, Some(tile), continent);
-                    if info.resource {
-                        let forest = manager.area_at_in(world, cm_queries::CmArea::Forest, point);
-                        choke_forest(world.areas(), manager, forest, &mut info);
-                    }
-                    infos[(x * size + y) as usize] = info;
+        for x in (0..size).rev() {
+            for y in (0..size).rev() {
+                let Some(tile) = p.tile_in(world, x, y) else { continue };
+                let point = TilePoint { x, y };
+                let id = manager.continent_id_at_in(world, point);
+                let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
+                let mut info = choke_tile_info(world, Some(tile), continent);
+                if info.resource {
+                    let forest = manager.area_at_in(world, cm_queries::CmArea::Forest, point);
+                    choke_forest(world.areas(), manager, forest, &mut info);
                 }
+                infos[(x * size + y) as usize] = info;
             }
-        });
-        let grids = crate::astar::choke::Grids::build(size, passes, &infos);
-        self.choke_create(p, grids);
+        }
+        infos
     }
 }
 
@@ -1118,7 +1117,7 @@ impl Cm {
             }
         }
         self.resize(EeAStarCmTable::ChokePoints, fill.state().next_id as usize);
-        p.session.update(|world| {
+        let measurements = p.session.update(|world| {
             let store = world.areas_mut();
             for (index, (h, continent)) in chokes {
                 let serial = self.new_serial();
@@ -1131,7 +1130,9 @@ impl Cm {
                 }
                 self.rec_mut().tables_mut().add_area(serial, h);
             }
+            self.prune_choke_points(world)
         });
+        measurements.commit();
     }
 }
 
@@ -1193,22 +1194,20 @@ impl PruneHost for Prune<'_> {
 impl Cm {
     /// Geometry and deletions are local to these two tables. No search
     /// callbacks run until pruning finishes.
-    fn prune_choke_points(&mut self, session: RegionOwner<'_>) {
+    fn prune_choke_points(&mut self, world: &mut crate::World) -> super::area_continent::Measurements {
         let mut measurements = super::area_continent::Measurements::default();
-        session.update(|world| {
-            let cm = self.rec_mut();
-            let categories: Vec<i32> = cm
-                .table(EeAStarCmTable::Continents)
-                .iter()
-                .map(|&c| match world.areas().payload(c) {
-                    Some(AreaPayload::Continent(obj)) => obj.rec.category as i32,
-                    _ => -1,
-                })
-                .collect();
-            let chokes = cm.table(EeAStarCmTable::ChokePoints).len();
-            manager::prune_choke_points(&categories, chokes, &mut Prune { cm, world, measurements: &mut measurements });
-        });
-        measurements.commit();
+        let cm = self.rec_mut();
+        let categories: Vec<i32> = cm
+            .table(EeAStarCmTable::Continents)
+            .iter()
+            .map(|&c| match world.areas().payload(c) {
+                Some(AreaPayload::Continent(obj)) => obj.rec.category as i32,
+                _ => -1,
+            })
+            .collect();
+        let chokes = cm.table(EeAStarCmTable::ChokePoints).len();
+        manager::prune_choke_points(&categories, chokes, &mut Prune { cm, world, measurements: &mut measurements });
+        measurements
     }
 }
 
@@ -1331,34 +1330,30 @@ pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
 ///
 /// # Safety
 /// As [`clear`].
-pub fn build_regions(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    map: u64,
-    scenario: &[EeScenarioArea],
-    scenario_ids: &[i32],
-) {
+pub fn build_regions(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
     let session = RegionOwner(owner);
-    let Some((mut cm, p)) = session.update(|world| {
+    let Some((mut cm, p, (scenario, scenario_ids))) = session.update(|world| {
+        let inputs = crate::scenario::entry::region_inputs(world);
         let mut cm = Cm::from_world(world)?;
         let p = pass_in(world, session, map)?;
         let rec = cm.rec_mut();
         let n = (rec.height * rec.width) as usize;
         rec.set_grid(EeAStarCmGrid::TileValues, Some(n));
         rec.update_tile_values(world, true);
-        Some((cm, p))
+        Some((cm, p, inputs))
     }) else {
         return;
     };
-    cm.create_path_areas(&p);
-    // `Build(map)`: the choke points, then the pruning
-    cm.build_choke_points(&p, crate::astar::sectors::choke_passes(p.edges.half));
-    cm.prune_choke_points(p.session);
+    let infos = cm.create_path_areas(&p);
+    let grids = super::choke::Grids::build(p.size, super::sectors::choke_passes(p.edges.half), &infos);
+    drop(infos);
+    cm.choke_create(&p, grids);
     session.update(|world| cm.rec_mut().update_tile_values(world, false));
     for kind in [PATH_WATER_BODY, PATH_LAND_MASS, PATH_SPACE_REGION, PATH_NON_SPACE] {
         cm.create_path_area_kind(&p, kind);
     }
     if !scenario.is_empty() {
-        cm.create_scenario_areas(scenario, scenario_ids, &p);
+        cm.create_scenario_areas(&scenario, &scenario_ids, &p);
     }
     cm.number_chains(p.session, &crate::astar::search_note::Notes::new(p.recording.clone()));
     cm.rec().capture_in(p.session, CNTB, &p.recording);
@@ -1544,11 +1539,9 @@ impl Cm {
 
 /// Remove a town or herd from the continent manager before erasing its list entry.
 #[cfg(not(test))]
-pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
-    RegionOwner(owner).inspect(|world| {
-        let mut cm = Cm::from_world(world).expect("live continent manager");
-        cm.rec_mut().remove_object_area_in(world, handle);
-    });
+pub(crate) fn unregister_player_area(world: &mut crate::World, handle: u64) {
+    let mut cm = Cm::from_world(world).expect("live continent manager");
+    cm.rec_mut().remove_object_area_in(world, handle);
 }
 
 /// Update the registered forest after the departing tree has stopped supplying wood.

@@ -128,13 +128,12 @@ pub fn clear_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
 /// # Safety
 /// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
 #[cfg(not(test))]
-pub fn build_regions_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
-    let (inputs, ids) = owner.inspect(crate::scenario::entry::region_inputs);
-    crate::astar::cm_passes::build_regions(owner, map, &inputs, &ids);
-}
+pub use super::cm_passes::build_regions as build_regions_world;
 
+use super::area_geom::EeHullRect;
 use super::cm_passes::RegionOwner;
-use crate::cp::herd::{AreaBounds, AreaHost, EeHerdPoint, EeHerdRect};
+use super::hull::EeHullPoint;
+use crate::cp::herd::EeHerdPoint;
 
 /// Sparse runs must outlive the borrow because the random stream's observer
 /// can delete or change the source area on the first draw.
@@ -220,58 +219,58 @@ pub(crate) fn explore_continent_point_in(
     Some((point.mX, point.mY))
 }
 
-struct HullSample<'a> {
-    has_map: bool,
-    session: RegionOwner<'a>,
-    area: u64,
-    random: &'a ee_base::random::RandomStream,
-}
-impl AreaBounds for HullSample<'_> {
-    fn hull_bounds(&mut self) -> EeHerdRect {
-        self.session.inspect(|w| {
-            let b = super::objects::area_ref_in(w.areas(), w.towns(), self.area)
-                .map(|a| a.area.hull_bounds)
-                .unwrap_or_default();
-            EeHerdRect { mBottom: b.bottom, mLeft: b.left, mRight: b.right, mTop: b.top }
-        })
-    }
-    fn random_long(&mut self, min: i32, max: i32) -> i32 {
-        self.random.generate_int(min, max)
-    }
-    fn map_tile(&mut self, x: i32, y: i32) -> bool {
-        self.session.inspect(|w| w.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some())
-    }
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-        self.session.inspect(|w| super::area_ops::hull_contains_in(w, self.area, super::hull::EeHullPoint::new(x, y)))
-    }
-}
-impl AreaHost for HullSample<'_> {
-    fn has_map(&mut self) -> bool {
-        self.has_map
-    }
-    fn base_point(&mut self) -> EeHerdPoint {
-        let set = self.session.inspect(|w| tile_set(w, self.area));
-        let p = area_random_point(set, || self.random.generate());
-        EeHerdPoint::new(p.x, p.y)
-    }
+enum AreaSample {
+    Hull(EeHullRect),
+    Sparse(Option<ee_base::sparse::set::SparseArray>),
+    Chosen(EeHerdPoint),
 }
 
-/// Towns and herds use the same hull sampler. Only rectangles require a
-/// second lookup after a draw to check the eligible map tiles.
+fn hull_bounds(world: &crate::World, area: u64) -> EeHullRect {
+    super::objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
+}
+
+fn coordinate(random: &ee_base::random::RandomStream, lo: i32, hi: i32) -> i32 {
+    lo.wrapping_add(random.generate_int(0, hi.wrapping_sub(lo)))
+}
+
+/// Towns and herds try up to sixteen points in the hull before falling
+/// back to the sparse tiles. Each draw can mutate the hull, so read the
+/// vertical bounds after drawing X and check both map and hull after Y.
 pub fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
     use super::objects::AreaKind;
     let session = RegionOwner(owner);
-    let (random, kind, set, has_map) = session.inspect(|w| {
+    let (random, kind, mut sample) = session.inspect(|w| {
         let kind = w.areas().area_kind_of(area).or_else(|| w.towns().contains(area).then_some(AreaKind::Town));
-        let set = match kind {
-            Some(AreaKind::Herd | AreaKind::Town) => None,
-            _ => tile_set(w, area),
+        let sample = if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) && w.map().is_some() {
+            AreaSample::Hull(hull_bounds(w, area))
+        } else {
+            AreaSample::Sparse(tile_set(w, area))
         };
-        (w.shared.random.clone(), kind, set, w.map().is_some())
+        (w.shared.random.clone(), kind, sample)
     });
-    if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) {
-        return crate::cp::herd::random_area_point(&mut HullSample { has_map, session, area, random: &random });
-    }
+    let mut remaining = 16;
+    let set = loop {
+        let bounds = match sample {
+            AreaSample::Chosen(point) => return point,
+            AreaSample::Sparse(set) => break set,
+            AreaSample::Hull(bounds) => bounds,
+        };
+        let x = coordinate(&random, bounds.left, bounds.right);
+        let bounds = session.inspect(|world| hull_bounds(world, area));
+        let y = coordinate(&random, bounds.top, bounds.bottom);
+        remaining -= 1;
+        sample = session.inspect(|world| {
+            if world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some()
+                && super::area_ops::hull_contains_in(world, area, EeHullPoint::new(x, y))
+            {
+                AreaSample::Chosen(EeHerdPoint::new(x, y))
+            } else if remaining == 0 {
+                AreaSample::Sparse(tile_set(world, area))
+            } else {
+                AreaSample::Hull(hull_bounds(world, area))
+            }
+        });
+    };
     let first = area_random_point(set, || random.generate());
     if kind == Some(AreaKind::Cm(crate::astar::cm::EeAStarCmTable::RectangleAreas)) {
         let tiles = session.inspect(|w| rect_candidates(w, area, first));
@@ -358,6 +357,62 @@ mod tests {
         let first = crate::astar::hull::EeHullPoint::new(1, 1);
         let none = rect_candidates(&world, h, first);
         assert_eq!(rect_on_map_point(none, |_, _| panic!("no shuffle on a valid first tile")), None);
+    }
+
+    #[test]
+    fn hull_coordinates_use_signed_offsets() {
+        let random = ee_base::random::RandomStream::default();
+        let reference = ee_base::random::RandomStream::default();
+        assert_eq!(coordinate(&random, -5, -3), -5 + reference.generate_int(0, 2));
+        assert_eq!(coordinate(&random, 3, 7), 3 + reference.generate_int(0, 4));
+        assert_eq!(random.seed(), reference.seed());
+    }
+
+    #[test]
+    fn hull_sampling_rereads_bounds_between_draws_then_falls_back_after_sixteen_misses() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        let owner = Arc::new(crate::world::game_hooks::TestOwner::default());
+        let session = RegionOwner(owner.as_ref());
+        let (town, random) = session.update(|world| {
+            let mut map = Box::new(crate::world::Map::new(1.0));
+            map.rts.mSize = 5;
+            map.rts.mU19561C = 5;
+            map.reserve_tiles(25);
+            map.reset_grid(25);
+            let (idx, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(2, 3, Some(idx));
+            world.install_map(map);
+            let (_, h) = world.towns_mut().alloc_town(0);
+            world.towns_mut().get_mut(h).unwrap().area.area.set_hull(&[EeHullPoint::new(2, 1)]);
+            (h, world.shared.random.clone())
+        });
+        let draws = Arc::new(AtomicUsize::new(0));
+        let observed = draws.clone();
+        let callback_owner = owner.clone();
+        random.set_trace(Some(Arc::new(move |_, _| {
+            let draw = observed.fetch_add(1, Ordering::Relaxed) + 1;
+            if draw == 1 || draw == 34 {
+                RegionOwner(callback_owner.as_ref()).update(|w| {
+                    let area = &mut w.towns_mut().get_mut(town).unwrap().area;
+                    if draw == 1 {
+                        area.area.set_hull(&[EeHullPoint::new(2, 3)]);
+                    } else {
+                        // The fallback must see the last Y draw's mutation.
+                        area.tiles.set.create(&[TilePoint { x: 5, y: 6 }]);
+                    }
+                });
+            }
+        })));
+        assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(2, 3));
+        assert_eq!(draws.load(Ordering::Relaxed), 2);
+        session.update(|w| w.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(4, 1)]));
+        assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(5, 6));
+        // Two initial draws, sixteen missed pairs, then sparse column, run and Y.
+        assert_eq!(draws.load(Ordering::Relaxed), 2 + 2 * 16 + 3);
+        random.set_trace(None);
     }
 
     #[test]

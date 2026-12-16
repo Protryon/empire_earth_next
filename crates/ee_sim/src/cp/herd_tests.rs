@@ -21,7 +21,6 @@ enum Goal {
 
 #[derive(Default)]
 struct World {
-    tries: usize,
     vulnerable: Option<u64>,
     units: BTreeMap<u64, EeHerdUnit>,
     refs: BTreeMap<u64, i64>,
@@ -81,7 +80,7 @@ impl World {
     }
 }
 
-impl AreaBounds for World {
+impl World {
     fn hull_bounds(&mut self) -> EeHerdRect {
         let xs = self.hull.iter().map(|t| t.0 as i32);
         let ys = self.hull.iter().map(|t| t.1 as i32);
@@ -92,6 +91,17 @@ impl AreaBounds for World {
             mBottom: ys.max().unwrap_or(0),
         }
     }
+    fn map_tile(&mut self, _: i32, _: i32) -> bool {
+        !self.off_map
+    }
+    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
+        self.hull.contains(&(i64::from(x), i64::from(y)))
+    }
+    fn lookup(&self, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
+    }
+}
+impl HerdHost for World {
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         self.asked.push((min as i64, max as i64));
         if self.draws.is_empty() {
@@ -99,31 +109,6 @@ impl AreaBounds for World {
         } else {
             self.draws.remove(0) as i32
         }
-    }
-    fn map_tile(&mut self, _: i32, _: i32) -> bool {
-        self.tries += 1;
-        !self.off_map
-    }
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-        self.hull.contains(&(i64::from(x), i64::from(y)))
-    }
-}
-impl AreaHost for World {
-    fn has_map(&mut self) -> bool {
-        true
-    }
-    fn base_point(&mut self) -> EeHerdPoint {
-        EeHerdPoint { mX: 5, mY: 6 }
-    }
-}
-impl World {
-    fn lookup(&self, id: u32) -> u64 {
-        self.units.iter().find(|(_, u)| u.handle == id).map_or(0, |(&p, _)| p)
-    }
-}
-impl HerdHost for World {
-    fn random_long(&mut self, min: i32, max: i32) -> i32 {
-        AreaBounds::random_long(self, min, max)
     }
     fn cancel_request(&mut self, request: u64) {
         crate::astar::request::cancel_and_release(
@@ -185,7 +170,7 @@ impl HerdHost for World {
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
-        AreaBounds::hull_bounds(self)
+        self.hull_bounds()
     }
     fn num_tiles(&mut self) -> i64 {
         self.tiles
@@ -507,23 +492,6 @@ fn a_leaving_herd_is_gone_once_every_unit_is_off_the_map() {
     Herd::new(&mut w, &mut f).update(5000);
     assert_eq!(f.mState, 0xb);
     free(&f);
-}
-
-#[test]
-fn random_points_keep_signed_coordinates_and_draw_x_then_y() {
-    let mut w = World { hull: vec![(-5, 3), (-3, 7)], draws: vec![2, 4], ..World::new() };
-    assert_eq!(random_area_point(&mut w), EeHerdPoint { mX: -3, mY: 7 });
-    assert_eq!(w.asked, [(0, 2), (0, 4)]);
-    assert_eq!(w.tries, 1);
-}
-
-#[test]
-fn the_random_point_falls_back_to_the_area_after_sixteen_tries() {
-    let mut w = World { off_map: true, ..World::new() };
-    let point = random_area_point(&mut w);
-    assert_eq!(w.tries, 16);
-    assert_eq!(w.asked.len(), 32);
-    assert_eq!(point, EeHerdPoint { mX: 5, mY: 6 });
 }
 
 #[test]

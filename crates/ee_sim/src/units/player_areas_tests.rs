@@ -120,10 +120,8 @@ impl Areas for World {
         self.log.push(format!("append {area}"));
         self.list_mut(kind).push(area);
     }
-    fn unregister(&mut self, area: u64) {
-        self.log.push(format!("unregister {area}"));
-    }
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
+        self.log.push(format!("unregister {area}"));
         let Some(index) = index.or_else(|| self.list(kind).iter().position(|&a| a == area)) else { return false };
         self.log.push(format!("erase {kind:?} {index}"));
         self.list_mut(kind).remove(index);

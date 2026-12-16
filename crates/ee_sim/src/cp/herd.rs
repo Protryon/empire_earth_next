@@ -271,17 +271,6 @@ pub struct EeHerdUnit {
     pub b34f: bool,
 }
 
-/// Queries shared by towns and herds when sampling their area.
-pub trait AreaBounds {
-    fn hull_bounds(&mut self) -> EeHerdRect;
-    fn random_long(&mut self, min: i32, max: i32) -> i32;
-    fn map_tile(&mut self, x: i32, y: i32) -> bool;
-    fn hull_contains(&mut self, x: i32, y: i32) -> bool;
-}
-pub trait AreaHost: AreaBounds {
-    fn has_map(&mut self) -> bool;
-    fn base_point(&mut self) -> EeHerdPoint;
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitState {
     Outside,
@@ -1865,21 +1854,4 @@ fn distance_squared_f(p: EeHerdPoint, q: EeHerdPoint) -> f32 {
     let dx = p.mX.wrapping_sub(q.mX);
     let dy = p.mY.wrapping_sub(q.mY);
     dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32
-}
-
-/// `EETown::GetRandomPoint` 0xac203 (the herd's slot by ICF): 16 tries of a random tile in the hull's bounds that is
-/// on the map and in the hull, else `EEAIArea::GetRandomPoint`.
-pub fn random_area_point(area: &mut (impl AreaHost + ?Sized)) -> EeHerdPoint {
-    if area.has_map() {
-        for _ in 0..16 {
-            let b = area.hull_bounds();
-            let x = b.mLeft.wrapping_add(area.random_long(0, b.mRight.wrapping_sub(b.mLeft)));
-            let b = area.hull_bounds();
-            let y = b.mTop.wrapping_add(area.random_long(0, b.mBottom.wrapping_sub(b.mTop)));
-            if area.map_tile(x, y) && area.hull_contains(x, y) {
-                return EeHerdPoint::new(x, y);
-            }
-        }
-    }
-    area.base_point()
 }

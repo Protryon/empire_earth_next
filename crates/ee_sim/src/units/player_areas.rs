@@ -89,8 +89,7 @@ pub trait Areas {
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64;
     fn publish(&mut self, area: u64);
     fn append(&mut self, kind: AreaKind, area: u64);
-    fn unregister(&mut self, area: u64);
-    /// Removal uses the original slot. A merge looks up the old town by handle.
+    /// Unregister first, then remove the original slot or find a merged town by handle.
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool;
     fn delete(&mut self, kind: AreaKind, area: u64);
     fn merge_members(&mut self, town: u64, old: u64);
@@ -126,13 +125,11 @@ pub trait Areas {
         if slot != index {
             return;
         }
-        self.unregister(area);
         self.erase(kind, area, Some(index));
         self.delete(kind, area);
     }
     fn merge(&mut self, town: u64, old: u64) -> u64 {
         self.merge_members(town, old);
-        self.unregister(old);
         if !self.erase(Town, old, None) {
             return 0;
         }
