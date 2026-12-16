@@ -33,7 +33,6 @@ pub(super) enum PlayerEdit {
     ResetRecord { player: u64 },
     ResetControls { player: u64 },
     Stance { player: u64, target: usize, stance: u32 },
-    LoadStances { player: u64, enemies: [u32; 17], send_chat: [bool; 17] },
     OffMapReason { unit: u64, reason: i32 },
     RepairOffMap { player: u64 },
     Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
@@ -62,9 +61,6 @@ impl PlayerMutation for PlayerEdit {
                 pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
             }
             Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::LoadStances { player, enemies, send_chat } => {
-                super::players::load_stances(world, player, enemies, send_chat)
-            }
             Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
             Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::Capacity { unit, old, target } => {
