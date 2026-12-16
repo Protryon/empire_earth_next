@@ -853,11 +853,20 @@ impl ScenarioEdit<'_, '_> {
         self,
         slot: i32,
         source: Option<crate::ids::ScenarioElementId>,
-        phase: super::technology_effects::TechnologyPhase,
+        phase: Option<super::technology_effects::TechnologyPhase>,
     ) -> Option<(u64, super::technology_effects::TechnologyAction)> {
-        let handle = self.recipient(slot).map_or(0, |p| p.handle());
-        let action = super::technology_effects::advance_technology(self.world, handle, source, phase)?;
-        Some((handle, action))
+        if let Some(phase) = phase {
+            let handle = self.recipient(slot).map_or(0, |p| p.handle());
+            if let Some(action) = super::technology_effects::advance_technology(self.world, handle, source, phase) {
+                return Some((handle, action));
+            }
+        }
+        // Research and obsolescence end with a tree walk outside the borrow.
+        // Queue exactly once on their return or when a phase completes here.
+        if let Some((store, manager)) = self.current() {
+            store.add_pending_copy(manager, source);
+        }
+        None
     }
 
     #[cfg(not(test))]
