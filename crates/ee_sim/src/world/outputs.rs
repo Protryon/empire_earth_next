@@ -35,8 +35,9 @@ pub enum PlayerAlert {
 }
 
 /// Ordered CONT capture records for the active contagion helper.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContagionEvent {
+    Helper(crate::tech::contagion_store::ContagionEvent),
     Damage { id: u32, damage: i32 },
     Infect { id: u32 },
     Cure { id: u32 },

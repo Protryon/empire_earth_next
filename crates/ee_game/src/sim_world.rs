@@ -607,12 +607,13 @@ impl WorldCell {
                 }
                 Output::Contagion(event) => {
                     use ee_sim::world::outputs::ContagionEvent;
-                    let (op, id, value) = match event {
-                        ContagionEvent::Damage { id, damage } => (7, id, damage),
-                        ContagionEvent::Infect { id } => (8, id, 0),
-                        ContagionEvent::Cure { id } => (9, id, 0),
+                    let (op, id, value, x, y) = match event {
+                        ContagionEvent::Helper(e) => (e.tag, e.unit, e.result, e.x, e.y),
+                        ContagionEvent::Damage { id, damage } => (7, id as i32, damage, 0., 0.),
+                        ContagionEvent::Infect { id } => (8, id as i32, 0, 0., 0.),
+                        ContagionEvent::Cure { id } => (9, id as i32, 0, 0., 0.),
                     };
-                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(op, id as i32, value, 0., 0.);
+                    crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion_event(op, id, value, x, y);
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {

@@ -4,7 +4,7 @@
 //! and swapping, a unit's infection and cure bookkeeping, the update and spread (over [`contagion::update`]), the
 //! checksums, the out-of-sync dump, `Load`, `Save` and `RestorePointers`.
 //!
-//! The game implements [`ContagionIo`] directly for its records, files and capture.
+//! The game implements [`ContagionIo`] directly for its records and files.
 //! Plain unit and player reads use the simulation arena.
 //!
 //! The manager owns its helpers by value. Dropping it frees them without the world's release (no cure, no unit
@@ -86,7 +86,7 @@ pub struct ContagionEvent {
     pub y: f32,
 }
 
-/// Files, capture and game-owned calamity records. Unit access is through
+/// Files and game-owned calamity records. Unit access is through
 /// the session's explicit arena, including during save repair.
 pub trait ContagionIo {
     /// Class flags are fixed at creation or pointer repair, before live swaps.
@@ -114,8 +114,6 @@ pub trait ContagionIo {
     fn text(&mut self, file: u64, text: &str);
     /// A number read from or written to the file; the `FSFile` result.
     fn number(&mut self, file: u64, number: ContagionNumber<'_>) -> i32;
-    /// A capture event (TEST ONLY; nothing outside a capture).
-    fn capture(&mut self, event: ContagionEvent);
 }
 
 pub struct ContagionSession<'a, W> {
@@ -160,6 +158,13 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
             #[cfg(test)]
             nearby: Vec::new(),
         }
+    }
+
+    fn capture(&mut self, event: ContagionEvent) {
+        #[cfg(not(test))]
+        self.owner.update(|world| world.contagion_event(crate::world::outputs::ContagionEvent::Helper(event)));
+        #[cfg(test)]
+        self.io.log().push(format!("event {} {} {}", event.tag, event.unit, event.result));
     }
 
     fn unit(&self, unit: u64) -> ContagionUnit {
@@ -223,7 +228,7 @@ impl<'a, W: ContagionIo> ContagionSession<'a, W> {
     fn immune(&mut self, unit: u64) -> bool {
         let record = self.unit(unit);
         let Some(effect) = crate::units::cu_world::immunity_graphic(self.owner, record.complex) else { return false };
-        self.io.capture(ContagionEvent {
+        self.capture(ContagionEvent {
             tag: EE_CONTAGION_EVENT_NEW,
             unit: record.id as i32,
             result: 2,
@@ -482,10 +487,10 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
         match c.op {
             EeContagionOp::UpdateUnits => {
                 // (every functor's UpdateUnits was empty)
-                w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_UPDATE_UNITS, ..Default::default() });
+                w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_UPDATE_UNITS, ..Default::default() });
             }
             EeContagionOp::FunctorUpdate => {
-                w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
+                w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
                 w.functor_update(h.functor, h.calamity, c.x);
             }
             EeContagionOp::UnitCount => reply.value = h.units.len() as i32,
@@ -493,12 +498,12 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
             EeContagionOp::Apply => {
                 let unit = h.units[at(c.index)];
                 let id = w.unit(unit).id;
-                w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_APPLY, unit: id as i32, ..Default::default() });
+                w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_APPLY, unit: id as i32, ..Default::default() });
                 w.apply(h.functor, unit, h.calamity, c.x);
             }
             EeContagionOp::Remove => {
                 let id = w.unit(h.units[at(c.index)]).id;
-                w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_REMOVE, unit: id as i32, ..Default::default() });
+                w.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_REMOVE, unit: id as i32, ..Default::default() });
                 h.remove_at(w, at(c.index), true);
             }
             EeContagionOp::HeldComplex => reply.ok = w.unit(h.units[at(c.index)]).complex != 0,
@@ -553,7 +558,7 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
             EeContagionOp::AddUnit => {
                 let unit = self.new[at(c.index)];
                 let id = w.unit(unit).id;
-                w.io.capture(ContagionEvent {
+                w.capture(ContagionEvent {
                     tag: EE_CONTAGION_EVENT_NEW,
                     unit: id as i32,
                     result: 1,
@@ -562,7 +567,7 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
                 h.add_unit(w, unit, true);
             }
             EeContagionOp::Capture => {
-                w.io.capture(ContagionEvent { tag: c.value, unit: c.index, result: c.index2, x: c.x, y: c.y })
+                w.capture(ContagionEvent { tag: c.value, unit: c.index, result: c.index2, x: c.x, y: c.y })
             }
         }
         reply

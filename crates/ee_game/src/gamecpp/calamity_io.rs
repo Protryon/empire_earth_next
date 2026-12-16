@@ -266,13 +266,4 @@ impl ContagionIo for GameContagion {
             ContagionNumber::WriteFloat(v) => f.write_f32(v),
         }) as i32
     }
-    fn capture(&mut self, event: ContagionEvent) {
-        super::calamity_capture::ee_gamecpp_capture_contagion_event(
-            event.tag,
-            event.unit,
-            event.result,
-            event.x,
-            event.y,
-        );
-    }
 }

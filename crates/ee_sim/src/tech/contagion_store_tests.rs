@@ -108,9 +108,6 @@ impl ContagionIo for Log {
         }
         0
     }
-    fn capture(&mut self, event: ContagionEvent) {
-        self.log.push(format!("event {} {} {}", event.tag, event.unit, event.result));
-    }
 }
 
 fn world() -> (WorldStore, [u64; 4]) {
