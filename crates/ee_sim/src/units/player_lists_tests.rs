@@ -375,11 +375,13 @@ fn storm_draws_only_when_a_town_slot_exists() {
     let player = world.register_unplaced_player(p);
     let random = ee_base::random::RandomStream::default();
     let expected = ee_base::random::RandomStream::default();
-    assert_eq!(random_town(&world, player, &random), 0);
+    assert_eq!(StormTowns::read(&world, player).draw(&random), 0);
     assert_eq!(random.seed(), expected.seed());
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([8, 9]);
     let slot = expected.generate_int(0, 1) as usize;
-    assert_eq!(random_town(&world, player, &random), [8, 9][slot]);
+    let towns = StormTowns::read(&world, player);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].clear();
+    assert_eq!(towns.draw(&random), [8, 9][slot]);
     assert_eq!(random.seed(), expected.seed());
 }
 
