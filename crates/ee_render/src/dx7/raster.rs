@@ -332,11 +332,17 @@ pub fn show_scene<G: Gx>(
     let top = float_to_long(origin[1]);
     let destination =
         IRect { left, top, right: left.wrapping_add(source.right), bottom: top.wrapping_add(source.bottom) };
-    let error = retry_device(host, 0, || gx.surface_blt(primary, Some(destination), secondary, Some(source), 0, None));
-    if error == GX_OK {
+    let (Some(target), Some(back)) = (GxSurface::of(primary), GxSurface::of(secondary)) else {
+        panic!("a windowed screen without its primary and secondary surfaces");
+    };
+    let copied = retry_device(host, 0, || match gx.copy_surface(target, destination, back, source, 0) {
+        Ok(()) => GX_OK,
+        Err(GxError(error)) => error,
+    });
+    if copied == GX_OK {
         K_OK
     } else {
-        host.record_native_error(error);
+        host.record_native_error(copied);
         K_NATIVE
     }
 }
