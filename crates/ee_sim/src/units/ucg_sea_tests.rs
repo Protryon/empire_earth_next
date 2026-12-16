@@ -14,11 +14,13 @@ pub(crate) struct Sea {
     ranges: Vec<[f32; 2]>,
     sample: f32,
 }
-impl UcgSeaRust for Mock {
+impl SeabedHost for Mock {
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
         self.sea.seabed = Some((unit, at));
         -3.0
     }
+}
+impl UcgSeaRust for Mock {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         self.sea.probes.push([x, y]);
         self.sea.mesh

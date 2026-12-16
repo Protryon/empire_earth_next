@@ -390,11 +390,11 @@ pub(crate) fn place_at_in(
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
 #[cfg(not(test))]
-fn heading_between(from: Vec3, to: Vec3) -> f32 {
-    crate::units::uu_ffi::heading_between(from, to)
+fn heading_between(recording: &Recording, from: Vec3, to: Vec3) -> f32 {
+    crate::units::uu_ffi::heading_between(recording, from, to)
 }
 #[cfg(test)]
-fn heading_between(from: Vec3, to: Vec3) -> f32 {
+fn heading_between(_recording: &Recording, from: Vec3, to: Vec3) -> f32 {
     crate::units::uu_world::heading_between(from, to)
 }
 
@@ -460,7 +460,7 @@ pub fn capture_sweep(token: &crate::world::WorldRead) {
         for &size in SWEEP_SIZES.iter().take_while(|&&s| s <= all.len()) {
             let units = &all[all.len() - size..];
             let (first, last) = (units[0].1, units[size - 1].1);
-            let yaw = heading_between(first, last);
+            let yaw = heading_between(&owner, first, last);
             let radii: Vec<f32> = units.iter().map(|u| u.2).collect();
             for kind in 0..8 {
                 let (frame, min_radius) = sweep_formation(kind, size, first, yaw);

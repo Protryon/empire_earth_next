@@ -359,9 +359,15 @@ impl InteractionHost for World {
         self.acts.push(format!("reach {distance}"));
         distance <= 2.0
     }
+}
+
+impl StepAsideHost for World {
     fn step_aside(&mut self, complex: u64, _player: u64, _class: u64, x: i32, y: i32, force: bool) {
         self.acts.push(format!("aside {} {x} {y} {force}", h_of(complex)));
     }
+}
+
+impl UuWorld for World {
     fn group_len(&mut self, _group: u64) -> i32 {
         self.group.len() as i32
     }
@@ -374,9 +380,6 @@ impl InteractionHost for World {
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
     }
-}
-
-impl UuWorld for World {
     fn line_of_sight(&mut self, _complex: u64) -> f32 {
         self.sight
     }

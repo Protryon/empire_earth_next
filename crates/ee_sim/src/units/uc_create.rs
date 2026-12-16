@@ -277,9 +277,6 @@ pub trait UcCreateRust: UcRust {
     fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace);
     /// Select the weapon's turret and retain its model points for the following launch.
     fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)>;
-    /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
-    #[allow(clippy::too_many_arguments)]
-    fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
@@ -530,6 +527,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
 }
 
 pub trait FarmHost: UcCreateRust {
+    fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool;
     fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
 }
 
@@ -556,7 +554,7 @@ pub fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
     while row < 9 {
         for column in 0..3i64 {
             if (x != center_x || y != center_y)
-                && h.block_takes(player, farm_type as i32, x as i32, y as i32, size as i32, size as i32)
+                && h.block_takes(player, farm_type as i32, [x as i32, y as i32], size as i32)
             {
                 let wall = h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
                 h.set_unit_hit_points(wall, 1);
@@ -1009,9 +1007,6 @@ pub mod game {
             self.tags = part.points;
             turret.map(|p| (p, FormulaTrace::for_session(&model.assets)))
         }
-        fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
-            crate::units::uu_ffi::ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0) != 0
-        }
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
             self.tag_chain_at(unit, index)
         }
@@ -1025,6 +1020,9 @@ pub mod game {
     }
 
     impl FarmHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn block_takes(&mut self, player: u64, unit_type: i32, at: [i32; 2], size: i32) -> bool {
+            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2])
+        }
         fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32> {
             crate::units::uc_host_fwd::farm_owner(self.records.owner, player, class)
         }

@@ -60,17 +60,20 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::CalamityPlace => {
-                let (class, player) = crate::units::player_units::UnitQuery::Unit(b)
-                    .read(|w, unit| {
-                        let class = usize::try_from(io.i[2])
-                            .ok()
-                            .and_then(|index| w.unit_classes().handle_at(index))
-                            .unwrap_or(0);
-                        let owner = w.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer);
-                        (class, rec::player_handle_in(w, owner))
-                    })
-                    .unwrap_or_default();
-                crate::units::uu_ffi::ee_units_uu_step_aside(0, class, player, io.i[0] as i32, io.i[1] as i32, 1);
+                let (class, player) = world_owner.inspect(|w| {
+                    let class =
+                        usize::try_from(io.i[2]).ok().and_then(|index| w.unit_classes().handle_at(index)).unwrap_or(0);
+                    let owner = w.units().get_by_handle(b).and_then(|u| u.rts.mPlayer);
+                    (class, rec::player_handle_in(w, owner))
+                });
+                crate::units::uu_ffi::step_aside_in(
+                    world_owner,
+                    0,
+                    class,
+                    player,
+                    [io.i[0] as i32, io.i[1] as i32],
+                    true,
+                );
                 0
             }
             GoalOp::CreateUnitCalamity | GoalOp::CreateLocationCalamity | GoalOp::CreateGlobalCalamity => {

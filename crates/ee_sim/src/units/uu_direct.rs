@@ -277,13 +277,6 @@ pub fn map_tile(owner: Option<&dyn GameWorld>, x: i32, y: i32) -> u64 {
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
-pub fn clear_site(unit: u64) {
-    game!({
-        let (x, y, class, player) = crate::world::RecordRead::scope(|t| {
-            let u = crate::units::rec::unit_view(t, unit).expect("a unit");
-            let (x, y) = u.tile_xy();
-            (x, y, u.class().map_or(0, |c| c.handle()), u.player().map_or(0, |p| p.handle()))
-        });
-        ffi::ee_units_uu_step_aside(unit, class, player, x as i32, y as i32, 0)
-    })
+pub fn clear_site(owner: Option<&dyn GameWorld>, unit: u64) {
+    game!(ffi::clear_site(owner, unit))
 }

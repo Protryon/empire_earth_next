@@ -511,7 +511,7 @@ impl PathUnits for PathServices<'_> {
         #[cfg(not(test))]
         {
             let mut path: Vec<_> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
-            crate::units::waypoints::take_path(unit, &mut path, flag);
+            crate::units::waypoints::take_path(self.owner, unit, &mut path, flag);
         }
         #[cfg(test)]
         {
