@@ -148,8 +148,8 @@ fn tile_search_runs_until_done() {
     // the history counts the request at its unclamped goal; the short search ran first
     assert_eq!(m.record.history.len(), 1);
     assert_eq!(host.short_runs, 1);
-    assert!(!m.is_path_done(&mut host, unit(7)));
-    assert_eq!(m.path_goal(&mut host, unit(7)), Some((5, 6)));
+    assert!(!m.is_path_done(unit(7), 7));
+    assert_eq!(m.path_goal(unit(7), 7), Some((5, 6)));
     host.update(&mut m);
     // the second run is still running: the step limit grew from 0xf to 0x10, back in the queue
     let mach = m.node(m.paths[0]).path_machine;
@@ -160,7 +160,7 @@ fn tile_search_runs_until_done() {
     assert_eq!(host.snaps, 2);
     assert_eq!(host.refs[&unit(7)], 0);
     assert_eq!(m.spare_paths.len(), 1);
-    assert!(m.is_path_done(&mut host, unit(7)));
+    assert!(m.is_path_done(unit(7), 7));
     // the spare machine is the next search's
     m.request_unit_path(&mut host, unit(8), (1, 2), (3, 3), false, -1, false, None, false);
     assert_eq!(m.node(m.paths[0]).path_machine, mach);
@@ -225,8 +225,8 @@ fn graph_requests() {
     assert_eq!(m.auto_paths.len(), 1);
     assert_eq!(request::references(host.session(), r), Some(2));
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
-    assert!(m.has_auto_path(&mut host, 0));
-    assert!(!m.has_auto_path(&mut host, unit(3)));
+    assert!(m.has_auto_path(0, EE_PATH_NO_UNIT));
+    assert!(!m.has_auto_path(unit(3), 3));
     let r2 = m.request_path(
         &mut host,
         2,
@@ -729,6 +729,52 @@ fn equal_search_and_request_handles_are_isolated_by_session() {
 }
 
 #[test]
+fn captured_queue_queries_finish_with_their_opening_world_borrow() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probe {
+        owner: Arc<TestOwner>,
+        writes: AtomicUsize,
+    }
+    impl GameWorld for Probe {
+        fn write(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            self.owner.write(caller, edit);
+        }
+    }
+
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let unit = owner.update(|world| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mUnitID = 17;
+        world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+        world.units_mut().insert(u, false).1
+    });
+    with_manager(owner, |m, host| {
+        let n = m.new_node(host);
+        m.node_mut(n).unit = 17;
+        m.node_mut(n).tile = (9, 4);
+        m.paths.push_back(n);
+        let graph = m.new_node(host);
+        m.auto_paths.push_back(graph);
+    })
+    .unwrap();
+    let probe = Probe { owner: cell, writes: AtomicUsize::new(0) };
+    for (call_kind, reply) in [
+        (PathCall::PathGoal { unit }, PathReply::Goal(Some((9, 4)))),
+        (PathCall::IsPathDone { unit }, PathReply::Flag(false)),
+        (PathCall::HasAutoPath { unit: 0 }, PathReply::Flag(true)),
+        (PathCall::HasAutoPath { unit }, PathReply::Flag(false)),
+        (PathCall::SetRegionUpdates { on: true, now: true }, PathReply::Done),
+        (PathCall::AddPending { unit: 17, tile: (6, 2) }, PathReply::Done),
+    ] {
+        assert_eq!(call(&probe, call_kind), reply);
+        assert_eq!(probe.writes.swap(0, Ordering::Relaxed), 1);
+    }
+    assert!(!probe.owner.0.lock().unwrap().reported_missing_path_unit);
+}
+
+#[test]
 fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
     struct Probe {
         cell: Weak<TestOwner>,
@@ -788,10 +834,10 @@ fn bounded_searches_use_the_manager_session_recording() {
     let owner: &dyn GameWorld = cell.as_ref();
     let recording = owner.inspect(|world| world.shared.recording.clone());
     let unrelated = crate::World::new();
-    let Prepared { host, queues } = prepare_path(owner, |_, _, _| ()).unwrap();
+    let Prepared { host, queues } = prepare_path(owner, None, |_, _, _| ()).unwrap();
     assert!(std::sync::Arc::ptr_eq(&recording, &host.recording));
     assert!(!std::sync::Arc::ptr_eq(&unrelated.shared.recording, &host.recording));
-    let busy = prepare_path(owner, |_, _, _| panic!("busy queues have no opening snapshot")).unwrap();
+    let busy = prepare_path(owner, None, |_, _, _| panic!("busy queues have no opening snapshot")).unwrap();
     assert!(busy.queues.is_none());
     assert!(Arc::ptr_eq(&busy.host.recording, &host.recording));
     drop(queues);
