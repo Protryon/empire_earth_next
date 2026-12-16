@@ -75,6 +75,12 @@ pub enum Rally {
     Other,
 }
 
+pub trait BuildingActions: UcbRust + TickHost {
+    fn return_to_base(&mut self, unit: u64, cargo: u64);
+    fn regenerate_power(&mut self, class: u64, unit: u64);
+    fn work(&mut self, unit: u64, goal: u64);
+}
+
 pub trait UcbRust {
     fn passenger_at(&self, unit: u64, index: usize) -> (u64, Passenger);
     fn passenger(&self, cargo: u64) -> Passenger;
@@ -91,7 +97,6 @@ pub trait UcbRust {
     fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]>;
     fn scale_passenger(&mut self, cargo: u64, height: f32);
     fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64;
-    fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn set_home(&mut self, cargo: u64, base: u64);
     fn clear_built(&mut self, unit: u64);
     fn airport_quarter(&mut self, unit: u64) -> i32;
@@ -106,9 +111,7 @@ pub trait UcbRust {
     fn turn_turrets(&mut self, unit: u64);
     fn is_medic(&mut self, class: u64) -> bool;
     fn heal_search(&mut self, unit: u64);
-    fn work(&mut self, unit: u64, goal: u64);
     fn regenerates(&mut self, unit: u64) -> bool;
-    fn regenerate_power(&mut self, class: u64, unit: u64);
     fn converting(&mut self, unit: u64) -> bool;
     fn end_conversion(&mut self, class: u64, unit: u64);
 
@@ -225,7 +228,7 @@ fn drop_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, cargo: u64, target: [f32; 
 
 /// `ReleaseUnit(unit)`: the exiting unit placed at the exit (runway, water or tag point), given the building's
 /// rally goals or its own (else loaded back) and sent off from this home base.
-pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut position = [0.0f32; 3];
     let mut t = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut t.m);
@@ -373,7 +376,7 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
-pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn update_armed<H: TickHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let (frame, physics) = if let Some((t, physics)) = h.armed_tick(class, unit) {
         if t.skip_armed() {
             return;
@@ -409,7 +412,7 @@ pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
 /// `PriestVirtualB8(unit)`: the temple's tick (its physics, effects, timers, animation, healing, regeneration,
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
-pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
+pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let (frame, physics) = UnitTick::remember(h, class, unit);
     if physics {
         h.step_physics(class, unit);
@@ -665,7 +668,39 @@ pub(crate) mod game {
         }
     }
 
-    impl UcbRust for Game {
+    impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
+        fn return_to_base(&mut self, unit: u64, cargo: u64) {
+            crate::units::cu_cargo::load_cargo(
+                &mut cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                cargo,
+                false,
+                false,
+            );
+            if let Some(atc) = self.records.owner.inspect(|world| {
+                crate::units::uc_view::air_traffic(&crate::world::UnitView::from_world_handle(world, cargo)?)
+            }) {
+                crate::units::atc::host_remove_from_takeoff_queues(
+                    self.records.owner,
+                    atc,
+                    std::ptr::with_exposed_provenance_mut(cargo as usize),
+                );
+            }
+        }
+        fn regenerate_power(&mut self, class: u64, unit: u64) {
+            crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
+        }
+        fn work(&mut self, unit: u64, goal: u64) {
+            crate::units::goal_obj::invoke_in(
+                self.records.owner,
+                goal,
+                crate::units::rust_goal::GoalAction::Work,
+                (unit, 0),
+            );
+        }
+    }
+
+    impl<R: crate::units::eu_more::UnitRecords> UcbRust for crate::units::uc_body::game::ClassGame<R> {
         fn passenger_at(&self, carrier: u64, index: usize) -> (u64, Passenger) {
             rec::with_unit_and_class(rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
                 (u.as_handle(), passenger_state(w, u, class))
@@ -697,7 +732,7 @@ pub(crate) mod game {
         fn rally(&self, goal: u64) -> Rally {
             use crate::unit_ids::EEUnitGoalKind as K;
             use crate::world::game_hooks::GameWorld;
-            let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
+            let owner: &dyn GameWorld = self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
             let k = owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
             if k == K::kGoalAttackUnit as u8 {
                 Rally::Attack
@@ -758,15 +793,7 @@ pub(crate) mod game {
         fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
             cu_body::game::unload_cargo_by_id_matrix(unit, i64::from(id), &location.m)
         }
-        fn return_to_base(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::load_cargo(&mut cu_body::game::Game::default(), unit, cargo, false, false);
-            if let Some(atc) = with_unit(cargo, crate::units::uc_view::air_traffic).flatten() {
-                crate::units::atc::host_remove_from_takeoff_queues(
-                    atc,
-                    std::ptr::with_exposed_provenance_mut(cargo as usize),
-                );
-            }
-        }
+
         fn set_home(&mut self, cargo: u64, base: u64) {
             cu_world::set_home_base(&mut cu_body::game::Game::default(), cargo, base)
         }
@@ -832,21 +859,12 @@ pub(crate) mod game {
         fn heal_search(&mut self, unit: u64) {
             ucp_people::game::heal_search(unit);
         }
-        fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke_in(
-                &crate::astar::world_view::RegisteredWorld,
-                goal,
-                crate::units::rust_goal::GoalAction::Work,
-                (unit, 0),
-            );
-        }
+
         fn regenerates(&mut self, unit: u64) -> bool {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
                 .inspect_target(|target| target.stats().is_some_and(|stats| stats.mRegeneration > 0))
         }
-        fn regenerate_power(&mut self, class: u64, unit: u64) {
-            crate::units::cls_status_host::ee_units_st_power(class, unit);
-        }
+
         fn converting(&mut self, unit: u64) -> bool {
             with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
         }

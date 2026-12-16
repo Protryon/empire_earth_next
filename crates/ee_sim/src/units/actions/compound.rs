@@ -311,7 +311,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             if let Some((atc, airport)) = self.host.inspect_link(|world, u| takeoff(world, u?)) {
-                crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
+                crate::units::atc::host_queue_request(self.owner, atc, p(unit), p(airport), 0);
             }
         }
     }

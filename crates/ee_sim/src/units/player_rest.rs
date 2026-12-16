@@ -78,7 +78,6 @@ pub trait RestHost {
     fn drop_path(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
-    fn update_air_control(&mut self, player: u64, index: usize);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
@@ -721,9 +720,18 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u6
     }
 }
 
-pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
-    for i in 0..4 {
-        h.update_air_control(p, i);
+/// Resolve each controller again after callbacks from the previous one.
+pub fn update_air_traffic(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    for index in 0..4 {
+        let id = owner.inspect(|world| {
+            crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                pl.objects.mAirTraffic[index]
+            })
+            .flatten()
+        });
+        if let Some(id) = id {
+            crate::units::atc::host_update(owner, id);
+        }
     }
 }
 
@@ -1168,16 +1176,6 @@ pub mod game {
         }
         fn action_changed(&mut self, unit: u64) {
             crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
-        }
-        fn update_air_control(&mut self, player: u64, index: usize) {
-            if let Some(id) =
-                crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-                    pl.objects.mAirTraffic[index]
-                })
-                .flatten()
-            {
-                crate::units::atc::host_update(id);
-            }
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;

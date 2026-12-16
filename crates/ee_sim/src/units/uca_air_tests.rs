@@ -276,9 +276,6 @@ impl UcaRust for Flight {
     fn hit_distance_squared(&mut self, _: u64, _: u64) -> f32 {
         unreachable!()
     }
-    fn add_weight(&mut self, _: u64) {
-        unreachable!()
-    }
     fn transform(&mut self, _: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }

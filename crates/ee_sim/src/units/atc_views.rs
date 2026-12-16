@@ -5,7 +5,8 @@ use super::{atc::*, rec};
 const CATEGORY_AIRPLANE: u64 = 3;
 const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 
-pub(super) struct Live;
+use crate::world::game_hooks::GameWorld;
+pub(super) struct Live<'a>(pub &'a dyn GameWorld);
 
 fn projected_room(world: &crate::World, airport: u64, slot: &Slot) -> i32 {
     let airport = world
@@ -17,7 +18,7 @@ fn projected_room(world: &crate::World, airport: u64, slot: &Slot) -> i32 {
         |plane| {
             airport.is_some_and(|a| a.complex.mCargo.iter().any(|&id| world.units().handle_of_opt(id) == plane as u64))
         },
-        |plane| Live.weight(world, plane),
+        |plane| plane_weight(world, plane),
     )
 }
 
@@ -37,7 +38,15 @@ fn update_clearance(plane: &mut crate::world::Unit, requested: bool) -> bool {
 fn complex(world: &crate::World, unit: Unit) -> Option<crate::world::UnitView<'_>> {
     crate::world::UnitView::from_world_handle(world, unit as u64).filter(|u| u.is_complex())
 }
-impl PlaneRecords for Live {
+pub(super) fn plane_weight(world: &crate::World, unit: Unit) -> i32 {
+    world
+        .units()
+        .get_by_handle(unit as u64)
+        .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .and_then(|u| world.class(u.unit.mUnitClass?))
+        .map_or(0, |c| c.fields.mWeight)
+}
+impl PlaneRecords for Live<'_> {
     fn capacity(&self, world: &crate::World, unit: Unit) -> i32 {
         complex(world, unit)
             .and_then(|u| u.class().map(|c| c.unit_class().fields.mTransportCapacity))
@@ -82,12 +91,7 @@ impl PlaneRecords for Live {
         complex(world, unit).map(|u| u.id()).unwrap_or_default()
     }
     fn weight(&self, world: &crate::World, unit: Unit) -> i32 {
-        world
-            .units()
-            .get_by_handle(unit as u64)
-            .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-            .and_then(|u| world.class(u.unit.mUnitClass?))
-            .map_or(0, |c| c.fields.mWeight)
+        plane_weight(world, unit)
     }
     fn slot_room(&self, world: &crate::World, slot: &Slot) -> i32 {
         projected_room(world, slot.airport_ptr() as u64, slot)
@@ -100,44 +104,54 @@ impl PlaneRecords for Live {
     }
 }
 
-impl AtcHost for Live {
+impl<'a> AtcHost<'a> for Live<'a> {
+    fn owner(&self) -> &'a dyn GameWorld {
+        self.0
+    }
     #[cfg(not(test))]
     fn reference(&mut self, unit: Unit) {
-        super::cu_fwd_view::add_unit_ref(unit as u64);
+        super::cu_fwd_view::add_unit_ref_in(self.0, unit as u64);
     }
     #[cfg(not(test))]
     fn dereference(&mut self, unit: Unit) {
-        super::cu_fwd_view::release_unit_ref(unit as u64);
+        super::cu_fwd_view::release_unit_ref_in(self.0, unit as u64);
     }
     // The live destruction path is not linked into unit tests. Retain and
     // release the arena's holder, leaving teardown to the fixture owner.
     #[cfg(test)]
     fn reference(&mut self, unit: Unit) {
-        rec::with_units_mut(|units| {
+        self.0.update(|world| {
+            let units = world.units_mut();
             let id = units.id_of_handle(unit as u64).expect("registered unit");
             units.add_holder(id).expect("live unit");
         });
     }
     #[cfg(test)]
     fn dereference(&mut self, unit: Unit) {
-        rec::with_units_mut(|units| {
+        self.0.update(|world| {
+            let units = world.units_mut();
             let id = units.id_of_handle(unit as u64).expect("registered unit");
             units.release_holder(id).expect("live unit");
         });
     }
     #[cfg(not(test))]
     fn kill(&mut self, unit: Unit) {
-        super::unit_calls::game::kill(unit as u64, true, false, false);
+        let handle = unit as u64;
+        if self.0.inspect(|world| complex(world, unit).is_some()) {
+            super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(self.0), handle, true, false, false);
+        } else {
+            super::eu_body::game::kill_in(self.0, handle, true, false, false);
+        }
     }
     #[cfg(not(test))]
     fn reroute(&mut self, plane: Unit, target: Unit) {
         const ACTION_REQUEST_LANDING: i64 = 1021;
         let u = plane as u64;
-        super::cu_world::set_home_base(&mut super::cu_body::game::Game::default(), u, target as u64);
-        super::cu_body::start_action(&mut super::cu_body::game::Game::default(), u, ACTION_REQUEST_LANDING);
+        super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(self.0), u, target as u64);
+        super::cu_body::start_action(&mut super::cu_body::game::Game::for_owner(self.0), u, ACTION_REQUEST_LANDING);
         // The action change can enqueue the plane at its new airport.
-        let class = rec::unit_class_handle(u);
-        crate::units::uck_kinds::game::action_changed(class, u);
+        let class = self.0.inspect(|world| rec::unit_class_handle_in(world, u));
+        crate::units::uck_kinds::game::action_changed_in(self.0, class, u);
     }
     #[cfg(test)]
     fn kill(&mut self, _: Unit) {
@@ -148,7 +162,9 @@ impl AtcHost for Live {
         unreachable!("use the ATC fixture for rerouting")
     }
     fn resolve(&mut self, id: u32) -> Unit {
-        crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default() as usize as Unit
+        self.0
+            .inspect(|world| crate::units::player_units::UnitQuery::WorldComplex(id).read_in(world, |_, h| h))
+            .unwrap_or_default() as usize as Unit
     }
 }
 
@@ -159,8 +175,8 @@ mod tests {
     #[test]
     fn an_absent_unit_has_no_weight_or_clearance() {
         let mut world = crate::World::new();
-        assert_eq!(Live.weight(&world, std::ptr::null_mut()), 0);
-        assert!(!Live.set_clearance(world.units_mut(), std::ptr::null_mut(), true));
+        assert_eq!(Live(&Fixture).weight(&world, std::ptr::null_mut()), 0);
+        assert!(!Live(&Fixture).set_clearance(world.units_mut(), std::ptr::null_mut(), true));
     }
 
     #[test]
@@ -177,12 +193,12 @@ mod tests {
         unit.unit.mUnitClass = Some(class);
         let (id, handle) = world.units_mut().insert(unit, true);
         let plane = handle as Unit;
-        assert_eq!(Live.traffic_type(&world, plane), 2);
-        assert_eq!(Live.capacity(&world, plane), 9);
-        assert_eq!(Live.cruise_altitude(&world, plane), 25.);
+        assert_eq!(Live(&Fixture).traffic_type(&world, plane), 2);
+        assert_eq!(Live(&Fixture).capacity(&world, plane), 9);
+        assert_eq!(Live(&Fixture).cruise_altitude(&world, plane), 25.);
         world.units_mut().remove(id);
-        assert_eq!(Live.capacity(&world, plane), 0);
-        assert_eq!(Live.cruise_altitude(&world, plane), 0.);
+        assert_eq!(Live(&Fixture).capacity(&world, plane), 0);
+        assert_eq!(Live(&Fixture).cruise_altitude(&world, plane), 0.);
     }
     #[test]
     fn room_and_clearance_follow_live_links_and_health() {
@@ -203,15 +219,15 @@ mod tests {
         let unit = world.units_mut().get_mut(a).unwrap();
         unit.complex.mCargoRoom = 9;
         slot.landing.push_back(Item::new(plane as Unit, 1));
-        assert_eq!(Live.weight(&world, plane as Unit), 7);
-        assert_eq!(Live.slot_room(&world, &slot), 2);
+        assert_eq!(Live(&Fixture).weight(&world, plane as Unit), 7);
+        assert_eq!(Live(&Fixture).slot_room(&world, &slot), 2);
         world.units_mut().get_mut(a).unwrap().complex.mCargo.push(Some(p));
         assert_eq!(projected_room(&world, airport, &slot), 9);
         slot.takeoff.push_back(Item::new(plane as Unit, 0));
         assert_eq!(projected_room(&world, airport, &slot), 16);
         let unit = world.units_mut().get_mut(p).unwrap();
         unit.unit.mHitPoints = 1;
-        assert!(Live.set_clearance(world.units_mut(), plane as Unit, true));
+        assert!(Live(&Fixture).set_clearance(world.units_mut(), plane as Unit, true));
         let unit = world.units_mut().get_mut(p).unwrap();
         unit.unit.mHitPoints = 0;
         assert!(!update_clearance(unit, true));
@@ -241,22 +257,22 @@ mod tests {
         let airport = handle as usize as Unit;
         let holders = || rec::with_world_unit(rec::UnitKey::Id(id), |world, id, _| world.units().holders(id)).flatten();
         let p = alloc_atc(EeUnitsAtc::default());
-        host_add_airport(p, airport);
+        host_add_airport(&Fixture, p, airport);
         assert_eq!(holders(), Some(2));
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));
         assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
         assert_eq!(with_atc(p, |a| a.queue_length(airport as u64)), Some(0));
         assert_eq!(with_atc(p, |a| a.used_cargo), Some(0));
-        ee_units_atc_remove_airport(p, airport);
+        ee_units_atc_remove_airport(&Fixture, p, airport);
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         let player = crate::world::game_hooks::with_world_mut(|world| {
             let mut owner = Box::new(crate::world::Player::new());
             owner.objects.mAirTraffic[0] = Some(p);
             world.register_unplaced_player(owner)
         });
-        host_add_airport(p, airport);
+        host_add_airport(&Fixture, p, airport);
         assert_eq!(holders(), Some(2));
-        delete(player, 0);
+        delete(&Fixture, player, 0);
         crate::world::game_hooks::with_world_mut(|world| {
             let owner = world.take_player_by_addr(player as usize).unwrap();
             assert_eq!(owner.objects.mAirTraffic[0], None);

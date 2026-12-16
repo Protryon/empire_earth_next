@@ -303,27 +303,39 @@ pub mod game {
             kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
         }
     }
-    pub fn simple_unit_created(class: u64, unit: u64) {
-        let (resource, maximum) = (crate::units::unit_queries::UnitQueries { unit, class }).inspect_target(|target| {
+    pub(crate) fn simple_unit_created<R: crate::units::eu_more::UnitRecords>(
+        host: &mut crate::units::uc_body::game::ClassGame<R>,
+        class: u64,
+        unit: u64,
+    ) {
+        let (resource, maximum) = host.records.records(|world| {
+            let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
             let resource = target.world.unit_classes().by_handle(class).is_some_and(|c| {
                 crate::units::kinds::class_kinds_of(c.fields.mCategory) & crate::units::kinds::EE_CLASS_KIND_RESOURCE
                     != 0
             });
-            (resource, target.stats().map(|stats| i64::from(stats.mMaxHitPoints)))
+            (resource, target.stats().map(|stats| stats.mMaxHitPoints))
         });
         if resource {
             crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
         } else if let Some(max) = maximum {
-            crate::units::eu_body::game::set_hit_points(unit, max);
+            crate::units::uc_body::UcHost::set_unit_hit_points(host, unit, max);
         }
     }
-    pub fn unit_created(class: u64, unit: u64) {
+    pub(crate) fn unit_created<R: crate::units::eu_more::UnitRecords>(
+        host: &mut crate::units::uc_body::game::ClassGame<R>,
+        class: u64,
+        unit: u64,
+    ) {
         use crate::units::{
             uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
             ucs_shots, ucx_transports,
         };
-        match initializer(kinds(class)) {
-            Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
+        let flags = host.records.records(|world| {
+            world.unit_classes().by_handle(class).map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        });
+        match initializer(flags) {
+            Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(&mut Game::default(), class, unit),
             Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
             Initializer::Helicopter => {
@@ -332,18 +344,14 @@ pub mod game {
             Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut Game::default(), class, unit),
             Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
             Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
-            Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
-            Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
-            Initializer::Landable => {
-                uca_air::landable_created(&mut Game::for_owner(&crate::astar::world_view::RegisteredWorld), class, unit)
-            }
-            Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
-            Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
-            Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
-            Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
-            Initializer::Base => {
-                uc_create::base_unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
-            }
+            Initializer::Building => ucb_release::unit_created(host, class, unit),
+            Initializer::Land => ucg_ground::land_created(host, class, unit),
+            Initializer::Landable => uca_air::landable_created(host, class, unit),
+            Initializer::Missile => ucs_shots::missile_created(host, class, unit),
+            Initializer::Naval => ucg_ground::naval_created(host, class, unit),
+            Initializer::Projectile => ucs_shots::projectile_created(host, class, unit),
+            Initializer::Transport => ucx_transports::transport_created(host, class, unit),
+            Initializer::Base => uc_create::base_unit_created(host, class, unit),
         }
     }
 

@@ -128,7 +128,7 @@ fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: usize, i0: i3
                 },
             );
             if let Some(atc) = atc {
-                ee_sim::units::atc::ee_units_atc_remove_airport(atc, p as *mut c_void);
+                ee_sim::units::atc::ee_units_atc_remove_airport(cell, atc, p as *mut c_void);
             }
             0
         }

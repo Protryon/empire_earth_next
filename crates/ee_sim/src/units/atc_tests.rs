@@ -114,7 +114,10 @@ impl PlaneRecords for World {
     }
 }
 
-impl AtcHost for World {
+impl AtcHost<'static> for World {
+    fn owner(&self) -> &'static dyn GameWorld {
+        &Fixture
+    }
     fn reference(&mut self, unit: Unit) {
         self.unit(unit).refs += 1;
     }
@@ -186,7 +189,7 @@ fn restore_replaces_the_saved_control_without_touching_another_players_airports(
     RestoreControl(p.id(), loaded.clone()).apply();
     assert_eq!(with_atc(p.id(), Clone::clone), Some(loaded));
     assert_eq!(other.slot_count(), 3);
-    assert_eq!(other.airport(0), u(1));
+    assert_eq!(other.airport(&Fixture, 0), u(1));
 }
 
 #[test]
@@ -266,8 +269,8 @@ fn clearing_departures_observes_command_changes_made_by_release() {
     assert!(clear_airport_queue(p, &mut w, u(1), 0));
     assert_eq!(w.released, [11, 12]);
     assert_eq!(w.clearance_at_release, [false, false]);
-    assert_eq!(p.item(0, true, 0).unwrap().unit_ptr(), u(10));
-    assert!(p.item(0, true, 1).is_none());
+    assert_eq!(p.item(&Fixture, 0, true, 0).unwrap().unit_ptr(), u(10));
+    assert!(p.item(&Fixture, 0, true, 1).is_none());
 }
 
 #[test]
@@ -366,9 +369,18 @@ fn landings_stop_at_the_first_landed_and_reroute_an_overfull_airport() {
 fn a_lost_airport_kills_low_departures_and_sends_landings_away() {
     let (mut w, p) = world();
     w.unit(u(12)).weight = 20; // no airport has room for it
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(10)));
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(11)));
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(12)));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(11));
+        add_cargo_weight(world, p, weight)
+    });
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(12));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 0);
     queue_request(p, &mut w, u(1), u(11), 1);
     p.with(|a| a.slots[0].landing.push_back(Item::new(u(12), 1)));
@@ -408,7 +420,10 @@ fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
 #[test]
 fn replaced_planes_hand_over_their_entries_and_weight() {
     let (mut w, p) = world();
-    crate::world::game_hooks::with_world_mut(|world| add_cargo_weight(world, p, &w, u(10)));
+    crate::world::game_hooks::with_world_mut(|world| {
+        let weight = w.weight(world, u(10));
+        add_cargo_weight(world, p, weight)
+    });
     queue_request(p, &mut w, u(1), u(10), 1);
     queue_request(p, &mut w, u(2), u(10), 0);
     w.unit(u(11)).weight = 3;
@@ -500,8 +515,8 @@ fn removing_a_plane_reenters_before_revocation_and_keeps_the_next_item() {
     w.append_on_release = Some((p, u(4)));
     remove_from_entry(p, &mut w, 0, u(10));
     assert_eq!(p.slot_count(), 4);
-    assert_eq!(p.airport(3), u(4));
-    assert_eq!(p.item(0, true, 0).unwrap().unit_ptr(), u(11));
+    assert_eq!(p.airport(&Fixture, 3), u(4));
+    assert_eq!(p.item(&Fixture, 0, true, 0).unwrap().unit_ptr(), u(11));
     assert_eq!(w.released, [10]);
     assert_eq!(w.clearance_at_release, [true]);
     assert!(!w.units[&10].clearance);
@@ -543,11 +558,38 @@ fn equal_controller_ids_keep_aircraft_load_and_routing_in_the_supplied_world() {
         AtcRef::new(first.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(1))], max_cargo: 4, used_cargo: 0 }));
     let other = second.atcs_mut().insert(EeUnitsAtc { slots: vec![Slot::new(u(2))], max_cargo: 8, used_cargo: 0 });
     assert_eq!(control.id(), other);
-    add_cargo_weight(&mut first, control, &planes, u(10));
+    let weight = planes.weight(&first, u(10));
+    add_cargo_weight(&mut first, control, weight);
     assert_eq!(control.control(&first).used_cargo, 2);
     assert_eq!(control.control(&second).used_cargo, 0);
     assert_eq!(free_cargo_weight(&first, control, &planes, u(1)), 4);
     assert_eq!(free_cargo_weight(&second, control, &planes, u(1)), -1);
     assert_eq!(find_nearest_airport(&first, control, &planes, u(10)), u(1));
     assert_eq!(find_nearest_airport(&second, control, &planes, u(10)), u(2));
+}
+
+#[test]
+fn registered_planes_and_callbacks_stay_with_the_queue_owner() {
+    use crate::world::game_hooks::TestOwner;
+    fn fixture() -> (TestOwner, AtcId, Unit, Unit) {
+        let mut world = crate::World::new();
+        let id = world.atcs_mut().insert(EeUnitsAtc::default());
+        let (_, airport) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, plane) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        (TestOwner(std::sync::Mutex::new(world)), id, airport as Unit, plane as Unit)
+    }
+    let (a, id, airport, plane) = fixture();
+    let (b, other, second, _) = fixture();
+    assert_eq!(id, other);
+    host_add_airport(&a, id, airport);
+    host_add_airport(&b, other, second);
+    assert_eq!(host_queue_request(&a, id, airport, plane, 0), 0);
+    assert_eq!(host_queue_request(&b, other, airport, plane, 0), 3);
+    let count = |owner: &dyn GameWorld| owner.inspect(|world| world.atcs().get(id).unwrap().slots[0].takeoff.len());
+    assert_eq!(count(&a), 1);
+    assert_eq!(count(&b), 0);
+    host_remove_plane(&a, id, airport, plane);
+    assert_eq!(count(&a), 0);
+    ee_units_atc_remove_airport(&a, id, airport);
+    ee_units_atc_remove_airport(&b, other, second);
 }

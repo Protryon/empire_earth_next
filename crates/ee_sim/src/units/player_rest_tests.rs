@@ -47,7 +47,6 @@ enum Call {
     TechResetRange,
     TechApplySaved,
     UnloadClassMedia,
-    AtcUpdate,
     KillKilled,
 }
 use Call::*;
@@ -334,9 +333,6 @@ impl RestHost for World {
     }
     fn action_changed(&mut self, unit: u64) {
         self.observe(ActionChanged, unit, 0, 0);
-    }
-    fn update_air_control(&mut self, _: u64, index: usize) {
-        self.observe(AtcUpdate, 0, index as i64, 0);
     }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);

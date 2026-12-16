@@ -106,7 +106,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         explore_center_in(self.records.owner, goal)
     }
     fn start_action(&mut self, unit: u64, action: i32) {
-        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(action));
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            unit,
+            i64::from(action),
+        );
     }
     fn step_goal(&mut self, goal: u64, unit: u64) {
         step_goal_in(self.records.owner, goal, unit);
@@ -182,15 +186,25 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn remove_plane(&mut self, control: Option<AtcId>, unit: u64) {
         if let Some(id) = control {
             let base = self.home(unit);
-            atc::host_remove_plane(id, p(base), p(unit));
+            atc::host_remove_plane(self.records.owner, id, p(base), p(unit));
         }
     }
     fn load_at_home(&mut self, unit: u64) {
         let base = self.home(unit);
-        crate::units::cu_cargo::load_cargo(&mut crate::units::cu_body::game::Game::default(), base, unit, true, false);
+        crate::units::cu_cargo::load_cargo(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            base,
+            unit,
+            true,
+            false,
+        );
     }
     fn set_home(&mut self, unit: u64, airport: u64) {
-        crate::units::cu_world::set_home_base(&mut crate::units::cu_body::game::Game::default(), unit, airport);
+        crate::units::cu_world::set_home_base(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            unit,
+            airport,
+        );
     }
     fn take_off_carrier(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_take_off_from_carrier(self.records.owner, class, unit);
@@ -221,7 +235,11 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         set_attack_target_in(self.records.owner, goal, enemy);
     }
     fn clear_goals(&mut self, unit: u64) {
-        crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        crate::units::cu_life::clear_goals(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            unit,
+            0,
+        );
     }
     fn goal_flag(&mut self, goal: u64) -> bool {
         goal_flag_in(self.records.owner, goal)
@@ -236,7 +254,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         goal_action_in(self.records.owner, goal)
     }
     fn action_changed(&mut self, class: u64, unit: u64) {
-        crate::units::uck_kinds::game::action_changed(class, unit);
+        crate::units::uck_kinds::game::action_changed_in(self.records.owner, class, unit);
     }
     fn airport_slot(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u64, u64)> {
         let id = control?;
@@ -246,7 +264,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         })?
     }
     fn kill(&mut self, unit: u64) {
-        crate::units::cu_body::kill(&mut crate::units::cu_body::game::Game::default(), unit, true, false, false);
+        crate::units::cu_body::kill(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            unit,
+            true,
+            false,
+            false,
+        );
     }
     fn return_to_airport(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_return_to_airport(self.records.owner, class, unit);
@@ -258,7 +282,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         self.edit_unit(unit, UnitEdit::Refuel(class));
     }
     fn takeoff_animation(&mut self, unit: u64) {
-        crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), unit, 0xd, -1, false);
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+            unit,
+            0xd,
+            -1,
+            false,
+        );
     }
     fn waypoint(&mut self, unit: u64) -> Option<[f32; 3]> {
         crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten().map(|(p, _)| p)
@@ -267,7 +297,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, point[0], point[1], point[2])
     }
     fn queue_landing(&mut self, control: Option<AtcId>, unit: u64) -> i32 {
-        control.map_or(0, |id| atc::host_queue_request(id, p(self.home(unit)), p(unit), 1))
+        control.map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(self.home(unit)), p(unit), 1))
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
         let goal = attack_ground_goal_in(self.records.owner, target, flag);
@@ -281,11 +311,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::cgq_hit_distance_squared(unit, enemy, -10000., -10000.)
-    }
-    fn add_weight(&mut self, unit: u64) {
-        if let Some(id) = self.traffic(unit) {
-            atc::host_add_cargo_weight(self.records.owner, id, p(unit));
-        }
     }
     fn transform(&mut self, unit: u64) -> GeTransformation {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)

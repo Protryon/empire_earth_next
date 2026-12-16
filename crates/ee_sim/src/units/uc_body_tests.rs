@@ -98,6 +98,18 @@ impl BuildingHost for Mock {
     }
 }
 
+impl crate::units::uc_body::TickHost for Mock {
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Physics(class, unit));
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Effects(class, unit));
+    }
+}
+
 impl UcHost for Mock {
     fn animation_input(
         &mut self,
@@ -264,18 +276,11 @@ impl UcHost for Mock {
         self.foundation_reads.push(unit);
         false
     }
-    fn step_physics(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Physics(class, unit));
-    }
+
     fn advance_orbitals(&mut self, unit: u64) {
         self.ticks.push(TickCall::Orbitals(unit));
     }
-    fn advance_camouflage(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Camouflage(class, unit));
-    }
-    fn advance_effects(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Effects(class, unit));
-    }
+
     fn advance_rot(&mut self, unit: u64) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
         self.rot_time

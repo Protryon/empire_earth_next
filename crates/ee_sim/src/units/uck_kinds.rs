@@ -313,7 +313,7 @@ pub mod game {
             Update::Sequence(kind) => {
                 update.target.update(owner, class, kind, &update.calamities, update.capture.as_deref())
             }
-            Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
+            Update::Priest => ucb_release::priest_update(&mut Game::for_owner(owner), class, unit),
             Update::Bomb => return ucs_shots::bomb_update(&mut Game::for_owner(owner), class, unit),
             Update::Torpedo => {
                 return shots::torpedo_update_for_owner(Some(owner), CaptureScope::default(), class, unit)

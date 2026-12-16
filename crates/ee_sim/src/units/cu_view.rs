@@ -12,11 +12,6 @@ fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-/// `player->mAirTraffic[kind - 1]`
-fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
-    crate::units::uc_view::player_atc(player, kind)
-}
-
 fn p(h: u64) -> *mut std::ffi::c_void {
     pm(h)
 }
@@ -156,15 +151,19 @@ fn goal_at(unit: u64, queue: usize, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
-fn traffic_for(unit: u64, traffic: Option<i64>) -> Option<crate::ids::AtcId> {
-    crate::units::player_units::UnitQuery::Unit(unit).read(|world, handle| {
-        let unit = world.units().get_by_handle(handle)?;
+fn traffic_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    traffic: Option<i64>,
+) -> Option<crate::ids::AtcId> {
+    owner.inspect(|world| {
+        let unit = world.units().get_by_handle(unit)?;
         let kind = match traffic {
             Some(kind) => kind,
             None => i64::from(world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType),
         };
         atc::controller(world, unit, kind)
-    })?
+    })
 }
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
@@ -333,8 +332,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         U(target).complex().0
     }
     fn remove_plane(&mut self, unit: u64, plane: u64) {
-        if let Some(c) = traffic_for(unit, None) {
-            atc::host_remove_plane(c, p(unit), p(plane));
+        if let Some(c) = traffic_for(self.owner, unit, None) {
+            atc::host_remove_plane(self.owner, c, p(unit), p(plane));
         }
     }
 }
@@ -454,8 +453,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64)) {
         let (player, traffic) = controller;
-        if let Some(control) = player_atc(player, traffic) {
-            atc::host_add_airport(control, p(part));
+        if let Some(control) = self.world_owner().inspect(|w| crate::units::uc_view::player_atc(w, player, traffic)) {
+            atc::host_add_airport(self.world_owner(), control, p(part));
         }
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
@@ -614,23 +613,23 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
-            atc::ee_units_atc_remove_airport(c, p(unit));
+        if let Some(c) = traffic_for(self.world_owner(), unit, Some(traffic_type)) {
+            atc::ee_units_atc_remove_airport(self.world_owner(), c, p(unit));
         }
     }
     fn atc_remove_cargo(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
-            atc::host_remove_cargo_weight(c, p(unit));
+        if let Some(c) = traffic_for(self.world_owner(), unit, Some(traffic_type)) {
+            atc::host_remove_cargo_weight(self.world_owner(), c, p(unit));
         }
     }
     fn atc_add_airport(&mut self, unit: u64, traffic_type: i64) {
-        if let Some(c) = traffic_for(unit, Some(traffic_type)) {
-            atc::host_add_airport(c, p(unit));
+        if let Some(c) = traffic_for(self.world_owner(), unit, Some(traffic_type)) {
+            atc::host_add_airport(self.world_owner(), c, p(unit));
         }
     }
     fn atc_clear_airport_queue(&mut self, unit: u64, queue: i64) {
-        if let Some(c) = traffic_for(unit, None) {
-            atc::host_clear_airport_queue(c, p(unit), queue as u32 as i32);
+        if let Some(c) = traffic_for(self.world_owner(), unit, None) {
+            atc::host_clear_airport_queue(self.world_owner(), c, p(unit), queue as u32 as i32);
         }
     }
     fn approach_attach(&mut self, unit: u64) {

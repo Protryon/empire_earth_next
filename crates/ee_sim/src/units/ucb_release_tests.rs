@@ -25,6 +25,17 @@ pub(crate) struct Building {
     base: Option<((u64, u64), i64, bool)>,
     rings: Vec<(i32, [i32; 4], bool)>,
 }
+impl BuildingActions for Mock {
+    fn return_to_base(&mut self, unit: u64, cargo: u64) {
+        self.building.returned = Some((unit, cargo))
+    }
+    fn regenerate_power(&mut self, class: u64, unit: u64) {
+        self.building.power = Some((class, unit));
+    }
+    fn work(&mut self, _: u64, _: u64) {
+        unreachable!()
+    }
+}
 impl UcbRust for Mock {
     fn passenger_at(&self, _: u64, index: usize) -> (u64, Passenger) {
         self.building.passengers[index]
@@ -74,9 +85,7 @@ impl UcbRust for Mock {
         self.building.unloaded = Some((unit, id, [location.m[0][3], location.m[1][3], location.m[2][3]]));
         self.find_passenger(unit, id)
     }
-    fn return_to_base(&mut self, unit: u64, cargo: u64) {
-        self.building.returned = Some((unit, cargo))
-    }
+
     fn set_home(&mut self, cargo: u64, base: u64) {
         self.building.home = Some((cargo, base, self.log.len()))
     }
@@ -121,15 +130,11 @@ impl UcbRust for Mock {
     fn heal_search(&mut self, _: u64) {
         unreachable!()
     }
-    fn work(&mut self, _: u64, _: u64) {
-        unreachable!()
-    }
+
     fn regenerates(&mut self, _: u64) -> bool {
         false
     }
-    fn regenerate_power(&mut self, class: u64, unit: u64) {
-        self.building.power = Some((class, unit));
-    }
+
     fn converting(&mut self, _: u64) -> bool {
         self.building.converting
     }
