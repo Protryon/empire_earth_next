@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::math::types::Ge3DPoint;
-use ee_render::gfx::fill::EeGfxOpacityHost;
+use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::rfil::EeGfxRfilFrame;
 use ee_render::gfx::ro_units::{ee_gfx_ro_units_load, ee_gfx_ro_units_release, EeGfxUnitsScene};
 
@@ -27,21 +27,27 @@ pub fn lists_view() -> EeGfxRfilFrame {
     frame
 }
 
-// ---- the units' opacity (ee_gfx fill.rs EeGfxOpacityHost; was EERenderObject.cpp's EEOpacity*)
+// ---- the units' opacity (ee_gfx fill.rs OpacityHost; was EERenderObject.cpp's EEOpacity*)
 
 /// `unit->GetModel()->mModels[index]`.
 fn unit_model_part(unit: u64, index: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
     let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
     ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
 }
-fn opacity_model_center(_: *mut c_void, unit: u64, index: u32) -> Ge3DPoint {
-    ee_render::gfx::effect_reads::model_center(unit_model_part(unit, index))
-}
-fn opacity_model_radius(_: *mut c_void, unit: u64, index: u32, frame: u32) -> f32 {
-    ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
-}
-fn opacity_mesh_z(_: *mut c_void, x: f32, y: f32) -> f32 {
-    super::rast::world_terrain().mesh_z(x, y)
+
+/// The opacity's model and terrain reads.
+struct Opacity;
+
+impl OpacityHost for Opacity {
+    fn model_center(&mut self, unit: u64, index: u32) -> Ge3DPoint {
+        ee_render::gfx::effect_reads::model_center(unit_model_part(unit, index))
+    }
+    fn model_radius(&mut self, unit: u64, index: u32, frame: u32) -> f32 {
+        ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
+    }
+    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
+        super::rast::world_terrain().mesh_z(x, y)
+    }
 }
 
 /// EERenderObject::GetUnitOpacity: a unit's opacity this frame (see-through modes, its own fade, buildings fading in
@@ -54,12 +60,6 @@ pub(super) fn unit_opacity(
     show_hidden: i32,
     opacity: &mut f32,
 ) -> bool {
-    let host = EeGfxOpacityHost {
-        context: std::ptr::null_mut(),
-        model_center: opacity_model_center,
-        model_radius: opacity_model_radius,
-        mesh_z: opacity_mesh_z,
-    };
     let viewport = super::rast::game_viewport_ref();
     let cinematic = super::records::g_fields().mInCinematic;
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
@@ -73,7 +73,7 @@ pub(super) fn unit_opacity(
         cinematic,
         orthographic,
         viewport,
-        &host,
+        &mut Opacity,
         opacity,
     )
 }
