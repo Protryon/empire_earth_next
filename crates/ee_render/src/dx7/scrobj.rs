@@ -96,10 +96,20 @@ struct ScreenRef<S> {
 }
 
 impl<S> ScreenRef<S> {
-    /// The object of a `DX7Surface`.
-    fn surface(&self, surface: H) -> *mut EeDx7Surface {
-        // SAFETY: `surface` is one this screen made
-        unsafe { self.objects.surface_object(surface) }
+    /// The object of a `DX7Surface` this screen made: the one boundary where its surfaces are reached.
+    fn surface(&mut self, surface: H) -> &mut EeDx7Surface {
+        // SAFETY: `surface` is one this screen made and holds a reference to, so its object is live; `&mut self`
+        // keeps the borrow to one at a time
+        unsafe { &mut *self.objects.surface_object(surface) }
+    }
+}
+
+impl ScreenRef<*mut EeDx7Screen> {
+    /// The screen's state: the one boundary where it is reached through the C++ object's pointer.
+    fn screen(&mut self) -> &mut EeDx7Screen {
+        // SAFETY: a `ScreenRef` over a screen is made by the live screen for one call, and `&mut self` keeps the
+        // borrow to one at a time
+        unsafe { sc(self.state) }
     }
 }
 
@@ -109,34 +119,28 @@ impl<S> SurfaceHost for ScreenRef<S> {
         unsafe { self.objects.surface_new(surface_h(gx_surface), desc, self.owner) }
     }
     fn push_attached(&mut self, parent: H, child: H) {
-        let p = self.surface(parent);
-        // SAFETY: the surface object is live
-        unsafe { (*p).attached.push(child) };
+        self.surface(parent).attached.push(child);
     }
 }
 
 impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
     fn surface_gx(&mut self, surface: H) -> Option<GxSurface> {
-        // SAFETY: the surface object is live
-        GxSurface::of(unsafe { (*self.surface(surface)).gx })
+        GxSurface::of(self.surface(surface).gx)
     }
     fn surface_dereference(&mut self, surface: H) {
         // SAFETY: the surface is live and this screen holds its reference
         unsafe { self.objects.surface_dereference(surface) };
     }
     fn set_filter_caps(&mut self, min_filter: bool, mag_filter: bool) {
-        // SAFETY: the object is live
-        let s = unsafe { sc(self.state) };
+        let s = self.screen();
         s.can_min_filter = min_filter;
         s.can_mag_filter = mag_filter;
     }
     fn push_mode(&mut self, mode: VideoMode) {
-        // SAFETY: the object is live
-        unsafe { sc(self.state).modes.push(mode) };
+        self.screen().modes.push(mode);
     }
     fn set_current_mode(&mut self, index: u32) {
-        // SAFETY: the object is live
-        unsafe { sc(self.state).current_mode = index as u32 };
+        self.screen().current_mode = index as u32;
     }
     fn create_probe_window(&mut self) -> (i32, H) {
         // SAFETY: the screen is live
@@ -155,21 +159,17 @@ impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
         unsafe { self.objects.window_delete(window) };
     }
     fn dispatch_window_events(&mut self) {
-        // SAFETY: the game's call takes no object
-        unsafe { self.objects.dispatch_events() };
+        self.objects.dispatch_events();
     }
     fn mode_count(&mut self) -> u32 {
-        // SAFETY: the object is live
-        unsafe { sc(self.state).modes.len() as u32 }
+        self.screen().modes.len() as u32
     }
     fn mode(&mut self, index: u32) -> VideoMode {
         // the probe reads mode `count` when no 800 x 600 x 16 mode exists: past the vector in the original, zeros here
-        // SAFETY: the object is live
-        unsafe { sc(self.state).modes.get(index as usize).copied().unwrap_or_default() }
+        self.screen().modes.get(index as usize).copied().unwrap_or_default()
     }
     fn set_32bit_support(&mut self, device: bool, texture: bool) {
-        // SAFETY: the object is live
-        let s = unsafe { sc(self.state) };
+        let s = self.screen();
         s.device32 = device;
         s.texture32 = texture;
     }

@@ -207,12 +207,10 @@ impl Objects {
     }
 
     /// `TSThread::DispatchWindowEvents()`.
-    ///
-    /// # Safety
-    /// None in the game; under `cargo test` the host's fake must accept the call.
-    pub unsafe fn dispatch_events(self) {
+    pub fn dispatch_events(self) {
         if cfg!(test) {
-            self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0);
+            // SAFETY: `DispatchEvents` takes no object; the tests' and replays' hosts answer it without one
+            unsafe { self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0) };
         } else {
             ee_base::ts::ee_ts_dispatch_window_events();
         }
