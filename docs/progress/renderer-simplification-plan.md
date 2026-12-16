@@ -1953,3 +1953,33 @@ both runs reproduced that difference on the baseline alone. Its second capture m
 at tolerance 8. Evidence in `build/p3-render-comparison` and `build/p3-stone-{before,after}-repeat`.
 The 10 game render-object tests and 379 graphics tests passed, as did workspace Clippy and the unsafe
 ratchet. The other renderer sessions and the Windows gates have not run for this change.
+
+### R4 idiomatic gfx lane (`r4-gfx`, 2026-12-16)
+
+Scope: the non-effect part of `ee_render/src/gfx/` and its ee_game callers. Base `14dd6eec2c`.
+
+- Deleted: the pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`), with
+  `gMousePointer`, the thread's name, the pointer surfaces' loads (`ro_views.rs` `MouseLoad`), the ge_direct mouse
+  surface shims and every pointer post or wait in the screens (`ui_calls`, `ui_game` op 44, `ui_thread` events 14/15).
+  The renderer's pointer pass draws the pointer each frame; `rts/mouse.rs` keeps the input mouse (`update` over a
+  `MouseInput` trait).
+- Converted:
+  - the fill host to a safe `FillHost` (writes `&mut EeGfxListUnit`, Option results, an owned picked list);
+  - the opacity, volcano and scene hosts from fn-pointer tables over a null context to traits and `&dyn Fn`;
+  - the RFIL / units' lists view to a borrowed `EeGfxRfilFrame<'a>` lent by `ro_lists::with_view`;
+  - the picker's player to `Option<u64>`; a render unit's graphic objects to `Option<Gobj>`;
+  - the ground circle to a value return;
+  - the main viewport registry (no live reader) retired;
+  - the `ee_gfx_*` pass-throughs (ffi.rs, terrain, shadows, units' media, volcano) inlined at their callers.
+- Counts (unsafe census, `14dd6eec2c` -> lane tip): `ee_render` unsafe 626 -> 595, raw-pointer fns 452 -> 397,
+  C-named fns 236 -> 218; `ee_game` unsafe 59 -> 58, pointer casts 575 -> 556, raw-pointer fns 349 -> 312,
+  repr(C) 72 -> 70. Ratchet against `14dd6eec2c`: PASS.
+- Checks: both builds link; `rust_build.py gate` PASS; `ee_render` 917 and `ee_game` 2239 lib tests pass; oracle seed 2
+  PASS (106 digests, 4 without a golden); `core` against r4-dx7's `14dd6eec2c` run `20261216-040544-A-base`: 0% on
+  every shot but the known strip (`industrial-*`, `nano-*` 0.0202%, row 814). A first `core` run under heavy load
+  captured `middle-`/`nano-home-near` over the civilization builder (99.9%); the rerun alone matched. The tour alone
+  PASS with the F3 check (a tour under the same load failed with no new frame presented).
+- Remaining: `goal_markers.rs` (raw Box and `*mut c_void` target; its callers are the sim agent's `ffi_manager.rs`),
+  the farm terrain callbacks in `ffi_mesh.rs` (sim agent's callers), `raster_direct.rs`'s thread-local state (needs a
+  renderer-owned context through `DrawList`), the gobj layout reads in `rfil.rs`/`units_lists.rs`, and the ground
+  shadows' scene still reading map entries by address.
