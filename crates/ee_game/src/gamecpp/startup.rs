@@ -1634,14 +1634,8 @@ mod tests {
 
     #[test]
     fn startup_indexes_effects_in_the_session_that_owns_the_graphics() {
-        use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicMedia, GraphicTable};
+        use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
         use ee_sim::world::graphic_effects::GraphicKind;
-        struct TestMedia;
-        impl GraphicMedia for TestMedia {
-            fn load_media(&self, _: bool) -> i32 {
-                unreachable!()
-            }
-        }
         let session = ee_sim::World::new();
         let other = ee_sim::World::new();
         let mut table = GraphicTable::default();
@@ -1653,7 +1647,7 @@ mod tests {
             };
             row.record.fields.mMediaIndex = index;
             row.record.fields.mKind = 7;
-            table.push(row, |_| TestMedia);
+            table.push(row, &session.shared.collision);
         }
         let handles: Vec<_> = table.indices().keys().copied().collect();
         drop(session.shared.graphics.replace(table, |_| {}));

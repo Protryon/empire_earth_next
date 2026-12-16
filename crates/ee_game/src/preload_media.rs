@@ -33,7 +33,7 @@ pub use ee_sim::geom::graphic_store::EeGameGraphicObject;
 #[cfg(test)]
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart};
 use ee_sim::geom::graphic_store::{
-    GraphicAllocation, GraphicLease, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
+    GraphicAllocation, GraphicLibrary, GraphicParts, GraphicRow, GraphicTable, GRAPHIC_NAMES,
 };
 /// A song shared by the epoch catalog and the music thread. The media kind
 /// stays first so an EEMedia handle also identifies this song.
@@ -48,31 +48,39 @@ pub(crate) struct EeGameMusicObject {
 
 use ee_sim::geom::collision::CollisionStore;
 
-struct GraphicRelease(Arc<GraphicRow>, CollisionStore);
-
-impl ee_sim::geom::graphic_store::GraphicMedia for GraphicRelease {
-    fn load_media(&self, load: bool) -> i32 {
-        let row = &self.0;
-        if load {
-            ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row, &self.1), || {}, false)
-        } else {
-            ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
-            0
-        }
+/// Media I/O lives entirely on the game side. The row is pinned through the
+/// entire operation, including callbacks which replace the active table.
+fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
+    if load {
+        ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row, &row.collision), || {}, false)
+    } else {
+        ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
+        0
     }
 }
 
-impl Drop for GraphicRelease {
-    fn drop(&mut self) {
-        let row = &self.0;
+pub(crate) fn release_retired(graphics: &GraphicLibrary) {
+    for row in graphics.take_retired() {
         if row.usage.count() != 0 && !row.storage.is_poisoned() {
             row.usage.set_count(1);
-            ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
+            use_graphic(&row, false);
         }
     }
 }
 
-fn graphic_row(handle: usize) -> Option<Arc<GraphicLease>> {
+pub(crate) fn graphic_request(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) -> i32 {
+    let result = use_graphic(&row, load);
+    drop(row);
+    release_retired(graphics);
+    result
+}
+
+/// Effect references do not propagate individual media errors.
+pub(crate) fn effect_graphic(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) {
+    graphic_request(graphics, row, load);
+}
+
+fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
     crate::sim_world::shared().graphics.lookup(handle)
 }
 
@@ -89,7 +97,8 @@ fn replace_graphics(session: &ee_sim::world::game_hooks::SharedWorld, file: Opti
             media().set(index, std::ptr::with_exposed_provenance_mut(handle));
         }
     });
-    drop(old);
+    session.graphics.retire(old);
+    release_retired(&session.graphics);
     result
 }
 
@@ -278,12 +287,14 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
 pub fn graphic_load_media(object: P) -> i32 {
-    graphic_row(object).map_or(0, |row| row.load_media(true))
+    let session = crate::sim_world::shared();
+    session.graphics.lookup(object).map_or(0, |row| graphic_request(&session.graphics, row, true))
 }
 
 /// Last use releases the models, textures, sounds and parts.
 pub fn graphic_unload_media(object: P) -> i32 {
-    graphic_row(object).map_or(0, |row| row.load_media(false))
+    let session = crate::sim_world::shared();
+    session.graphics.lookup(object).map_or(0, |row| graphic_request(&session.graphics, row, false))
 }
 
 #[cfg(not(test))]
@@ -840,7 +851,7 @@ fn read_graphics(file: P, collision: &CollisionStore) -> (i32, Option<GraphicTab
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            next.push(owner, |row| GraphicRelease(row, collision.shared()));
+            next.push(owner, collision);
         },
     );
     (result, started.then_some(next))
@@ -1042,7 +1053,7 @@ pub(crate) fn load_graphic_effect(
     if graphic == 0 {
         return None;
     }
-    table.load(&session.graphics, graphic, true, false);
+    table.load_with(&session.graphics, graphic, true, false, effect_graphic);
     Some((graphic, std::sync::Arc::clone(table)))
 }
 
@@ -1052,18 +1063,18 @@ pub(crate) fn effect_batch(indices: impl IntoIterator<Item = i64>, loading: bool
     for i in indices {
         let handle = session.graphic_effects.get(i as u32);
         if handle != 0 {
-            session.graphic_effects.load(&session.graphics, handle, loading, false);
+            session.graphic_effects.load_with(&session.graphics, handle, loading, false, effect_graphic);
         }
     }
 }
 
 pub fn effect_load(effect: P, on_demand: bool) {
     let shared = crate::sim_world::shared();
-    shared.graphic_effects.load(&shared.graphics, effect, true, on_demand);
+    shared.graphic_effects.load_with(&shared.graphics, effect, true, on_demand, effect_graphic);
 }
 pub fn effect_unload(effect: P) {
     let shared = crate::sim_world::shared();
-    shared.graphic_effects.load(&shared.graphics, effect, false, false);
+    shared.graphic_effects.load_with(&shared.graphics, effect, false, false, effect_graphic);
 }
 
 #[cfg(test)]
@@ -1315,20 +1326,19 @@ mod tests {
     fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
         let mut table = GraphicTable::default();
         let registry = CollisionStore::new();
-        let release = |row| GraphicRelease(row, registry.shared());
         let make = || graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
         let mut skipped = make();
         skipped.record.fields.mMediaIndex = 0;
-        table.push(skipped, release);
+        table.push(skipped, &registry);
         assert_eq!(table.row_count(), 1);
         assert!(table.indices().is_empty());
         assert!(table.lookup(0).is_none());
         let mut owner = make();
         owner.record.fields.mMediaIndex = 7;
-        table.push(owner, release);
+        table.push(owner, &registry);
         let handle = *table.indices().keys().next().unwrap();
         for _ in 0..32 {
-            table.push(make(), release);
+            table.push(make(), &registry);
         }
         let library = ee_sim::geom::graphic_store::GraphicLibrary::new();
         drop(library.replace(table, |_| {}));
@@ -1348,16 +1358,44 @@ mod tests {
         });
         assert_eq!(library.components(handle as u64).wheels[0].radius, 4.0);
         assert_eq!(library.components(handle as u64).orbitals[127].speed, 127.0);
-        drop(library.replace(GraphicTable::default(), |_| {}));
+        library.retire(library.replace(GraphicTable::default(), |_| {}));
+        assert!(library.take_retired().iter().all(|row| row.usage.count() == 0));
         assert!(library.lookup(handle).is_none());
         assert!(library.components(handle as u64).orbitals.is_empty());
         assert_eq!(reader.storage.lock().unwrap().parts.wheels[0].radius, 4.0);
-        assert_eq!(reader.load_media(false), 0);
+        assert_eq!(use_graphic(&reader, false), 0);
         assert_eq!(reader.usage.count(), 1);
-        assert_eq!(reader.load_media(true), 0);
+        assert_eq!(use_graphic(&reader, true), 0);
         assert_eq!(reader.usage.count(), 2);
         drop(reader);
+        let retired = library.take_retired();
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].usage.count(), 2);
+        assert_eq!(std::ptr::from_ref(&retired[0].storage.lock().unwrap().record).expose_provenance(), handle);
+        assert!(retired[0].collision.shares_storage(&registry));
+        assert!(library.take_retired().is_empty());
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_final_media_request_collects_a_row_retired_while_it_was_in_flight() {
+        let library = GraphicLibrary::new();
+        let mut table = GraphicTable::default();
+        let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
+        object.record.fields.mMediaIndex = 1;
+        let registry = CollisionStore::new();
+        let weak = registry.downgrade();
+        let handle = table.push(object, &registry);
+        drop(registry);
+        drop(library.replace(table, |_| {}));
+        let request = library.lookup(handle).unwrap();
+        request.usage.set_count(3);
+        library.retire(library.replace(GraphicTable::default(), |_| {}));
+        release_retired(&library);
+        assert!(weak.upgrade().is_some());
+        assert_eq!(graphic_request(&library, request, false), 0);
+        assert!(weak.upgrade().is_none());
+        assert!(library.take_retired().is_empty());
     }
 
     #[test]

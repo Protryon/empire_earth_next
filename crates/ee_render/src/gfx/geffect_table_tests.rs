@@ -1,5 +1,5 @@
 use super::*;
-use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicMedia, GraphicTable};
+use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
 use ee_sim::world::graphic_effects::{EffectRow, KINDS};
 use std::sync::{Arc, Mutex};
 
@@ -16,16 +16,6 @@ fn media_are_filed_by_kind_in_table_order() {
 }
 
 type Calls = Arc<Mutex<Vec<(bool, usize)>>>;
-struct Media(usize, Calls);
-impl GraphicMedia for Media {
-    fn load_media(&self, load: bool) -> i32 {
-        // Re-enter the registry during each synchronous load and unload.
-        let _ = test_shared().graphic_effects.count();
-        self.1.lock().unwrap().push((load, self.0));
-        0
-    }
-}
-
 fn effect(kind: i32, id: u32, object: usize, linked: [u32; 3]) -> Option<EffectRow> {
     Some(EffectRow { fields: EeDataGraphicEffectFields { mKind: kind, mID: id, ..Default::default() }, object, linked })
 }
@@ -33,6 +23,7 @@ fn effect(kind: i32, id: u32, object: usize, linked: [u32; 3]) -> Option<EffectR
 #[test]
 fn linked_graphics_and_detached_rows_share_their_last_reference() {
     let calls = Calls::default();
+    let world = test_shared();
     let mut graphics = GraphicTable::default();
     let [a, b, c, d] = [21, 22, 51, 52].map(|id| {
         let mut owner = GraphicAllocation {
@@ -40,18 +31,13 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
             parts: Default::default(),
             names: Box::new(std::array::from_fn(|_| Box::default())),
         };
-        owner.record.fields.mMediaIndex = 1;
-        let mut address = 0;
-        graphics.push(owner, |row| {
-            address = std::ptr::from_ref(&row.storage.lock().unwrap().record) as usize;
-            if id == 22 {
-                row.usage.set_count(1);
-            }
-            Media(id, Arc::clone(&calls))
-        });
-        address
+        owner.record.fields.mMediaIndex = id;
+        let handle = graphics.push(owner, &world.collision);
+        if id == 22 {
+            graphics.lookup(handle).unwrap().usage.set_count(1);
+        }
+        handle
     });
-    let world = test_shared();
     let table = &world.graphic_effects;
     drop(world.graphics.replace(graphics, |_| {}));
     table.file_media(&[(c, Some(5)), (0, None), (d, Some(5))]);
@@ -70,9 +56,17 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.active_fields(second as u64).map(|f| f.mKind), Some(1));
     assert_eq!(table.active_fields(1), None);
     assert_eq!(table.active_fields(0), None);
-    table.load(&world.graphics, first, true, true);
-    table.load(&world.graphics, second, true, true);
-    table.load(&world.graphics, first, false, false);
+    let load = |handle, loading, on_demand| {
+        table.load_with(&world.graphics, handle, loading, on_demand, |_, row, loading| {
+            // Re-enter the registry during each synchronous load and unload.
+            let _ = table.count();
+            let id = row.storage.lock().unwrap().record.fields.mMediaIndex;
+            calls.lock().unwrap().push((loading, id as usize));
+        });
+    };
+    load(first, true, true);
+    load(second, true, true);
+    load(first, false, false);
     assert_eq!(
         *calls.lock().unwrap(),
         vec![(true, 21), (true, 51), (true, 52), (true, 22), (false, 21), (false, 51), (false, 52)]
@@ -85,11 +79,11 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert_eq!(table.read(first, |_| ()), None);
     assert_eq!(table.read(second, |r| r.fields.mID), Some(21));
     calls.lock().unwrap().clear();
-    table.load(&world.graphics, second, false, false);
+    load(second, false, false);
     table.release(second);
     assert_eq!(table.read(second, |_| ()), None);
-    table.load(&world.graphics, second, true, false);
-    table.load(&world.graphics, 0, true, false);
+    load(second, true, false);
+    load(0, true, false);
     assert_eq!(*calls.lock().unwrap(), vec![(false, 22)]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);

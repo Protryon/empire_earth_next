@@ -135,7 +135,7 @@ impl EffectMedia {
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        self.table.load(&self.graphics, self.handle, false, false);
+        self.table.load_with(&self.graphics, self.handle, false, false, world().effect_graphic);
         self.table.release(self.handle);
     }
 }
@@ -194,6 +194,8 @@ pub trait EffectUnits: ee_sim::world::game_hooks::GameWorld {
 
 /// The game services registered for new effects.
 pub struct EeGfxEffectWorld {
+    pub effect_graphic:
+        fn(&ee_sim::geom::graphic_store::GraphicLibrary, std::sync::Arc<ee_sim::geom::graphic_store::GraphicRow>, bool),
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
     pub media_load: fn(object: u64) -> i32,
     pub media_unload: fn(object: u64),
@@ -428,11 +430,12 @@ pub fn ee_gfx_effect_attach(
     rec(e).kind = kind;
     rec(e).keeps_unit = keeps_unit;
     if graphic_effect != 0 {
-        token.session.graphic_effects.load(
+        token.session.graphic_effects.load_with(
             &token.session.graphics,
             graphic_effect as usize,
             true,
             !(w.loading_saved_game)(),
+            w.effect_graphic,
         );
     }
     ee_gfx_effect_begin(e, kind);
@@ -960,7 +963,13 @@ pub unsafe fn ee_gfx_effect_load(
         head(e).graphic_effect = g;
         if g != 0 {
             obj(e).media = Some(EffectMedia::retain(token, g as usize));
-            token.session.graphic_effects.load(&token.session.graphics, g as usize, true, false);
+            token.session.graphic_effects.load_with(
+                &token.session.graphics,
+                g as usize,
+                true,
+                false,
+                world().effect_graphic,
+            );
         }
     }
     if loaded.has_unit {

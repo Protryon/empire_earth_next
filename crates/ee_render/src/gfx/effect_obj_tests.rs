@@ -112,6 +112,7 @@ fn world_once() {
     ONCE.call_once(|| {
         register();
         let w = Box::leak(Box::new(EeGfxEffectWorld {
+            effect_graphic: |_, _, load| log(format!("load {load}")),
             media_load,
             media_unload,
             sound_release,
@@ -203,15 +204,7 @@ fn region(x: i64, y: i64) -> Vec<EffectPtr> {
 
 #[test]
 fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
-    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicMedia, GraphicTable};
-    struct Media;
-    impl GraphicMedia for Media {
-        fn load_media(&self, load: bool) -> i32 {
-            log(format!("load {load}"));
-            0
-        }
-    }
-
+    use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
     let (_l, _g, _o) = setup();
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let table = session.graphic_effects.clone();
@@ -225,11 +218,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
         names: Box::new(std::array::from_fn(|_| Box::default())),
     };
     owner.record.fields.mMediaIndex = 1;
-    let mut object = 0;
-    rows.push(owner, |row| {
-        object = std::ptr::from_ref(&row.storage.lock().unwrap().record) as usize;
-        Media
-    });
+    let object = rows.push(owner, &session.collision);
     drop(session.graphics.replace(rows, |_| {}));
     let g = TestEffect::new(&table, Default::default(), object);
     let e = ee_gfx_effect_new(&MockUnits);

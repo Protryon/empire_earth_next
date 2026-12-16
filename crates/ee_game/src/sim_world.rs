@@ -608,6 +608,11 @@ impl WorldCell {
                 #[cfg(test)]
                 Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
+                Output::GraphicMedia { request, reply } => {
+                    let result =
+                        crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
+                    reply.set(result).expect("one reply per graphic media request");
+                }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);
                 }
@@ -638,6 +643,10 @@ impl WorldCell {
                 Output::ImprovementRejected(bytes) => crate::gamecpp::message::improvement_feedback(&bytes),
             }
         }
+        // A concurrent reader may have released the last retired graphic
+        // since table replacement even if this batch contained no media I/O.
+        #[cfg(not(test))]
+        crate::preload_media::release_retired(&self.shared.graphics);
     }
 }
 

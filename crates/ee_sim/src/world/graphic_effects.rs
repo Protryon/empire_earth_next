@@ -214,7 +214,29 @@ impl GraphicEffects {
 
     /// Visit this row and then its three links in order. Neither the table
     /// nor the object registry is locked while media is loaded or released.
-    pub fn load(&self, graphics: &GraphicLibrary, handle: usize, loading: bool, on_demand: bool) {
+    pub fn load(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        graphics: &GraphicLibrary,
+        handle: usize,
+        loading: bool,
+        on_demand: bool,
+    ) {
+        self.load_with(graphics, handle, loading, on_demand, |_, row, load| {
+            row.load_media(owner, load);
+        });
+    }
+
+    /// Render passes and game preloaders run their own loader without borrowing
+    /// the world. Keep the same visit and reference-count order as simulation loads.
+    pub fn load_with(
+        &self,
+        graphics: &GraphicLibrary,
+        handle: usize,
+        loading: bool,
+        on_demand: bool,
+        mut apply: impl FnMut(&GraphicLibrary, std::sync::Arc<crate::geom::graphic_store::GraphicRow>, bool),
+    ) {
         self.visit(handle, loading, &mut |object, id| {
             if let Some(row) = graphics.lookup(object) {
                 if on_demand && row.usage.count() == 0 {
@@ -222,7 +244,7 @@ impl GraphicEffects {
                         self.ids.lock().unwrap().insert(id);
                     }
                 }
-                row.load_media(loading);
+                apply(graphics, row, loading);
             }
         });
     }
