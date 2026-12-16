@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use super::place_host::{
-    corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, EeCpUnitInfo, PlaceHost,
-    Rect, RectFilter, SiteShore, Tile, CP_NO_TILE,
+    corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, CitizenTarget,
+    EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -134,9 +134,6 @@ impl PlaceHost for Fake {
     }
     fn set_town(&mut self, t: Tile) {
         self.town = t;
-    }
-    fn passability(&mut self) -> i32 {
-        1
     }
     fn range(&mut self, class: i32) -> f32 {
         self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1)
@@ -267,11 +264,16 @@ impl PlaceHost for Fake {
     fn is_edge(&mut self, _t: Tile) -> bool {
         false
     }
-    fn continent_at(&mut self, t: Tile) -> u64 {
-        self.tile_continent(t) as u64
+    fn shore_at(&mut self, t: Tile) -> Vec<Tile> {
+        let id = self.tile_continent(t);
+        if id == 0 {
+            Vec::new()
+        } else {
+            self.shore_tiles(id.into())
+        }
     }
     fn site_shore(&mut self, center: Tile, _kind: i32) -> SiteShore {
-        if self.continent_at(center) == 0 {
+        if self.tile_continent(center) == 0 {
             SiteShore::MissingTown
         } else {
             SiteShore::Adjacent(self.shore_tiles(2))
@@ -295,7 +297,13 @@ impl PlaceHost for Fake {
         }
         out
     }
-    fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
+    fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool {
+        let a = self.tile_continent(from);
+        let b = match target {
+            CitizenTarget::Site { tile, land_mass } if a == 0 => return self.tile_continent(tile) == land_mass,
+            CitizenTarget::Tile(t) | CitizenTarget::Site { tile: t, .. } => self.tile_continent(t),
+            CitizenTarget::Unit(unit) => self.unit_continent(unit),
+        };
         a == b
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {

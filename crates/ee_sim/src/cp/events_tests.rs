@@ -34,9 +34,6 @@ impl PlayerHost for Fake {
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
     }
-    fn unit_continent_at(&mut self, unit: u64) -> u64 {
-        self.unit_continent(unit) as u64
-    }
     fn center_create(&mut self, _unit: u64) -> u64 {
         0
     }

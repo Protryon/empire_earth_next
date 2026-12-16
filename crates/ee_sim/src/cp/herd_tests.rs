@@ -34,6 +34,7 @@ struct World {
     hull: Vec<(i64, i64)>,
     media: BTreeMap<u64, i64>,
     off_map: bool,
+    loading: bool,
     height: f32,
     formation_center: [f32; 3],
     goals: Vec<Goal>,
@@ -121,9 +122,6 @@ impl World {
     }
 }
 impl HerdHost for World {
-    fn hull_bounds(&mut self) -> EeHerdRect {
-        AreaBounds::hull_bounds(self)
-    }
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
         AreaBounds::random_long(self, min, max)
     }
@@ -184,9 +182,10 @@ impl HerdHost for World {
     fn map_edge(&mut self) -> u64 {
         0
     }
-    fn area_create(&mut self, tiles: &[EeHerdPoint]) {
+    fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
+        AreaBounds::hull_bounds(self)
     }
     fn num_tiles(&mut self) -> i64 {
         self.tiles
@@ -267,7 +266,7 @@ impl HerdHost for World {
         exit_tile(point, |x, y| self.map_tile(x, y))
     }
     fn flags(&mut self) -> (bool, bool) {
-        (false, false)
+        (self.loading, false)
     }
     fn goal_attack(&mut self, u: u64, target: u64) -> bool {
         self.goals.push(Goal::Attack(u, target));
@@ -442,6 +441,20 @@ fn the_territory_grows_by_a_margin() {
     assert_eq!(w.asked.last(), Some(&(2, 6)));
     assert_eq!(f.mBounds2, EeHerdRect { mBottom: 25, mLeft: 7, mRight: 17, mTop: 17 });
     free(&f);
+}
+
+#[test]
+fn loading_a_large_territory_rebuilds_the_hull_without_drawing_another_margin() {
+    let mut w = World::new();
+    let mut f = herd_of(&mut w, &[]);
+    w.loading = true;
+    let saved = EeHerdRect { mLeft: 1, mRight: 10, mTop: 5, mBottom: 15 };
+    f.mBounds2 = saved;
+    let before = w.asked.len();
+    Herd::new(&mut w, &mut f).create(&[EeHerdPoint { mX: 3, mY: 4 }, EeHerdPoint { mX: 5, mY: 6 }]);
+    assert_eq!(w.hull, [(3, 4), (5, 6)]);
+    assert_eq!(f.mBounds2, saved);
+    assert_eq!(w.asked.len(), before);
 }
 
 #[test]

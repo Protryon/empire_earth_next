@@ -771,11 +771,13 @@ pub fn nearest_construction_site<H: GroupHost>(h: &mut H, p: u64, unit: u64) -> 
 
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
 pub fn citizen_passability<H: GroupHost>(h: &mut H, p: u64) -> i32 {
+    h.inspect(|world, _| citizen_passability_in(world, p))
+}
+
+pub(crate) fn citizen_passability_in(world: &crate::World, p: u64) -> i32 {
     use super::player::PlayerQuery;
-    h.inspect(|world, _| {
-        let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
-        world.upgrade(stats).map_or(0, |s| passability(s.fields.mTerrainMask))
-    })
+    let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
+    world.upgrade(stats).map_or(0, |s| passability(s.fields.mTerrainMask))
 }
 
 fn passability(flags: u32) -> i32 {
