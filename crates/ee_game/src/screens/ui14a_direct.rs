@@ -730,8 +730,15 @@ pub(crate) fn improvement_level(unit: i64, attribute: i64) -> i64 {
 }
 
 // ---- the command buttons' production and calamity reads
-fn can_produce(technology: i32, class: i32, count: i32, reason: Option<&mut CppWide>) -> bool {
+fn can_produce(
+    owner: &crate::sim_world::WorldCell,
+    technology: i32,
+    class: i32,
+    count: i32,
+    reason: Option<&mut CppWide>,
+) -> bool {
     ee_sim::units::player_kind::can_produce(
+        owner,
         es_direct::current_player() as u64,
         (technology, class, count),
         true,
@@ -744,15 +751,18 @@ pub(crate) fn can_produce_research(
     research: super::status_button::Research,
     count: i64,
 ) -> bool {
-    rec.text.with_wide(|text| can_produce(research.technology, research.unit_type as i32, count as i32, Some(text)))
+    let owner = rec.owner.expect("production query requires world");
+    rec.text
+        .with_wide(|text| can_produce(owner, research.technology, research.unit_type as i32, count as i32, Some(text)))
 }
-pub(crate) fn can_produce_quiet(r: super::status_button::Research) -> bool {
-    can_produce(r.technology, r.unit_type as i32, 1, None)
+pub(crate) fn can_produce_quiet(rec: &FormCallHead, r: super::status_button::Research) -> bool {
+    can_produce(rec.owner.expect("production query requires world"), r.technology, r.unit_type as i32, 1, None)
 }
 pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64) -> i64 {
     let unit = r::unit_handle_opt(rec.o.mUnit);
     let class = r::uc(class_of(complex_of(unit))).mUnitType as i32;
-    rec.text.with_wide(|text| can_produce(technology as i32, class, 1, Some(text))) as i64
+    let owner = rec.owner.expect("production query requires world");
+    rec.text.with_wide(|text| can_produce(owner, technology as i32, class, 1, Some(text))) as i64
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {

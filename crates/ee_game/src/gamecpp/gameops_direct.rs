@@ -284,10 +284,6 @@ mod stubs {
         unreachable!("UcLastLinked: no C++ in the tests")
     }
 
-    pub(crate) fn pl_can_afford(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlCanAfford: no C++ in the tests")
-    }
-
     pub(crate) fn pl_add_wonder(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlAddWonder: no C++ in the tests")
     }
@@ -1344,14 +1340,6 @@ mod imp {
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64
-    }
-
-    /// `PlCanAfford`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_can_afford(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let r = refs(p);
-        i64::from(r.can_afford(a[0] as u64, l(a[1]), l(a[2])))
     }
 
     /// `PlAddWonder`.

@@ -730,9 +730,14 @@ fn direct_case(
                 f[0] = terrain().mesh_z(f[0], f[1]);
                 0
             }
-            (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => {
-                ee_sim::units::player_kind::can_produce(cur_pl(), (i[1] as i32, 0x20, 1), true, 3, None) as i64
-            }
+            (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_CAN_PRODUCE) => ee_sim::units::player_kind::can_produce(
+                screen.action_owner(),
+                cur_pl(),
+                (i[1] as i32, 0x20, 1),
+                true,
+                3,
+                None,
+            ) as i64,
             (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_DEFAULT_TARGET) => {
                 cal::ee_gamecpp_calamity_class_default_target(p as *mut c_void) as i64
             }

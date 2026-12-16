@@ -149,7 +149,7 @@ impl MsgHost for Network<'_> {
         msg_delete_refund(unit as P);
     }
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
-        msg_unit_act(command, unit as P);
+        msg_unit_act(self.owner, command, unit as P);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
         msg_player_act(self.owner, command, player as P, &self.shared.recording);

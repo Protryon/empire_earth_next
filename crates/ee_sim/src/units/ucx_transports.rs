@@ -191,11 +191,16 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(h: &mut H, class: u64, unit: 
 }
 
 /// `FortressHasRoom(unit, cargo)`: whether the player's population has room for the cargo's cost.
-pub fn fortress_has_room<H: UcxRust + ?Sized>(h: &mut H, _class: u64, unit: u64, cargo: u64) -> bool {
+pub fn fortress_has_room<H: UcxRust + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    cargo: u64,
+    limit: impl FnOnce(&mut H, u64) -> i32,
+) -> bool {
     let cargo_class = h.class_of_unit(cargo);
     let total = h.total_population(unit);
     let cost = h.class_profile(cargo_class).weight;
-    total.wrapping_add(cost) <= h.population_limit(unit)
+    total.wrapping_add(cost) <= limit(h, unit)
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.

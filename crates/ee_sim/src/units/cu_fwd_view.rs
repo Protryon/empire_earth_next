@@ -413,7 +413,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn can_produce(&mut self, unit: u64, technology: i64) -> bool {
         let (player, kind) = owner_and_type(unit);
-        crate::units::player_kind::can_produce(player, (technology as i32, kind, 1), false, 2, None)
+        crate::units::player_kind::can_produce(self.world_owner(), player, (technology as i32, kind, 1), false, 2, None)
     }
     fn pay(&mut self, unit: u64, node: u64) {
         let (player, kind) = owner_and_type(unit);
@@ -421,10 +421,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn can_afford(&mut self, unit: u64, node: u64) -> bool {
         let (player, kind) = owner_and_type(unit);
-        crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(node, kind, 1))
+        crate::units::player::refs_of(player).is_some_and(|r| r.can_afford(self.world_owner(), node, kind, 1))
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(owner(unit)).map_or(0, |r| r.hero_count(true, true))
+        crate::units::player::refs_of(owner(unit)).map_or(0, |r| r.hero_count(self.world_owner(), true, true))
     }
     fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
         owner(part)
@@ -458,7 +458,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         transport_class(unit)
     }
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_room(check.class, unit, check.complex)
+        crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
     fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
         let (owner, target) = super::player_units::UnitQuery::Unit(unit).read(|world, unit| {

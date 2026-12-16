@@ -1117,7 +1117,7 @@ pub fn msg_delete_refund(u: P) {
 }
 
 /// a unit's one action (`class` the unit class or player the act names, `u` the unit).
-pub fn msg_unit_act(command: UnitCommand, u: P) {
+pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: UnitCommand, u: P) {
     match command {
         UnitCommand::Halt => {
             crate::gamecpp::gameops_direct::cx_clear_goals(u, &[0], &[]);
@@ -1167,7 +1167,7 @@ pub fn msg_unit_act(command: UnitCommand, u: P) {
             }
         }
         UnitCommand::Replant { player } => {
-            ee_sim::units::uc_create::game::replant(u as u64, player);
+            ee_sim::units::uc_create::game::replant(owner, u as u64, player);
         }
         UnitCommand::HomeBase { base } => {
             ee_sim::units::cu_world::set_home_base(&mut ee_sim::units::cu_body::game::Game::default(), u as u64, base);

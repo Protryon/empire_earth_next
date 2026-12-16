@@ -67,17 +67,16 @@ pub fn own_take_resource(p: u64, index: i32, amount: i32) {
 
 /// `EEPlayer::CanProduce`.
 pub fn own_can_produce(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
-    tech: i32,
-    class: i32,
-    count: i32,
+    order: (i32, i32, i32),
     check: bool,
     wonder: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(p)
-        .is_some_and(|refs| refs.economy(|e| e.can_produce((tech, class, count), check, wonder, reason)));
+        .is_some_and(|refs| refs.economy(|e| e.can_produce(owner, order, check, wonder, reason)));
     #[cfg(test)]
     false
 }
@@ -214,18 +213,17 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
 /// Safe internal `CanProduce` dispatch on `player`.
 #[cfg(not(test))]
 pub fn can_produce(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
-    let (tech, class, count) = tech_cls_cnt;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => {
-            cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason)
-        }
-        _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason),
+    if computer_in(owner, p) {
+        cp::can_produce_in(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
+    } else {
+        own_can_produce(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
     }
 }
 
@@ -298,7 +296,7 @@ pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64
 }
 
 #[cfg(not(test))]
-fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
+pub(super) fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
     owner.inspect(|world| super::player::with_player_in(world, player, |p| p.is_computer())).unwrap_or(false)
 }
 

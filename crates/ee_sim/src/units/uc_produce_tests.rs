@@ -67,6 +67,9 @@ impl Mock {
 }
 
 impl Production for Mock {
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
     fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
         self.standable.contains(&(x, y))
     }
@@ -215,9 +218,7 @@ impl UcHost for Mock {
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed.push(unit)
     }
-    fn population_limit(&mut self, _: u64) -> i32 {
-        self.limit
-    }
+
     fn cargo_room(&mut self, _: u64) -> i32 {
         3
     }

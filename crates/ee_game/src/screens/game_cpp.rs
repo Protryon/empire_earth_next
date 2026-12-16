@@ -1574,7 +1574,7 @@ shims! {
     fn mf_preview_wall_form(rec: &FormCallHead) = ui15a_direct::mf_preview_wall_form;
     fn mf_preview_placement_mouse(rec:&FormCallHead) = ui15a_direct::mf_preview_placement_mouse;
     fn mf_population() -> i64 = ui14a_direct::mf_population;
-    fn mf_population_limit() -> i64 = ui15a_direct::mf_population_limit;
+    fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
     fn mf_label_player_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_label_player_color;
     fn mf_wonder_format() = str_direct::mf_wonder_format;
     fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;

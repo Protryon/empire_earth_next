@@ -57,9 +57,6 @@ impl<'a> Cp<'a> {
     fn in_world(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
         Cp { owner, ctx: ctx_of_in(owner, player) }
     }
-    fn of(player: u64) -> Cp<'static> {
-        Cp::in_world(&crate::astar::world_view::RegisteredWorld, player)
-    }
     fn me(&self) -> u64 {
         self.ctx.player
     }
@@ -510,15 +507,6 @@ pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, play
     pop_cap as i32
 }
 
-/// `GetPopulationLimit`: EEPlayer's when ignoring the others, else the cap (worked out first when unset and
-/// inactive).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_population_limit(player: u64, _arg: i32) -> i32 {
-    population_limit_in(&crate::astar::world_view::RegisteredWorld, player)
-}
-
 pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::PENDING_EPOCH);
@@ -566,33 +554,24 @@ pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     refs.base_can_afford(query.node, query.unit_type, query.count)
 }
 
-/// `CanAfford` (`EECPNextCanAfford`): an epoch is free with the epochs cheat, else EEPlayer's check.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
-pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
-    can_afford_in(&crate::astar::world_view::RegisteredWorld, player, AffordQuery { node, unit_type, count })
-}
-
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `reason` is null or a live `UWideString`.
-pub fn ee_cp_pl_can_produce(
+pub fn can_produce_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    tech: i32,
-    class: i32,
-    count: i32,
+    (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
-    let cp = Cp::of(player);
+    let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::CAN_PRODUCE);
     s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
     let mut r = true;
     if !(0..15).contains(&tech) {
-        r = pk::own_can_produce(player, tech, class, count, check_cost, wonder_mode, reason);
+        r = pk::own_can_produce(owner, player, (tech, class, count), check_cost, wonder_mode, reason);
         if r {
             r = pw::tech_kind(cp.owner, player, tech).is_some_and(|kind| kind != 5);
         }
@@ -1825,14 +1804,6 @@ pub fn hero_count_in(
             super::Owner::Player(player).select_in(w).map(|owner| count_heroes_in(w, owner, by_class, requests))
         })
         .unwrap_or(0)
-}
-
-/// `GetHeroCount`: the player's heroes by class (`by_class`) plus what its land buildings make (`requests`).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
-    hero_count_in(&crate::astar::world_view::RegisteredWorld, player, by_class, requests)
 }
 
 fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {

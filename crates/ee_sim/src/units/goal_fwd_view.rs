@@ -285,7 +285,8 @@ pub(crate) fn goal_fwd(
                 let tech = rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mTechnology))
                     .unwrap_or(0);
                 let owner = p(cu_fwd_view::owner(a));
-                let ok = crate::units::player_kind::can_produce(owner as u64, (tech, 0x20, 1), true, 3, None);
+                let ok =
+                    crate::units::player_kind::can_produce(world_owner, owner as u64, (tech, 0x20, 1), true, 3, None);
                 i64::from(ok)
             }
             // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a

@@ -156,10 +156,10 @@ fn a_fortress_has_room_within_the_limit() {
     let mut h = Mock::default().weight(2);
     h.limit = 50;
     h.transport.population = 48;
-    assert!(fortress_has_room(&mut h, 1, 2, 3));
+    assert!(fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
     let mut h = Mock::default().weight(2);
     h.transport.population = 49;
-    assert!(!fortress_has_room(&mut h, 1, 2, 3));
+    assert!(!fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
     let mut h = Mock::default();
     fortress_created(&mut h, 1, 2);
     assert_eq!(h.transport.cleared, Some((2, 0)));

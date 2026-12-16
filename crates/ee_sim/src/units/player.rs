@@ -270,26 +270,41 @@ pub trait PlayerHost {
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
     }
-    fn population_limit(&mut self) -> i32 {
+    fn population_limit(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
         #[cfg(not(test))]
-        return self.live().population_limit(0);
+        return self.live().population_limit(owner);
         #[cfg(test)]
-        panic!("missing population limit")
+        {
+            let _ = owner;
+            panic!("missing population limit")
+        }
     }
     fn extra_population(&mut self, _: i64) -> i32 {
         1
     }
-    fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
+    fn hero_count(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, living: bool, requests: bool) -> i32 {
         #[cfg(not(test))]
-        return self.live().hero_count(living, requests);
+        return self.live().hero_count(owner, living, requests);
         #[cfg(test)]
-        panic!("missing hero count {living} {requests}")
+        {
+            let _ = owner;
+            panic!("missing hero count {living} {requests}")
+        }
     }
-    fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
+    fn can_afford(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        node: u64,
+        unit_type: i32,
+        count: i32,
+    ) -> bool {
         #[cfg(not(test))]
-        return self.live().can_afford(node, unit_type, count);
+        return self.live().can_afford(owner, node, unit_type, count);
         #[cfg(test)]
-        panic!("missing affordability {node} {unit_type} {count}")
+        {
+            let _ = owner;
+            panic!("missing affordability {node} {unit_type} {count}")
+        }
     }
     fn level(&mut self, t: u32, index: i32) -> Option<i32> {
         self.live().read(super::player_upgrades::UpgradeLevel(t, index))
@@ -653,9 +668,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// researched unit class to make it.
     pub fn can_produce(
         &mut self,
-        tech: i32,
-        unit_class: i32,
-        count: i32,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        (tech, unit_class, count): (i32, i32, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
@@ -672,13 +686,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     || {
                         let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
                         let extra = self.h.extra_population(n.unit_class);
-                        need <= extra.wrapping_add(self.h.population_limit())
+                        need <= extra.wrapping_add(self.h.population_limit(owner))
                     }
-                    || (self.saved_ref(|s| s.mPopulationCount) == (self.h.population_limit()).wrapping_sub(1) && {
-                        let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
-                        let extra = self.h.extra_population(n.unit_class);
-                        need <= extra.wrapping_add(self.h.population_limit())
-                    });
+                    || (self.saved_ref(|s| s.mPopulationCount) == (self.h.population_limit(owner)).wrapping_sub(1)
+                        && {
+                            let need = class.population.wrapping_add(self.saved_ref(|s| s.mPopulationCount));
+                            let extra = self.h.extra_population(n.unit_class);
+                            need <= extra.wrapping_add(self.h.population_limit(owner))
+                        });
                 if fits {
                     if class.teleporter {
                         allowed = self.fields_ref(|f| f.mNumTeleporters) < 1;
@@ -687,7 +702,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         }
                     }
                     if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
-                        let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(a, b);
+                        let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(owner, a, b);
                         match wonder_mode {
                             3 => allowed = heroes(self, true, true) < self.fields_ref(|f| f.mHeroLimit),
                             1 => allowed = heroes(self, false, true) < self.fields_ref(|f| f.mHeroLimit),
@@ -705,7 +720,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         if check_cost && allowed {
-            allowed = self.h.can_afford(node, unit_class, count);
+            allowed = self.h.can_afford(owner, node, unit_class, count);
             if !allowed {
                 *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
             }

@@ -497,7 +497,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_POPULATION => c.mf_population(),
-        EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(),
+        EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(rec),
         EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR => {
             c.mf_label_player_color(rec, a, b);
             0
