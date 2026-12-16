@@ -757,12 +757,16 @@ mod tests {
     fn activation_commits_after_placement_and_skips_a_replaced_unit() {
         use crate::units::player::PlayerMutation;
         let mut world = crate::World::new();
-        let (first, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let u = world.units_mut().get_mut(first).unwrap();
-        u.unit.mComplexUnit = Some(first);
-        u.rts.mNext = Some(second);
-        world.units_mut().get_mut(second).unwrap().unit.mComplexUnit = Some(second);
+        let insert_complex = |w: &mut crate::World| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (id, handle) = w.units_mut().insert(u, false);
+            w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            (id, handle)
+        };
+        let (first, handle) = insert_complex(&mut world);
+        let (second, _) = insert_complex(&mut world);
+        world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
@@ -772,8 +776,7 @@ mod tests {
         assert_eq!(run.apply_in(&mut world), Some(handle));
         assert!(!active(&world));
         world.units_mut().remove(second);
-        let (new, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        world.units_mut().get_mut(new).unwrap().unit.mComplexUnit = Some(new);
+        insert_complex(&mut world);
         assert_eq!(run.apply_in(&mut world), None);
         assert!(active(&world));
         assert_eq!(Activation::new(player, true).apply_in(&mut world), None);
