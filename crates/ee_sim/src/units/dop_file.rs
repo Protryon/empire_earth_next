@@ -175,8 +175,7 @@ impl super::dop_records::CreatedImage {
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{dm_body::game::Game, dm_dop};
-    use crate::world::game_hooks::GameWorld;
+    use crate::units::dm_dop;
     use ee_base::fs::{field_io::FileFieldIo, FileHandle};
 
     /// The save owns the image fields and graphics library until the tail is written.
@@ -201,13 +200,6 @@ pub(crate) mod game {
             ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
-        }
-    }
-
-    pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        use dm_dop::ImageRecord;
-        if let Some(media) = (dm_dop::CopyImage { other, player }).commit_in(owner, dop) {
-            Game::for_owner(owner).media(media, true);
         }
     }
 }
