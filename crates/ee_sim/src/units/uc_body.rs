@@ -616,6 +616,15 @@ fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32
     [x, y]
 }
 
+/// The current animation and voice for a scheduled spatial sound refresh.
+pub struct SoundSchedule {
+    pub tick: u32,
+    pub id: u32,
+    pub audio: crate::units::audio::UnitAudio,
+    #[cfg(not(test))]
+    model: super::host_fwd::UnitModel,
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
@@ -656,8 +665,6 @@ pub trait UcHost {
                 .inspect_target_for(owner, |target| target.stats().is_some_and(|stats| stats.mCanFireOverWalls))
         })
     }
-    #[cfg(not(test))]
-    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
     /// The animation state, pause flag and frame must come from one model tick.
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
@@ -1223,17 +1230,25 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
-    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        let (audio, clock, id) =
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-                let u = target.unit()?;
-                let shared = &target.world.shared;
-                u.complex.mSound?;
-                let audio = crate::units::audio::UnitAudio::read(target.world, unit);
-                Some((audio, shared.clock.clone(), u.rts.mUnitID))
-            })?;
-        audio.sample()?;
-        Some((clock.snapshot().map_or(0, |p| p.mNumTicksDone), id, audio))
+    fn sound_schedule(&self, unit: u64) -> Option<SoundSchedule> {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
+            let u = target.unit()?;
+            u.complex.mSound?;
+            let audio = crate::units::audio::UnitAudio::read(target.world, unit);
+            audio.sample()?;
+            let tick = target.world.shared.clock.snapshot().map_or(0, |p| p.mNumTicksDone);
+            let id = u.rts.mUnitID;
+            if id % 3 != tick % 3 {
+                return None;
+            }
+            Some(SoundSchedule {
+                tick,
+                id,
+                audio,
+                #[cfg(not(test))]
+                model: super::host_fwd::UnitModel::linked(target.world, Some(u)),
+            })
+        })
     }
 
     #[cfg(test)]
@@ -1260,21 +1275,35 @@ pub trait UcHost {
         panic!("unexpected animation {animation} for unit {unit}");
     }
 
+    #[cfg(test)]
     fn model_sounds(&self, unit: u64, state: Option<usize>) -> [u64; 2] {
-        #[cfg(not(test))]
-        {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
-            model
-                .assets
-                .graphics
-                .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
-                .sounds
-        }
-        #[cfg(test)]
         panic!("unexpected model sounds on {unit}: {state:?}");
+    }
+    #[cfg(not(test))]
+    fn finish_animation(
+        &mut self,
+        unit: u64,
+        input: &super::animate::EeUnitsAnimateIn,
+        output: &super::animate::EeUnitsAnimateOut,
+    ) -> u64;
+    #[cfg(test)]
+    fn finish_animation(
+        &mut self,
+        unit: u64,
+        input: &super::animate::EeUnitsAnimateIn,
+        output: &super::animate::EeUnitsAnimateOut,
+    ) -> u64 {
+        let sound = match output.sound {
+            1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
+            _ => 0,
+        };
+        if !input.paused {
+            self.edit_unit(
+                unit,
+                UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction },
+            );
+        }
+        sound
     }
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
         #[cfg(not(test))]
@@ -1511,37 +1540,13 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
-    fn update_horse_breath(&mut self, unit: u64, state: u32) {
-        #[cfg(not(test))]
-        {
-            let model = crate::units::host_fwd::unit_model_state(self.action_owner(), unit);
-            if model
-                .assets
-                .graphics
-                .part(
-                    model.handle,
-                    state as u8 as usize,
-                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
-                )
-                .tag_count
-                .is_none()
-                || !self.cold_enough_for_breath(unit, &model.assets.environment)
-                || !self.seen_by_current(unit)
-            {
-                return;
-            }
-            let graphic_effect = model
-                .assets
-                .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
-                as u64;
-            self.emit_effect_at(EffectRequest {
-                graphic_effect,
-                place: EffectPlace::BetweenUnits { from: unit, to: unit },
-            });
+    #[cfg(not(test))]
+    fn update_horse_breath(&mut self, source: (u64, u64), state: u32);
+    #[cfg(test)]
+    fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
+        if self.class_profile(class).horse {
+            panic!("unexpected horse breath {unit} {state}")
         }
-        #[cfg(test)]
-        panic!("unexpected horse breath {unit} {state}")
     }
     fn seen_by_current(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
@@ -1571,7 +1576,46 @@ pub trait UnitActionHost: UcHost {
 }
 
 #[cfg(not(test))]
-impl UnitActionHost for game::SessionGame<'_> {}
+impl UnitActionHost for game::SessionGame<'_> {
+    fn update_horse_breath(&mut self, (class, unit): (u64, u64), state: u32) {
+        use super::eu_more::UnitRecords;
+        use super::uc_anim::BreathWeather;
+        let Some((assets, weather)) = self.records.records(|world| {
+            if !world.unit_classes().by_handle(class)?.fields.mIsHorse {
+                return None;
+            }
+            let model = super::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+            model
+                .assets
+                .graphics
+                .part(
+                    model.handle,
+                    state as u8 as usize,
+                    crate::geom::graphic::Tags::Kind(super::uc_anim::TAGS_HORSE_BREATH),
+                )
+                .tag_count?;
+            let time = crate::world::WorldView::from_world(world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+            let weather = super::step::UnitStep::for_tick(world, unit).breath_weather(time);
+            Some((model.assets, weather))
+        }) else {
+            return;
+        };
+        let cold = match weather {
+            BreathWeather::Cold => true,
+            BreathWeather::CheckStorm(tile) => assets.environment.in_snow(tile),
+            BreathWeather::MissingUnit => false,
+        };
+        if cold && self.seen_by_current(unit) {
+            let graphic_effect =
+                assets.graphic_effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32)
+                    as u64;
+            self.emit_effect_at(EffectRequest {
+                graphic_effect,
+                place: EffectPlace::BetweenUnits { from: unit, to: unit },
+            });
+        }
+    }
+}
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
@@ -1766,16 +1810,25 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
 pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let Some((tick, id, audio)) = h.sound_schedule(unit) else {
+    let Some(SoundSchedule {
+        tick,
+        id,
+        audio,
+        #[cfg(not(test))]
+        model,
+    }) = h.sound_schedule(unit)
+    else {
         return;
     };
     if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
     let sample = h.playing_sample(&audio);
-    if let Some(sound) =
-        h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample)
-    {
+    #[cfg(not(test))]
+    let sounds = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count).sounds;
+    #[cfg(test)]
+    let sounds = h.model_sounds(unit, None);
+    if let Some(sound) = sounds.into_iter().find(|&s| s != 0 && h.sample_id(&audio.catalog, s) == sample) {
         let params = h.sound_parameters(UnitSound { class, unit, sound });
         h.adjust_sound(unit, params);
     }
@@ -2062,18 +2115,32 @@ pub(crate) mod game {
         fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
             self.records.records(|world| scan.next_in(world, scan.carrier))
         }
-        fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
-            use crate::units::uc_anim::BreathWeather;
-            let weather = self.records.records(|world| {
-                let step = crate::units::step::UnitStep::for_tick(world, unit);
-                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-                step.breath_weather(time)
-            });
-            match weather {
-                BreathWeather::Cold => true,
-                BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
-                BreathWeather::MissingUnit => false,
+        fn finish_animation(
+            &mut self,
+            unit: u64,
+            input: &crate::units::animate::EeUnitsAnimateIn,
+            output: &crate::units::animate::EeUnitsAnimateOut,
+        ) -> u64 {
+            if input.paused && !matches!(output.sound, 1 | 2) {
+                return 0;
             }
+            self.records.records(|world| {
+                let sound = if matches!(output.sound, 1 | 2) {
+                    let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                    model
+                        .assets
+                        .graphics
+                        .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
+                        .sounds[output.sound as usize - 1]
+                } else {
+                    0
+                };
+                if !input.paused {
+                    UnitEdit::AnimationFrame { next: output.next_frame as i32, fraction: output.fraction }
+                        .apply_in(world, unit);
+                }
+                sound
+            })
         }
         fn goal_type(&mut self, goal: u64) -> u8 {
             self.records.records(|world| crate::units::goal_obj::goal_kind_at_in(world, goal as usize))

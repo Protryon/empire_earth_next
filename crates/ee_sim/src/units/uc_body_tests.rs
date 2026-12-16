@@ -297,8 +297,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        self.playing.map(|_| (self.clock.number, self.number, self.unit_audio(unit)))
+    fn sound_schedule(&self, unit: u64) -> Option<crate::units::uc_body::SoundSchedule> {
+        self.playing.map(|_| SoundSchedule { tick: self.clock.number, id: self.number, audio: self.unit_audio(unit) })
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
