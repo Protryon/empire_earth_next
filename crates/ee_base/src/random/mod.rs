@@ -107,11 +107,17 @@ pub struct RandomStream {
     state: Mutex<StreamState>,
 }
 
+mod trace;
+pub use trace::{DrawTrace, PublishedTime};
+
+#[cfg(any(test, feature = "test-rng"))]
 type Observer = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
 
 #[derive(Default)]
 struct StreamState {
     generator: EeURandom,
+    trace: Option<Arc<Mutex<DrawTrace>>>,
+    #[cfg(any(test, feature = "test-rng"))]
     observer: Option<Observer>,
 }
 
@@ -130,6 +136,16 @@ impl RandomStream {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).generator.seed = seed;
     }
 
+    pub fn set_draw_trace(&self, trace: Option<DrawTrace>) {
+        let next = trace.map(|t| Arc::new(Mutex::new(t)));
+        let old = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut state.trace, next)
+        };
+        drop(old);
+    }
+
+    #[cfg(any(test, feature = "test-rng"))]
     pub fn set_trace(&self, observer: Option<Observer>) {
         let old = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -139,14 +155,27 @@ impl RandomStream {
     }
 
     pub fn generate(&self) -> f32 {
-        let (draw, seed, observer) = {
-            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let draw = state.generator.generate();
-            (draw, state.generator.seed, state.observer.clone())
-        };
-        // Trace callbacks may inspect the stream or disable themselves.
-        if let Some(trace) = observer {
-            trace(self, seed);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let draw = state.generator.generate();
+        let seed = state.generator.seed;
+        let trace = state.trace.clone();
+        #[cfg(any(test, feature = "test-rng"))]
+        let observer = state.observer.clone();
+        drop(state);
+
+        if let Some(trace) = trace {
+            let active = trace.lock().unwrap_or_else(|e| e.into_inner()).record(seed);
+            if !active {
+                // Replacing a trace while the file was open must not cancel its successor.
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if state.trace.as_ref().is_some_and(|t| Arc::ptr_eq(t, &trace)) {
+                    state.trace = None;
+                }
+            }
+        }
+        #[cfg(any(test, feature = "test-rng"))]
+        if let Some(observer) = observer {
+            observer(self, seed);
         }
         draw
     }

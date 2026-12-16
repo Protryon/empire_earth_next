@@ -58,7 +58,7 @@ pub struct SessionClock {
     // This is not physics time and does not enter the save record.
     presentation_ms: std::sync::atomic::AtomicU32,
     saved: std::sync::Mutex<EeUnitsPhysicsSaved>,
-    running: std::sync::atomic::AtomicBool,
+    published_time: std::sync::Arc<ee_base::random::PublishedTime>,
 }
 
 impl SessionClock {
@@ -72,12 +72,18 @@ impl SessionClock {
         self.presentation_ms.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    pub(crate) fn published_time(&self) -> &std::sync::Arc<ee_base::random::PublishedTime> {
+        &self.published_time
+    }
+
     pub fn publish(&self) {
-        self.running.store(true, std::sync::atomic::Ordering::Release);
+        let saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        self.published_time.publish(saved.mGameTime);
     }
 
     pub fn retire(&self) {
-        self.running.store(false, std::sync::atomic::Ordering::Release);
+        let _saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        self.published_time.retire();
     }
 
     /// Initialization and save/load also access the record before publication.
@@ -86,11 +92,11 @@ impl SessionClock {
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.running.load(std::sync::atomic::Ordering::Acquire).then(|| self.saved())
+        self.published_time.game_ms().is_some().then(|| self.saved())
     }
 
     pub(crate) fn set_time_of_day_running(&self, enabled: bool) {
-        if self.running.load(std::sync::atomic::Ordering::Acquire) {
+        if self.published_time.game_ms().is_some() {
             self.update(|saved| saved.mTimeOfDayRuns = enabled);
         }
     }
@@ -98,7 +104,11 @@ impl SessionClock {
     /// Only modify fields here. Compute values and call into the engine
     /// outside the critical section, since those calls can read this clock.
     pub fn update(&self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved)) {
-        edit(&mut self.saved.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        edit(&mut saved);
+        if self.published_time.game_ms().is_some() {
+            self.published_time.publish(saved.mGameTime);
+        }
     }
 }
 
