@@ -75,11 +75,11 @@ pub fn run(class_enum: i64, offset: i64) {
                 _ => Some(CastTarget::Global),
             };
             let pending = destination.and_then(|target| {
-                read_unit_in(owner, UnitKey::Handle(caster), |world, unit| {
-                    CastOrder { class: row, caster: unit.rts.mUnitID, player, target }.prepare(world)
+                read_unit_in(owner, UnitKey::Handle(caster), |_, unit| {
+                    Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target })
                 })
             });
-            let cast = pending.is_some_and(|cast| cast.execute());
+            let cast = pending.is_some_and(|cast| owner.update(std::panic::Location::caller(), |w| cast.issue(w)));
             result = if cast { "cast" } else { "refused" };
             break;
         }

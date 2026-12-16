@@ -295,15 +295,16 @@ pub fn volcano(player: u32) -> EeSimDriverSpot {
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
-    let Some((x, y, pending)) = read_unit_in(crate::sim_world::cell(), UnitKey::Handle(spot), |world, unit| {
+    let owner = crate::sim_world::cell();
+    let Some((x, y, order)) = read_unit_in(owner, UnitKey::Handle(spot), |_, unit| {
         let x = unit.rts.mTileX + 6;
         let y = unit.rts.mTileY + 6;
         let order = CastOrder { class: 9, caster: u32::MAX, player, target: CastTarget::Location(x, y) };
-        Some((x, y, order.prepare(world)))
+        Some((x, y, order))
     }) else {
         return EeSimDriverSpot::default();
     };
-    let cast = pending.is_some_and(|order| order.execute());
+    let cast = owner.update(std::panic::Location::caller(), |world| order.issue(world));
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }
 }
 

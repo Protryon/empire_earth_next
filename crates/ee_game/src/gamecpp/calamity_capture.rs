@@ -988,11 +988,8 @@ pub fn ee_gamecpp_capture_cast_calamities(
                 _ => continue,
             };
             use crate::gamecpp::records::{read_unit_in, UnitKey};
-            let pending = read_unit_in(crate::sim_world::cell(), UnitKey::Handle(caster), |world, unit| {
-                CastOrder { class: row, caster: unit.rts.mUnitID, player, target }.prepare(world)
-            });
-            if let Some(cast) = pending {
-                cast.execute();
+            if let Some(caster) = read_unit_in(owner, UnitKey::Handle(caster), |_, unit| Some(unit.rts.mUnitID)) {
+                owner.update(|world| CastOrder { class: row, caster, player, target }.issue(world));
             }
         }
     }

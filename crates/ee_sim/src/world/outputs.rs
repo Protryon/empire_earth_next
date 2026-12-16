@@ -23,6 +23,7 @@ impl UnitSwap {
 pub enum Output {
     Effect { request: EffectRequest<'static>, reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>> },
     DestroyEffect(EffectHandle),
+    StartCalamity(crate::tech::calamity_record::CalamityStart),
     Replant { unit_id: u32 },
     SwapCameraAndContagion(UnitSwap),
     SwapEffects(UnitSwap),
@@ -40,6 +41,10 @@ impl crate::World {
         if crate::units::player_units::Roster::Current.resolve(self) == player {
             self.outputs.push(event);
         }
+    }
+
+    pub(crate) fn start_calamity(&mut self, start: crate::tech::calamity_record::CalamityStart) {
+        self.outputs.push(Output::StartCalamity(start));
     }
 
     pub fn request_replant(&mut self, unit_id: u32) {
