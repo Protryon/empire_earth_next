@@ -54,12 +54,11 @@ impl ActionReads<'_> {
             i64::from(value),
         );
     }
-    pub(super) fn set_next_trigger_time(&mut self, value: i32) {
-        self.store(
-            PendingStore::Ready(UnitStore::NextTrigger(value as u32)),
-            ActionNote::SetNextTriggerTime,
-            i64::from(value),
-        );
+    pub(super) fn begin_idle(&mut self) {
+        self.stores([
+            physics_action(3),
+            (PendingStore::Ready(UnitStore::NextTrigger(u32::MAX)), ActionNote::SetNextTriggerTime, -1),
+        ]);
     }
     pub(super) fn clear_heading(&mut self) {
         self.store(PendingStore::Ready(UnitStore::ClearHeading), ActionNote::ClearHeading, 0);
@@ -67,8 +66,8 @@ impl ActionReads<'_> {
     pub(super) fn set_rotting(&mut self, value: i32) {
         self.store(PendingStore::Ready(UnitStore::Rotting(value)), ActionNote::SetRotting, i64::from(value));
     }
-    pub(super) fn clear_arrived(&mut self) {
-        self.stores([CLEAR_ARRIVED]);
+    pub(super) fn begin_advance(&mut self) {
+        self.stores([physics_action(0), CLEAR_ARRIVED]);
     }
     pub(super) fn set_resource_amount(&mut self, value: i32) {
         self.store(
