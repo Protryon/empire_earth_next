@@ -44,12 +44,12 @@ impl Combatant for Mock {
     fn forward(&mut self, previous: u64, hit: Hit) {
         self.events.push(Forward(previous, hit))
     }
-    fn enemy_target(&self, attacker: u64) -> Option<Threat> {
-        (attacker == 8).then_some(Threat { defender: 1, attacker: 51 })
-    }
-    fn remember_attacker(&mut self, target: Threat) {
-        assert_eq!(target.defender, 1);
-        self.events.push(Attacker(target.attacker));
+    fn remember_enemy(&mut self, attacker: u64) -> Option<u64> {
+        if attacker != 8 {
+            return None;
+        }
+        self.events.push(Attacker(51));
+        Some(51)
     }
     fn calculate(
         &mut self,
@@ -245,4 +245,32 @@ fn resource_and_friendly_losses_never_credit_an_attacker() {
     assert_eq!(loss.credit(2, true), Some((10, 2)));
     loss.first = 1;
     assert_eq!(loss.credit(2, true), None);
+}
+
+#[test]
+fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
+    let mut world = crate::World::new();
+    let mut add = || world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (victim, defender) = add();
+    let (first, a) = add();
+    let (second, b) = add();
+    let old = Threat { defender, attacker: a };
+    let new = Threat { defender, attacker: b };
+    assert!(old.remember(&mut world).is_none());
+    assert!(old.remember(&mut world).is_none());
+    assert_eq!(world.units().holders(first), Some(2));
+    assert!(new.remember(&mut world).is_none());
+    assert_eq!(world.units().holders(first), Some(1));
+    assert_eq!(world.units().holders(second), Some(2));
+    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(second));
+
+    assert_eq!(world.units_mut().release_holder(second), Some(1));
+    let release = old.remember(&mut world).unwrap();
+    assert_eq!(release.unit, b);
+    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(second));
+    assert_eq!(world.units().holders(first), Some(1));
+    world.units_mut().remove(second);
+    old.install(&mut world);
+    assert_eq!(world.units().get(victim).unwrap().complex.mLastAttacker, Some(first));
+    assert_eq!(world.units().holders(first), Some(2));
 }
