@@ -186,9 +186,17 @@ impl Playback {
 
 impl Sounds {
     pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
-        if self.record(handle).is_some() {
-            owner.update(|world| world.sound_media(handle, load, None));
+        self.try_load_media(owner, handle, load);
+    }
+
+    /// A generic media link can also name a graphic effect. Resolve sound
+    /// membership once before queuing the request in its owner.
+    pub(super) fn try_load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> bool {
+        if self.record(handle).is_none() {
+            return false;
         }
+        owner.update(|world| world.sound_media(handle, load, None));
+        true
     }
 
     pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) {

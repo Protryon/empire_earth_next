@@ -4,7 +4,6 @@
 //! The game resolves the owning upgrade again after host callbacks. No
 //! world borrow crosses a database lock, loader wait, or call into another host.
 
-#[cfg(not(test))]
 use crate::world::game_hooks::{GameWorld, SharedWorld};
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -32,9 +31,7 @@ pub(crate) fn load_object(
     }
     if let Some(graphic) = graphics.lookup(handle) {
         graphic.load_media(owner, load);
-    } else if sounds.record(handle).is_some() {
-        owner.update(|world| world.sound_media(handle, load, None));
-    } else {
+    } else if !sounds.try_load_media(owner, handle, load) {
         effects.load(owner, graphics, handle, load, false);
     }
 }
@@ -205,14 +202,6 @@ impl LoadKind {
         }?;
         Some(pending.signal.get_or_init(Default::default).clone())
     }
-
-    fn wait(self, owner: &dyn crate::world::game_hooks::GameWorld, upgrade: crate::ids::StatsHandle) {
-        // The signal outlives the borrow. Recheck in case the next load
-        // began before this waiter was scheduled again.
-        while let Some(signal) = owner.inspect(|world| self.completion(world, upgrade)) {
-            signal.wait();
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -333,6 +322,7 @@ struct MediaCursor {
 }
 
 enum Stage {
+    Destroy,
     Begin(Request),
     Members { scan: Members, load: bool, destroying: bool },
     Class { kind: LoadKind, load: bool },
@@ -342,6 +332,12 @@ enum Stage {
     Relock(LoadKind),
     Finish(LoadKind),
     Done,
+}
+
+impl Stage {
+    fn unloading() -> Self {
+        Self::Members { scan: Members { next: 0, flags: !0, button: false }, load: false, destroying: true }
+    }
 }
 
 enum Work {
@@ -381,6 +377,13 @@ impl MediaCursor {
         let key = self.upgrade.raw_u64();
         loop {
             match std::mem::replace(&mut self.stage, Stage::Done) {
+                Stage::Destroy => {
+                    self.stage = if world.upgrade(key).is_some_and(|u| u.fields.mMediaCount > 0) {
+                        Stage::unloading()
+                    } else {
+                        Stage::Remove
+                    };
+                }
                 Stage::Begin(request) => {
                     let kind = request.kind();
                     let load = request.loading();
@@ -405,16 +408,23 @@ impl MediaCursor {
                     if let Some((slot, object)) = next {
                         self.stage = Stage::Members { scan, load, destroying };
                         let kind = kind_of(slot);
-                        if load && kind == Media::Sound {
-                            let Some(source) = UpgradeSound::request(world, self.upgrade, slot, object) else {
-                                continue;
+                        if kind == Media::Sound {
+                            let source = if load {
+                                let Some(source) = UpgradeSound::request(world, self.upgrade, slot, object) else {
+                                    continue;
+                                };
+                                Some(source)
+                            } else {
+                                None
                             };
                             if world.shared.sounds.record(object as usize).is_none() {
-                                source.failed(world);
+                                if let Some(source) = source {
+                                    source.failed(world);
+                                }
                                 continue;
                             }
                             // The caller dispatches this output before the next slot is read.
-                            world.sound_media(object as usize, true, Some(source));
+                            world.sound_media(object as usize, load, source);
                             return Work::SoundQueued;
                         }
                         return Work::Member { kind, object, load };
@@ -464,42 +474,6 @@ impl MediaCursor {
                 Stage::Remove => return Work::Removed(world.remove_upgrade(key)),
                 Stage::Done => return Work::Done,
             }
-        }
-    }
-}
-
-/// An unloaded upgrade can leave the registry immediately. Loaded members
-/// must remain reachable through the original handle during unload callbacks,
-/// even if the player's slot changes during that work.
-enum ReleaseUpgrade {
-    PlayerSlot { player: u64, index: usize },
-    Handle(crate::ids::StatsHandle),
-}
-
-enum ReleaseStep {
-    Removed(Option<Box<crate::world::UnitClassUpgrade>>),
-    Unload(crate::ids::StatsHandle),
-}
-
-impl ReleaseUpgrade {
-    fn take(self, world: &mut crate::World) -> ReleaseStep {
-        let handle = match self {
-            Self::Handle(handle) => handle,
-            Self::PlayerSlot { player, index } => {
-                let Some(handle) = world
-                    .player_by_handle(player)
-                    .and_then(|p| p.objects.upgrades.get(index))
-                    .and_then(|&h| crate::ids::StatsHandle::from_u64(h))
-                else {
-                    return ReleaseStep::Removed(None);
-                };
-                handle
-            }
-        };
-        if world.upgrade(handle.raw_u64()).is_some_and(|u| u.fields.mMediaCount > 0) {
-            ReleaseStep::Unload(handle)
-        } else {
-            ReleaseStep::Removed(world.remove_upgrade(handle.raw_u64()))
         }
     }
 }
@@ -645,6 +619,41 @@ enum MediaSource {
     Unit(u64),
 }
 
+/// Keep the upgrade and lock domain selected at entry, even when a
+/// callback replaces the player's slot during an unload or wait.
+pub(super) struct MediaSession {
+    upgrade: crate::ids::StatsHandle,
+    player: u64,
+    assets: Arc<SharedWorld>,
+    locks: Arc<UpgradeLocks>,
+}
+
+impl MediaSession {
+    fn new(world: &crate::World, player: u64, upgrade: crate::ids::StatsHandle) -> Self {
+        Self { upgrade, player, assets: world.shared.clone(), locks: world.upgrade_locks.clone() }
+    }
+
+    /// Class count is frozen at the start. Slot contents are read after
+    /// each callback. Empty and unloaded upgrades require no callback.
+    pub(super) fn next_release(
+        world: &mut crate::World,
+        player: u64,
+        slots: &mut std::ops::Range<usize>,
+    ) -> Option<Self> {
+        for index in slots {
+            let Some((_, upgrade)) = MediaSource::Slot(index).resolve(world, player) else { continue };
+            let key = upgrade.raw_u64();
+            if world.upgrade(key).is_some_and(|u| u.fields.mMediaCount > 0) {
+                return Some(Self::new(world, 0, upgrade));
+            }
+            // Removal completes pending loads. The remaining fields are
+            // plain owned data with no media or game callbacks.
+            drop(world.remove_upgrade(key));
+        }
+        None
+    }
+}
+
 impl MediaSource {
     fn resolve(self, world: &crate::World, player: u64) -> Option<(u64, crate::ids::StatsHandle)> {
         let (owner, index) = match self {
@@ -663,6 +672,23 @@ impl MediaSource {
         };
         let raw = *world.player_by_handle(owner)?.objects.upgrades.get(index)?;
         Some((owner, crate::ids::StatsHandle::from_u64(raw)?))
+    }
+    /// Select the slot and observe any pending load in one read. After
+    /// waiting, recheck the original handle in case a new load began.
+    fn open(self, owner: &dyn GameWorld, player: u64, wait: Option<LoadKind>) -> Option<MediaSession> {
+        let mut source = Some(self);
+        let mut session = None;
+        while let Some(signal) = owner.inspect(|world| {
+            if let Some(source) = source.take() {
+                let (player, upgrade) = source.resolve(world, player)?;
+                world.upgrade(upgrade.raw_u64())?;
+                session = Some(MediaSession::new(world, player, upgrade));
+            }
+            wait?.completion(world, session.as_ref()?.upgrade)
+        }) {
+            signal.wait();
+        }
+        session
     }
 }
 
@@ -684,19 +710,13 @@ pub mod game {
 
     use crate::ids::StatsHandle;
 
-    fn drive(owner: &dyn GameWorld, mut cursor: MediaCursor, assets: Arc<SharedWorld>, locks: Arc<UpgradeLocks>) {
+    fn drive(owner: &dyn GameWorld, session: MediaSession, stage: Stage) {
+        let MediaSession { upgrade, player, assets, locks } = session;
+        let mut cursor = MediaCursor { upgrade, player, stage };
         let kind = match cursor.stage {
-            Stage::Begin(request) => {
-                if !request.loading() {
-                    request.kind().wait(owner, cursor.upgrade);
-                }
-                Some(request.kind())
-            }
-            Stage::Replace(..) => {
-                LoadKind::Media.wait(owner, cursor.upgrade);
-                Some(LoadKind::Media)
-            }
-            Stage::Members { destroying: true, .. } => None,
+            Stage::Begin(request) => Some(request.kind()),
+            Stage::Replace(..) => Some(LoadKind::Media),
+            Stage::Destroy | Stage::Members { destroying: true, .. } => None,
             _ => unreachable!("invalid first media stage"),
         };
         let enter = || kind.map(|k| locks.enter(if k == LoadKind::Media { Lock::Database } else { Lock::Upgrade }));
@@ -706,7 +726,7 @@ pub mod game {
                 Work::Unlock => drop(guard.take()),
                 Work::Join(kind) => {
                     drop(guard.take());
-                    kind.wait(owner, cursor.upgrade);
+                    drop(MediaSource::Handle(cursor.upgrade).open(owner, player, Some(kind)));
                     drop(enter());
                     return;
                 }
@@ -728,25 +748,13 @@ pub mod game {
         }
     }
 
-    fn release_upgrade(owner: &dyn GameWorld, request: ReleaseUpgrade) {
-        let (step, shared, locks) = owner.update(|w| (request.take(w), w.shared.clone(), w.upgrade_locks.clone()));
-        match step {
-            ReleaseStep::Removed(removed) => drop(removed),
-            ReleaseStep::Unload(upgrade) => {
-                let scan = Members { next: 0, flags: !0, button: false };
-                let stage = Stage::Members { scan, load: false, destroying: true };
-                drive(owner, MediaCursor { upgrade, player: 0, stage }, shared, locks);
-            }
-        }
+    pub(in crate::units) fn unload_player_upgrade(owner: &dyn GameWorld, session: MediaSession) {
+        drive(owner, session, Stage::unloading());
     }
 
-    pub(crate) fn destroy_player_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: usize) {
-        release_upgrade(owner, ReleaseUpgrade::PlayerSlot { player, index });
-    }
-
-    pub fn destroy_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64) {
+    pub fn destroy_upgrade(owner: &dyn GameWorld, upgrade: u64) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            release_upgrade(owner, ReleaseUpgrade::Handle(handle));
+            run(owner, MediaSource::Handle(handle), 0, Stage::Destroy);
         }
     }
 
@@ -774,14 +782,14 @@ pub mod game {
     }
 
     fn run(owner: &dyn GameWorld, source: MediaSource, player: u64, stage: Stage) {
-        let Some((cursor, shared, locks)) = owner.inspect(|world| {
-            let (player, upgrade) = source.resolve(world, player)?;
-            world.upgrade(upgrade.raw_u64())?;
-            Some((MediaCursor { upgrade, player, stage }, world.shared.clone(), world.upgrade_locks.clone()))
-        }) else {
-            return;
+        let wait = match stage {
+            Stage::Begin(request) if !request.loading() => Some(request.kind()),
+            Stage::Replace(..) => Some(LoadKind::Media),
+            _ => None,
         };
-        drive(owner, cursor, shared, locks);
+        if let Some(session) = source.open(owner, player, wait) {
+            drive(owner, session, stage);
+        }
     }
 }
 
@@ -820,20 +828,44 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.upgrades = vec![old];
         let player = w.register_unplaced_player(p);
-        let slot = || ReleaseUpgrade::PlayerSlot { player, index: 0 };
-        let ReleaseStep::Unload(handle) = slot().take(&mut w) else { panic!("expected an unload") };
+        let session = MediaSession::next_release(&mut w, player, &mut (0..1)).unwrap();
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
-        let scan = Members { next: 0, flags: !0, button: false };
-        let stage = Stage::Members { scan, load: false, destroying: true };
-        let mut cursor = MediaCursor { upgrade: handle, player, stage };
+        let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
+        assert!(Arc::ptr_eq(&session.assets, &w.shared));
+        assert!(Arc::ptr_eq(&session.locks, &w.upgrade_locks));
         let Work::Removed(Some(owner)) = cursor.advance(&mut w) else { panic!("expected original upgrade") };
         assert_eq!(owner.fields.mMediaCount, 2);
         assert!(!w.is_live_upgrade(old));
         assert!(w.is_live_upgrade(new));
-        assert!(matches!(ReleaseUpgrade::Handle(handle).take(&mut w), ReleaseStep::Removed(None)));
-        assert!(matches!(slot().take(&mut w), ReleaseStep::Removed(Some(_))));
+        cursor.stage = Stage::Destroy;
+        assert!(matches!(cursor.advance(&mut w), Work::Removed(None)));
+        assert!(MediaSession::next_release(&mut w, player, &mut (0..1)).is_none());
         assert!(!w.is_live_upgrade(new));
+    }
+
+    #[test]
+    fn retiring_slots_reads_replacements_after_callbacks_but_keeps_the_original_end() {
+        let mut w = crate::World::new();
+        let loaded = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        w.upgrade_mut(loaded).unwrap().fields.mMediaCount = 1;
+        let original = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let mut p = Box::new(crate::world::Player::new());
+        p.objects.upgrades = vec![0, loaded, original];
+        let player = w.register_unplaced_player(p);
+        let mut slots = 0..3;
+        let session = MediaSession::next_release(&mut w, player, &mut slots).unwrap();
+        assert_eq!(session.upgrade.raw_u64(), loaded);
+        let replacement = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let appended = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+        let upgrades = &mut w.player_by_handle_mut(player).unwrap().objects.upgrades;
+        upgrades[2] = replacement;
+        upgrades.push(appended);
+        drop(w.remove_upgrade(loaded));
+        assert!(MediaSession::next_release(&mut w, player, &mut slots).is_none());
+        assert!(w.is_live_upgrade(original));
+        assert!(w.is_live_upgrade(appended));
+        assert!(!w.is_live_upgrade(replacement));
     }
 
     #[test]
@@ -885,7 +917,7 @@ mod tests {
             let owner = owner.clone();
             let done = done.clone();
             std::thread::spawn(move || {
-                LoadKind::Media.wait(&*owner, upgrade);
+                drop(MediaSource::Handle(upgrade).open(&*owner, 0, Some(LoadKind::Media)));
                 done.send(()).unwrap();
             })
         });
@@ -1105,7 +1137,15 @@ mod tests {
         cursor.stage = Stage::Begin(Request::Unload);
         assert!(matches!(cursor.advance(&mut world), Work::Done));
         cursor.stage = Stage::Begin(Request::Unload);
-        for expected in [6, 7, 8, 4, 3, 77, 1] {
+        for expected in [6, 7, 8, 4, 3] {
+            assert!(matches!(cursor.advance(&mut world), Work::SoundQueued));
+            let mut events = world.take_outputs().unwrap();
+            assert!(
+                matches!(events.pop(),Some(Output::SoundMedia{handle,load:false,upgrade:None}) if handle==expected)
+            );
+            assert!(events.is_empty());
+        }
+        for expected in [77, 1] {
             assert!(
                 matches!(cursor.advance(&mut world), Work::Member { object, load: false, .. } if object == expected)
             );

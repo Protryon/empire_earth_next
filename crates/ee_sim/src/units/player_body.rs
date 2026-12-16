@@ -1082,13 +1082,13 @@ enum RetireAssets {
     Tree,
     Unlink,
     Traffic(super::atc::RetireTraffic),
-    Clear,
+    Upgrades(std::ops::Range<usize>),
 }
 
 enum ReleaseAsset {
     Tree(crate::ids::TechTreeId),
     Airport(super::atc::AirportRelease),
-    Upgrades(usize),
+    Upgrade(super::upgrade_media::MediaSession),
 }
 
 impl RetireAssets {
@@ -1114,13 +1114,12 @@ impl RetireAssets {
                     if let Some(airport) = cursor.advance(world) {
                         return Some(ReleaseAsset::Airport(airport));
                     }
-                    *self = Self::Clear;
-                    let count = world.unit_classes().len();
-                    if count != 0 {
-                        return Some(ReleaseAsset::Upgrades(count));
-                    }
+                    *self = Self::Upgrades(0..world.unit_classes().len());
                 }
-                Self::Clear => {
+                Self::Upgrades(slots) => {
+                    if let Some(session) = super::upgrade_media::MediaSession::next_release(world, player, slots) {
+                        return Some(ReleaseAsset::Upgrade(session));
+                    }
                     if let Some(pl) = world.player_by_handle_mut(player) {
                         pl.objects.upgrades.clear();
                     }
@@ -1412,11 +1411,7 @@ pub mod game {
                         match callback {
                             ReleaseAsset::Tree(id) => to::delete_tree_in(owner, id),
                             ReleaseAsset::Airport(airport) => airport.release(owner),
-                            ReleaseAsset::Upgrades(count) => {
-                                for index in 0..count {
-                                    upgrade_media::game::destroy_player_upgrade(owner, player, index);
-                                }
-                            }
+                            ReleaseAsset::Upgrade(session) => upgrade_media::game::unload_player_upgrade(owner, session),
                         }
                     }
                 }
@@ -2287,11 +2282,15 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let mut world = owner.0.into_inner().unwrap();
     assert_eq!(world.units().holders(id), Some(1));
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
-    world.player_by_handle_mut(player).unwrap().objects.upgrades.push(0);
-    assert!(
-        matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Upgrades(n)) if n == world.unit_classes().len())
-    );
-    assert_eq!(world.player_by_handle(player).unwrap().objects.upgrades.len(), 1);
+    let cold = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+    let hot = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+    world.upgrade_mut(hot).unwrap().fields.mMediaCount = 1;
+    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![cold, hot];
+    let Some(ReleaseAsset::Upgrade(_session)) = phase.advance(&mut world, player) else { panic!("loaded slot") };
+    assert!(!world.is_live_upgrade(cold));
+    assert!(world.is_live_upgrade(hot));
+    assert_eq!(world.player_by_handle(player).unwrap().objects.upgrades.len(), 2);
+    drop(world.remove_upgrade(hot));
     assert!(phase.advance(&mut world, player).is_none());
     let records = &world.player_by_handle(player).unwrap().objects;
     assert!(records.mAirTraffic.iter().all(Option::is_none));
