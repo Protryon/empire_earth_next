@@ -638,24 +638,17 @@ pub trait UcHost {
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
     }
+    #[cfg(test)]
     fn animation_input(
         &mut self,
-        class: u64,
-        unit: u64,
+        _class: u64,
+        _unit: u64,
     ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        crate::units::uc_anim::AnimationSnapshot::for_tick(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
+        panic!("unexpected animation input")
     }
-    fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::AnimationSnapshot::sample(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
-        .apply_clock(input);
+    #[cfg(test)]
+    fn animation_clock(&mut self, _class: u64, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected animation clock")
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         self.session_owner().is_some_and(|owner| {
@@ -795,10 +788,9 @@ pub trait UcHost {
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::animation_model(
+        crate::units::uc_anim::attack_model(
             self.session_owner().expect("animation requires the tick session"),
             unit,
-            crate::units::uc_anim::FrameSet::Attack,
             &mut frames,
         );
         frames
@@ -1414,14 +1406,9 @@ pub trait UcHost {
         self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
     }
 
-    /// Read one animation state from the current graphic, including both sound cues.
-    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::animation_model(
-            self.session_owner().expect("animation requires the tick session"),
-            unit,
-            crate::units::uc_anim::FrameSet::Current,
-            input,
-        );
+    #[cfg(test)]
+    fn animation_model(&mut self, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected model lookup")
     }
     fn attach_effect(&mut self, unit: u64, effect: u64, keep: bool) {
         #[cfg(not(test))]
