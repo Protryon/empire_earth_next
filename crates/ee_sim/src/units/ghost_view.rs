@@ -265,12 +265,12 @@ mod live {
         }
         fn gate_tiles(&self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut points = Vec::new();
-            ucn_noted::wall_gate_tiles_into(self.owner, x, y, direction, &mut points);
+            self.owner.inspect(|world| ucn_noted::wall_gate_tiles_into(world, x, y, direction, &mut points));
             points
         }
         fn turn_gate(&mut self, g: u64, direction: i32, part: i32) {
             let owner = self.owner;
-            self.pose(g, |t| ucn_noted::turn_gate_part(owner, t, direction, part));
+            self.pose(g, |t| owner.inspect(|world| ucn_noted::turn_gate_part(world, t, direction, part)));
         }
     }
 }

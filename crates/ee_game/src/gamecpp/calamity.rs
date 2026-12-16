@@ -877,9 +877,9 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     } else {
         start_action(owner, cx, k::CAL_C_ACTION_OPEN);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
-        let last = ee_sim::units::uc_rest::game::last_linked(owner, cx as u64);
-        let carrier = super::records::unit_handle_opt_in(owner, super::records::cx(last as P).mPreviousPart);
-        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier, &[], &[1.0]);
+        let [carrier, _, _, _, last] =
+            owner.inspect(std::panic::Location::caller(), |world| ee_sim::units::uc_rest::gate_parts(world, cx as u64));
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(carrier as P, &[], &[1.0]);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(last as P, &[], &[1.0]);
     }
 }
