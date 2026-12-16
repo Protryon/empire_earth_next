@@ -25,7 +25,6 @@ pub enum GameMessage {
     SendFlare,
     SetDiplomaticStance,
     StartLoading,
-    ChangeFormation,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionList {
@@ -39,12 +38,6 @@ pub enum SingleSelection {
     Add,
     Replace,
     Clear,
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ResourceChange {
-    Add,
-    Take,
-    Tribute { received: bool },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitCommand {
@@ -103,7 +96,6 @@ impl GateOrder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
-    AttackPlayers { unit_id: i64, target: i64 },
     BuildGate(GateOrder),
     Edict { edict: i64 },
     EndCinematic,
@@ -373,7 +365,6 @@ pub trait MsgHost {
     fn game_message(&mut self, message: u64, body: GameMessage);
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]);
     fn select(&mut self, player: u64, how: SingleSelection, id: i64);
-    fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64);
     fn disband(&mut self, player: u64, unit: u64, fraction: f32);
     fn refund(&mut self, quote: DeleteRefund);
     fn unit_command(&mut self, unit: u64, command: UnitCommand);
@@ -1144,8 +1135,8 @@ impl Record<'_> {
     pub(crate) fn apply_local(&self, world: &mut crate::World, sender: Option<crate::world::PlayerView<'_>>) -> bool {
         let player = sender.map_or(0, |p| p.handle());
         match self.message_type {
-            t::EXCHANGE_RESOURCES => crate::ai::command_trade::exchange_in(world, player, self),
-            t::CHANGE_FORMATION => self.formation().apply_in(world, player),
+            t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: player }.apply_in(world, self),
+            t::CHANGE_FORMATION => PlayerOrder::Formation { sender: player }.apply_in(world, self),
             _ => {
                 let Some(edit) = SelectionEdit::decode(self) else {
                     return false;
@@ -1157,7 +1148,7 @@ impl Record<'_> {
         true
     }
 
-    pub(crate) fn formation(&self) -> crate::units::group_obj::FormationOrder {
+    fn formation(&self) -> crate::units::group_obj::FormationOrder {
         crate::units::group_obj::FormationOrder::Network { kind: self.i32(1), b5c: self.bool(2) }
     }
 }
@@ -1472,55 +1463,95 @@ fn can_unpack<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, player: u64, check: 
     check.fits
 }
 
-/// The players', the lobby's and the world's bodies.
-fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
-    match message_type {
-        // EEMAddRemoveResources (0x4bb264): one resource given, or taken if positive and no more than the stock
-        t::ADD_REMOVE_RESOURCES => {
-            let p = b.player(b.m.i32(2) as i64);
-            let (amount, resource, add) = (b.m.u32(1), b.m.i32(3) as i64, b.m.u8(4));
-            // the take's test compares unsigned, as on Windows (the decision); an add reads nothing
-            let have = if add != 0 { 0 } else { i64::from(b.h.inspect(|v| v.resource(p, resource as usize))) };
-            let decision = decide::ee_netmsg_add_remove(add, amount, have);
-            b.decision(DecisionKind::AddRemove, &[add as i64, amount as i64, have, decision as i64]);
-            if decision == 1 || decision == 2 {
-                b.h.resource(
-                    p,
-                    if decision == 1 { ResourceChange::Add } else { ResourceChange::Take },
-                    resource,
-                    amount as i64,
+/// Orders which finish without callbacks. Resolve message routing outside
+/// the edit and release the world before looking up a local chat recipient.
+enum PlayerOrder {
+    Exchange { sender: u64 },
+    Formation { sender: u64 },
+    Attack { slot: usize, defend: bool },
+    Stock { player: u64 },
+    Tribute { from: u64, to: u64, amounts: [u32; 7], order: Vec<u8> },
+}
+
+impl PlayerOrder {
+    fn apply_in(&self, world: &mut crate::World, record: &Record<'_>) {
+        use crate::units::player_kind::{add_resource_in, take_resource_in};
+        match *self {
+            Self::Exchange { sender } => crate::ai::command_trade::exchange_in(world, sender, record),
+            Self::Formation { sender } => record.formation().apply_in(world, sender),
+            Self::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
+            Self::Stock { player } => {
+                let (amount, resource, add) = (record.u32(1), record.i32(3), record.u8(4));
+                // The take's test compares unsigned, as on Windows. An add reads nothing.
+                let have = if add != 0 {
+                    0
+                } else {
+                    world
+                        .player_by_handle(player)
+                        .and_then(|p| p.saved.mResourceCaps.get(resource as usize))
+                        .copied()
+                        .map_or(0, i64::from)
+                };
+                use crate::netmsg::execute::{add_remove, AddRemove};
+                let decision = add_remove(add != 0, amount, have);
+                crate::netmsg::decisions::capture_decision(
+                    &world.shared.recording,
+                    DecisionKind::AddRemove,
+                    &[i64::from(add), i64::from(amount), have, decision as i64],
                 );
+                match decision {
+                    AddRemove::Add => add_resource_in(world, player, resource, amount as i32),
+                    AddRemove::Take => take_resource_in(world, player, resource, amount as i32),
+                    AddRemove::Nothing => {}
+                }
+            }
+            Self::Tribute { from, to, amounts, ref order } => {
+                for &r in order {
+                    let transfer = crate::units::player_stats::Tribute {
+                        resource: i32::from(r),
+                        amount: amounts[r as usize] as i32,
+                    };
+                    transfer.transfer_in(world, from, to);
+                }
             }
         }
-        t::EXCHANGE_RESOURCES => {
-            let sender = b.sender();
-            crate::ai::command_trade::exchange(b.h.simulation_owner(), sender, &b.m);
-        }
-        // EEMPayTribute (0x4c315b): the resources given and tallied for both; the giver and the receiver get a chat
-        // line listing the amounts
+    }
+}
+
+/// The players', the lobby's and the world's bodies.
+fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
+    let order = match message_type {
+        t::ADD_REMOVE_RESOURCES => PlayerOrder::Stock { player: b.player(b.m.i32(2) as i64) },
+        t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: b.sender() },
+        t::CHANGE_FORMATION => PlayerOrder::Formation { sender: b.sender() },
+        t::ATTACK_PLAYERS => PlayerOrder::Attack { slot: b.m.i32(1) as usize, defend: b.m.u8(2) != 0 },
         t::PAY_TRIBUTE => {
             let from = b.sender();
             let to = b.player(b.m.u8(6) as i64);
             let m = &b.m;
             let amounts = [0, 0, m.u32(1), m.u32(5), m.u32(4), m.u32(2), m.u32(3)];
             let order = tribute_order(b, &amounts, false);
-            for &r in &order {
-                let amount = amounts[r as usize] as i64;
-                b.h.resource(from, ResourceChange::Tribute { received: false }, r as i64, amount);
-                b.h.resource(to, ResourceChange::Add, r as i64, amount);
-                b.h.resource(to, ResourceChange::Tribute { received: true }, r as i64, amount);
-            }
-            let local = b.current();
-            let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
-            b.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
-            if viewer == 1 || viewer == 2 {
-                let order = tribute_order(b, &amounts, true);
-                b.h.world_command(
-                    b.message,
-                    WorldCommand::TributeText { from, to_player: to, viewer: viewer as i64, order, amounts },
-                );
-            }
+            PlayerOrder::Tribute { from, to, amounts, order }
         }
+        _ => return lobby_and_world(b, message_type),
+    };
+    b.h.simulation_owner().update(|world| order.apply_in(world, &b.m));
+    if let PlayerOrder::Tribute { from, to, amounts, .. } = order {
+        let local = b.current();
+        let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
+        b.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
+        if viewer == 1 || viewer == 2 {
+            let order = tribute_order(b, &amounts, true);
+            b.h.world_command(
+                b.message,
+                WorldCommand::TributeText { from, to_player: to, viewer: viewer as i64, order, amounts },
+            );
+        }
+    }
+}
+
+fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
+    match message_type {
         // EEMCheatCode (0x4bced6), EEMIncrementEpic (0x4c0150), EEMMakeWorldVisible (0x4c212b), the shift mode
         // (0x4be076, 0x4be185)
         t::CHEAT_CODE => {
@@ -1764,10 +1795,6 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }
         }
         // the world's one-call bodies
-        t::ATTACK_PLAYERS => b.h.world_command(
-            b.message,
-            WorldCommand::AttackPlayers { unit_id: b.m.i32(1) as i64, target: b.m.u8(2) as i64 },
-        ),
         t::BUILD_GATE => b.h.world_command(b.message, WorldCommand::BuildGate(b.m.gate_order())),
         t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
@@ -1795,7 +1822,6 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
         t::SEND_FLARE => b.body(GameMessage::SendFlare),
         t::SET_DIPLOMATIC_STANCE => b.body(GameMessage::SetDiplomaticStance),
         t::START_LOADING => b.body(GameMessage::StartLoading),
-        t::CHANGE_FORMATION => b.body(GameMessage::ChangeFormation),
         _ => {}
     }
 }
@@ -1863,7 +1889,6 @@ pub trait Simulation {
     fn enemy(&mut self, handle: u64, index: usize) -> u32;
     fn sends_chat(&mut self, handle: u64, index: usize) -> bool;
     fn player_id(&mut self, handle: u64) -> u32;
-    fn resource(&mut self, handle: u64, index: usize) -> i32;
     fn first_unit(&mut self, handle: u64) -> u64;
     fn class_type(&mut self, handle: u64) -> u32;
     fn tile_size(&mut self, handle: u64) -> i32;
@@ -2050,9 +2075,6 @@ impl Simulation for View<'_> {
     fn player_id(&mut self, handle: u64) -> u32 {
         self.0.player_by_handle(handle).map_or(0, |p| p.rts.mPlayerID)
     }
-    fn resource(&mut self, handle: u64, index: usize) -> i32 {
-        self.0.player_by_handle(handle).and_then(|p| p.saved.mResourceCaps.get(index).copied()).unwrap_or_default()
-    }
     fn first_unit(&mut self, handle: u64) -> u64 {
         self.0.player_by_handle(handle).map_or(0, |p| p.objects.mFirstUnit.raw() as u64)
     }
@@ -2125,7 +2147,6 @@ mod tests {
         Enemy,
         SendsChat,
         Id,
-        Resource,
         FirstUnit,
     }
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2189,7 +2210,6 @@ mod tests {
         orders: Vec<(u64, u64, Order)>,
         options: Vec<(i64, i64)>,
         disbands: Vec<(u64, u64, f32)>,
-        resources: Vec<(u64, ResourceChange, i64, i64)>,
         sounds: Vec<MessageSound>,
         decisions: Vec<(DecisionKind, Vec<i64>)>,
         tiles: Vec<(i64, i64)>,
@@ -2310,9 +2330,6 @@ mod tests {
         fn player_id(&mut self, _handle: u64) -> u32 {
             self.answer(Question::Player(PlayerField::Id)) as u32
         }
-        fn resource(&mut self, _handle: u64, _index: usize) -> i32 {
-            self.answer(Question::Player(PlayerField::Resource)) as i32
-        }
         fn first_unit(&mut self, _handle: u64) -> u64 {
             self.answer(Question::Player(PlayerField::FirstUnit)) as u64
         }
@@ -2402,9 +2419,6 @@ mod tests {
         }
         fn select(&mut self, _player: u64, how: SingleSelection, _id: i64) {
             self.single.push(how);
-        }
-        fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
-            self.resources.push((player, change, resource, amount));
         }
         fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
             self.disbands.push((player, unit, fraction));
@@ -2617,8 +2631,14 @@ mod tests {
 
     #[test]
     fn tribute_transfers_follow_the_ledger_order_and_chat_uses_the_display_order() {
-        let mut h =
-            Script::default().on(Question::Sender, 0x50).on(Question::ByIndex, 0x60).on(Question::Current, 0x60);
+        let (h, from) = market(300, 100);
+        let to = h.simulation_owner().update(|world| {
+            let p = Box::new(crate::world::Player::new());
+            let handle = p.as_handle();
+            world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
+            handle
+        });
+        let mut h = h.on(Question::ByIndex, to as i64).on(Question::Current, to as i64);
         let mut r = record(
             t::PAY_TRIBUTE,
             &[
@@ -2632,17 +2652,19 @@ mod tests {
         );
         run(&mut h, t::PAY_TRIBUTE, &mut r, &[]);
         let amounts = [0, 0, 21, 35, 44, 52, 63];
-        let mut ledger = Vec::new();
-        for resource in [2, 5, 6, 4, 3] {
-            let amount = i64::from(amounts[resource as usize]);
-            ledger.push((0x50, ResourceChange::Tribute { received: false }, resource, amount));
-            ledger.push((0x60, ResourceChange::Add, resource, amount));
-            ledger.push((0x60, ResourceChange::Tribute { received: true }, resource, amount));
-        }
-        assert_eq!(h.resources, ledger);
+        h.simulation_owner().inspect(|world| {
+            let sender = &world.player_by_handle(from).unwrap().saved;
+            let receiver = &world.player_by_handle(to).unwrap().saved;
+            assert_eq!((sender.mResourceCaps[2], sender.mResourceCaps[5]), (300, 100));
+            assert_eq!(sender.mTributes, [21, 35, 44, 52, 63, 0, 0, 0, 0, 0]);
+            assert_eq!(receiver.mTributes, [0, 0, 0, 0, 0, 21, 35, 44, 52, 63]);
+            assert_eq!(&receiver.mResourceCaps[2..7], &[21, 35, 44, 52, 63]);
+        });
+        assert_eq!(h.decisions[0].0, DecisionKind::TributeOrder);
+        assert_eq!(&h.decisions[0].1[7..], &[2, 5, 6, 4, 3]);
         assert_eq!(
             h.world,
-            [WorldCommand::TributeText { from: 0x50, to_player: 0x60, viewer: 2, order: vec![2, 3, 4, 5, 6], amounts }]
+            [WorldCommand::TributeText { from, to_player: to, viewer: 2, order: vec![2, 3, 4, 5, 6], amounts }]
         );
     }
 
@@ -2705,17 +2727,28 @@ mod tests {
 
     #[test]
     fn a_take_is_tested_and_recorded() {
-        let mut h = Script::default().on(Question::ByIndex, 0x70).on(Question::Player(PlayerField::Resource), 500);
-        let members: [(u32, &[u8]); 3] =
-            [(1, &200u32.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &4i32.to_le_bytes())];
-        let mut r = record(t::ADD_REMOVE_RESOURCES, &members);
-        run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        assert_eq!(h.decisions[0], (DecisionKind::AddRemove, vec![0, 200, 500, 2]));
-        assert_eq!(h.resources[0], (0x70, ResourceChange::Take, 4, 200));
-        // more than the stock: nothing
-        let mut h = Script::default().on(Question::Player(PlayerField::Resource), 100);
-        run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
-        assert!(h.resources.is_empty());
+        let (h, player) = market(300, 0);
+        let mut h = h.on(Question::ByIndex, player as i64);
+        let recording = h.simulation_owner().inspect(|world| world.shared.recording.clone());
+        let mut r = record(
+            t::ADD_REMOVE_RESOURCES,
+            &[(1, &200u32.to_le_bytes()), (2, &2i32.to_le_bytes()), (3, &2i32.to_le_bytes())],
+        );
+        let bytes = crate::app::capture::tests::recorded_on("stock", recording, |_| {
+            run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
+            run(&mut h, t::ADD_REMOVE_RESOURCES, &mut r, &[]);
+        });
+        let expected = [[0, 200, 300, 2], [0, 200, 100, 0]]
+            .into_iter()
+            .flat_map(|row| {
+                let payload = crate::netmsg::decisions::payload(DecisionKind::AddRemove, &row);
+                crate::app::capture::record_bytes(u32::from_le_bytes(*b"NMDC"), &payload)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bytes, expected);
+        h.simulation_owner().inspect(|world| {
+            assert_eq!(world.player_by_handle(player).unwrap().saved.mResourceCaps[2], 100);
+        });
     }
 
     fn selected_pair() -> Script {
@@ -3055,16 +3088,11 @@ mod tests {
     }
 
     #[test]
-    fn message_facts_use_the_supplied_world_and_check_indices() {
+    fn message_unit_owner_uses_the_supplied_world() {
         let mut world = crate::World::new();
         let player_id = crate::ids::PlayerId::new(2).unwrap();
-        let mut player = Box::new(crate::world::Player::new());
-        player.saved.mResourceCaps[4] = 750;
-        let handle = player.as_handle();
+        let player = Box::new(crate::world::Player::new());
         assert!(world.set_player(player_id, player).is_none());
-        assert_eq!(View(&world).resource(handle, 4), 750);
-        assert_eq!(View(&world).resource(handle, usize::MAX), 0);
-        assert_eq!(View(&crate::World::new()).resource(handle, 4), 0);
 
         let mut unit = Box::new(crate::world::unit::Unit::new(true));
         unit.rts.mPlayer = Some(player_id);

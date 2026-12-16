@@ -10,7 +10,6 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-use crate::gamecpp::pobj;
 use crate::screens::civ_manager_obj::CivFile;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -303,52 +302,6 @@ pub fn ee_gamecpp_startup_thread_fp() {
     }
     if fp::rounding() != 0 {
         fp::set_rounding(0);
-    }
-}
-
-/// EEAttackPlayers: every computer player at war with the player attacks it; with the flag, the others (its allies
-/// and its own computer player) defend it.
-pub fn ee_gamecpp_startup_attack_players(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: i32, flag: u8) {
-    let pl = crate::gamecpp::records::g_player(player as usize);
-    if pl == 0 {
-        return;
-    }
-    let mut allies = Vec::new();
-    let mut enemies = Vec::new();
-    // SAFETY: the world's member
-    let players = crate::gamecpp::records::world_rts(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize)
-        .mNumPlayers;
-    let pid = |p: P| -> u32 {
-        // SAFETY: a live player's record
-        crate::gamecpp::records::pl_rts_mut(p).mPlayerID
-    };
-    for i in 1..players {
-        let other = crate::gamecpp::records::g_player(i as usize);
-        if other == 0 {
-            continue;
-        }
-        let computer = pobj(other).mComputerPlayer.raw();
-        // SAFETY: as pid
-        let observer = crate::gamecpp::records::pl_rts_mut(other).mObserverMode;
-        if computer != 0 && !observer {
-            // SAFETY: the player's saved numbers
-            let enemy = crate::gamecpp::records::saved(pl).mEnemies[pid(computer) as usize];
-            let is_enemy = computer != pl && enemy != 0;
-            if !is_enemy {
-                allies.push(computer);
-            } else {
-                enemies.push(computer);
-            }
-        }
-    }
-    // every computer player's Lua AI gets the order as an event (the original's combat managers took it)
-    for &cp in enemies.iter().rev() {
-        crate::ai_host::units_on_attack_player(owner, cp as *mut std::ffi::c_void, pid(pl) as i32, false);
-    }
-    if flag != 0 {
-        for &cp in allies.iter().rev() {
-            crate::ai_host::units_on_attack_player(owner, cp as *mut std::ffi::c_void, pid(pl) as i32, true);
-        }
     }
 }
 

@@ -261,6 +261,19 @@ impl Tribute {
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 
+    /// Receiving a network tribute does not debit the sender. A script
+    /// issuing its own tribute pays explicitly before the same ledger entries.
+    pub(crate) fn transfer_in(self, world: &mut crate::World, sender: u64, recipient: u64) {
+        use super::player::PlayerMutation;
+        let tally = |player: u64, received: bool| Record {
+            series: series(player, 0x11 + i32::from(received)),
+            change: SeriesChange::Tribute(self, received),
+        };
+        tally(sender, false).apply_in(world);
+        super::player_kind::add_resource_in(world, recipient, self.resource, self.amount);
+        tally(recipient, true).apply_in(world);
+    }
+
     /// Update the lifetime total even when gameplay statistics are suppressed.
     #[cfg(not(test))]
     pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, received: bool) {

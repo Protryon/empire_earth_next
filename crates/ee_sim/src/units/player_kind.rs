@@ -182,14 +182,10 @@ pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64
 
 /// Computer players only pay positive amounts. Human and plain players
 /// also accept negative debits as refunds.
-pub(crate) fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+pub fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
     if amount > 0 || kind_of(world, player) != EeUnitsPlayerKindTag::Computer {
         debit_stock(world, player, index, amount);
     }
-}
-
-pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
-    owner.update(|world| take_resource_in(world, player, index, amount));
 }
 
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
@@ -335,9 +331,7 @@ pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64
 /// Resolve the current player again after the flare has been shown.
 #[cfg(not(test))]
 pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, tile: (i32, i32)) {
-    if is_computer(owner, player) {
-        cp::flare_in(owner, player, from, tile);
-    }
+    owner.update(|w| crate::ai::units_events::receive_flare(w, player, from, tile));
 }
 
 #[cfg(not(test))]
@@ -414,11 +408,11 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     let player = world.register_unplaced_player(pl);
     let store = WorldStore::new(world);
     let stock = || store.inspect(|world| world.player_by_handle(player).unwrap().saved.mResourceCaps[2]);
-    take_resource(&store, player, 2, 5);
+    store.update(|w| take_resource_in(w, player, 2, 5));
     assert_eq!(stock(), 40, "staged players have no installed stock");
     store.update(|world| world.install_player_from_handle(PlayerId::new(1).unwrap(), player));
-    take_resource(&store, player, 2, 5);
-    take_resource(&store, player, 2, -3);
+    store.update(|w| take_resource_in(w, player, 2, 5));
+    store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 35);
     store.inspect(|world| world.shared.log.writer().open(Default::default()));
     add_resource(&store, player, 2, 5);
@@ -429,7 +423,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
         pl.kind.mKind = EeUnitsPlayerKindTag::Human;
         pl.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
     });
-    take_resource(&store, player, 2, -3);
+    store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 43, "public dispatch uses the kind tag");
     store.update(|world| {
         charge_resource_in(world, player, 2, -3);

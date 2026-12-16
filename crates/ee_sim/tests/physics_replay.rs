@@ -213,9 +213,11 @@ impl Driver {
         let income = shared.random.generate_int(10, 20);
         player_kind::add_resource(owner, self.player, 2, income);
         if area_due {
-            let price = owner.inspect(|w| PreparedCost::in_world(w, self.technology, 3).resource(2, 1.0));
-            assert_eq!(price, 12);
-            player_kind::take_resource(owner, self.player, 2, price);
+            owner.update(|world| {
+                let price = PreparedCost::in_world(world, self.technology, 3).resource(2, 1.0);
+                assert_eq!(price, 12);
+                player_kind::take_resource_in(world, self.player, 2, price);
+            });
         }
 
         let fire = ContagionFunctor {

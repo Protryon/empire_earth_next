@@ -639,14 +639,6 @@ impl MicroScan {
 
 use crate::units::player_native::PlayerMutation;
 
-/// Player-level script notification payload.
-pub struct PlayerEvent {
-    pub ev_kind: i32,
-    pub player: i32,
-    pub x: i32,
-    pub y: i32,
-}
-
 /// Transfer held IDs before the player updates its resource centres.
 pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
     Notification::To(me, Event::Swaps(swaps))
@@ -687,30 +679,6 @@ pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::Player
 /// Placed, completed (buildings only) and idle (held only).
 pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerMutation<Output = ()> {
     Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind)))
-}
-
-/// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
-pub fn on_player_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, event: PlayerEvent) {
-    owner.update(|world| {
-        Notification::To(me, Event::Player { kind: event.ev_kind, player: event.player, x: event.x, y: event.y })
-            .apply_in(world);
-    });
-}
-
-pub fn units_on_player(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    ev_kind: i32,
-    player: i32,
-    x: i32,
-    y: i32,
-) {
-    on_player_in(owner, me, PlayerEvent { ev_kind, player, x, y });
-}
-
-/// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
-pub(crate) fn on_flare_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, player: i32, pos: (i32, i32)) {
-    on_player_in(owner, me, PlayerEvent { ev_kind: EV_FLARE, player, x: pos.0, y: pos.1 });
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.

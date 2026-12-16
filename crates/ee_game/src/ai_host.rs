@@ -62,23 +62,6 @@ pub fn engine_log(line: &str) {
     crate::cp_engine::log(line.as_bytes());
 }
 
-/// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.
-pub fn units_on_attack_player(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cp: *mut c_void,
-    player: i32,
-    defend: bool,
-) {
-    ee_sim::ai::units_bind::units_on_player(
-        owner,
-        ee_sim::ai::CpHandle::from_ptr(cp),
-        if defend { 9 } else { 8 },
-        player,
-        0,
-        0,
-    );
-}
-
 /// Only the game owns the network receiver. A map reset may replace a pending request.
 /// Its old sender cannot reach the next request or keep the simulation alive.
 #[derive(Default)]

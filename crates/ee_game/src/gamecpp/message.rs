@@ -790,11 +790,6 @@ pub fn msg_body(
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
         }
-        GameMessage::ChangeFormation => {
-            let mut fields = super::mrecord::fixed_fields(m);
-            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
-            ee_sim::ai::command_improve::change_formation(owner, sender(m) as u64, &record);
-        }
     }
 }
 
@@ -835,9 +830,6 @@ pub fn msg_world_act(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
 ) {
     match command {
-        WorldCommand::AttackPlayers { unit_id, target } => {
-            super::startup::ee_gamecpp_startup_attack_players(owner, unit_id as i32, target as u8);
-        }
         WorldCommand::BuildGate(order) => order.apply(owner),
         WorldCommand::Edict { edict } => {
             md::voting_propose(edict as u16);
@@ -1088,23 +1080,6 @@ fn unselect_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
         pl as u64,
     );
-}
-
-/// A resource added or taken, or a tribute recorded.
-pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how: ResourceChange, r: i64, amount: i64) {
-    match how {
-        ResourceChange::Add => {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::add_resource(owner, pl as u64, r as i32, amount as i32);
-        }
-        ResourceChange::Take => {
-            ee_sim::units::player_kind::take_resource(owner, pl as u64, r as i32, amount as i32);
-        }
-        ResourceChange::Tribute { received } => {
-            ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
-                .record(owner, pl as u64, received);
-        }
-    }
 }
 
 /// the unit's technology refunded at the factor, the disband emitter played and the unit

@@ -138,9 +138,6 @@ impl MsgHost for Network<'_> {
     fn select(&mut self, player: u64, how: SingleSelection, id: i64) {
         msg_select(self.owner, player as P, how, id);
     }
-    fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
-        msg_resource(self.owner, player as P, change, resource, amount);
-    }
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
         msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
     }
