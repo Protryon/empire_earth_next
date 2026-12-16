@@ -1,5 +1,6 @@
 //! Patrol routes and goals share a world. Each live patrol retains its
 //! route and its current point. Save records hold IDs until repair.
+use super::patrol_group::Release;
 use crate::units::goal_obj::{detach_for, GoalMutation, GoalOrder, GoalSeed};
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::GoalUpdate;
@@ -20,6 +21,13 @@ pub struct Patrol {
 }
 
 impl Patrol {
+    fn read_in(world: &crate::World, goal: u64) -> Self {
+        match world.goals().kind_state(goal) {
+            Some(GoalKind::Patrol(p)) => *p,
+            _ => Patrol { group: Held::None, target: Held::None, forward: true },
+        }
+    }
+
     pub(super) fn target_handle(&self) -> u64 {
         self.target.object()
     }
@@ -99,8 +107,20 @@ impl RouteInfo {
 
 pub trait PatrolHost: GoalHost {
     fn release_route(&mut self, group: u64);
-    fn install_route(&mut self, goal: u64, patrol: Patrol, retain_point: bool) {
-        InstallRoute { goal, patrol, retain_point }.commit_for(self.world_owner());
+    fn install_route(&mut self, goal: u64, change: RouteChange) -> Patrol {
+        let mut pass = RoutePass::Begin { goal, change };
+        loop {
+            match pass.commit_for(self.world_owner()) {
+                ControlFlow::Break(patrol) => return patrol,
+                ControlFlow::Continue((resume, points)) => {
+                    #[cfg(not(test))]
+                    super::patrol_group::detach_route_points(self.world_owner(), points);
+                    #[cfg(test)]
+                    let _ = points;
+                    pass = resume;
+                }
+            }
+        }
     }
     fn details(&mut self, goal: u64, info: RouteInfo) -> (Patrol, RouteDetails);
     fn choose_point(&mut self, goal: u64, unit: u64, movement: PatrolMove) -> bool {
@@ -151,10 +171,7 @@ impl GoalMutation for PointChange {
         };
         let (patrol, point) = match movement {
             PatrolMove::Start => {
-                let patrol = match world.goals().kind_state(goal) {
-                    Some(GoalKind::Patrol(p)) => *p,
-                    _ => Patrol { group: Held::None, target: Held::None, forward: true },
-                };
+                let patrol = Patrol::read_in(world, goal);
                 (patrol, PatrolPoint::Nearest { unit })
             }
             PatrolMove::Step => {
@@ -230,6 +247,50 @@ impl SelectPoint {
     }
 }
 
+pub enum RouteChange {
+    Create(Patrol),
+    Replace(Held),
+}
+
+/// A final release with points must leave the previous route visible
+/// during their callbacks. The saved point and direction survive reentry.
+enum RoutePass {
+    Begin { goal: u64, change: RouteChange },
+    Finish { release: Release, install: InstallRoute },
+}
+
+impl GoalMutation for RoutePass {
+    type Pending = ControlFlow<Patrol, (Self, Vec<u64>)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let install = match self {
+            Self::Begin { goal, change: RouteChange::Create(patrol) } => {
+                InstallRoute { goal, patrol, retain_point: true }
+            }
+            Self::Begin { goal, change: RouteChange::Replace(group) } => {
+                let mut patrol = Patrol::read_in(world, goal);
+                let old = patrol.group;
+                patrol.group = group;
+                let install = InstallRoute { goal, patrol, retain_point: false };
+                if let Held::Object(raw) = old {
+                    let group = crate::ids::PatrolGroupId::from_raw(raw).expect("live patrol group handle");
+                    if let ControlFlow::Continue((release, points)) = Release::Group(group).prepare_in(world) {
+                        return ControlFlow::Continue((Self::Finish { release, install }, points));
+                    }
+                }
+                install
+            }
+            Self::Finish { release, install } => {
+                let retired = release.prepare_in(world);
+                debug_assert!(matches!(retired, ControlFlow::Break(true)));
+                install
+            }
+        };
+        let patrol = install.patrol;
+        install.prepare_in(world);
+        ControlFlow::Break(patrol)
+    }
+}
+
 /// A newly installed route retains its group before its point. Changing
 /// just the group keeps the existing point reference. The old route may
 /// run teardown callbacks, so callers must release it before starting.
@@ -239,8 +300,7 @@ struct InstallRoute {
     retain_point: bool,
 }
 
-impl GoalMutation for InstallRoute {
-    type Pending = ();
+impl InstallRoute {
     fn prepare_in(self, world: &mut crate::World) {
         if let Held::Object(group) = self.patrol.group {
             world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
@@ -280,7 +340,7 @@ pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
 /// `EEUGPatrol(inGroup, inTarget, inArg)`: both referenced, forward.
 pub fn create(goal: u64, group: u64, target: u64, host: &mut dyn PatrolHost) {
     let patrol = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
-    host.install_route(goal, patrol, true);
+    host.install_route(goal, RouteChange::Create(patrol));
 }
 
 /// The destructor: the group and the point released.
@@ -329,17 +389,7 @@ pub fn forward(goal: u64) -> bool {
 
 /// `SetPatrolGroup(inGroup)`: the old group released, the new one referenced.
 pub fn set_group(goal: u64, group: u64, host: &mut dyn PatrolHost) {
-    change_group(goal, Held::of(group), host);
-}
-
-fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
-    let mut p = state(host, goal);
-    if let Held::Object(old) = p.group {
-        host.release_route(old);
-    }
-    p.group = group;
-    host.install_route(goal, p, false);
-    p
+    host.install_route(goal, RouteChange::Replace(Held::of(group)));
 }
 
 /// `GetOutOfSynchChecksum`'s part: the group's id, the point's unit id, the direction (the original reads the
@@ -441,7 +491,7 @@ pub fn load(goal: u64, host: &mut dyn PatrolHost) -> i32 {
     if result != 0 {
         return result;
     }
-    let mut p = change_group(goal, Held::Saved(id), host);
+    let mut p = host.install_route(goal, RouteChange::Replace(Held::Saved(id)));
     let mut point = 0u32;
     let mut result = host.read_u32(&mut point);
     if result == 0 {
@@ -717,7 +767,18 @@ mod tests {
         let group =
             world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![target]));
         patrol.group = Held::Object(group.to_raw());
-        InstallRoute { goal, patrol, retain_point: false }.prepare_in(&mut world);
+        let assign = RoutePass::Begin { goal, change: RouteChange::Replace(patrol.group) };
+        assert!(matches!(assign.prepare_in(&mut world),ControlFlow::Break(p) if p==patrol));
+        let swap = RoutePass::Begin { goal, change: RouteChange::Replace(Held::Saved(42)) };
+        let ControlFlow::Continue((resume, points)) = swap.prepare_in(&mut world) else {
+            panic!("points should detach")
+        };
+        assert_eq!(points, [target]);
+        assert!(world.patrol_groups().get_raw(group.to_raw()).is_some());
+        assert_eq!(group_in(&world, goal), group.to_raw());
+        patrol.group = Held::Saved(42);
+        assert!(matches!(resume.prepare_in(&mut world),ControlFlow::Break(p) if p==patrol));
+        assert!(world.patrol_groups().get_raw(group.to_raw()).is_none());
         assert_eq!(world.units().holders(key), Some(before + 1));
         assert_eq!(RouteInfo::Identity.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal)).0, patrol);
     }
@@ -964,7 +1025,18 @@ mod tests {
         fn release_route(&mut self, group: u64) {
             self.log.push(format!("deref {group:x} true"));
         }
-        fn install_route(&mut self, goal: u64, patrol: Patrol, retain_point: bool) {
+        fn install_route(&mut self, goal: u64, change: RouteChange) -> Patrol {
+            let (patrol, retain_point) = match change {
+                RouteChange::Create(patrol) => (patrol, true),
+                RouteChange::Replace(group) => {
+                    let mut p = state(self, goal);
+                    if let Held::Object(old) = p.group {
+                        self.release_route(old);
+                    }
+                    p.group = group;
+                    (p, false)
+                }
+            };
             if let Held::Object(group) = patrol.group {
                 self.log.push(format!("ref {group:x} true"));
             }
@@ -974,6 +1046,7 @@ mod tests {
                 }
             }
             put(self, goal, patrol);
+            patrol
         }
         fn attach_empty(&mut self, goal: u64) {
             let group = self.new_group();
