@@ -79,6 +79,9 @@ const PI: f32 = std::f32::consts::PI;
 
 /// The world's reads of the bodies here (`EeCombatQueryHost` over the C++, a mock in the tests).
 pub trait QueryHost: QueryReads {
+    #[cfg(not(test))]
+    fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld;
+
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
     }
@@ -563,6 +566,9 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 
     pub(super) fn read_records<R>(&mut self, f: impl FnOnce(&crate::World) -> R) -> R {
         store::read_records(
+            #[cfg(not(test))]
+            self.host.action_session(),
+            #[cfg(test)]
             self.host.world_owner(),
             #[cfg(test)]
             self.world,
@@ -575,6 +581,11 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 }
 
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
+    #[cfg(not(test))]
+    fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.host.action_session()
+    }
+
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         self.host.world_owner()
     }
@@ -680,6 +691,11 @@ pub struct EeCombatQueryHost<'a> {
 }
 
 impl QueryHost for EeCombatQueryHost<'_> {
+    #[cfg(not(test))]
+    fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.owner
+    }
+
     fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         #[cfg(test)]
         {
