@@ -101,19 +101,14 @@ pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64,
     }
 }
 
-/// Complex images can be recorded in one visit. A simple image still needs
-/// the terrain mesh, so finish its placement only after releasing the world.
+/// Resolve the image, including terrain placement, before delivering media.
 struct ObserveUnit {
     unit: u64,
     complex: u64,
 }
-enum Observed {
-    Complex(Option<GraphicObjectHandle>),
-    Simple { model: GraphicObjectHandle, tile: [i32; 2], scale: f32, half: f32 },
-}
 
 impl RecordUpdate for ObserveUnit {
-    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Observed);
+    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>);
     fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         RecordEdit::PackAmount(unit).apply(world, dop);
@@ -129,16 +124,16 @@ impl RecordUpdate for ObserveUnit {
                 source.map_or(GraphicObjectHandle::NONE, |u| crate::units::uu_body::linked_graphic(world, u, class))
             }
         };
-        if complex != 0 {
-            let appearance = Appearance::Complex(complex);
-            return (
-                world.shared.clone(),
-                Observed::Complex(Observation { unit, model, appearance }.apply(world, dop)),
-            );
-        }
-        let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
-        let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-        (world.shared.clone(), Observed::Simple { model, tile, scale, half })
+        let appearance = if complex != 0 {
+            Appearance::Complex(complex)
+        } else {
+            let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
+            let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
+            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
+            Appearance::Simple { scale, position }
+        };
+        (world.shared.clone(), Observation { unit, model, appearance }.apply(world, dop))
     }
 }
 
@@ -228,19 +223,7 @@ pub(crate) mod game {
         if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
             return;
         }
-        let (assets, observation) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
-        let graphic = match observation {
-            Observed::Complex(model) => model,
-            Observed::Simple { model, tile, scale, half } => {
-                let position = tile_center(tile, half, |x, y| {
-                    owner
-                        .inspect(|w| crate::units::rec::MapSource::terrain(0).select(w).map(|m| m.terrain.mesh_z(x, y)))
-                        .expect("terrain map")
-                });
-                let appearance = Appearance::Simple { scale, position };
-                Observation { unit, model, appearance }.commit_in(owner, dop)
-            }
-        };
+        let (assets, graphic) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
         if let Some(graphic) = graphic {
             #[cfg(not(test))]
             assets.object_media(owner, graphic.raw(), true);

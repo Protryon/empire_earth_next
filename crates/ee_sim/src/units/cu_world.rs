@@ -787,14 +787,19 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
 pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let source = owner.inspect(|world| {
-        let records = &world.shared.areas;
-        let (area, count) = area_collect::Collection::read(world, unit, records)?;
-        Some((area, count, records.clone()))
-    });
-    if let Some((area, count, records)) = source {
-        area.run(owner, &records, count);
-    }
+    let mut cursor = None;
+    // Commit through the next graphic, then let its delivery reenter before
+    // resolving any more targets or generated effects.
+    while owner.update(|world| {
+        if cursor.is_none() {
+            cursor = area_collect::Cursor::start(world, unit);
+        }
+        let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) else {
+            return false;
+        };
+        world.emit_effect(super::host_fwd::unit_request(target, graphic.raw() as u64, false));
+        true
+    }) {}
 }
 
 /// The first matching effect can grant immunity even if its graphic is zero.
