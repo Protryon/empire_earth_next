@@ -1,8 +1,5 @@
-//! The calamity hosts' plain reads answered from the world views (calamities lane, round 4): what the update host
-//! (EECalamityUpdate.cpp) read of the calamity's target and caster, what the cast tests' host (EECalamityCast.cpp)
-//! read of the caster, and the map tiles' terrain. The C++ hosts answer the three handles
-//! ([`EeCalamityOp::TargetHandle`], [`EeCalamityOp::CasterHandle`], [`EeCalamityOp::WorldHandle`]) and every world
-//! call; a read whose object is missing goes on to the C++ (which read through it as the original did).
+//! Plain calamity reads. The game resolves a target or caster before
+//! borrowing the world, then handles any fallback after the borrow ends.
 
 use crate::tech::calamity_update::EeCalamityCall;
 use crate::tech::calamity_update::{EeCalamityOp, EeCalamityReply};
@@ -31,15 +28,22 @@ pub fn reply(op: EeCalamityOp, f: &Facts) -> Option<EeCalamityReply> {
     Some(r)
 }
 
-/// The ops [`reply`] answers, and what each needs read.
-fn needs(op: EeCalamityOp) -> Option<(bool, bool, bool)> {
+#[derive(Debug, PartialEq, Eq)]
+pub enum Subject {
+    Target,
+    Caster,
+    Tile,
+}
+
+/// Only unit queries require a handle from the game.
+pub fn subject(op: EeCalamityOp) -> Option<Subject> {
     use EeCalamityOp::*;
     Some(match op {
         TargetExists | TargetHitPoints | TargetTinted | TargetDead | TargetAlive | TargetComplexAlive => {
-            (true, false, false)
+            Subject::Target
         }
-        CasterExists | CasterHitPoints | CasterPower => (false, true, false),
-        TileExists | TileTerrain | TerrainType => (false, false, true),
+        CasterExists | CasterHitPoints | CasterPower => Subject::Caster,
+        TileExists | TileTerrain | TerrainType => Subject::Tile,
         _ => return None,
     })
 }
@@ -85,32 +89,19 @@ pub fn read_unit_in(world: &crate::World, h: u64) -> Option<UnitFacts> {
     read_unit_id_in(world, id)
 }
 
-/// The views' answer to `call`, the host asked for the handles through `handle(op)` (its reply's key); None:
-/// the host answers.
-pub fn answer(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    handle: &mut dyn FnMut(EeCalamityOp) -> u64,
-    call: &EeCalamityCall,
-) -> Option<EeCalamityReply> {
-    let (target, caster, tile) = needs(call.op)?;
-    // Resolve host-owned handles before borrowing the World. A missing map delegates to the
-    // host, while a tile outside an existing map is a valid negative answer.
-    let target = target.then(|| handle(EeCalamityOp::TargetHandle));
-    let caster = caster.then(|| handle(EeCalamityOp::CasterHandle));
-    owner.inspect(|world| {
-        let terrain = if tile {
+/// Missing maps delegate to the host. A tile outside an existing map
+/// produces a negative answer instead.
+pub fn answer(world: &crate::World, handle: u64, call: &EeCalamityCall) -> Option<EeCalamityReply> {
+    let mut facts = Facts { target: None, caster: None, terrain: None };
+    match subject(call.op)? {
+        Subject::Target => facts.target = read_unit_in(world, handle),
+        Subject::Caster => facts.caster = read_unit_in(world, handle),
+        Subject::Tile => {
             let map = crate::world::MapView::from_world(world)?;
-            map.tile(i64::from(call.index), i64::from(call.index2)).map(|t| t.terrain_type())
-        } else {
-            None
-        };
-        let facts = Facts {
-            target: target.and_then(|h| read_unit_in(world, h)),
-            caster: caster.and_then(|h| read_unit_in(world, h)),
-            terrain,
-        };
-        reply(call.op, &facts)
-    })
+            facts.terrain = map.tile(i64::from(call.index), i64::from(call.index2)).map(|t| t.terrain_type());
+        }
+    }
+    reply(call.op, &facts)
 }
 
 #[cfg(test)]
@@ -120,14 +111,15 @@ mod tests {
 
     #[test]
     fn a_target_handle_belongs_to_one_session() {
-        use crate::world::game_hooks::TestOwner;
         let mut world = crate::World::new();
         let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let first = TestOwner(std::sync::Mutex::new(world));
-        let second = TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let second = crate::World::new();
         let query = EeCalamityCall::new(TargetExists);
-        assert!(answer(&first, &mut |_| target, &query).unwrap().ok);
-        assert!(!answer(&second, &mut |_| target, &query).unwrap().ok);
+        assert!(answer(&world, target, &query).unwrap().ok);
+        assert!(!answer(&second, target, &query).unwrap().ok);
+        assert!(answer(&world, target, &EeCalamityCall::new(CasterExists)).unwrap().ok);
+        assert!(answer(&world, target, &EeCalamityCall::new(TileExists)).is_none());
+        assert!(answer(&world, target, &EeCalamityCall::new(Shake)).is_none());
     }
 
     fn unit(hp: i64, complex: Option<(i64, bool, i64)>) -> Option<UnitFacts> {
@@ -164,6 +156,6 @@ mod tests {
         assert!(!off.ok && off.value == 0);
         assert!(!reply(TileExists, &Facts::default()).unwrap().ok);
         assert_eq!(reply(Random, &f), None);
-        assert_eq!(needs(Shake), None);
+        assert_eq!(subject(Shake), None);
     }
 }
