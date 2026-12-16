@@ -305,10 +305,10 @@ mod game {
         }
         type Emission = crate::units::uc_view::ClassEffect;
         fn trail(&mut self, class: u64) -> Option<Self::Emission> {
-            Self::Emission::trail(class).filter(Self::Emission::linked)
+            Self::Emission::trail(self.records.owner,class).filter(Self::Emission::linked)
         }
         fn ripple(&mut self, class: u64) -> Option<Self::Emission> {
-            Self::Emission::ripple(class).filter(Self::Emission::linked)
+            Self::Emission::ripple(self.records.owner,class).filter(Self::Emission::linked)
         }
         fn detailed(&mut self, effect: Self::Emission) -> bool {
             effect.detailed()

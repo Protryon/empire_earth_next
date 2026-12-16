@@ -180,7 +180,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let part = self.host.inspect_link(|world, unit| door(world, unit, false));
-            live::start_action(part, i64::from(action));
+            live::start_action(self.owner, part, i64::from(action));
             let (part, class) = self
                 .host
                 .inspect_link(|world, unit| {
@@ -219,7 +219,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(unit, i64::from(super::ACTION_IDLE));
+            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE));
             let class = self.owner.inspect(|world| {
                 self.host
                     .resolve(world)
@@ -338,7 +338,7 @@ impl ActionReads<'_> {
         start_doors(
             |second| self.host.inspect_link(|world, unit| door(world, unit, second)),
             |part| {
-                live::start_action(part, i64::from(action));
+                live::start_action(self.owner, part, i64::from(action));
             },
         );
     }
