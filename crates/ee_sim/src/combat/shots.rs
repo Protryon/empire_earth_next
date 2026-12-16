@@ -103,7 +103,7 @@ pub(super) struct ShotStart {
 
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
-fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) {
+fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) -> Flight {
     let z = flight.location[2];
     if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
@@ -115,7 +115,7 @@ fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) {
     shot.death_sound();
     shot.physics_action(2);
     shot.set_animation(4);
-    shot.drop_path();
+    shot.drop_path()
 }
 
 fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
@@ -126,8 +126,8 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
             shot.begin_rotting();
         }
         A_HIT_TARGET => {
-            hit(shot, initial, start.impact);
-            if shot.flight().unit_type == TYPE_PARACHUTE_BOMB {
+            let current = hit(shot, initial, start.impact);
+            if current.unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
                 shot.unload(x as i32, y as i32);
                 if shot.has_cargo() {
@@ -178,11 +178,11 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
             shot.action_changed();
         }
         A_HIT_TARGET => {
-            hit(shot, initial, start.impact);
-            if shot.flight().health > 0 {
+            let mut current = hit(shot, initial, start.impact);
+            if current.health > 0 {
                 shot.fire();
+                current = shot.flight();
             }
-            let current = shot.flight();
             if current.goal == GOAL_ATTACK_UNIT
                 || (current.unit_type == TYPE_ICBM && current.goal == GOAL_ATTACK_GROUND)
             {
@@ -205,30 +205,40 @@ fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
     }
 }
 
-fn advance(shot: &mut Shot<'_>, initial: Flight, orbitals: bool) -> u32 {
+fn advance(shot: &mut Shot<'_>, initial: Flight, timer: FlightTimer) {
     if initial.tile_x != OFF_MAP {
         shot.step_physics();
     }
-    if orbitals {
+    if matches!(timer, FlightTimer::Projectile) {
         shot.orbitals();
     }
     shot.effects();
     shot.refresh_sound();
-    shot.finish_motion()
+    if let Some(transform) = shot.finish_motion(timer) {
+        shot.water_plane(transform);
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum FlightTimer {
     Missile,
+    Torpedo,
     Projectile,
 }
 
 impl FlightTimer {
+    pub(super) fn fade(self, command: u32, height: impl FnOnce() -> f32) -> Option<f32> {
+        if matches!(self, Self::Projectile) && command == A_FADING_OUT_IN_SPACE {
+            let z = height();
+            return (z < 0.).then_some(1.0 - z * -0.16666667);
+        }
+        None
+    }
     /// Missiles count down both clocks, projectiles accumulate flight time.
     /// Preserve the signed comparison on the original unsigned cloak field.
     pub(super) fn changes(self, flight: Flight, elapsed: i32) -> (Option<i32>, Option<i32>) {
         match self {
-            Self::Missile => (
+            Self::Missile | Self::Torpedo => (
                 (flight.flight_time != 0).then(|| flight.flight_time.wrapping_sub(elapsed).max(0)),
                 (flight.cloak > 0).then(|| flight.cloak.wrapping_sub(elapsed).max(0)),
             ),
@@ -238,23 +248,13 @@ impl FlightTimer {
 }
 
 fn missile_update(shot: &mut Shot<'_>, start: ShotStart) {
-    advance(shot, start.flight, false);
-    shot.tick_timers(FlightTimer::Missile);
+    advance(shot, start.flight, FlightTimer::Missile);
 }
 fn projectile_update(shot: &mut Shot<'_>, start: ShotStart) {
-    if advance(shot, start.flight, true) == A_FADING_OUT_IN_SPACE {
-        let z = shot.position_z();
-        if z < 0.0 {
-            shot.opacity(1.0 - z * -0.16666667);
-        }
-    }
-    shot.tick_timers(FlightTimer::Projectile);
+    advance(shot, start.flight, FlightTimer::Projectile);
 }
 fn torpedo_update(shot: &mut Shot<'_>, start: ShotStart) {
-    missile_update(shot, start);
-    if shot.flight().location[2] > 0. {
-        shot.water_plane();
-    }
+    advance(shot, start.flight, FlightTimer::Torpedo);
 }
 /// `EEUGHealUnit::Work`'s reads (plain; the target's fields 0 without one).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
