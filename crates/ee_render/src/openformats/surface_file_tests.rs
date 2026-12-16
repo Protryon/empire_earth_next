@@ -53,9 +53,6 @@ impl SurfTarget for Surface {
     fn pixel_depth(&self) -> u32 {
         self.depth
     }
-    fn bytes_per_row(&self) -> u32 {
-        self.bytes_per_row
-    }
     fn pixel_width(&self) -> u32 {
         self.width
     }
@@ -65,12 +62,12 @@ impl SurfTarget for Surface {
     fn no_alpha(&self) -> bool {
         self.no_alpha
     }
-    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8])) -> FileResult {
+    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
         if self.lock_fails {
             return Err(FAILED);
         }
         self.locks += 1;
-        access(&mut self.pixels);
+        access(&mut self.pixels, self.bytes_per_row);
         Ok(())
     }
 }

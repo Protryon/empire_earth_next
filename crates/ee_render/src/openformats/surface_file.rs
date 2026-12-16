@@ -40,13 +40,13 @@ pub enum ScreenshotFormat {
 pub(crate) trait SurfTarget {
     fn format(&self) -> u32;
     fn pixel_depth(&self) -> u32;
-    fn bytes_per_row(&self) -> u32;
     fn pixel_width(&self) -> u32;
     fn pixel_height(&self) -> u32;
     fn no_alpha(&self) -> bool;
-    /// Locks the surface and lends `access` its memory (`bytes_per_row * pixel_height` bytes); the lock's status when
+    /// Locks the surface and lends `access` its memory (`pixel_height` rows) and its bytes per row, both as the lock
+    /// set them (a surface's memory and pitch are known only while it is locked); the lock's status when
     /// it fails (and `access` is not called), else the unlock's.
-    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8])) -> FileResult;
+    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult;
 }
 
 /// The file an image is read from or written to.
@@ -71,9 +71,6 @@ impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
     fn pixel_depth(&self) -> u32 {
         self.desc.mPixelDepth
     }
-    fn bytes_per_row(&self) -> u32 {
-        self.bytes_per_row
-    }
     fn pixel_width(&self) -> u32 {
         self.desc.mWidth
     }
@@ -83,14 +80,14 @@ impl SurfTarget for crate::dx7::surfobj::EeDx7Surface {
     fn no_alpha(&self) -> bool {
         self.desc.mNoAlpha
     }
-    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8])) -> FileResult {
+    fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
         use crate::dx7::gx::{RawGx, RawHost};
         status(self.lock(&mut RawGx, &mut RawHost))?;
         let len = self.bytes_per_row as usize * self.desc.mHeight as usize;
         if !self.memory.is_null() && len > 0 {
             // SAFETY: a locked surface's memory holds `mHeight` rows of `bytes_per_row` bytes until the unlock below,
             // and nothing else reaches it meanwhile (the surface is borrowed mutably)
-            access(unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), len) });
+            access(unsafe { std::slice::from_raw_parts_mut(self.memory.cast::<u8>(), len) }, self.bytes_per_row);
         }
         status(self.unlock(&mut RawGx, &mut RawHost))
     }
@@ -163,10 +160,10 @@ fn rows_out(surface: &mut dyn SurfTarget, order: EeGeSurfRow) -> Result<Vec<Vec<
     let width = surface.pixel_width();
     let height = surface.pixel_height();
     let depth = depth_of(surface);
-    let pitch = (surface.bytes_per_row() / (depth / 8) * (depth / 8)) as usize;
     let row_bytes = width as usize * (depth / 8) as usize;
     let mut rows = Vec::with_capacity(height as usize);
-    surface.with_pixels(&mut |memory| {
+    surface.with_pixels(&mut |memory, bytes_per_row| {
+        let pitch = (bytes_per_row / (depth / 8) * (depth / 8)) as usize;
         for y in 0..height as usize {
             let mut buffer = vec![0u8; row_size(width) as usize];
             ee_ge_surf_row_out(format, depth, &memory[y * pitch..][..row_bytes], width, order, &mut buffer);
@@ -269,10 +266,9 @@ pub(crate) fn load_png(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) ->
     if width > surface.pixel_width() || height > surface.pixel_height() {
         return Err(FAILED);
     }
-    let bytes_per_row = surface.bytes_per_row();
     let depth = depth_of(surface);
-    let total = height as usize * bytes_per_row as usize;
-    surface.with_pixels(&mut |memory| {
+    surface.with_pixels(&mut |memory, bytes_per_row| {
+        let total = height as usize * bytes_per_row as usize;
         if total > 0 {
             ee_ge_surf_png_store(format, depth, no_alpha, &picture.bgra, width, height, &mut memory[..total], bytes_per_row);
         }
