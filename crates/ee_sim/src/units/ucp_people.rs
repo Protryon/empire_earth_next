@@ -612,6 +612,7 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use std::os::raw::c_void;
 
+    use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
     use crate::units::{audio, cu_body, host_fwd, rec};
 

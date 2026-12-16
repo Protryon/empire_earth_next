@@ -307,7 +307,7 @@ pub(crate) mod game {
             crate::units::uc_create::base_create_unit_at(self, class, t.m, i64::from(player), foundation, creator)
         }
     }
-    impl<R: crate::units::eu_more::UnitRecords> UcgSeaRust for crate::units::uc_body::game::ClassGame<R> {
+    impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
         fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
             self.map_records(|world| {
                 crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)

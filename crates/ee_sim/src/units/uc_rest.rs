@@ -684,6 +684,7 @@ pub mod game {
     use super::*;
     use crate::units::eu_more::UnitRecords;
 
+    use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
     /// Give the body the caller's tile buffer, preserving append order across nested calls.

@@ -600,7 +600,15 @@ pub trait UcHost {
         panic!("unexpected map query")
     }
     #[cfg(not(test))]
-    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
+    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
+    #[cfg(test)]
+    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        panic!("unexpected live action in mock host")
+    }
+    #[cfg(not(test))]
+    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        Some(self.action_owner())
+    }
     #[cfg(test)]
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
@@ -785,12 +793,7 @@ pub trait UcHost {
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::launch_projectile(
-            self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
-            class,
-            unit,
-            location,
-        );
+        crate::units::uck_dispatch::game::launch_projectile(self.action_owner(), class, unit, location);
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
@@ -918,7 +921,7 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
     fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
-        crate::units::goal_calls::attack_ground(false, location)
+        crate::units::goal_calls::attack_ground_in(self.action_owner(), false, location)
     }
     fn assign_unit_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(not(test))]
@@ -948,7 +951,7 @@ pub trait UcHost {
         .flatten()
     }
     fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
-        crate::units::goal_calls::attack(false, unit, target, false)
+        crate::units::goal_calls::attack_in(self.action_owner(), false, unit, target, false)
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
         (crate::units::unit_queries::UnitQueries { class, unit })
@@ -959,7 +962,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            crate::units::audio::UnitCue::Death.live(unit)
+            crate::units::audio::UnitCue::Death.live_in(self.action_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected death sound for {unit}")
@@ -996,7 +999,15 @@ pub trait UcHost {
 
     /// The forced move used to redirect produced and released units.
     fn new_location(&mut self, [x, y, z]: [f32; 3]) -> u64 {
-        crate::units::goal_calls::ee_units_goal_new_location(false, x, y, z, true, false, 0., false, 0)
+        crate::units::goal_calls::goal_new_location_in(
+            self.action_owner(),
+            false,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [x, y, z],
+                forced_move: true,
+                ..Default::default()
+            },
+        )
     }
 
     /// Complex units use their model position, simple units the centre of the tile at its height.
@@ -1101,7 +1112,8 @@ pub trait UcHost {
         self.queued_goal_at(unit, (queue, 0)).unwrap_or(0)
     }
     fn read_goal_location(&mut self, goal: u64, point: &mut [f32; 3]) {
-        crate::units::goal_calls::ee_units_goal_point(
+        crate::units::goal_calls::goal_point_in(
+            self.action_owner(),
             crate::units::rust_goal::GoalAction::Location,
             goal,
             0,
@@ -1111,7 +1123,7 @@ pub trait UcHost {
     }
     fn attack_unit_target(&mut self, goal: u64) -> u64 {
         if self.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
-            crate::combat::goal_attack::attack_of(goal).target
+            crate::combat::goal_attack::attack_of_for(self.session_owner(), goal).target
         } else {
             0
         }
@@ -1167,14 +1179,14 @@ pub trait UcHost {
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        match self.session_owner() {
-            Some(owner) => crate::units::uck_kinds::game::action_changed_in(owner, class, unit),
-            None => crate::units::uck_kinds::game::action_changed(class, unit),
-        }
+        crate::units::uck_kinds::game::action_changed_in(self.action_owner(), class, unit);
         #[cfg(test)]
         panic!("unexpected action change for class {class} unit {unit}");
     }
     fn unit_action_changed(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        let class = self.action_owner().inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
+        #[cfg(test)]
         let class = crate::units::rec::unit_class_handle(unit);
         if class != 0 {
             self.class_action_changed(class, unit);
@@ -1195,10 +1207,15 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
     }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
-        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0
+        crate::units::goal_obj::invoke_in(
+            self.action_owner(),
+            goal,
+            crate::units::rust_goal::GoalAction::Suits,
+            (unit, 0),
+        ) != 0
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_unit_order(goal)
+        crate::units::goal_obj::clone_unit_order_in(self.action_owner(), goal)
     }
     fn queue_goal(&mut self, unit: u64, goal: u64) {
         #[cfg(test)]
@@ -1307,7 +1324,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            crate::units::audio::PlaybackSource.live(unit)
+            crate::units::audio::PlaybackSource.live_in(self.action_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected playback source for {unit}")
@@ -1397,10 +1414,7 @@ pub trait UcHost {
     }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
-        match self.session_owner() {
-            Some(owner) => crate::units::eu_body::game::set_hit_points_in(owner, unit, i64::from(hit_points)),
-            None => crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points)),
-        }
+        crate::units::eu_body::game::set_hit_points_in(self.action_owner(), unit, i64::from(hit_points));
         #[cfg(test)]
         panic!("unexpected hit point update on {unit}: {hit_points}");
     }
@@ -1534,8 +1548,6 @@ pub trait UnitActionHost: UcHost {
         panic!("unexpected planet assignment for unit {unit}");
     }
 
-    #[cfg(not(test))]
-    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
@@ -1602,11 +1614,7 @@ pub trait UnitActionHost: UcHost {
 }
 
 #[cfg(not(test))]
-impl UnitActionHost for game::SessionGame<'_> {
-    fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.records.owner
-    }
-}
+impl UnitActionHost for game::SessionGame<'_> {}
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
@@ -1809,19 +1817,18 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(h: &mut H, class: u64, unit: u64
 pub(crate) mod game {
     use super::*;
 
-    #[derive(Default)]
-    pub(crate) struct ClassGame<R> {
-        pub(crate) records: R,
+    use crate::units::eu_more::UnitRecords;
+    pub(crate) struct SessionGame<'a> {
+        pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
         pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
-    pub(crate) type Game = ClassGame<crate::units::eu_more::Game>;
-    pub(crate) type SessionGame<'a> = ClassGame<crate::units::eu_more::OwnedGame<'a>>;
+    pub(crate) use SessionGame as Game;
 
-    impl Game {
-        pub(crate) fn for_owner(owner: &dyn crate::world::game_hooks::GameWorld) -> SessionGame<'_> {
-            ClassGame {
+    impl<'a> SessionGame<'a> {
+        pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
+            Self {
                 records: crate::units::eu_more::Game::for_owner(owner),
                 capture: Default::default(),
                 tags: Vec::new(),
@@ -1939,13 +1946,9 @@ pub(crate) mod game {
         }
     }
 
-    impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
+    impl UcHost for SessionGame<'_> {
         fn map_records<T>(&mut self, read: impl FnOnce(&crate::World) -> T) -> T {
-            if let Some(owner) = self.records.session_owner() {
-                owner.inspect(read)
-            } else {
-                self.records.records(|world| read(world))
-            }
+            self.records.owner.inspect(read)
         }
         fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
             let profile = self
@@ -2022,8 +2025,8 @@ pub(crate) mod game {
             self.records
                 .records(|world| crate::units::goals::with_queue_in(world, unit, queue, |q| q.goal(index)).flatten())
         }
-        fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-            self.records.session_owner()
+        fn action_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            self.records.owner
         }
 
         fn world_position(&mut self, unit: u64) -> [f32; 3] {

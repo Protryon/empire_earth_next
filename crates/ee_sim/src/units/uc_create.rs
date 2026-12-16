@@ -53,10 +53,6 @@ impl ClassProfile {
         (super::unit_queries::UnitQueries { unit: 0, class: 0 })
             .inspect_target_for(owner, |target| Self::in_world(target.world, key))
     }
-    #[cfg(not(test))]
-    pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
-        Self::read_for(&crate::astar::world_view::RegisteredWorld, class)
-    }
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
@@ -978,40 +974,25 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
 
-    impl<R> crate::units::uc_body::game::ClassGame<R>
-    where
-        Self: UcHost,
-    {
+    impl crate::units::uc_body::game::SessionGame<'_> {
         pub(in crate::units) fn tag_chain_at(&self, unit: u64, index: usize) -> Option<TagChain> {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
             let tag = *self.tags.get(index)?;
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("weapon mounts require a simulation session"),
-                unit,
-            );
+            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
             Some(model.assets.models.tag_chain(tag, model.frame))
         }
     }
 
-    impl<R> UcCreateRust for crate::units::uc_body::game::ClassGame<R>
-    where
-        Self: UcHost,
-    {
+    impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
         fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("weapon mounts require a simulation session"),
-                unit,
-            );
+            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
             self.tags = part.points;
             (part.tag_count.map(|_| self.tags.len()), FormulaTrace::for_session(&model.assets))
         }
         fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)> {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("weapon mounts require a simulation session"),
-                unit,
-            );
+            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
             let part = model.assets.graphics.part(
                 model.handle,
                 model.animation,
