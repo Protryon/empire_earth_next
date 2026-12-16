@@ -16,7 +16,7 @@ impl SeplHost for Host {
             use super::editor_tabsx::{seel, seelx};
             return seel(&mut seelx, op, p, i, f);
         }
-        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
+        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(None, op, p, i, f))
     }
 }
 

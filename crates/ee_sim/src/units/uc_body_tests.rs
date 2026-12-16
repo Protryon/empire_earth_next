@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::captured::FormulaTrace;
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -32,6 +33,7 @@ struct Mock {
     created: EffectCreated,
     old_handle: EffectHandle,
     requests: Vec<EffectRequest<'static>>,
+    emitted: Vec<EffectRequest<'static>>,
 
     pub frame: u32,
     pub rot_time: i32,
@@ -90,16 +92,73 @@ impl Mock {
     }
 }
 
+impl BuildingHost for Mock {
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        self.researched.push(unit);
+        self.makes
+    }
+    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
+        self.produced.push((class, unit, made));
+        false
+    }
+}
+
+impl crate::units::uc_body::TickHost for Mock {
+    fn step_physics(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Physics(class, unit));
+    }
+    fn advance_camouflage(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
+    }
+    fn advance_effects(&mut self, class: u64, unit: u64) {
+        self.ticks.push(TickCall::Effects(class, unit));
+    }
+}
+
+impl crate::units::uc_body::TileSpawn for Mock {
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
+        8
+    }
+}
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn heal_target(&self, goal: u64) -> u64 {
+        assert_eq!(goal, 7);
+        if self.animations.is_empty() {
+            9
+        } else {
+            10
+        }
+    }
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        self.queries.push((class, unit, sound));
+        [0.5, 0., 0.]
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        assert!(self.path_dropped);
+        assert_eq!((unit, target), (1, 9));
+        self.in_range
+    }
+}
+
 impl UcHost for Mock {
-    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
-        None
+    fn animation_input(
+        &mut self,
+        _: u64,
+        _: u64,
+    ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
+        (None, Default::default())
     }
     fn animation_clock(&mut self, _: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
         input.tick_ms = self.tick_ms() as u32;
         input.time = 0;
         input.frame = self.animation_frame(unit);
     }
-    fn regeneration_input(&mut self, unit: u64, garrison: bool) -> Option<crate::combat::EeCombatRegenerateIn> {
+    fn regeneration_input(
+        &mut self,
+        unit: u64,
+        garrison: bool,
+    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
         assert!(garrison);
         self.healing_reads.push(unit);
         None
@@ -116,9 +175,9 @@ impl UcHost for Mock {
             owner: self.spawn_owner(unit),
         })
     }
-    fn muzzle_flash(&mut self, unit: u64) -> u64 {
+    fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
         assert_eq!(unit, 9);
-        3
+        Some(3)
     }
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
@@ -131,10 +190,10 @@ impl UcHost for Mock {
         77
     }
 
-    fn sound_active(&self, _: u64) -> bool {
-        self.playing.is_some()
+    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+        Default::default()
     }
-    fn playing_sample(&mut self, _: u64) -> u32 {
+    fn playing_sample(&mut self, _: &crate::units::audio::UnitAudio) -> u32 {
         self.audio_samples += 1;
         self.playing.unwrap()
     }
@@ -145,16 +204,12 @@ impl UcHost for Mock {
     fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
         [70, 80]
     }
-    fn sample_id(&self, sound: u64) -> u32 {
+    fn sample_id(&self, _: &crate::units::audio::Sounds, sound: u64) -> u32 {
         if sound == 80 {
             9
         } else {
             7
         }
-    }
-    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
-        self.queries.push((class, unit, sound));
-        [0.5, 0., 0.]
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
         self.adjusted.push((unit, params));
@@ -164,16 +219,8 @@ impl UcHost for Mock {
         assert_eq!(unit, 1);
         self.disabled
     }
-    fn complete_research(&mut self, unit: u64) -> Option<u64> {
-        self.researched.push(unit);
-        self.makes
-    }
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);
-    }
-    fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
-        self.produced.push((class, unit, made));
-        false
     }
     fn is_land_building(&mut self, _: u64) -> bool {
         false
@@ -182,10 +229,7 @@ impl UcHost for Mock {
         assert_eq!(unit, 1);
         Some(3)
     }
-    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
-        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
-        8
-    }
+
     fn complex_handle(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 8);
         9
@@ -203,21 +247,12 @@ impl UcHost for Mock {
         assert_eq!(unit, 1);
         self.path_dropped = true;
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        assert_eq!(goal, 7);
-        if self.animations.is_empty() {
-            9
-        } else {
-            10
-        }
-    }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
-        assert!(self.path_dropped);
-        assert_eq!((unit, target), (1, 9));
-        self.in_range
-    }
+
     fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
         self.graphic
+    }
+    fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
+        self.emitted.push(request);
     }
     fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         self.requests.push(request);
@@ -230,9 +265,11 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         false
     }
-    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         self.attack_frame_reads.push((unit, self.animation_models.len()));
-        3
+        let mut frames = crate::units::animate::EeUnitsAnimateIn { state: 3, ..Default::default() };
+        self.animation_model(unit, &mut frames);
+        frames
     }
     fn animation_model(&mut self, unit: u64, model: &mut crate::units::animate::EeUnitsAnimateIn) {
         self.animation_models.push((unit, model.state));
@@ -250,18 +287,11 @@ impl UcHost for Mock {
         self.foundation_reads.push(unit);
         false
     }
-    fn step_physics(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Physics(class, unit));
-    }
+
     fn advance_orbitals(&mut self, unit: u64) {
         self.ticks.push(TickCall::Orbitals(unit));
     }
-    fn advance_camouflage(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Camouflage(class, unit));
-    }
-    fn advance_effects(&mut self, class: u64, unit: u64) {
-        self.ticks.push(TickCall::Effects(class, unit));
-    }
+
     fn advance_rot(&mut self, unit: u64) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
         self.rot_time
@@ -276,8 +306,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn unit_number(&self, _unit: u64) -> u32 {
-        self.number
+    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+        self.playing.map(|_| (self.clock.number, self.number, self.unit_audio(unit)))
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -297,12 +327,6 @@ impl UcHost for Mock {
     }
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.clock.seconds
-    }
-    fn ticks_done(&mut self) -> u32 {
-        self.clock.number
     }
     fn start_unit_action(&mut self, u: u64, a: u32) {
         self.started.push((u, a))
@@ -332,7 +356,7 @@ fn heal_needs_a_goal_in_range() {
         let mut h = Mock { goal, ..Default::default() };
         heal(&mut h, 100, 1);
         assert!(h.path_dropped);
-        assert!(h.animations.is_empty() && h.requests.is_empty());
+        assert!(h.animations.is_empty() && h.requests.is_empty() && h.emitted.is_empty());
     }
 }
 
@@ -351,6 +375,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
     );
+    assert!(h.emitted.is_empty());
     assert_eq!(h.edits, [(1, UnitEdit::HealEffect(55))]);
     assert_eq!(h.animations, [(1, 3)]);
     let mut h = base(0x2c);
@@ -455,9 +480,10 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
     assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
-    assert_eq!(h.requests.len(), 1);
-    assert_eq!(h.requests[0].graphic_effect, 3);
-    let EffectPlace::Placed { at } = &h.requests[0].place else { panic!() };
+    assert!(h.requests.is_empty(), "muzzle flashes do not require an effect handle");
+    assert_eq!(h.emitted.len(), 1);
+    assert_eq!(h.emitted[0].graphic_effect, 3);
+    let EffectPlace::Placed { at } = &h.emitted[0].place else { panic!() };
     assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
 }
@@ -535,7 +561,9 @@ fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
     for edit in [UnitEdit::ResourceFrom(source), UnitEdit::RaiseToCruise(source), UnitEdit::LaunchTimers] {
         edit.apply_in(&mut world, handle).unwrap();
     }
+    EditTarget::Direct(handle).edit(&mut world, UnitEdit::LaunchYaw(-0.0)).unwrap();
     let u = world.units().get(id).unwrap();
+    assert_eq!(u.complex.mLaunchYaw.to_bits(), (-0.0_f32).to_bits());
     assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
     assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
     world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;
@@ -645,4 +673,118 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
     u.unit.mHitPoints = 0;
     assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+}
+
+#[test]
+fn editor_edits_resolve_the_parent_and_part_in_the_supplied_session() {
+    let editor_id = 0xe500_0023;
+    let session = |effect| {
+        let mut world = crate::World::new();
+        let mut linked = Box::new(crate::world::Unit::new(true));
+        linked.complex.mFireEffect.mValue = effect;
+        let (part, _) = world.units_mut().insert(linked, false);
+        let mut parent = Box::new(crate::world::Unit::new(false));
+        parent.unit.mComplexUnit = Some(part);
+        let (_, handle) = world.units_mut().insert(parent, false);
+        world.unit_ids.register(editor_id, handle as usize);
+        (world, part)
+    };
+    let (old, old_part) = session(7);
+    let (mut live, live_part) = session(11);
+    EditTarget::EditorUnit(editor_id).edit(&mut live, UnitEdit::FireEffect(21)).unwrap();
+    assert_eq!(live.units().get(live_part).unwrap().complex.mFireEffect.mValue, 21);
+    assert_eq!(old.units().get(old_part).unwrap().complex.mFireEffect.mValue, 7);
+}
+
+#[test]
+fn goal_edits_keep_optional_slots_and_signed_counter_wraps() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let record = world.units_mut().get_mut(id).unwrap();
+    record.unit.mResourceAmount = 7;
+    record.complex.mNumBuilders = i32::MAX;
+    for edit in [
+        UnitEdit::Formation { slot: Some(12), rank: 3 },
+        UnitEdit::Formation { slot: None, rank: -1 },
+        UnitEdit::BuilderDelta(1),
+        UnitEdit::EmptyLoad(91),
+        UnitEdit::SpecialAttack(true),
+        UnitEdit::SearchTimer(-1),
+    ] {
+        EditTarget::Direct(unit).edit(&mut world, edit).unwrap();
+    }
+    let record = world.units().get(id).unwrap();
+    assert_eq!((record.complex.mFormationSlot, record.complex.mFormationRank), (12, -1));
+    assert_eq!(record.complex.mNumBuilders, i32::MIN);
+    assert_eq!((record.unit.mResourceType, record.unit.mResourceAmount), (91, 0));
+    assert!(record.complex.mIsSpecialAttack);
+    assert_eq!(record.complex.mTargetSearchTimer, -1);
+}
+
+#[test]
+fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut airframe = UnitClass::new();
+    airframe.fields.mAmmunition = 12;
+    let class = world.unit_classes_mut().insert(ClassId::new(4), airframe);
+    let mut upgrade = UnitClassUpgrade::new(Some(ClassId::new(2)));
+    upgrade.fields.mFlightTime = 80;
+    let stats = world.register_upgrade(upgrade);
+    let mut unit = Box::new(Unit::new(true));
+    unit.complex.mFlightTime = 7;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units_mut().get_mut(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
+    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.complex.mAmmunition = 3;
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
+    UnitEdit::Refuel(class).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (80, 3));
+    world.upgrade_mut(stats).unwrap().fields.mFlightTime = -1;
+    UnitEdit::Refuel(0).apply_in(&mut world, handle).unwrap();
+    let unit = world.units().get(id).unwrap();
+    assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (-1, 3));
+}
+
+#[test]
+fn class_actions_read_links_and_edits_in_the_supplied_world() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+
+    struct Actions(TestOwner);
+    impl UcHost for Actions {
+        fn action_owner(&self) -> &dyn GameWorld {
+            &self.0
+        }
+
+        fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+            self.action_owner().update(|world| edit.apply_in(world, unit)).unwrap();
+        }
+    }
+
+    let mut host = Actions(TestOwner::default());
+    let mut other = Actions(TestOwner::default());
+    let (unit, part) = host.action_owner().update(|world| {
+        let class = crate::ids::ClassId::new(1);
+        let mut wall = crate::world::UnitClass::new();
+        wall.fields.mIsWall = true;
+        world.unit_classes_mut().insert(class, wall);
+        let (id, part) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(class);
+        u.complex.mNextPart = Some(id);
+        (world.units_mut().insert(u, false).1, part)
+    });
+
+    host.edit_unit(unit, UnitEdit::Height(2.5));
+    assert!(host.unit_is_wall(unit));
+    assert_eq!(host.next_part(unit), part);
+    assert_eq!(host.flight_height(unit), 2.5);
+    assert!(!other.unit_is_wall(unit));
+    assert_eq!(other.next_part(unit), 0);
+    assert_eq!(other.flight_height(unit), 0.0);
 }

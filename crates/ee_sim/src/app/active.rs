@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 
 use crate::units::ffi::UnitIds;
 use crate::units::order::UpdateOrder;
-use crate::world::game_hooks::with_world_mut;
 
 /// Unit lists tracked by the tick and persisted in save order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,6 +52,38 @@ pub struct ActiveLists {
     pub active: BTreeSet<u32>,
 }
 
+impl ActiveLists {
+    fn activate(&mut self, id: u32) -> bool {
+        if self.activate.contains(&id) {
+            return false;
+        }
+        self.activate.push(id);
+        true
+    }
+
+    fn deactivate(&mut self, id: u32) -> bool {
+        if self.deactivate.contains(&id) {
+            return false;
+        }
+        self.deactivate.push(id);
+        true
+    }
+
+    /// Even after assignment of an id, the waiting queue keeps its reference
+    /// until it drains at the start of the tick.
+    pub(super) fn deactivate_unit(&mut self, unit: u64, id: u32) -> bool {
+        if self.unborn.contains(&unit) {
+            return false;
+        }
+        if id == u32::MAX {
+            self.unborn.push(unit);
+            true
+        } else {
+            self.deactivate(id)
+        }
+    }
+}
+
 /// The earliest matching pair determines the role, even when a unit is
 /// replaced twice before the world flushes.
 fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bool)) -> i32 {
@@ -84,20 +115,12 @@ pub(crate) fn swap_kind(w: &crate::World, unit: u64) -> i32 {
     })
 }
 
-#[cfg(not(test))]
-pub(crate) fn queue_swap(old: u64, new: u64) {
-    crate::units::cu_fwd_view::unit_reference(old);
-    crate::units::cu_fwd_view::unit_reference(new);
-    Lists::world().with_lists(|lists, _, _| lists.swaps.push([old as usize, new as usize]));
-}
-
-/// Keep the queue visible to swap-kind queries until every player and unit
-/// has processed the changes. Notifications and destructors can enqueue more.
-pub fn flush_swaps(mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
-    Lists::world().flush_swaps(&mut notify, &mut apply);
-}
-
 impl ActiveLists {
+    fn start(&mut self, order: &mut UpdateOrder, id: u32) {
+        order.push(id);
+        self.active.insert(id);
+    }
+
     pub const fn new() -> Self {
         ActiveLists {
             swaps: Vec::new(),
@@ -110,11 +133,38 @@ impl ActiveLists {
     }
 }
 
-/// The lists and the stepped list an operation works on (the process's: [`Lists::world`]; a borrowed [`crate::World`]:
-/// [`Lists::in_world`]; or a test's own).
+/// Rebuild the stepping order after the old queues have released their references.
+/// Walking the placement chain and retaining units never dispatches callbacks.
+pub fn start_placed(world: &mut crate::World) {
+    fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
+        let key = unit.unit.mComplexUnit?;
+        let cx = world.units().get(key)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType
+                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((key, cx.rts.mUnitID))
+    }
+    let mut next = world.units().chain_first;
+    while let Some(unit) = next.and_then(|key| world.units().get(key)) {
+        next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next as u64));
+        if let Some((key, id)) = candidate(world, unit) {
+            world.active_lists.start(&mut world.update_order, id);
+            // The stepped list and active set each hold a reference.
+            world.units_mut().add_holder(key);
+            world.units_mut().add_holder(key);
+        }
+    }
+}
+
+/// Active lists use the caller's session or an already borrowed World.
 pub enum Lists<'a> {
-    /// The simulation world's lists (`World::active_lists` and `World::update_order`).
-    World,
+    /// A sequence of short borrows from the game session, separated by callbacks.
+    Session(&'a dyn crate::world::game_hooks::GameWorld),
     /// Borrowed directly from an already-locked [`crate::World`].
     InWorld(&'a RefCell<&'a mut crate::World>),
     /// A test's own lists (no global `World` touched).
@@ -123,11 +173,97 @@ pub enum Lists<'a> {
 
 pub(crate) struct Roster<'a> {
     pub(crate) ids: &'a UnitIds,
-    pub(crate) units: &'a crate::world::unit::Units,
+    pub(crate) units: &'a mut crate::world::unit::Units,
+    pub(crate) classes: &'a crate::world::UnitClassTable,
+}
+
+// The published roster can include staged players. A standalone simulation
+// uses its installed slots and can have gaps in that range.
+fn player_limit(world: &crate::World) -> usize {
+    crate::world::WorldView::from_world(world)
+        .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
+}
+
+fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return view.player(index).map(|p| p.handle());
+    }
+    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::as_handle)
+}
+
+/// Commit pending simulation work in physics order. Resolve each slot again
+/// after callbacks. Placements and removals share the initial player count,
+/// while swap notification uses the roster as it stands after births.
+#[cfg(not(test))]
+pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
+    use crate::units::{cu_fwd_view::release_unit_ref_in, placement, player_kind, player_roster, player_units};
+
+    let players = owner.inspect(player_limit);
+    let player = |index| owner.inspect(|world| player_at(world, index));
+    placement::flush_physics(owner);
+    for slot in 0..players {
+        if let Some(handle) = player(slot) {
+            player_units::add_pending_units(owner, handle, false, true);
+        }
+    }
+    let lists = Lists::Session(owner);
+    lists.queue_born(|unit| release_unit_ref_in(owner, unit));
+    lists.flush_swaps(
+        |swaps| {
+            for slot in 1..owner.inspect(player_limit) {
+                if let Some(handle) = player(slot) {
+                    player_kind::units_swapped(owner, handle, swaps);
+                }
+            }
+        },
+        |old, new| {
+            // The camera and contagion manager see the old scenario IDs.
+            // Rendering sees the updated IDs. Both holders survive each step.
+            let pair = owner.update(|world| world.begin_unit_swap(old as u64, new as u64));
+            owner.update(|world| {
+                let manager = crate::scenario::entry::current_manager_in(world);
+                world.finish_unit_swap(pair, manager);
+            });
+            release_unit_ref_in(owner, old as u64);
+            release_unit_ref_in(owner, new as u64);
+        },
+    );
+    for slot in 0..players {
+        if let Some(handle) = player(slot) {
+            player_roster::remove_killed_units(owner, handle);
+        }
+    }
+}
+
+/// Process born units first, then activate and deactivate in queue order.
+/// Every final release may re-enter simulation and change the next holder.
+#[cfg(not(test))]
+pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
+    let lists = Lists::Session(owner);
+    let release = |unit| crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+    lists.queue_born(release);
+    lists.update(&mut |id, delta| lists.adjust_holders(id, delta, |unit| release(unit as u64)));
 }
 
 impl<'a> Lists<'a> {
-    fn flush_swaps(&self, notify: &mut impl FnMut(&[[usize; 2]]), apply: &mut impl FnMut(usize, usize)) {
+    /// Both references must survive notification and release callbacks.
+    /// If a swap names the same generation twice it needs both holders.
+    pub(crate) fn queue_swap(&self, old: u64, new: u64) {
+        self.with_lists(|lists, _, roster| {
+            if let Some(roster) = roster {
+                for handle in [old, new] {
+                    if let Some(key) = roster.units.id_of_handle(handle) {
+                        roster.units.add_holder(key);
+                    }
+                }
+            }
+            lists.swaps.push([old as usize, new as usize]);
+        });
+    }
+
+    /// Keep the queue visible to swap-kind queries until notifications
+    /// and releases have run. Either may enqueue more swaps.
+    pub fn flush_swaps(&self, mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
         let swaps = self.with_lists(|lists, _, _| lists.swaps.clone());
         if swaps.is_empty() {
             return;
@@ -141,14 +277,10 @@ impl<'a> Lists<'a> {
         self.with_lists(|lists, _, _| lists.swaps.clear());
     }
 
-    pub fn world() -> Lists<'static> {
-        Lists::World
-    }
-
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::World => with_world_mut(|world| world.with_active_lists(f)),
+            Lists::Session(owner) => owner.update(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }
@@ -156,43 +288,34 @@ impl<'a> Lists<'a> {
 
     /// `ActivateUnit` after its checks: queued unless already queued -> true when queued (the C++ takes a reference).
     pub fn activate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.activate.contains(&id) {
-                return false;
-            }
-            l.activate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.activate(id))
     }
 
-    /// `DeactivateUnit` for a unit with an id: queued unless already queued -> true when queued (the C++ takes a
-    /// reference; the queue keeps it).
+    /// Queue a known id. A waiting unit's reference transfers on insertion.
     pub fn deactivate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.deactivate.contains(&id) {
-                return false;
-            }
-            l.deactivate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.deactivate(id))
     }
 
-    /// Check the waiting queue even after an id is assigned. The held reference
-    /// transfers only when the waiting units are drained at the start of a tick.
-    pub(crate) fn deactivate_unit(&self, unit: u64, id: u32) -> bool {
-        self.with_lists(|lists, _, _| {
-            if lists.unborn.contains(&unit) {
-                return false;
+    /// Validate the class, enqueue and retain the same generation before
+    /// releasing the roster. Path points never step. Unassigned units may
+    /// wait for deactivation only.
+    pub(crate) fn queue_unit(&self, handle: u64, activate: bool) {
+        const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
+        self.with_lists(|lists, _, roster| {
+            let Some(roster) = roster else { return };
+            let Some(key) = roster.units.id_of_handle(handle) else { return };
+            let Some(unit) = roster.units.get(key) else { return };
+            let Some(class) = unit.unit.mUnitClass.and_then(|id| roster.classes.get(id)) else { return };
+            if class.fields.mUnitType == UNIT_TYPE_PATH_POINT {
+                return;
             }
-            if id == u32::MAX {
-                lists.unborn.push(unit);
-            } else if lists.deactivate.contains(&id) {
-                return false;
-            } else {
-                lists.deactivate.push(id);
+            let id = unit.rts.mUnitID;
+            let queued =
+                if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(handle, id) };
+            if queued {
+                roster.units.add_holder(key);
             }
-            true
-        })
+        });
     }
 
     /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
@@ -212,6 +335,45 @@ impl<'a> Lists<'a> {
     /// Drain in insertion order, releasing the list borrow before any final dereference.
     pub fn take_unborn(&self) -> Vec<u64> {
         self.with_lists(|lists, _, _| std::mem::take(&mut lists.unborn))
+    }
+
+    /// Transfer a waiting holder to the deactivation queue only if its unit
+    /// has received an ID and is not already queued. A final release can
+    /// reenter, so drain once and look up each subsequent ID afresh.
+    pub fn queue_born(&self, mut release: impl FnMut(u64)) {
+        for handle in self.take_unborn() {
+            let transferred = self.with_lists(|lists, _, roster| {
+                let Some(roster) = roster else { return false };
+                let Some(unit) = roster.units.get_by_handle(handle) else { return false };
+                let id = unit.rts.mUnitID;
+                id != u32::MAX && lists.deactivate(id)
+            });
+            if !transferred {
+                release(handle);
+            }
+        }
+    }
+
+    /// Resolve the held generation and retain it for the order and set
+    /// together. Last releases must run after the roster borrow ends.
+    pub fn adjust_holders(&self, id: u32, delta: i32, mut release: impl FnMut(usize)) {
+        let handle = self.with_lists(|_, _, roster| {
+            let Some(roster) = roster else { return 0 };
+            let handle = roster.ids.resolve(id, crate::units::ffi::UnitLookup::Held);
+            if delta > 0 {
+                if let Some(key) = roster.units.id_of_handle(handle as u64) {
+                    for _ in 0..delta {
+                        roster.units.add_holder(key);
+                    }
+                }
+            }
+            handle
+        });
+        if handle != 0 {
+            for _ in delta..0 {
+                release(handle);
+            }
+        }
     }
 
     /// `UpdateActiveUnits` after the born deactivations joined the queue: each queued unit not stepped yet starts
@@ -276,31 +438,12 @@ impl<'a> Lists<'a> {
     /// A unit stepped from now (`RebuildActiveUnits`' walk): the stepped list's back and the set (the C++ takes two
     /// references).
     pub fn start(&self, id: u32) {
-        self.with_lists(|l, o, _| {
-            o.push(id);
-            l.active.insert(id);
-        });
+        self.with_lists(|l, o, _| l.start(o, id));
     }
 
     /// Copy the list in save and dump order.
     pub fn list(&self, which: StepList) -> Vec<u32> {
         self.with_lists(|lists, order, _| which.ids(lists, order).to_vec())
-    }
-
-    /// Resolve the saved list in order before any serialization callback. Keep
-    /// slots for missing and invalidated units so list indices cannot shift.
-    pub fn handles(&self, which: StepList) -> Vec<u64> {
-        self.with_lists(|lists, order, registry| {
-            which
-                .ids(lists, order)
-                .iter()
-                .map(|&id| {
-                    registry
-                        .as_ref()
-                        .map_or(0, |roster| roster.ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
-                })
-                .collect()
-        })
     }
 
     /// The tick visits each position without copying the entire list.
@@ -364,6 +507,97 @@ mod swap_tests {
     }
 
     #[test]
+    fn rebuild_steps_in_placement_order_and_retains_only_eligible_units() {
+        use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let mut keys = Vec::new();
+        let mut next = 0;
+        // Insertion order and id order both differ from the desired stepping order.
+        for id in 1..=6 {
+            let class = crate::ids::ClassId::new(id);
+            let mut record = UnitClass::new();
+            record.fields.mIsInactive = matches!(id, 2 | 3);
+            record.fields.mUnitType = if id == 4 { 0xdf } else { 1 };
+            world.unit_classes_mut().insert(class, record);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = id as u32;
+            unit.rts.mTileX = if id == 5 { -10000 } else { 1 };
+            unit.unit.mHitPoints = if id == 3 { 0 } else { 1 };
+            unit.unit.mUnitClass = Some(class);
+            unit.tile_node = Some(RtsUnitLink { next, prev: 0 });
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().chain_first = Some(key);
+            next = handle as usize;
+            keys.push(key);
+        }
+        start_placed(&mut world);
+        assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
+        assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
+        let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
+        assert_eq!(holders, [3, 1, 3, 1, 1, 3]);
+    }
+
+    #[test]
+    fn born_transfer_rechecks_ids_after_release_and_defers_new_entries() {
+        let mut world = crate::World::new();
+        let units = [u32::MAX, u32::MAX, 8].map(|id| {
+            let mut unit = crate::world::Unit::new(true);
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(Box::new(unit), false).1
+        });
+        world.active_lists.unborn.extend(units);
+        let world = RefCell::new(&mut world);
+        let lists = Lists::InWorld(&world);
+        let mut released = Vec::new();
+        lists.queue_born(|handle| {
+            released.push(handle);
+            if handle == units[0] {
+                let mut world = world.borrow_mut();
+                world.units_mut().get_by_handle_mut(units[1]).unwrap().rts.mUnitID = 8;
+                world.active_lists.unborn.push(handle);
+            }
+        });
+        assert_eq!(released, [units[0], units[2]]);
+        assert_eq!(lists.take_unborn(), [units[0]]);
+        assert_eq!(lists.list(StepList::Deactivate), [8]);
+    }
+
+    #[test]
+    fn standalone_physics_resolves_sparse_slots_again_after_replacement() {
+        use crate::ids::PlayerId;
+        let mut world = crate::World::new();
+        let slot = PlayerId::new(3).unwrap();
+        assert_eq!(player_limit(&world), 0);
+        world.set_player(slot, Box::default());
+        assert_eq!(player_limit(&world), 4);
+        assert_eq!(player_at(&world, 2), None);
+        let previous = player_at(&world, 3).unwrap();
+        let old = world.set_player(slot, Box::default()).unwrap();
+        assert_eq!(old.as_handle(), previous);
+        assert_ne!(player_at(&world, 3).unwrap(), previous);
+    }
+
+    #[test]
+    fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
+        let mut w = crate::World::new();
+        let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let w = RefCell::new(&mut w);
+        let lists = Lists::InWorld(&w);
+        lists.queue_swap(handle, handle);
+        assert_eq!(w.borrow().units().holders(key), Some(3));
+        lists.flush_swaps(
+            |pairs| assert_eq!(pairs, [[handle as usize; 2]]),
+            |_, _| {
+                let mut w = w.borrow_mut();
+                assert_eq!(w.units_mut().release_holder(key), Some(2));
+                assert_eq!(w.units_mut().release_holder(key), Some(1));
+            },
+        );
+        assert!(w.borrow().active_lists.swaps.is_empty());
+    }
+
+    #[test]
     fn notifications_and_unit_releases_may_enqueue_during_flush() {
         let lists = RefCell::new(ActiveLists::new());
         let order = RefCell::new(UpdateOrder::new());
@@ -371,11 +605,11 @@ mod swap_tests {
         lists.borrow_mut().swaps.push([1, 2]);
         let mut seen = Vec::new();
         active.flush_swaps(
-            &mut |pairs| {
+            |pairs| {
                 assert_eq!(pairs, [[1, 2]]);
                 lists.borrow_mut().swaps.push([2, 3]);
             },
-            &mut |a, b| {
+            |a, b| {
                 seen.push([a, b]);
                 if b == 3 {
                     lists.borrow_mut().swaps.push([3, 4]);

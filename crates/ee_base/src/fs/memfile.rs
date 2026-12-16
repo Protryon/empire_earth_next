@@ -7,7 +7,7 @@
 
 use crate::codec::compression;
 
-use crate::fs::file::{FsFile, FsWrite};
+use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::status;
 
 const COMPRESS_MINIMUM: usize = 12;
@@ -20,13 +20,22 @@ pub struct EeFsMemFile {
     block_size: usize,
     grow_by_doubling: bool,
     is_open: bool,
+    text_decoding: TextDecoding,
 }
 
 impl EeFsMemFile {
     /// `FSMemoryFile(inBlockSize, inGrowByDoubling, inBlockCount)`: open, with `block * count` bytes of capacity.
     pub fn new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> Self {
         let block_size = block_size.max(1);
-        let mut file = EeFsMemFile { buffer: None, end: 0, current: 0, block_size, grow_by_doubling, is_open: false };
+        let mut file = EeFsMemFile {
+            buffer: None,
+            end: 0,
+            current: 0,
+            block_size,
+            grow_by_doubling,
+            is_open: false,
+            text_decoding: TextDecoding::Auto,
+        };
         if let Some(capacity) = block_size.checked_mul(block_count) {
             file.is_open = file.increase(capacity);
         }
@@ -43,7 +52,14 @@ impl EeFsMemFile {
             block_size: block_size.max(1),
             grow_by_doubling,
             is_open: true,
+            text_decoding: TextDecoding::Auto,
         }
+    }
+
+    /// Once the save header has been read, the same mode applies to the
+    /// remaining header fields and every payload loaded from this file.
+    pub fn set_text_decoding(&mut self, mode: TextDecoding) {
+        self.text_decoding = mode;
     }
 
     fn capacity(&self) -> usize {
@@ -181,6 +197,7 @@ impl EeFsMemFile {
 
     /// `Delete`: frees the buffer, closes.
     pub fn delete(&mut self) -> i32 {
+        self.text_decoding = TextDecoding::Auto;
         self.buffer = None;
         self.current = 0;
         self.end = 0;
@@ -316,6 +333,7 @@ impl EeFsMemFile {
             }
         }
         self.buffer = Some(data.into_boxed_slice());
+        self.text_decoding = file.text_decoding();
         self.current = 0;
         self.end = length;
         self.is_open = true;
@@ -360,6 +378,10 @@ const ORIGIN_CURRENT: u32 = 2;
 
 // Lets a memory file be the source or target of another (the C++ scenarios do exactly that through `FSFile&`).
 impl FsFile for EeFsMemFile {
+    fn text_decoding(&self) -> TextDecoding {
+        self.text_decoding
+    }
+
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         let mut bytes = [0u8; 4];
         let (result, _) = self.read(&mut bytes);

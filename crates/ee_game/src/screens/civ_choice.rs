@@ -300,13 +300,13 @@ pub trait CivChoiceGame: CbHost {
 
 /// The game's calls the form makes (each one call of the screens' host; the form has no toolkit form, so none is on
 /// it).
-pub trait ChoiceCalls {
+pub trait ChoiceCalls<C: CivChoiceGame + ?Sized> {
     /// A string of the language (`EE_SCREENS_TEXT_STRING`; `None` when missing).
     fn string(&mut self, id: u32) -> Option<Vec<u8>>;
     /// The premade civilizations' count (`EE_SCREENS_GAME_PDCS_CIVS`), then civilization `i`'s name and file.
-    fn civilizations(&mut self) -> u32;
-    fn civilization_name(&mut self, i: u32) -> Option<Vec<u8>>;
-    fn civilization_file(&mut self, i: u32) -> Option<Vec<u8>>;
+    fn civilizations(&mut self, catalog: &C) -> u32;
+    fn civilization_name(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
+    fn civilization_file(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
     /// A civilization file loaded for the form (`EE_SCREENS_TEXT_PDCS_LOAD`) -> the loader's result.
     fn load(&mut self, file: &[u8]) -> u32;
     /// The loaded civilization requested for the current player (`EE_SCREENS_GAME_PDCS_REQUEST`).
@@ -324,13 +324,13 @@ pub trait ChoiceCalls {
 
 /// The form's host when the form is model-backed: its controls' ops answered from `form`, the game's calls made on
 /// `game` and the lists' lookups on `cb`.
-pub struct FormHost<'a, G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> {
+pub struct FormHost<'a, G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> {
     pub game: &'a mut G,
     pub cb: &'a mut C,
     pub form: &'a mut CivChoiceForm,
 }
 
-impl<G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> FormHost<'_, G, C> {
+impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> FormHost<'_, G, C> {
     fn list(&mut self, control: u32) -> Option<&mut CivListBox> {
         match control {
             PDCS_CIVS => Some(&mut self.form.civs),
@@ -351,7 +351,7 @@ impl<G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> FormHost<'_, G, C> {
     }
 }
 
-impl<G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormHost<'_, G, C> {
+impl<G: ChoiceCalls<C> + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormHost<'_, G, C> {
     fn call(&mut self, op: u32, a: u32, b: u32, _: u32, _: u32) -> u32 {
         match op {
             // the controls' triggers, the hotkeys and the tab stop are the screen's own (its widgets and keys)
@@ -410,7 +410,7 @@ impl<G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormH
                 self.game.pause();
                 0
             }
-            EE_SCREENS_GAME_PDCS_CIVS => self.game.civilizations(),
+            EE_SCREENS_GAME_PDCS_CIVS => self.game.civilizations(self.cb),
             EE_SCREENS_OP_POST_EVENT => {
                 self.game.post(a);
                 0
@@ -438,8 +438,8 @@ impl<G: ChoiceCalls + ?Sized, C: CivChoiceGame + ?Sized> CivChoiceHost for FormH
                 civs.current().map(|s| civs.lines.get(s as usize).cloned().unwrap_or_default())
             }
             crate::screens::menus::EE_SCREENS_TEXT_STRING => self.game.string(arg),
-            EE_SCREENS_TEXT_PDCS_CIV_NAME => self.game.civilization_name(arg),
-            EE_SCREENS_TEXT_PDCS_CIV_FILE => self.game.civilization_file(arg),
+            EE_SCREENS_TEXT_PDCS_CIV_NAME => self.game.civilization_name(self.cb, arg),
+            EE_SCREENS_TEXT_PDCS_CIV_FILE => self.game.civilization_file(self.cb, arg),
             _ => None,
         }
     }

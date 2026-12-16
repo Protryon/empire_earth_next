@@ -9,7 +9,7 @@
 //! player_stats.rs's.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::app::capture_record::{self, Record};
+use ee_sim::app::capture_record::Record;
 use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
 
 /// The series of a player's statistics.
@@ -41,14 +41,17 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep() {
-    if !capture_record::active() || super::records::g_rts().mMap.is_null() {
+pub fn ee_gamecpp_capture_statistics_sweep(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    if !shared.recording.active() || super::records::g_rts().mMap.is_null() {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world());
+    super::world_stats::ee_gamecpp_world_record_statistics(owner, super::records::g_world(), &shared.random);
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
-    let mut r = Record::new(u32::from_le_bytes(*b"WSTA"));
+    let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
     // (not mStartTime: the wall clock at the game's start)
     r.i32(t.current_record_index as i32);
     r.i32(t.end_time as i32);
@@ -85,23 +88,19 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
             continue;
         }
         r.u32(1);
-        ee_sim::units::player::with_player(p as u64, |pl| {
-            for k in 2..7 {
-                r.i32(pl.saved.mResourceCaps[k]);
-            }
-            statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
-        })
-        .expect("statistics capture player");
+        owner
+            .inspect(|w| {
+                ee_sim::units::player::with_player_in(w, p as u64, |pl| {
+                    for k in 2..7 {
+                        r.i32(pl.saved.mResourceCaps[k]);
+                    }
+                    statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
+                })
+            })
+            .expect("statistics capture player");
     }
-    r.u32(physics_seed());
+    r.u32(shared.random.seed());
     r.commit();
-}
-
-/// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
-/// `EwPhysicsSeed` case).
-pub(crate) fn physics_seed() -> u32 {
-    let physics = super::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-    super::records::ref_of(physics).random.seed
 }
 
 #[cfg(test)]

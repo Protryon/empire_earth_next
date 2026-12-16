@@ -143,39 +143,20 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::astar::cm_capture::Query;
-    use crate::astar::cm_queries::are_connected;
-    use crate::astar::world_view::{cm, read_world};
-    use crate::world::UnitView;
+    use crate::astar::cm_capture::{Kind, Query};
+    use crate::astar::continent_grid::EePoint;
+    use crate::astar::world_view::RegisteredManager;
+    use crate::world::{game_hooks::GameWorld, UnitView};
 
-    fn region(x: i32, y: i32, kind: i32) -> u16 {
-        match cm() {
-            Some(r) => r.region_id(x, y, kind),
-            None => 0,
-        }
-    }
-
-    fn continent_at(r: &crate::astar::cm::EeAStarCmRecord, x: i32, y: i32) -> u64 {
-        match r.continent_id_at(x, y) {
-            0 => 0,
-            id => r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                .get(id as usize)
-                .copied()
-                .unwrap_or(0),
-        }
-    }
-
-    /// `GetFootprintContinent(kind)` of complex unit `unit`.
-    pub fn footprint_region(unit: u64, kind: i32) -> u16 {
-        let mut tiles = Vec::new();
-        crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
-        let Some(r) = cm() else { return 0 };
-        // Keep every region query in order, even after the first hit (CNTQ capture).
-        let regions: Vec<u16> = tiles.iter().map(|t| r.region_id(t[0] as i32, t[1] as i32, kind)).collect();
+    /// Record every footprint tile in order, including those after the first match.
+    pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
+        let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
+        let regions: Vec<_> = tiles.iter().map(|&[x, y]| manager.region_id_in(world, EePoint { x, y }, kind)).collect();
         first_region(regions)
     }
 
-    struct World {
+    struct World<'a> {
+        owner: &'a dyn GameWorld,
         complex: u64,
         complex_tile: (i32, i32),
         planet: u16,
@@ -183,16 +164,20 @@ mod game {
         continents: (u64, u64),
     }
 
-    impl ReachWorld for World {
+    impl ReachWorld for World<'_> {
         fn on_grid(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
-            let Some(r) = cm() else { return false };
-            let on = |t: (i32, i32)| (t.0 as u32) < r.width && (t.1 as u32) < r.height;
-            if !on(from) || !on(to) {
+            let Some(continents) = self.owner.inspect(|world| {
+                let r = RegisteredManager::in_world(world).record()?;
+                let on = |t: (i32, i32)| (t.0 as u32) < r.width && (t.1 as u32) < r.height;
+                if !on(from) || !on(to) {
+                    return None;
+                }
+                let at = |(x, y)| r.continent_at_in(world, EePoint { x, y });
+                Some((at(from), at(to)))
+            }) else {
                 return false;
-            }
-            // These two lookups always follow a successful grid check. Keep only
-            // their values across the later terrain and planet callbacks.
-            self.continents = (continent_at(r, from.0, from.1), continent_at(r, to.0, to.1));
+            };
+            self.continents = continents;
             true
         }
         fn continent_of_unit(&mut self) -> u64 {
@@ -206,30 +191,53 @@ mod game {
         }
         fn planet(&mut self) -> u16 {
             if self.planet == 0 {
-                self.planet = crate::units::uu_cloak::game::set_land_planet(self.complex).expect("live aircraft");
+                self.planet =
+                    crate::units::uu_cloak::game::set_land_planet(self.owner, self.complex).expect("live aircraft");
             }
             self.planet
         }
         fn region_of_complex(&mut self, kind: i32) -> u16 {
             let (x, y) = self.complex_tile;
-            region(x, y, kind)
+            self.region_at(x, y, kind)
         }
         fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-            region(x, y, kind)
+            self.owner.inspect(|world| {
+                RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, EePoint { x, y }, kind))
+            })
         }
         fn footprint_region(&mut self, kind: i32) -> u16 {
-            footprint_region(self.complex, kind)
+            let mut tiles = Vec::new();
+            crate::units::uu_ffi::footprint_tiles_in(self.owner, self.complex, &mut tiles);
+            self.owner.inspect(|world| footprint_region_in(world, &tiles, kind))
         }
     }
 
-    /// Safe internal entry for `CanGetTo(unit, x, y)` with its CNTQ record.
-    pub(crate) fn can_get_to_unit_safe(unit: u64, (x, y): (i32, i32)) -> bool {
-        let input = read_world(|world| ReachInput::read(world, unit)).expect("a live unit");
-        let q = Query::new(6);
+    pub(crate) enum Destination {
+        Tile(i32, i32),
+        Unit(u64),
+    }
+
+    /// Resolve both ends of a combat path from the same unit generation.
+    /// A vanished target does not emit a CNTQ record. Release the arena
+    /// before asking for region and footprint information.
+    pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
+        let Some((input, (x, y), q)) = owner.inspect(|world| {
+            let tile = match destination {
+                Destination::Tile(x, y) => (x, y),
+                Destination::Unit(target) => {
+                    let target = world.units().get_by_handle(target)?;
+                    (target.rts.mTileX, target.rts.mTileY)
+                }
+            };
+            Some((ReachInput::read(world, unit).expect("a live unit"), tile, Query::in_world(world, Kind::CanGetTo)))
+        }) else {
+            return false;
+        };
         q.i(i64::from(input.id));
         q.i(x as i64);
         q.i(y as i64);
         let mut w = World {
+            owner,
             complex: input.complex,
             complex_tile: input.complex_tile,
             planet: input.planet,
@@ -242,8 +250,8 @@ mod game {
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.
-    pub fn can_get_to_unit(unit: u64, x: i32, y: i32) -> bool {
-        can_get_to_unit_safe(unit, (x, y))
+    pub fn can_get_to_unit(owner: &dyn GameWorld, unit: u64, x: i32, y: i32) -> bool {
+        can_get_to_unit_safe(owner, unit, Destination::Tile(x, y))
     }
 
     /// `EEAIContinentManager::UpdateWallUnit(unit, now)` with its CNTQ record (kind 24, the unit's id, `now`, the
@@ -253,79 +261,54 @@ mod game {
     ///
     /// # Safety
     /// `unit` a live complex unit.
-    pub fn update_wall_unit(unit: u64, now: bool) {
-        let q = Query::new(24);
-        let (id, wall_info) = read_world(|world| {
+    pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
+        let (q, id, queue_tiles) = owner.inspect(|world| {
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
-            let info = u.map(|u| {
-                let foundation = u.is_complex() && u.complex_fields().mIsFoundation;
-                let c = u.class_in(world);
-                (world.map().is_some(), foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
+            let ready = world.map().is_some()
+                && RegisteredManager::in_world(world)
+                    .record()
+                    .is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
+            let blocks = u.is_some_and(|u| {
+                !(u.is_complex() && u.complex_fields().mIsFoundation)
+                    && u.class_in(world)
+                        .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
             });
-            (id, info)
+            (Query::in_world(world, Kind::UpdateWallUnit), id, ready && blocks)
         });
         q.i(id);
         q.i(now as i64);
-        if let Some(info) = wall_info {
-            update_wall(unit, info, now);
+        if queue_tiles {
+            let mut tiles = Vec::new();
+            crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
+            let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
+            crate::astar::cm_passes::queue_wall_tiles(owner, &points);
+            crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
         }
         if q.on() {
-            if let Some(r) = cm() {
-                q.state(r);
-            }
+            owner.inspect(|world| {
+                if let Some(r) = RegisteredManager::in_world(world).record() {
+                    q.state_in(world, r);
+                }
+            });
         }
     }
 
-    fn update_wall(unit: u64, (has_map, foundation, blocks, category): (bool, bool, bool, u64), now: bool) {
-        let Some(r) = cm() else { return };
-        if r.tables().areas.is_empty() || r.clearing || !has_map {
-            return;
-        }
-        if foundation || (!blocks && category != crate::astar::world_view::CATEGORY_GATE) {
-            return;
-        }
-        let mut tiles = Vec::new();
-        crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
-        let points: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        unsafe {
-            crate::world::unit_arrays::mut_at::<crate::records::EeAStarCmRecord>(
-                crate::astar::world_view::cm_ptr() as usize
-            )
-        }
-        .add_sector_tiles(&points);
-        // gPathManager.SetRegionUpdates(true, now)
-        crate::astar::pm::call(crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
-    }
-
-    /// Safe internal entry for `AreConnectedForUnit(unit, first, second)`.
-    pub(crate) fn connected_for_unit_safe(unit: u64, (first, second): (u64, u64)) -> bool {
-        let (id, flags) = read_world(|world| connection_flags(world, unit));
-        let q = Query::new(13);
+    /// `AreConnectedForUnit` with the unit's passable flags and its CNTQ record.
+    pub(crate) fn connected_for_unit_in(world: &crate::World, unit: u64, first: u64, second: u64) -> bool {
+        let (id, flags) = connection_flags(world, unit);
+        let q = Query::in_world(world, Kind::ConnectedForUnit);
         q.i(id);
-        q.area(first);
-        q.area(second);
-        let result = are_connected(first, second, flags);
+        q.area_in(world, first);
+        q.area_in(world, second);
+        let result = crate::astar::cm_query::are_connected(world.areas(), first, second, flags);
         q.i(result as i64);
         result
-    }
-
-    /// `AreConnectedForUnit(unit, first, second)` with its CNTQ record (the unit's passable flags; 0 without one).
-    pub fn connected_for_unit(unit: u64, first: u64, second: u64) -> bool {
-        connected_for_unit_safe(unit, (first, second))
     }
 }
 
 #[cfg(not(test))]
 pub use game::*;
-
-/// `EEAIContinentManager::CanGetTo(unit, x, y)`.
-#[cfg(not(test))]
-pub fn ee_astar_cm_can_get_to(unit: u64, x: i32, y: i32) -> bool {
-    can_get_to_unit_safe(unit, (x, y))
-}
 
 #[cfg(test)]
 #[path = "cm_unit_tests.rs"]

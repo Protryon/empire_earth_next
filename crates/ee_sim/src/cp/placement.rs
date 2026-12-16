@@ -782,8 +782,7 @@ fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: u64, kind: i32,
     let mut n = 0;
     for id in h.center_units(center) {
         let u = h.resolve(id);
-        let t = h.unit(u).tile;
-        if h.has_area_effect(kind, t[0], t[1], player) {
+        if h.has_area_effect(kind, super::place_host::AreaSite::Unit(u), player) {
             n += 1;
         }
     }

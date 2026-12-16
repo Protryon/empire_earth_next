@@ -81,8 +81,8 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
         finish_player(
             player,
             won,
-            |result| player_rest::set_game_result(&mut player_rest::game::Game, handle, result),
-            G::remove_player,
+            |result| player_rest::set_game_result(&mut player_rest::game::Game(self.scene.owner()), handle, result),
+            |won, slot| G::remove_player(self.scene.owner(), won, slot),
         );
     }
 
@@ -92,7 +92,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             .view
             .and_then(|view| view.player(player as u32 as usize))
             .map_or(0, |p| p.computer_player_handle());
-        crate::cp::player_game::ee_cp_pl_set_active(computer, active);
+        crate::cp::player_game::set_active_in(self.scene.owner(), computer, active);
     }
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {
@@ -102,7 +102,8 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             .view
             .map(|view| (ids.map(|id| view.player(id as usize).map_or(0, |p| p.handle())), view.map().is_some()))
             .unwrap_or_default();
-        crate::units::player_diplomacy::set_world_stance(ids, players, stance, map);
+        crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
+            .apply_with_redraw(self.scene.owner(), G::redraw_minimap);
     }
 
     fn fade_screen(&mut self, visible: bool) {
@@ -110,7 +111,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_sees_all(&mut self, player: i32, enabled: bool) {
-        super::world_views::update_player(player.into(), |p| p.rts.mSeesAll = enabled);
+        self.scene.update_player(player.into(), |p| p.rts.mSeesAll = enabled);
         if self.scene.view.is_some_and(|view| is_current(view, player)) {
             G::redraw_minimap();
         }
@@ -129,8 +130,12 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
 
     fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
         use super::lists::ScenarioElementKind;
-        if let Some(id) = super::entry::current_element(ScenarioElementKind::Triggers, trigger as usize) {
-            super::store::with_trigger_mut(id, |t| apply_trigger(&mut t.mFields, change));
+        if let Some(id) = super::entry::current_element(self.scene, ScenarioElementKind::Triggers, trigger as usize) {
+            self.scene.owner().update(|w| {
+                if let Some(t) = w.scenario_mut().element_mut(id).and_then(|e| e.as_trigger_mut()) {
+                    apply_trigger(&mut t.mFields, change);
+                }
+            });
         }
     }
 
@@ -139,8 +144,8 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool) {
-        if let Some(physics) = self.scene.view.and_then(|view| view.physics()) {
-            super::world_views::put_rec(physics, |p| p.mTimeOfDayRuns = enabled);
+        if let Some(view) = self.scene.view {
+            view.set_time_of_day_running(enabled);
         }
     }
 

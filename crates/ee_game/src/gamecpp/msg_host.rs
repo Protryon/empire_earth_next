@@ -42,9 +42,18 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
     true
 }
 
-pub struct Network;
-impl MsgHost for Network {
+pub struct Network<'a> {
+    pub(super) owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
+    pub(super) shared: &'a ee_sim::world::game_hooks::SharedWorld,
+}
+impl MsgHost for Network<'_> {
     type Server = P;
+    fn simulation_owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld {
+        self.owner
+    }
+    fn decision(&mut self, kind: ee_sim::netmsg::decisions::DecisionKind, values: &[i64]) {
+        ee_sim::netmsg::decisions::capture_decision(&self.shared.recording, kind, values);
+    }
     fn loading_server(&mut self) -> P {
         super::globals::get!(gCommunications) as P
     }
@@ -96,30 +105,27 @@ impl MsgHost for Network {
     fn saved_group(&mut self, player: u64, index: i64) -> u64 {
         super::msg_direct::saved_group(player as P, index) as u64
     }
-    fn unit(&mut self, id: i64) -> u64 {
-        crate::gamecpp::gameops_direct::world_unit(0, &[id], &[]) as u64
-    }
     fn group_add(&mut self, handle: u64, unit: u64) {
-        ee_sim::units::group_obj::add(&mut ee_sim::units::group_host::GameGroups, group(handle as P), unit);
+        ee_sim::units::group_obj::add(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
+            group(handle as P),
+            unit,
+        );
     }
     fn group_clear(&mut self, handle: u64) {
-        ee_sim::units::group_obj::clear(&mut ee_sim::units::group_host::GameGroups, group(handle as P));
+        ee_sim::units::group_obj::clear(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(self.owner),
+            group(handle as P),
+        );
     }
     fn kill(&mut self, unit: u64) {
         crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
     }
     fn can_delete(&mut self, unit: u64) -> bool {
-        ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::default(), unit)
-    }
-    fn land_building(&mut self, unit: u64) -> bool {
-        crate::gamecpp::gameops_direct::uc_is_land_building(crate::gamecpp::records::unit_class(unit as P), &[], &[])
-            != 0
+        ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::for_owner(self.owner), unit)
     }
     fn as_complex(&mut self, unit: u64) -> u64 {
         crate::gamecpp::gameops_direct::un_cast_complex(unit as P, &[], &[]) as u64
-    }
-    fn in_set(&mut self, unit: u64, set: i64) -> bool {
-        super::records::unit_in_set(unit as P, set as usize)
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -128,31 +134,31 @@ impl MsgHost for Network {
         msg_sound(sound);
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
-        msg_body(body, message as P);
+        msg_body(self.owner, body, message as P, self.shared);
     }
     fn select_list(&mut self, player: u64, how: SelectionList, ids: &[i32]) {
-        msg_select_list(player as P, how, ids);
+        msg_select_list(self.owner, player as P, how, ids);
     }
     fn select(&mut self, player: u64, how: SingleSelection, id: i64) {
-        msg_select(player as P, how, id);
+        msg_select(self.owner, player as P, how, id);
     }
     fn resource(&mut self, player: u64, change: ResourceChange, resource: i64, amount: i64) {
-        msg_resource(player as P, change, resource, amount);
+        msg_resource(self.owner, player as P, change, resource, amount);
     }
     fn disband(&mut self, player: u64, unit: u64, fraction: f32) {
-        msg_disband(player as P, unit as P, fraction);
+        msg_disband(self.owner, player as P, unit as P, fraction, self.shared);
     }
     fn delete_refund(&mut self, unit: u64) {
-        msg_delete_refund(unit as P);
+        msg_delete_refund(self.owner, unit as P);
     }
     fn unit_command(&mut self, unit: u64, command: UnitCommand) {
-        msg_unit_act(command, unit as P);
+        msg_unit_act(self.owner, command, unit as P);
     }
     fn player_command(&mut self, player: u64, command: PlayerCommand) {
-        msg_player_act(command, player as P);
+        msg_player_act(self.owner, command, player as P, &self.shared.recording);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand) {
-        msg_world_act(message as P, command);
+        msg_world_act(message as P, command, self.shared, self.owner);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {
@@ -166,7 +172,7 @@ impl MsgHost for Network {
         super::msg_direct::fast_selection_lock(lock);
     }
     fn mark_local_selection(&mut self, local: bool) {
-        ee_sim::units::player_body::game::mark_local_selection(local);
+        ee_sim::units::player_body::game::mark_local_selection(self.owner, local);
     }
     fn selection_id(&mut self) -> u8 {
         with_selection_ids(|current, _| current)
@@ -180,10 +186,10 @@ impl MsgHost for Network {
         with_selection_ids(|_, ids| ids[index] = id);
     }
     fn copy_selection(&mut self, player: u64) {
-        copy_local_selection(player as P);
+        copy_local_selection(self.owner, player as P);
     }
     fn reset_selection(&mut self, player: u64) {
-        reset_local_selection(player as P);
+        reset_local_selection(self.owner, player as P);
     }
     fn disable_jit(&mut self, player: u64) {
         disable_player_jit(player as P);
@@ -192,20 +198,19 @@ impl MsgHost for Network {
         if crate::gamecpp::gameops_direct::map_tile(0, &tile, &[]) == 0 {
             return false;
         }
-        let free_camera = crate::sim_world::shared().camera.free();
-        ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+        let free_camera = self.shared.camera.free();
+        ee_sim::units::uu_adapt::can_place_at(
+            self.owner,
             free_camera,
-            player,
-            kind as i32,
+            (player, kind as i32),
             [at[0] as f32, at[1] as f32, 0.0],
-            tile[0] as i32,
-            tile[1] as i32,
+            [tile[0] as i32, tile[1] as i32],
             false,
             0,
         )
     }
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        unit_order(player, group, order, super::unit_ai_host::apply_unit_action)
+        unit_order(self.owner, player, group, order)
     }
 }
 #[cfg(test)]

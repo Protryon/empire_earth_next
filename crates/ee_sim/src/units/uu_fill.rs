@@ -77,7 +77,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     from: [f32; 3],
     to: [f32; 3],
 ) -> (bool, f32) {
-    let i = h.records(|w| {
+    let (i, recording) = h.records(|w| {
         let u = unit_in(w, unit);
         let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
         let upgrade = w.upgrade(stats);
@@ -85,7 +85,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
         let high = class.is_some_and(|c| c.fields.mShootsHigh)
             || (upgrade.is_some_and(|s| s.fields.mCanFireOverWalls)
                 && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8));
-        EeCombatBallisticIn {
+        let input = EeCombatBallisticIn {
             from_x: from[0],
             from_y: from[1],
             from_z: from[2],
@@ -95,11 +95,11 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
             speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
             acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
             high: i32::from(high),
-        }
+        };
+        (input, h.active_capture(w))
     });
     let out: EeCombatBallisticOut = ballistic(&i);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBBP);
+    if let Some(mut r) = recording.record(TAG_CBBP) {
         write_ballistic_in(&mut r, &i);
         write_ballistic_out(&mut r, &out);
         h.commit(&r);
@@ -110,7 +110,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
 pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let i = h.records(|w| {
+    let (i, recording) = h.records(|w| {
         let healer = unit_in(w, unit);
         let other = unit_in(w, target);
         let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
@@ -120,7 +120,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
             let ty = other.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType);
             crate::app::unit_sets::contains_in(w, set, ty)
         };
-        EeCombatCanHealIn {
+        let input = EeCombatCanHealIn {
             has_set: i32::from(set != 0),
             repairable: i32::from(hit_points > 0 && hit_points < maximum && other.is_some_and(|u| u.complex.mIsBuilt)),
             hit_points,
@@ -133,11 +133,11 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
             ),
             allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
             in_set: i32::from(in_set),
-        }
+        };
+        (input, h.active_capture(w))
     });
     let result = can_heal(&i);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBCH);
+    if let Some(mut r) = recording.record(TAG_CBCH) {
         write_can_heal_in(&mut r, &i);
         r.i32(result);
         h.commit(&r);
@@ -150,7 +150,7 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
 /// CBAP records it.
 pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool, [f32; 3]) {
     let model = h.model(unit);
-    let (slot, mut i) = h.records(|w| {
+    let (slot, mut i, recording) = h.records(|w| {
         let u = unit_in(w, unit);
         (
             u.map_or(0, |u| u.complex.mAnimation as usize),
@@ -161,9 +161,10 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
                 location: location(u),
                 ..Default::default()
             },
+            h.active_capture(w),
         )
     });
-    let part = h.part(model, slot);
+    let part = h.part(&model, slot);
     if part.tag_count.is_some() {
         i.point_count = part.points.len() as i32;
     }
@@ -171,15 +172,14 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     if i.point_count != 0 {
         let frame = h.sound_frame(unit);
         if let Some(&tag) = part.points.get(i.weapon_index as usize) {
-            let data = h.tag_chain(tag, frame);
+            let data = h.tag_chain(&model, tag, frame);
             i.point = data.point;
             chain = data.transforms;
             i.chain = chain.len() as i32;
         }
     }
     let out: EeCombatLaunchOut = launch(&i, &chain);
-    if h.capture() {
-        let mut r = Record::new(TAG_CBAP);
+    if let Some(mut r) = recording.record(TAG_CBAP) {
         write_launch_in(&mut r, &i);
         for step in &chain {
             step.iter().for_each(|&v| r.f32(v));
@@ -193,25 +193,11 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::uu_line::game_host;
-
-    /// `EEGetBallisticPitch` (`from`, `to` three floats; `angle` written)
-    pub fn ee_units_lf_ballistic_pitch(unit: u64, stats: u64, from: [f32; 3], to: [f32; 3], angle: &mut f32) -> u8 {
-        let (reached, a) = ballistic_pitch(&mut game_host(), unit, stats, from, to);
-        *angle = a;
-        u8::from(reached)
-    }
+    use crate::units::uu_line::game::Game;
 
     /// `EECanHeal`
-    pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8 {
-        u8::from(can_heal_target(&mut game_host(), unit, target))
-    }
-
-    /// `EEApproachAttachPoint` (`point` three floats written)
-    pub fn ee_units_lf_attach_point(unit: u64, point: &mut [f32; 3]) -> u8 {
-        let (found, p) = approach_attach_point(&mut game_host(), unit);
-        *point = p;
-        u8::from(found)
+    pub fn ee_units_lf_can_heal(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> u8 {
+        u8::from(can_heal_target(&mut Game::for_owner(owner), unit, target))
     }
 }
 

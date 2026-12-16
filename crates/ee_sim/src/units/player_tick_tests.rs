@@ -36,6 +36,7 @@ impl Mock {
 }
 
 impl PlayerTickHost for Mock {
+    type Herd = usize;
     fn healing(&self, ticks: i32) -> Option<(f32, i32)> {
         self.heals.then_some((self.heal_timer - ticks as f32, self.epoch as i32))
     }
@@ -78,18 +79,17 @@ impl PlayerTickHost for Mock {
     fn game_time(&self) -> u32 {
         self.game_time
     }
-    fn herd(&self, index: usize, time: u32) -> Option<HerdTick> {
+    fn herd(&self, index: usize, time: Option<u32>) -> Option<HerdTick<Self::Herd>> {
         let &(next, active, state) = self.herds.get(index)?;
         Some(HerdTick {
-            handle: index as u64,
-            due: next <= time && active,
+            due: time.is_some_and(|t| next <= t && active).then_some(index),
             ended_members: (state == 0xb).then(|| vec![index as u64]),
         })
     }
-    fn update_herd(&mut self, index: u64, time: u32) {
+    fn update_herd(&mut self, index: usize, time: u32) {
         self.log.push(format!("herd {index} update {time}"));
         if let Some(state) = self.state_after_update {
-            self.herds[index as usize].2 = state;
+            self.herds[index].2 = state;
         }
     }
     fn kill_herd(&mut self, members: &[u64]) {

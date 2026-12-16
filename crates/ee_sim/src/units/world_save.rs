@@ -43,6 +43,7 @@ pub enum SaveFeature {
     GraphSearches,
     TechAllowed,
     TileTypes,
+    GhostScale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +115,9 @@ pub struct EeUnitsWorldGhost {
     pub is_built: bool,
     /// 0.275: false for a simple unit; true before
     pub is_complex: bool,
+    /// 0.285 complex ghosts retain their scale separately from placement.
+    /// Older saves leave the model at its initialized scale.
+    pub model_scale: Option<f32>,
 }
 
 /// Next renewal time and the forest's tiles in sparse-array order.
@@ -276,8 +280,9 @@ fn load_indexed<H: WorldHost + ?Sized>(h: &mut H, region: bool) -> i32 {
     result
 }
 
-/// `LoadGhosts`: the records (0.272's resource and 0.275's kind by the save's version).
+/// `LoadGhosts`: the record layout depends on the version of the save.
 fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds: bool) -> i32 {
+    let has_scale = h.has(SaveFeature::GhostScale);
     let mut records = Vec::new();
     let mut count: u32 = 0;
     let mut result = h.read_ulong(&mut count);
@@ -320,6 +325,11 @@ fn load_ghosts<H: WorldHost + ?Sized>(h: &mut H, has_resources: bool, has_kinds:
         g.is_complex = true;
         if has_kinds && result == OK {
             result = h.read_bool(&mut g.is_complex);
+        }
+        if has_scale && g.is_complex && result == OK {
+            let mut scale = 0.;
+            result = h.read_float(&mut scale);
+            g.model_scale = Some(scale);
         }
         records.push(g);
         i += 1;
@@ -504,9 +514,13 @@ impl TileLists {
         tiles
     }
 
-    pub fn capture(map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
+    pub fn capture(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        map: u64,
+        saved: Option<&[(u32, Vec<u32>)]>,
+    ) -> Self {
         super::rec::MapSource::Installed(map)
-            .read(|_, map| {
+            .read(owner, |_, map| {
                 Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
                     map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
                 })
@@ -514,8 +528,8 @@ impl TileLists {
             .unwrap_or_default()
     }
 
-    pub fn apply(map: u64, changes: &[(u32, Vec<u64>)]) {
-        super::rec::MapSource::Installed(map).edit(|map| {
+    pub fn apply(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, changes: &[(u32, Vec<u64>)]) {
+        super::rec::MapSource::Installed(map).edit(owner, |map| {
             for (index, units) in changes {
                 if let Some(tile) = map.tile_by_grid_index_mut(*index as usize) {
                     for (slot, &unit) in units.iter().enumerate() {
@@ -529,9 +543,9 @@ impl TileLists {
 
 /// Version 0.283 saves the entire grid, including holes, in row-major runs.
 /// The published map can be different from the most recently installed one.
-pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
+pub fn terrain_runs(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> (i32, Vec<(u32, i32)>) {
     super::rec::MapSource::Installed(map)
-        .read(|_, map| {
+        .read(owner, |_, map| {
             let size = map.size() as i32;
             let mut runs = Vec::new();
             for i in 0..size * size {
@@ -546,8 +560,8 @@ pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
         .unwrap_or_default()
 }
 
-pub fn restore_terrain(map: u64, types: &[i32]) {
-    super::rec::MapSource::Installed(map).edit(|map| {
+pub fn restore_terrain(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, types: &[i32]) {
+    super::rec::MapSource::Installed(map).edit(owner, |map| {
         let size = map.size() as i32;
         if types.len() as i32 != size.wrapping_mul(size) {
             return;
@@ -593,6 +607,7 @@ fn save_region_order<H: WorldHost + ?Sized>(h: &mut H) {
 
 /// `SaveGhosts`: each unit's record (a simple unit: no placement, not built); the writes' results ignored.
 fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
+    let has_scale = h.has(SaveFeature::GhostScale);
     let (units, complex) = h.ghosts();
     h.write_ulong(units.len() as u32);
     for (i, &unit) in units.iter().enumerate() {
@@ -611,6 +626,9 @@ fn save_ghosts<H: WorldHost + ?Sized>(h: &mut H) {
         h.write_ulong(g.resource_type);
         h.write_long(g.resource_amount);
         h.write_bool(is_complex);
+        if has_scale && is_complex {
+            h.write_float(g.model_scale.expect("complex ghost model scale"));
+        }
     }
 }
 
@@ -876,6 +894,9 @@ impl RecordUpdate for EeUnitsWorldGhost {
         if g.is_complex {
             u.complex.mIsBuilt = g.is_built;
             u.physical_model.location.m = g.placement;
+            if let Some(scale) = g.model_scale {
+                u.physical_model.scale = scale;
+            }
         } else if let Some(tile) = tile {
             u.rts.mTile = tile;
         }
@@ -922,14 +943,14 @@ impl GhostInit {
 
     /// Constructors reenter the world. Only the saved values survive the borrow.
     #[cfg(not(test))]
-    pub(super) fn create(&self) -> u64 {
+    pub(super) fn create(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         use super::{eu_more, u12a_small};
         if self.record.is_complex {
-            let unit = u12a_small::game::create_unit();
-            eu_more::init_complex(&mut eu_more::game::Game, unit, self.class, self.player);
+            let unit = u12a_small::game::create_unit(owner);
+            eu_more::init_complex(&mut eu_more::game::Game::for_owner(owner), unit, self.class, self.player);
             unit
         } else {
-            eu_more::game::create_unit(self.class, [-10000; 2], self.player)
+            eu_more::game::create_unit(owner, self.class, [-10000; 2], self.player)
         }
     }
 }
@@ -966,18 +987,15 @@ fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) ->
 }
 
 #[cfg(not(test))]
-pub(super) fn restore_goal_target(id: u32, complex: bool) -> u64 {
-    let Some(request) =
-        super::player_units::UnitQuery::WorldId(id).read(|world, live| saved_goal_target(world, id, live, complex))
-    else {
-        return 0;
-    };
+pub(super) fn restore_goal_target(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, complex: bool) -> u64 {
+    let request =
+        owner.inspect(|world| saved_goal_target(world, id, super::uu_cases::world_unit_in(world, id), complex));
     // A constructor may reenter. Only the owned request leaves the read.
     let handle = match request {
         GhostRequest::Ready(ghost) => ghost,
         GhostRequest::Create(init) => {
-            let unit = init.create();
-            init.record.commit(unit)
+            let unit = init.create(owner);
+            init.record.commit_in(owner, unit)
         }
     };
     if complex {

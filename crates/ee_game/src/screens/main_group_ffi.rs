@@ -8,6 +8,12 @@ pub(super) struct Panel<'a> {
     pub(super) scope: &'a crate::sim_world::WorldScope,
 }
 
+impl super::main_group_calls::CommandPanel for Panel<'_> {
+    fn node_kind(&self, node: usize) -> i64 {
+        super::uit_direct::sbt_node_kind(self.scope.owner.expect("live command panel"), node)
+    }
+}
+
 impl GroupHost for Panel<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         let Some((owner, value)) = super::main_form_fields::with_group(self.group, |group| {

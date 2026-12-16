@@ -14,7 +14,7 @@
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
-use crate::units::goal_obj::detach;
+use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::load::{um_ceil, um_floor};
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalUpdate;
@@ -118,27 +118,58 @@ impl Build {
 }
 
 #[cfg(not(test))]
-pub(crate) fn technology(goal: u64) -> i32 {
-    get(goal).technology
+pub(crate) fn technology(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
+    state_for(owner, goal).technology
 }
 
-fn get(goal: u64) -> Build {
+pub fn technology_in(world: &crate::World, goal: u64) -> i32 {
+    state_in(world, goal).technology
+}
+
+fn state_in(world: &crate::World, goal: u64) -> Build {
     use crate::units::rust_goal::BodySnapshot;
-    match crate::units::goal_obj::GoalOrder::read(goal).body {
+    match GoalOrder::read_in(world.goals(), goal).body {
         BodySnapshot::Build(state) => state,
         _ => Build::empty(),
     }
 }
 
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Build {
+    use crate::units::rust_goal::BodySnapshot;
+    match GoalOrder::read_for(owner, goal).body {
+        BodySnapshot::Build(state) => state,
+        _ => Build::empty(),
+    }
+}
+
+fn state(host: &dyn BuildHost, goal: u64) -> Build {
+    state_for(host.world_owner(), goal)
+}
+
+#[cfg(test)]
+fn get(goal: u64) -> Build {
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
+}
+
 /// `GetBuildTargetType()` and `GetBuildTargetClass()` (its handle) of a build/repair goal (zeros for another goal)
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
-    let s = get(goal);
+#[cfg(not(test))]
+pub(crate) fn target_type_and_class(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (i32, u64) {
+    let s = state_for(owner, goal);
     (s.target_type, s.class)
 }
 
+pub fn target_type_and_class_in(world: &crate::World, goal: u64) -> (i32, u64) {
+    let s = state_in(world, goal);
+    (s.target_type, s.class)
+}
+
+fn put_for(host: &dyn BuildHost, goal: u64, state: Build) {
+    GoalUpdate::Build(state).apply_for(host.world_owner(), goal);
+}
+
+#[cfg(test)]
 fn put(goal: u64, state: Build) {
-    GoalUpdate::Build(state).apply(goal);
+    GoalUpdate::Build(state).apply_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// Initial facts for one build tick. Re-read changes after work callbacks.
@@ -156,8 +187,8 @@ pub trait BuildHost: GoalHost {
     /// only its class's, player's, tile's and complex unit's (`RepairPointers`: the unit's other pointers are
     /// still saved ids)
     fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit;
-    /// the player's tech tree node of a technology (`GetTechTree()->Get(tech)`)
-    fn tech_node(&mut self, player: u64, technology: i32) -> u64;
+    /// Read the building and its technology in the indicated player's tree together.
+    fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64);
     /// a node's data id, data kind and `GetBuildTime()` (zeros for none)
     fn node_info(&mut self, node: u64) -> (i32, i32, i32);
     /// a player's `mPlayerID`, a class's `mUnitType` (0 for none)
@@ -265,11 +296,11 @@ fn position(target: u64, host: &mut dyn BuildHost) -> [f32; 3] {
 
 /// The building's class, type, technology, node and size taken (the constructor and `RepairPointers`).
 fn take_target(b: &mut Build, target: u64, host: &mut dyn BuildHost) {
-    let u = host.build_unit_basic(target);
+    let (u, node) = host.building_technology(target, b.player);
     b.class = u.unit_class;
     b.target_type = u.unit_type;
     b.technology = u.table_technology;
-    b.node = host.tech_node(b.player, b.technology);
+    b.node = node;
     b.scale = u.tile_size;
 }
 
@@ -279,7 +310,7 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
     let mut b = Build::empty();
     b.player = player;
     if target == 0 {
-        put(goal, b);
+        put_for(host, goal, b);
         return;
     }
     let first = outermost(target, host);
@@ -291,12 +322,12 @@ pub fn create(goal: u64, player: u64, target: u64, host: &mut dyn BuildHost) {
     let u = host.build_unit(first);
     let built = u.complex != 0 && host.build_unit(u.complex).built;
     b.repair = u.tile_node && built && u.unit_type != UNIT_TYPE_FARM;
-    put(goal, b);
+    put_for(host, goal, b);
 }
 
 /// The destructor: the builder uncounted, the building released.
 fn destroy(goal: u64, host: &mut dyn BuildHost) {
-    if let Some(GoalKind::Build(state)) = detach(goal) {
+    if let Some(GoalKind::Build(state)) = detach_for(host.world_owner(), goal) {
         release(state, host);
     }
 }
@@ -333,7 +364,7 @@ fn at_build_site(b: &Build, unit: u64, host: &mut dyn BuildHost) -> bool {
 /// `FinishBuilding`: at full hit points an unbuilt building is completed; when this is the unit's goal the other
 /// parts are filled, a mine starts gathering and the builder is uncounted (true).
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
-    let mut b = get(goal);
+    let mut b = state(host, goal);
     let t = b.target.object();
     let outer = outermost(host.build_unit(t).complex, host);
     let o = host.build_unit(outer);
@@ -353,13 +384,13 @@ fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     if host.build_unit(outer).category == CATEGORY_MINING_BUILDING {
         host.start_action(outer, ACTION_GATHER_RESOURCE);
     }
-    b = get(goal);
+    b = state(host, goal);
     if b.worker_counted {
         if host.build_unit(outer).builders > 0 {
             host.builders_add(outer, -1);
         }
         b.worker_counted = false;
-        put(goal, b);
+        put_for(host, goal, b);
     }
     true
 }
@@ -372,7 +403,7 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
         if let Some(p) = host.next_free_tile(unit, complex) {
             *out = p;
             b.set_location(p[0], p[1]);
-            put(goal, b);
+            put_for(host, goal, b);
         } else {
             *out = host.unit_position(complex);
         }
@@ -388,7 +419,7 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
 /// builders; all that is missing with instant build), at least 1; the first real tick counts the builder and the
 /// second is corrected by the first's. A preview leaves the counting alone (but keeps the amount).
 fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut dyn BuildHost) -> i32 {
-    let mut b = get(goal);
+    let mut b = state(host, goal);
     let t = b.target.object();
     let target = host.build_unit(t);
     let outer = outermost(target.complex, host);
@@ -426,13 +457,13 @@ fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut dyn BuildHost)
         amount = amount.wrapping_mul(2).wrapping_sub(b.first_tick_amount);
         b.first_tick_adjusted = true;
     }
-    put(goal, b);
+    put_for(host, goal, b);
     amount
 }
 
 /// `ReplaceUnit`: a building replaced by another unit is followed, dropped when the new one is an enemy's.
 pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn BuildHost) {
-    let mut b = get(goal);
+    let mut b = state(host, goal);
     let Held::Object(t) = b.target else { return };
     let complex = host.build_unit(t).complex;
     if complex == 0 || complex != old {
@@ -445,12 +476,12 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn BuildHost) {
     } else {
         b.target = Held::None;
     }
-    put(goal, b);
+    put_for(host, goal, b);
 }
 
 /// `RetargetGatePart`: a gate's target becomes the part the unit should work on.
 fn retarget_gate(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let t = get(goal).target.object();
+    let t = state(host, goal).target.object();
     let u = host.build_unit(t);
     if u.category == CATEGORY_GATE {
         let part = host.attack_part(unit, u.complex);
@@ -460,7 +491,7 @@ fn retarget_gate(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 
 /// `CancelFoundation`: a living foundation is killed and refunded; the unit moves to the site.
 fn cancel_foundation(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
+    let b = state(host, goal);
     let complex = host.build_unit(b.target.object()).complex;
     let outer = outermost(complex, host);
     let o = host.build_unit(outer);
@@ -488,7 +519,7 @@ fn shift_queue_next(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     if !host.build_unit(unit).shift_queued_build {
         return false;
     }
-    match get(goal).target {
+    match state(host, goal).target {
         Held::Object(t) => host.build_unit(t).unit_type != UNIT_TYPE_FARM,
         _ => true,
     }
@@ -498,7 +529,7 @@ fn shift_queue_next(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
 /// granary and tend a farm, build the nearest site after a wall, drop off and gather at a drop site, else help
 /// build nearby).
 fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let Held::Object(t) = get(goal).target else { return };
+    let Held::Object(t) = state(host, goal).target else { return };
     let (u, users) = host.work_target(t);
     let target = u.complex;
     if u.unit_type == UNIT_TYPE_FARM {
@@ -537,7 +568,7 @@ fn find_next_work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 /// `BeginBuilding`: a work cycle (the effect, facing, the work animation, a load dropped, the work timer, the
 /// remaining production time, the unit stopped).
 fn begin_building(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
+    let b = state(host, goal);
     let t = b.target.object();
     let u = host.build_unit(t);
     let target = u.complex;
@@ -568,7 +599,7 @@ fn begin_building(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 fn begin_repair(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     host.halt(unit, 3);
     host.set_animation(unit, 7);
-    let t = get(goal).target.object();
+    let t = state(host, goal).target.object();
     let u = host.build_unit(t);
     if u.unit_type != UNIT_TYPE_FARM && u.unit_type != UNIT_TYPE_ROBOTIC_FARM && u.tile && u.valid {
         host.clear_site(t);
@@ -581,7 +612,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
         ACTION_MOVE_TO_REPAIR_SITE => host.set_physics_action(unit, 0),
         ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => retarget_gate(goal, unit, host),
         ACTION_INSUFFICIENT_RESOURCES => {
-            let b = get(goal);
+            let b = state(host, goal);
             host.build_event(b.player, b.target.object(), b.repair);
         }
         ACTION_TASK_SMART_CITIZEN => {
@@ -598,7 +629,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> bool {
-    let b = get(goal);
+    let b = state(host, goal);
     let t = b.target.object();
     match event {
         TRIGGER_BUILDING_DESTROYED => t == 0 || host.build_unit(t).hit_points == 0,
@@ -661,7 +692,7 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
 /// `Work`: a work tick's hit points (a repair only when affordable, paid per tick); a foundation becomes a building
 /// site; the remaining production time and the next work timer.
 pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let initial = get(goal);
+    let initial = state(host, goal);
     let Held::Object(t) = initial.target else { return };
     let WorkSite { outer, max_hit_points: mut max, can_work } = host.work_site(t);
     if can_work {
@@ -669,7 +700,7 @@ pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
             host.builders_add(outer, 1);
         }
         let amount = build_amount(goal, unit, false, host);
-        let b = get(goal);
+        let b = state(host, goal);
         let w = host.build_unit(unit);
         let o = host.build_unit(outer);
         if (b.target_type == UNIT_TYPE_FARM || b.target_type == UNIT_TYPE_ROBOTIC_FARM)
@@ -709,7 +740,7 @@ pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 
 /// `Abandon`: the computer player's build manager told of its unbuilt building.
 fn abandon(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let t = get(goal).target.object();
+    let t = state(host, goal).target.object();
     if !host.build_unit(unit).computer || t == 0 {
         return;
     }
@@ -721,7 +752,8 @@ fn abandon(goal: u64, unit: u64, host: &mut dyn BuildHost) {
 
 /// `Start`: to the site, or to the next job without a building.
 fn start(goal: u64, unit: u64, host: &mut dyn BuildHost) {
-    let action = if get(goal).target == Held::None { ACTION_TASK_SMART_CITIZEN } else { ACTION_MOVE_TO_REPAIR_SITE };
+    let action =
+        if state(host, goal).target == Held::None { ACTION_TASK_SMART_CITIZEN } else { ACTION_MOVE_TO_REPAIR_SITE };
     host.start_action(unit, action);
 }
 
@@ -732,7 +764,7 @@ fn bits(v: f32) -> i32 {
 /// The checksum after the base goal's: the site's bits, the player, the building, class and technology ids, the
 /// size, the first tick's amount and the flags.
 pub fn checksum(goal: u64, host: &mut dyn BuildHost) -> i64 {
-    let b = get(goal);
+    let b = state(host, goal);
     let player = host.player_id(b.player);
     let target = match b.target {
         Held::Object(t) => host.unit_id(t) as i32,
@@ -764,7 +796,7 @@ pub fn checksum(goal: u64, host: &mut dyn BuildHost) -> i64 {
 
 /// The out-of-synch dump.
 pub fn dump(goal: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
+    let b = state(host, goal);
     let g = "OUT OF SYNCH DUMP:  EEUGBuildRepair";
     let [x, y, z] = b.location.map(f64::from);
     host.append(&format!("{g} Target Location ({x:6.6}, {y:6.6}, {z:6.6})\n"));
@@ -800,7 +832,7 @@ fn flag(value: bool) -> &'static str {
 
 /// `GetDebugLine`: the site's tile, the building's type and the builder-counted flag.
 pub fn debug_line(goal: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
+    let b = state(host, goal);
     host.append(&format!(
         "build at {},{}, obj {} ({}):",
         um_floor(b.location[0]),
@@ -812,7 +844,7 @@ pub fn debug_line(goal: u64, host: &mut dyn BuildHost) {
 
 /// `GetDebugText`: the site's tile, the building's name and the builder-counted flag.
 pub fn debug_text(goal: u64, host: &mut dyn BuildHost) {
-    let b = get(goal);
+    let b = state(host, goal);
     host.append(&format!("BuildRepair: at {},{}\nObject:", um_floor(b.location[0]), um_floor(b.location[1])));
     match b.target {
         Held::Object(t) => host.append_class_name(t),
@@ -850,7 +882,7 @@ fn load_point(p: &mut [f32; 3], host: &mut dyn BuildHost) -> i32 {
 /// `Save`'s part after the base goal's: the building's id (-1 once gone), the flags, the first tick's amount, the
 /// repair flag and, from 0.254, the site and its centre; the first failing status.
 pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    let b = get(goal);
+    let b = state(host, goal);
     let id = match b.target {
         Held::Object(t) => host.unit_id(t),
         _ => u32::MAX,
@@ -882,7 +914,7 @@ pub fn save(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 
 
 /// `Load`'s part after the base goal's (the building's id resolved by `repair`).
 pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    load_state(get(goal), goal, (major, minor), host)
+    load_state(state(host, goal), goal, (major, minor), host)
 }
 
 pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), host: &mut dyn BuildHost) -> i32 {
@@ -892,7 +924,7 @@ pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), ho
         return result;
     }
     b.target = Held::Saved(id);
-    put(goal, b);
+    put_for(host, goal, b);
     result = host.read_bool(&mut b.worker_counted);
     if result == 0 {
         result = host.read_bool(&mut b.first_tick_adjusted);
@@ -909,14 +941,14 @@ pub(super) fn load_state(mut b: Build, goal: u64, (major, minor): (u32, u32), ho
             }
         }
     }
-    put(goal, b);
+    put_for(host, goal, b);
     result
 }
 
 /// `RepairPointers`: the building from its id (referenced) and its player, class, technology, node, size and (before
 /// 0.254) site; 3 when the building or its technology is missing. Saves up to 0.76 clear the builder-counted flag.
 pub fn repair(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i32 {
-    let mut b = get(goal);
+    let mut b = state(host, goal);
     let mut result = 3;
     if b.target.saved_id() != u32::MAX {
         let t = host.find_unit(b.target.saved_id(), false);
@@ -937,7 +969,7 @@ pub fn repair(goal: u64, major: u32, minor: u32, host: &mut dyn BuildHost) -> i3
     if minor <= VERSION_WORKER_COUNT {
         b.worker_counted = false;
     }
-    put(goal, b);
+    put_for(host, goal, b);
     result
 }
 
@@ -1006,11 +1038,11 @@ impl BuildRead {
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
 pub fn body(op: GoalAction, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &mut dyn BuildHost) -> i64 {
     if let Some(read) = BuildRead::for_action(op) {
-        return read.run(get(goal), goal, (a, b), io, host);
+        return read.run(state(host, goal), goal, (a, b), io, host);
     }
     match op {
         GoalAction::NewBuild => create(goal, a, b, host),
-        GoalAction::BuildNewEmpty => put(goal, Build::empty()),
+        GoalAction::BuildNewEmpty => put_for(host, goal, Build::empty()),
         GoalAction::Destroy => destroy(goal, host),
         GoalAction::Checksum => return checksum(goal, host),
         GoalAction::Dump => dump(goal, host),
@@ -1063,6 +1095,7 @@ pub(crate) mod tests {
         pub(crate) users: i32,
         pub(crate) goal_state: u64,
         /// the gather mock's answers by name
+        pub(crate) naval_random: std::sync::Arc<ee_base::random::RandomStream>,
         pub(crate) knobs: Map<&'static str, i64>,
         /// the world searches' answers (world.rs): the units in any radius, the footprint's tiles and units, the
         /// blocking and movable units by tile, the tile standing by unit
@@ -1094,6 +1127,9 @@ pub(crate) mod tests {
     }
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, o: u64, _g: bool) {
             *self.refs.entry(o).or_default() += 1;
         }
@@ -1191,12 +1227,9 @@ pub(crate) mod tests {
         fn build_unit_basic(&mut self, u: u64) -> EeUnitsBuildUnit {
             self.build_unit(u)
         }
-        fn tech_node(&mut self, _p: u64, t: i32) -> u64 {
-            if t == TECH_NONE {
-                0
-            } else {
-                NODE
-            }
+        fn building_technology(&mut self, unit: u64, _player: u64) -> (EeUnitsBuildUnit, u64) {
+            let fields = self.build_unit_basic(unit);
+            (fields, if fields.table_technology == TECH_NONE { 0 } else { NODE })
         }
         fn node_info(&mut self, n: u64) -> (i32, i32, i32) {
             if n == NODE {

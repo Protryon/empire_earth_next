@@ -5,18 +5,16 @@
 //! regions' lists and every call into the world.
 //!
 //! Here too: the base classes' Load and Save (the same typed reads and writes in the same order, the same first
-//! error, the same results ignored; the save format is unchanged), the region an effect is in, the effects' random
-//! generator (the original's `URandom` file static of `EEEffect.cpp`) and the smoke generators' tick and set-up
+//! error, the same results ignored; the save format is unchanged), the region an effect is in, the session's effect
+//! random stream and the smoke generators' tick and set-up
 //! (`EEE3DSmokeGenerator`, whose kinds 0x2c and 0x1e were the classes `EEE3DDamageSmoke` and `EEE3DDestructionSmoke`).
 //!
 //! This is simulation state: the records are saved, and the tick steps them (RUST_PLAN 2.1: the C++'s f32
 //! operations in order, the draws in the original's order and count, `lrintf` for `UMFloatToLong`).
 
-use std::sync::Mutex;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
-use ee_base::random::URandom;
+pub use ee_sim::world::effects::EffectRandom;
 
 use crate::gfx::effect_icon::EeGfxEffectIcon;
 use crate::gfx::effect_shot::EeGfxEffectShot;
@@ -689,58 +687,9 @@ pub fn save_plume<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
     res
 }
 
-// ---- the effects' random generator
-
-/// A test that seeds or observes a sequence holds this for the whole sequence.
-/// Other tests may draw indirectly through effect creation or updates. Each
-/// draw takes the same lock, reentrantly inside the owning test.
-#[cfg(test)]
-pub(crate) static RANDOM_TESTS: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
-
-/// `EEEffect.cpp`'s `URandom` (default seed: 1; never reseeded, not saved).
-static RANDOM: Mutex<URandom> = Mutex::new(URandom { seed: 1 });
-
-fn with_random<T>(f: impl FnOnce(&mut URandom) -> T) -> T {
-    #[cfg(test)]
-    let _turn = RANDOM_TESTS.lock();
-    let mut g = RANDOM.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut g)
-}
-
-/// `EEEffect::GetRandom`: the next value in [0, 1).
-pub fn random() -> f32 {
-    with_random(|r| r.generate())
-}
-
-/// `GetEffectRandomFloat`.
-pub fn random_float(min: f32, max: f32) -> f32 {
-    with_random(|r| r.generate_range(min, max))
-}
-
-/// `GetEffectRandomLong`: `UMFloatToLong(r * (max - min) + min)`, at most `max`.
-pub fn random_long(min: i32, max: i32) -> i32 {
-    let v = with_random(|r| r.generate());
-    let res = um::lrintf(v * max.wrapping_sub(min) as f32 + min as f32);
-    if res > max {
-        max
-    } else {
-        res
-    }
-}
-
-/// The generator's seed (the EFST capture).
-pub fn random_seed() -> u32 {
-    with_random(|r| r.seed)
-}
-
-/// Sets the seed (tests).
-pub fn set_random_seed(seed: u32) {
-    with_random(|r| r.seed = seed)
-}
-
 /// `GetRandomSpread`: `(0.5 - r) * spread + center`.
-fn spread(spread: f32, center: f32) -> f32 {
-    (0.5 - random()) * spread + center
+fn spread(rng: &EffectRandom, spread: f32, center: f32) -> f32 {
+    (0.5 - rng.random()) * spread + center
 }
 
 // ---- the smoke generators (EEE3DSmokeGenerator; kinds 0x2b, 0x2c damage smoke, 0x1e destruction smoke)
@@ -794,9 +743,14 @@ pub trait SmokeHost {
 }
 
 /// `EEE3DSmokeGenerator::Step` (and the damage smoke's): 7 when it ends.
-pub fn smoke_step<H: SmokeHost>(r: &mut EeGfxEffectRecord, t: &EeGfxSmokeTick, host: &mut H) -> i32 {
+pub fn smoke_step<H: SmokeHost>(
+    rng: &EffectRandom,
+    r: &mut EeGfxEffectRecord,
+    t: &EeGfxSmokeTick,
+    host: &mut H,
+) -> i32 {
     if r.kind == EE_GFX_EFFECT_KIND_DAMAGE_SMOKE {
-        return damage_smoke_step(r, t, host);
+        return damage_smoke_step(rng, r, t, host);
     }
     let delta = t.tick_seconds * 1000.0;
     let time = delta + r.smoke.time;
@@ -818,9 +772,9 @@ pub fn smoke_step<H: SmokeHost>(r: &mut EeGfxEffectRecord, t: &EeGfxSmokeTick, h
     if !(r.smoke.since_emit >= t.time1 as f32) {
         return result;
     }
-    location.x = t.param1 * (0.5 - random()) + location.x;
-    location.y = spread(t.param1, location.y);
-    location.z = spread(t.param1, location.z);
+    location.x = t.param1 * (0.5 - rng.random()) + location.x;
+    location.y = spread(rng, t.param1, location.y);
+    location.z = spread(rng, t.param1, location.z);
     // the destruction smoke's puff is empty (its draws and the count down stay)
     if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
         host.place(location);
@@ -831,7 +785,12 @@ pub fn smoke_step<H: SmokeHost>(r: &mut EeGfxEffectRecord, t: &EeGfxSmokeTick, h
 
 /// `EEE3DDamageSmoke::Step`: while the unit lives below the effect's health share (param 2), puffs at each tag point
 /// (else at the unit) every interval, which shortens with the health; 7 once it is dead or healed.
-fn damage_smoke_step<H: SmokeHost>(r: &mut EeGfxEffectRecord, t: &EeGfxSmokeTick, host: &mut H) -> i32 {
+fn damage_smoke_step<H: SmokeHost>(
+    rng: &EffectRandom,
+    r: &mut EeGfxEffectRecord,
+    t: &EeGfxSmokeTick,
+    host: &mut H,
+) -> i32 {
     let mut result = 0;
     let mut health = t.hit_points as f32;
     health /= t.max_hit_points as f32;
@@ -844,16 +803,16 @@ fn damage_smoke_step<H: SmokeHost>(r: &mut EeGfxEffectRecord, t: &EeGfxSmokeTick
             if t.has_tag_points {
                 for i in 0..t.tag_point_count {
                     let mut p = host.tag_point(i);
-                    p.x = (0.5 - random()) * t.param1 + p.x;
-                    p.y = (0.5 - random()) * t.param1 + p.y;
-                    p.z = (0.5 - random()) * t.param1 + p.z;
+                    p.x = (0.5 - rng.random()) * t.param1 + p.x;
+                    p.y = (0.5 - rng.random()) * t.param1 + p.y;
+                    p.z = (0.5 - rng.random()) * t.param1 + p.z;
                     result = host.place(p);
                 }
             } else {
                 let mut p = t.unit_position;
-                p.x = (0.5 - random()) * t.param1 + p.x;
-                p.y = (0.5 - random()) * t.param1 + p.y;
-                p.z = (0.5 - random()) * t.param1 + p.z;
+                p.x = (0.5 - rng.random()) * t.param1 + p.x;
+                p.y = (0.5 - rng.random()) * t.param1 + p.y;
+                p.z = (0.5 - rng.random()) * t.param1 + p.z;
                 result = host.place(p);
             }
             r.smoke.since_emit -= interval as f32;
@@ -875,7 +834,7 @@ pub struct EeGfxSmokeSetUp {
 
 /// `EEE3DDestructionSmoke::SetUp`: lines from the centre out in random directions, more for a bigger radius; the
 /// other smoke generators set up nothing. 0.
-pub fn smoke_set_up<H: SmokeHost>(r: &EeGfxEffectRecord, s: &EeGfxSmokeSetUp, host: &mut H) -> i32 {
+pub fn smoke_set_up<H: SmokeHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, s: &EeGfxSmokeSetUp, host: &mut H) -> i32 {
     if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
         return 0;
     }
@@ -887,10 +846,10 @@ pub fn smoke_set_up<H: SmokeHost>(r: &EeGfxEffectRecord, s: &EeGfxSmokeSetUp, ho
     let mut turn = identity();
     let mut offset = Ge3DPoint::default();
     while count != 0 {
-        let a = random();
-        let b = random();
+        let a = rng.random();
+        let b = rng.random();
         let distance = (1.0 - a * b) * radius;
-        let yaw = random() * 6.2831855;
+        let yaw = rng.random() * 6.2831855;
         turn.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
         offset.x = distance;
         let rotated = turn.apply_point(offset);
@@ -911,13 +870,20 @@ pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: i32 = 0xc;
 
 /// `EEE2DSmokePlume(point, ...)`: at the point, a random rotation, then a random brightness in param 1 +- param 2
 /// clamped to 0..1 (the original's `max`/`min` macros); the velocity particle's velocity.
-pub fn plume_new(r: &mut EeGfxEffectRecord, start: Ge3DPoint, param1: f32, param2: f32, velocity: Ge3DPoint) {
+pub fn plume_new(
+    rng: &EffectRandom,
+    r: &mut EeGfxEffectRecord,
+    start: Ge3DPoint,
+    param1: f32,
+    param2: f32,
+    velocity: Ge3DPoint,
+) {
     let minimum = param1 - param2;
     let maximum = param1 + param2;
     r.plume.start = start;
     r.plume.age = 0.0;
-    r.plume.rotation = random() * 6.2831855;
-    let mut b = random() * (maximum - minimum) + minimum;
+    r.plume.rotation = rng.random() * 6.2831855;
+    let mut b = rng.random() * (maximum - minimum) + minimum;
     b = if b > 0.0 { b } else { 0.0 };
     b = if b < 1.0 { b } else { 1.0 };
     r.plume.brightness = b;
@@ -1079,24 +1045,24 @@ pub struct EeGfxParticleSetUp {
 /// `EEE2DParticle::SetUp`'s and `EEE3DParticle::SetUp`'s state (the C++ sets the radius and loads the graphic):
 /// age 0, the turn (2D: one draw for the rotation when int param 1 is 0; 3D: yaw, pitch and roll), then the
 /// brightness in param 2 +- param 3 clamped to 0..1 (the 3D particle spells the range differently: kept).
-pub fn particle_set_up(r: &mut EeGfxEffectRecord, s: &EeGfxParticleSetUp) {
+pub fn particle_set_up(rng: &EffectRandom, r: &mut EeGfxEffectRecord, s: &EeGfxParticleSetUp) {
     let p = &mut r.particle;
     let random_turn = s.int_param1 == 0;
     p.age = 0.0;
     if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D {
-        p.yaw = if random_turn { random() * 6.2831855 } else { 0.0 };
-        p.pitch = if random_turn { random() * 6.2831855 } else { 0.0 };
-        p.roll = if random_turn { random() * 6.2831855 } else { 0.0 };
+        p.yaw = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
+        p.pitch = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
+        p.roll = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
         let difference = s.param2 - s.param3;
-        let mut b = random() * (s.param3 + s.param2 - difference) + difference;
+        let mut b = rng.random() * (s.param3 + s.param2 - difference) + difference;
         b = if b > 0.0 { b } else { 0.0 };
         b = if b < 1.0 { b } else { 1.0 };
         p.brightness = b;
     } else {
-        p.yaw = if random_turn { random() * 6.2831855 } else { 0.0 };
+        p.yaw = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
         let minimum = s.param2 - s.param3;
         let maximum = s.param2 + s.param3;
-        let mut b = random() * (maximum - minimum) + minimum;
+        let mut b = rng.random() * (maximum - minimum) + minimum;
         b = if b > 0.0 { b } else { 0.0 };
         b = if b < 1.0 { b } else { 1.0 };
         p.brightness = b;
@@ -1315,12 +1281,18 @@ pub struct EeGfxAmbientNew {
 /// (a rise over 0.03) it is hidden and expires at once (age 1), else a random turn when flag 1 asks and the
 /// transformation at the point. The original's on-slope branch cannot run (an uneven corner hides the decal first):
 /// kept.
-pub fn ambient_new<G: ParticleGround>(r: &mut EeGfxEffectRecord, at: Ge3DPoint, n: &EeGfxAmbientNew, ground: &mut G) {
+pub fn ambient_new<G: ParticleGround>(
+    rng: &EffectRandom,
+    r: &mut EeGfxEffectRecord,
+    at: Ge3DPoint,
+    n: &EeGfxAmbientNew,
+    ground: &mut G,
+) {
     let a = &mut r.ambient;
     a.age = 0.0;
     a.hidden = 0.0;
     a.kind = n.int_param1 as u32;
-    a.size = n.start_size + random() * (n.size - n.start_size);
+    a.size = n.start_size + rng.random() * (n.size - n.start_size);
     a.center = at;
     let h = a.size * 0.5;
     a.corners[0].x = at.x - h;
@@ -1357,7 +1329,7 @@ pub fn ambient_new<G: ParticleGround>(r: &mut EeGfxEffectRecord, at: Ge3DPoint, 
     } else {
         if level {
             a.on_slope = 0;
-            a.rotation = if n.flag1 { random() * 6.2831855 } else { 0.0 };
+            a.rotation = if n.flag1 { rng.random() * 6.2831855 } else { 0.0 };
         } else {
             a.on_slope = 1;
             a.rotation = 0.0;
@@ -1722,10 +1694,10 @@ pub trait EmitterHost {
 /// and thrown at a random speed, then a new random countdown. Returns the last line's result (`result` without a
 /// burst).
 pub fn emitter_burst<H: EmitterHost>(
+    rng: &EffectRandom,
     r: &mut EeGfxEffectRecord,
     delta: f32,
-    location: Ge3DPoint,
-    transformation: &GeTransformation,
+    (location, transformation): (Ge3DPoint, &GeTransformation),
     b: &EeGfxEmitterBurst,
     result: i32,
     host: &mut H,
@@ -1736,14 +1708,14 @@ pub fn emitter_burst<H: EmitterHost>(
         let mut i = b.count;
         while i > 0 {
             let mut p = location;
-            p.x = (0.5 - random()) * b.position_spread + p.x;
-            p.y = (0.5 - random()) * b.position_spread + p.y;
+            p.x = (0.5 - rng.random()) * b.position_spread + p.x;
+            p.y = (0.5 - rng.random()) * b.position_spread + p.y;
             if !b.flat {
-                p.z = (0.5 - random()) * b.position_spread + p.z;
+                p.z = (0.5 - rng.random()) * b.position_spread + p.z;
             }
-            let pitch = spread(b.param2, b.param1);
-            let yaw = spread(b.param4, b.param3);
-            let speed = spread(b.param6, b.param5);
+            let pitch = spread(rng, b.param2, b.param1);
+            let yaw = spread(rng, b.param4, b.param3);
+            let speed = spread(rng, b.param6, b.param5);
             let mut turn = *transformation;
             turn.revolve(yaw, pitch, 0.0);
             let d = turn.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 0.0, z: 1.0 });
@@ -1752,7 +1724,7 @@ pub fn emitter_burst<H: EmitterHost>(
             i -= 1;
         }
         // `GetRandomSpread(long, long)`: the spread and centre as floats
-        r.emitter.emit_time = (0.5 - random()) * b.int_param2 as f32 + b.int_param1 as f32;
+        r.emitter.emit_time = (0.5 - rng.random()) * b.int_param2 as f32 + b.int_param1 as f32;
     }
     result
 }
@@ -1930,6 +1902,7 @@ pub fn save_aged<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_base::random::URandom;
 
     /// A file of typed values (the debug file's view: each write and its type).
     #[derive(Default)]
@@ -2327,13 +2300,13 @@ mod tests {
 
     #[test]
     fn decals_lie_level_or_hide_and_save() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(777);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(777);
         let mut check = URandom { seed: 777 };
         let n = EeGfxAmbientNew { start_size: 1.0, size: 3.0, int_param1: 2, flag1: true };
         let at = Ge3DPoint { x: 10.0, y: 10.0, z: 0.5 };
         let mut r = EeGfxEffectRecord::new(0x32);
-        ambient_new(&mut r, at, &n, &mut Flat(0.5, true, false));
+        ambient_new(&rng, &mut r, at, &n, &mut Flat(0.5, true, false));
         let size = 1.0 + check.generate() * (3.0 - 1.0);
         let rot = check.generate() * 6.2831855;
         let a = r.ambient;
@@ -2342,10 +2315,10 @@ mod tests {
         assert_eq!(a.transformation.m[0][3], 10.0);
         // off the map: hidden, expired, no turn drawn
         let mut h = EeGfxEffectRecord::new(0x32);
-        ambient_new(&mut h, at, &n, &mut Flat(0.5, false, false));
+        ambient_new(&rng, &mut h, at, &n, &mut Flat(0.5, false, false));
         check.generate();
         assert_eq!((h.ambient.hidden, h.ambient.age, h.ambient.transformation), (1.0, 1.0, identity()));
-        assert_eq!(random_seed(), check.seed);
+        assert_eq!(rng.random_seed(), check.seed);
         // ages by the tick
         assert_eq!(ambient_step(&mut r, 0.5, 1000), 0);
         assert_eq!(ambient_step(&mut r, 0.6, 1000), 7);
@@ -2440,7 +2413,7 @@ mod tests {
 
     #[test]
     fn the_emitter_moves_bursts_and_saves() {
-        let _turn = RANDOM_TESTS.lock();
+        let rng = EffectRandom::default();
         let mut r = EeGfxEffectRecord::new(0x3a);
         r.transformation.m[0][3] = 3.0;
         r.emitter.velocity = Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 };
@@ -2461,7 +2434,7 @@ mod tests {
         assert_eq!((r.emitter.velocity.x, out.x), (vx, vx * 0.125 + 3.0));
         assert_eq!(emitter_move(&mut r, 0.125, &m, &mut Flat(-5.0, false, false), &mut out), 7);
         // the burst: three draws of place (two when flat), pitch, yaw and speed per particle, then the countdown
-        set_random_seed(4242);
+        rng.set_random_seed(4242);
         let mut check = URandom { seed: 4242 };
         let b = EeGfxEmitterBurst {
             count: 2,
@@ -2478,7 +2451,7 @@ mod tests {
         };
         let mut lines = Lines(Vec::new());
         let t = identity();
-        assert_eq!(emitter_burst(&mut r, 10.0, Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }, &t, &b, 0, &mut lines), 2);
+        assert_eq!(emitter_burst(&rng, &mut r, 10.0, (Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }, &t), &b, 0, &mut lines), 2);
         for (s, d) in &lines.0 {
             let x = (0.5 - check.generate()) * 1.0 + 1.0;
             let y = (0.5 - check.generate()) * 1.0 + 1.0;
@@ -2493,8 +2466,8 @@ mod tests {
         }
         assert_eq!(r.emitter.emit_time, (0.5 - check.generate()) * 100.0 + 300.0);
         // no burst while the countdown runs
-        assert_eq!(emitter_burst(&mut r, 10.0, Ge3DPoint::default(), &t, &b, 5, &mut lines), 5);
-        assert_eq!(random_seed(), check.seed);
+        assert_eq!(emitter_burst(&rng, &mut r, 10.0, (Ge3DPoint::default(), &t), &b, 5, &mut lines), 5);
+        assert_eq!(rng.random_seed(), check.seed);
         // save and load
         let mut f = Mem::default();
         assert_eq!(save_emitter(&r, &mut f), 0);
@@ -2574,21 +2547,39 @@ mod tests {
         assert_eq!(EeGfxEffectRecord::region_of(-9.5, 64.0, 8), (-1, 8));
     }
 
+    #[test]
+    fn interleaved_plumes_keep_their_session_sequences() {
+        let draw = |rng: &EffectRandom| {
+            let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
+            plume_new(rng, &mut r, Ge3DPoint::default(), 0.5, 0.25, Ge3DPoint::default());
+            r.plume
+        };
+        let first = EffectRandom::default();
+        let second = EffectRandom::default();
+        let a = draw(&first);
+        let b = draw(&first);
+        assert_eq!(second.random_seed(), 1);
+        assert_eq!(draw(&second), a);
+        assert_eq!(draw(&second), b);
+        assert_eq!(first.random_seed(), second.random_seed());
+    }
+
     /// The generator's draws, checked against an independent URandom.
-    struct Host {
+    struct Host<'a> {
+        rng: &'a EffectRandom,
         placed: Vec<Ge3DPoint>,
         lines: Vec<(Ge3DPoint, Ge3DPoint)>,
         tags: Vec<Ge3DPoint>,
     }
 
-    impl SmokeHost for Host {
+    impl SmokeHost for Host<'_> {
         fn tag_point(&mut self, i: u32) -> Ge3DPoint {
             self.tags[i as usize]
         }
         fn place(&mut self, p: Ge3DPoint) -> i32 {
             self.placed.push(p);
             // a created effect draws too (its constructor's spread): the next puff's draws follow it
-            random();
+            self.rng.random();
             0
         }
         fn line(&mut self, s: Ge3DPoint, d: Ge3DPoint) {
@@ -2596,19 +2587,19 @@ mod tests {
         }
     }
 
-    fn host() -> Host {
+    fn host(rng: &EffectRandom) -> Host<'_> {
         Host {
+            rng,
             placed: Vec::new(),
             lines: Vec::new(),
             tags: vec![Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, Ge3DPoint { x: -1.0, y: 0.0, z: 8.0 }],
         }
     }
 
-    // the generator is global: one test walks every smoke kind in turn
     #[test]
     fn the_smoke_generators_step_draw_and_place_in_the_original_s_order() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(12345);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(12345);
         let mut check = URandom { seed: 12345 };
         // a point generator: puffs once its interval passes, ends after its duration
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_GENERATOR);
@@ -2616,10 +2607,10 @@ mod tests {
         r.transformation.m[1][3] = 20.0;
         r.transformation.m[2][3] = 1.0;
         let t = EeGfxSmokeTick { tick_seconds: 0.1, duration: 250, time1: 150, param1: 2.0, ..Default::default() };
-        let mut h = host();
-        assert_eq!(smoke_step(&mut r, &t, &mut h), 0);
+        let mut h = host(&rng);
+        assert_eq!(smoke_step(&rng, &mut r, &t, &mut h), 0);
         assert_eq!((r.smoke.time, r.smoke.since_emit, h.placed.len()), (100.0, 100.0, 0));
-        assert_eq!(smoke_step(&mut r, &t, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut r, &t, &mut h), 0);
         let x = 2.0 * (0.5 - check.generate()) + 10.0;
         let y = (0.5 - check.generate()) * 2.0 + 20.0;
         let z = (0.5 - check.generate()) * 2.0 + 1.0;
@@ -2627,7 +2618,7 @@ mod tests {
         assert_eq!(h.placed, vec![Ge3DPoint { x, y, z }]);
         assert_eq!(r.smoke.since_emit, 50.0);
         // past its duration it still puffs in its last tick
-        assert_eq!(smoke_step(&mut r, &t, &mut h), 7);
+        assert_eq!(smoke_step(&rng, &mut r, &t, &mut h), 7);
         for _ in 0..4 {
             check.generate();
         }
@@ -2640,12 +2631,12 @@ mod tests {
             unit_command: EE_GFX_EFFECT_ACTION_DEAD,
             ..t
         };
-        assert_eq!(smoke_step(&mut u, &tu, &mut h), 7);
+        assert_eq!(smoke_step(&rng, &mut u, &tu, &mut h), 7);
         // the destruction smoke draws and counts down but places nothing
         let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
         d.smoke.since_emit = 200.0;
         let before = h.placed.len();
-        assert_eq!(smoke_step(&mut d, &t, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut d, &t, &mut h), 0);
         for _ in 0..3 {
             check.generate();
         }
@@ -2667,10 +2658,10 @@ mod tests {
         };
         // interval: lrintf(400 * 0.5 + 100) = 300
         h.placed.clear();
-        assert_eq!(smoke_step(&mut s, &ts, &mut h), 0);
-        assert_eq!(smoke_step(&mut s, &ts, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut s, &ts, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut s, &ts, &mut h), 0);
         assert!(h.placed.is_empty());
-        assert_eq!(smoke_step(&mut s, &ts, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut s, &ts, &mut h), 0);
         let mut want = Vec::new();
         for p in &h.tags {
             let x = (0.5 - check.generate()) * 1.0 + p.x;
@@ -2682,21 +2673,24 @@ mod tests {
         assert_eq!(h.placed, want);
         assert_eq!(s.smoke.since_emit, 0.0);
         // healed past param 2's share, or dead: it ends
-        assert_eq!(smoke_step(&mut s, &EeGfxSmokeTick { hit_points: 60, ..ts }, &mut h), 7);
-        assert_eq!(smoke_step(&mut s, &EeGfxSmokeTick { unit_command: EE_GFX_EFFECT_ACTION_DEAD, ..ts }, &mut h), 7);
+        assert_eq!(smoke_step(&rng, &mut s, &EeGfxSmokeTick { hit_points: 60, ..ts }, &mut h), 7);
+        assert_eq!(
+            smoke_step(&rng, &mut s, &EeGfxSmokeTick { unit_command: EE_GFX_EFFECT_ACTION_DEAD, ..ts }, &mut h),
+            7
+        );
         // time2 below time1: the unsigned difference. The interval rounds to 2^31 + 256, past the `long` range,
         // where the UCRT's lrintf answers 0 (ee_ge um.rs): it puffs at the unit at once
         let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE);
         let tw = EeGfxSmokeTick { time1: 500, time2: 100, has_tag_points: false, ..ts };
         let before = h.placed.len();
-        assert_eq!(smoke_step(&mut w, &tw, &mut h), 0);
+        assert_eq!(smoke_step(&rng, &mut w, &tw, &mut h), 0);
         assert_eq!(h.placed.len(), before + 1);
         // three draws for the place and the mock host's own (as each tag point's above)
         for _ in 0..4 {
             check.generate();
         }
         assert_eq!(w.smoke.since_emit, 100.0);
-        assert_eq!(random_seed(), check.seed);
+        assert_eq!(rng.random_seed(), check.seed);
 
         // the destruction smoke's set-up: lines by the radius, three draws each
         let mut e = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
@@ -2704,7 +2698,7 @@ mod tests {
         e.transformation.m[0][3] = 4.0;
         e.transformation.m[2][3] = 1.5;
         let su = EeGfxSmokeSetUp { param1: 1.0, param2: 3.0, int_param1: 2 };
-        assert_eq!(smoke_set_up(&e, &su, &mut h), 0);
+        assert_eq!(smoke_set_up(&rng, &e, &su, &mut h), 0);
         assert_eq!(h.lines.len(), 4);
         let mut turn = identity();
         for (s, d) in &h.lines {
@@ -2716,41 +2710,41 @@ mod tests {
             assert_eq!(*s, Ge3DPoint { x: rot.x + 4.0, y: rot.y, z: 1.5 });
             assert_eq!(*d, Ge3DPoint { x: rot.x * 3.0, y: rot.y * 3.0, z: 0.0 });
         }
-        assert_eq!(smoke_set_up(&EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE), &su, &mut h), 0);
+        assert_eq!(smoke_set_up(&rng, &EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_SMOKE), &su, &mut h), 0);
         assert_eq!(h.lines.len(), 4);
         // GetEffectRandomLong clamps to the maximum
-        let v = random_long(2, 5);
+        let v = rng.random_long(2, 5);
         let want = um::lrintf(check.generate() * 3.0 + 2.0).min(5);
         assert_eq!(v, want);
-        assert_eq!(random_float(1.0, 3.0), check.generate_range(1.0, 3.0));
+        assert_eq!(rng.random_float(1.0, 3.0), check.generate_range(1.0, 3.0));
 
         // a new puff: the rotation, then the brightness, clamped
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
-        plume_new(&mut p, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 0.5, 0.25, Ge3DPoint::default());
+        plume_new(&rng, &mut p, Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, 0.5, 0.25, Ge3DPoint::default());
         let rot = check.generate() * 6.2831855;
         let b = check.generate() * (0.75 - 0.25) + 0.25;
         assert_eq!((p.plume.rotation, p.plume.brightness, p.plume.age), (rot, b, 0.0));
-        plume_new(&mut p, Ge3DPoint::default(), 3.0, 0.5, Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 });
+        plume_new(&rng, &mut p, Ge3DPoint::default(), 3.0, 0.5, Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 });
         check.generate();
         check.generate();
         assert_eq!((p.plume.brightness, p.plume.velocity.x), (1.0, 1.0));
-        plume_new(&mut p, Ge3DPoint::default(), -3.0, 0.5, Ge3DPoint::default());
+        plume_new(&rng, &mut p, Ge3DPoint::default(), -3.0, 0.5, Ge3DPoint::default());
         check.generate();
         check.generate();
         assert_eq!(p.plume.brightness, 0.0);
-        assert_eq!(random_seed(), check.seed);
+        assert_eq!(rng.random_seed(), check.seed);
 
         // the particles' set-ups: the 2D rotation then brightness; the 3D yaw, pitch, roll then brightness
         let mut q = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
-        particle_set_up(&mut q, &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
+        particle_set_up(&rng, &mut q, &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
         let rot = check.generate() * 6.2831855;
         let b = check.generate() * (0.75 - 0.25) + 0.25;
         assert_eq!((q.particle.yaw, q.particle.brightness), (rot, b));
-        particle_set_up(&mut q, &EeGfxParticleSetUp { int_param1: 1, param2: 0.5, param3: 0.25 });
+        particle_set_up(&rng, &mut q, &EeGfxParticleSetUp { int_param1: 1, param2: 0.5, param3: 0.25 });
         check.generate();
         assert_eq!(q.particle.yaw, 0.0);
         let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
-        particle_set_up(&mut d, &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
+        particle_set_up(&rng, &mut d, &EeGfxParticleSetUp { int_param1: 0, param2: 0.5, param3: 0.25 });
         let y = check.generate() * 6.2831855;
         let pi = check.generate() * 6.2831855;
         let ro = check.generate() * 6.2831855;
@@ -2760,6 +2754,6 @@ mod tests {
             (d.particle.yaw, d.particle.pitch, d.particle.roll, d.particle.brightness),
             (y, pi, ro, b3.min(1.0))
         );
-        assert_eq!(random_seed(), check.seed);
+        assert_eq!(rng.random_seed(), check.seed);
     }
 }

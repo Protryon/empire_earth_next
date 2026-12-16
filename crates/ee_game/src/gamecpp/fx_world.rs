@@ -10,14 +10,9 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-#[cfg(not(test))]
-use ee_render::gfx::sim_effects::RenderEffects;
-#[cfg(not(test))]
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectRequest};
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::gfx::effect_manager::EeGfxEffectEntry;
 use ee_render::gfx::effect_obj::{
     ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
     EeGfxEffectTick, EeGfxEffectWorld,
@@ -31,18 +26,17 @@ use ee_render::gfx::ffi_manager::{
     EeGfxEffectManager, EeGfxManagerWorld,
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
-use ee_render::gfx::raster::EeGfxModel;
+use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host::{
-    ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
-    ee_gamecpp_fx_doppelganger, ee_gamecpp_fx_effect_detail, ee_gamecpp_fx_emitter_sound,
-    ee_gamecpp_fx_farm_doppelganger, ee_gamecpp_fx_farm_drop_site, ee_gamecpp_fx_farm_opacity,
-    ee_gamecpp_fx_farm_terrain, ee_gamecpp_fx_glow_area, ee_gamecpp_fx_goal_count, ee_gamecpp_fx_goal_facts,
-    ee_gamecpp_fx_goal_ground, ee_gamecpp_fx_goal_location, ee_gamecpp_fx_goal_player, ee_gamecpp_fx_goal_step,
-    ee_gamecpp_fx_goal_target, ee_gamecpp_fx_goal_unit_location, ee_gamecpp_fx_ground_at, ee_gamecpp_fx_ground_point,
-    ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound, ee_gamecpp_fx_rain_sounds,
-    ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load, ee_gamecpp_fx_sound_object_unload,
-    ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water, ee_gamecpp_fx_storm_ripple,
+    ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick, ee_gamecpp_fx_doppelganger,
+    ee_gamecpp_fx_emitter_sound, ee_gamecpp_fx_farm_doppelganger, ee_gamecpp_fx_farm_drop_site,
+    ee_gamecpp_fx_farm_opacity, ee_gamecpp_fx_farm_terrain, ee_gamecpp_fx_glow_area, ee_gamecpp_fx_goal_count,
+    ee_gamecpp_fx_goal_facts, ee_gamecpp_fx_goal_ground, ee_gamecpp_fx_goal_location, ee_gamecpp_fx_goal_player,
+    ee_gamecpp_fx_goal_step, ee_gamecpp_fx_goal_target, ee_gamecpp_fx_goal_unit_location, ee_gamecpp_fx_ground_at,
+    ee_gamecpp_fx_ground_point, ee_gamecpp_fx_icons_selected, ee_gamecpp_fx_memory_file_data, ee_gamecpp_fx_part_sound,
+    ee_gamecpp_fx_rain_sounds, ee_gamecpp_fx_set_area_effects, ee_gamecpp_fx_sound_object_load,
+    ee_gamecpp_fx_sound_object_unload, ee_gamecpp_fx_sound_release, ee_gamecpp_fx_storm_is_water,
     ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
@@ -54,60 +48,8 @@ use super::P;
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
-/// The simulation asks for effects synchronously on the current game
-/// thread. Creation may call back into the simulation between unit reads.
-#[cfg(not(test))]
-pub(crate) struct GameEffects;
+use ee_sim::world::game_hooks::GameWorld;
 
-#[cfg(not(test))]
-impl ee_sim::world::effects::Effects for GameEffects {
-    fn create(&self, request: &EffectRequest) -> EffectCreated {
-        crate::sim_world::WorldScope::with_current(|scope| RenderEffects::create(scope.token(), request))
-    }
-    fn destroy(&self, handle: EffectHandle) {
-        RenderEffects::destroy(handle)
-    }
-    fn kind(&self, handle: EffectHandle) -> Option<i32> {
-        RenderEffects::kind(handle)
-    }
-    fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool {
-        RenderEffects::set_local_to(handle, player)
-    }
-    fn finish_damaged(&self, handle: EffectHandle) -> bool {
-        RenderEffects::finish_damaged(handle)
-    }
-}
-
-fn unit_reference(u: u64) -> Option<ee_sim::ids::UnitId> {
-    ee_sim::units::cu_fwd_view::unit_reference(u)
-}
-fn unit_release(u: u64) {
-    super::unit_dereference(u as P);
-}
-fn unit_by_id(id: u32) -> u64 {
-    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
-}
-fn graphic_effect_reference(e: u64) {
-    crate::sim_world::shared().graphic_effects.retain(e as P);
-}
-fn graphic_effect_release(e: u64) {
-    crate::sim_world::shared().graphic_effects.release(e as P);
-}
-fn graphic_effect_load(e: u64, on_demand: bool) {
-    crate::preload_media::effect_load(e as P, on_demand);
-}
-fn graphic_effect_unload(e: u64) {
-    crate::preload_media::effect_unload(e as P);
-}
-fn graphic_effect_media(e: u64) -> u64 {
-    crate::preload_media::effect_media_of(e as P) as u64
-}
-fn graphic_effect_by_id(id: u32) -> u64 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_get(id) as u64
-}
-fn graphic_effect_count() -> u32 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_count()
-}
 enum FwCmd<'a> {
     Init(&'a EeGfxObjectLayout),
     ManagerIo(*mut EeGfxEffectManager, &'a EeGfxEffectFile, u32, u32, bool),
@@ -149,15 +91,6 @@ fn media_load(o: u64) -> i32 {
 fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
-fn unit_damaged(u: u64) {
-    let roll = super::records::read_unit(super::records::UnitKey::Handle(u as P), |world, unit| {
-        Some(ee_sim::units::cls_status::DamageRoll::prepare(world, unit))
-    })
-    .expect("live effect unit");
-    if let Some(roll) = roll {
-        roll.apply();
-    }
-}
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
 }
@@ -191,7 +124,6 @@ fn tick() -> EeGfxEffectTick {
         tick_seconds: super::records::g_physics_saved().mTickSeconds,
         tick_time: super::records::g_physics_saved().mTickTime,
         game_time_bits: game_time_bits(game_time),
-        free_camera: crate::sim_world::shared().camera.free(),
         viewer,
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: super::records::g_rts().mGameSpeed,
@@ -213,8 +145,8 @@ fn height(point: *const Ge3DPoint) -> f32 {
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
     super::rast::world_terrain()
 }
-fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
-    crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64
+fn unit_graphic(owner: &dyn GameWorld, u: u64) -> u64 {
+    crate::gamecpp::gameops_direct::unit_model_in(owner, u as P) as u64
 }
 
 // the weather storms' map
@@ -230,14 +162,10 @@ fn ask_effect_unit(ask: &EeGfxEffectAsk) -> u64 {
     super::records::ref_of(ask.effect).unit
 }
 
-/// The complex unit of an answer's effect's unit.
-fn ask_complex(ask: &EeGfxEffectAsk) -> P {
-    super::records::complex_of(ask_effect_unit(ask) as P)
-}
-
 fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     let unit = ask_effect_unit(ask);
-    super::records::edit_unit(
+    super::records::edit_unit_in(
+        ask.owner,
         unit as P,
         |world, id| Some((world.units().get(id)?.unit.mComplexUnit?, variant as u32)),
         |target, value| target.complex.mCloaked = value,
@@ -245,28 +173,13 @@ fn farm_set_variant(ask: &EeGfxEffectAsk, variant: i32) {
     .expect("live complex unit");
 }
 fn farm_doppelganger_any(ask: &EeGfxEffectAsk) -> bool {
-    let unit = ask_effect_unit(ask);
-    ee_sim::units::dm_body::has_doppelganger(
-        &mut ee_sim::units::dm_body::game::Game::default(),
-        super::records::unit_tile(unit as P) as u64,
-        unit as u64,
-    )
-}
-/// Fetch the collision registry alongside the farm's complex unit. Both the
-/// renderer lookup and SetScaledModel run after releasing the World borrow.
-fn set_farm_model(ask: &EeGfxEffectAsk, ground: EeGfxModel) {
-    use super::records::{read_unit, UnitKey};
-    let unit = ask_effect_unit(ask);
-    let Some((complex, store)) = read_unit(UnitKey::Handle(unit as P), |w, u| {
-        Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
-    }) else {
-        return;
-    };
-    let volumes = ee_render::gfx::raster_direct::farm_volumes(ground, &store);
-    crate::gamecpp::sim_calls::cu_set_scaled_model(complex, 0);
-    if volumes.is_some() {
-        super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
-    }
+    use super::records::{read_unit_in, UnitKey};
+    let handle = ask_effect_unit(ask);
+    read_unit_in(ask.owner, UnitKey::Handle(handle as P), |world, unit| {
+        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+        Some(ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), handle))
+    })
+    .unwrap_or(false)
 }
 fn effect_visibility() -> ee_render::gfx::effect_obj::EffectVisibility {
     super::global_objects::with_pref(|p| ee_render::gfx::effect_obj::EffectVisibility {
@@ -278,12 +191,9 @@ fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     let tile = super::map::map_tile(super::map::world_map(), x as i64, y as i64);
     super::map::tile_height(tile) < 0.0
 }
-fn area_effect(ask: &EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool {
-    super::gfxops_direct::area_effect(ask_complex(ask), kind, player, x, y)
-}
 fn area_effects(ask: &EeGfxEffectAsk) -> i32 {
     let unit = ask_effect_unit(ask);
-    super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
+    super::records::read_unit_in(ask.owner, super::records::UnitKey::Handle(unit as P), |world, u| {
         Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
     .expect("live complex unit")
@@ -294,22 +204,12 @@ fn glow_rows(_: *mut c_void) -> u32 {
 
 fn world() -> EeGfxEffectWorld {
     EeGfxEffectWorld {
-        unit_reference,
-        unit_release,
-        unit_by_id,
-        graphic_effect_reference,
-        graphic_effect_release,
-        graphic_effect_load,
-        graphic_effect_unload,
-        graphic_effect_media,
-        graphic_effect_by_id,
-        graphic_effect_count,
+        effect_graphic: crate::preload_media::effect_graphic,
         media_load,
         media_unload,
         sound_release: ee_gamecpp_fx_sound_release,
         sound_object_unload: ee_gamecpp_fx_sound_object_unload,
         sound_object_load: ee_gamecpp_fx_sound_object_load,
-        unit_damaged,
         loading_saved_game,
         regions,
         tile_seen: ee_gamecpp_fx_tile_seen,
@@ -328,7 +228,6 @@ fn world() -> EeGfxEffectWorld {
             is_water: ee_gamecpp_fx_storm_is_water,
             ground_z: storm_ground_z,
             step_toward: ee_gamecpp_fx_storm_step_toward,
-            ripple: ee_gamecpp_fx_storm_ripple,
         },
         answers3d: EeGfxEffectAnswers3D {
             animation_sound: ee_gamecpp_fx_animation_sound,
@@ -341,7 +240,6 @@ fn world() -> EeGfxEffectWorld {
             farm_doppelganger_any,
             farm_doppelganger: ee_gamecpp_fx_farm_doppelganger,
             farm_opacity: ee_gamecpp_fx_farm_opacity,
-            set_farm_model,
             ground_point: ee_gamecpp_fx_ground_point,
             rain_sounds: ee_gamecpp_fx_rain_sounds,
             emitter_sound: ee_gamecpp_fx_emitter_sound,
@@ -351,7 +249,6 @@ fn world() -> EeGfxEffectWorld {
             animation_sound: ee_gamecpp_fx_part_sound,
             effect_visibility,
             tile_blocked,
-            area_effect,
             area_effects,
             set_area_effects: ee_gamecpp_fx_set_area_effects,
             icons_selected: ee_gamecpp_fx_icons_selected,
@@ -372,11 +269,13 @@ pub(crate) fn current() -> *mut EeGfxEffectManager {
         *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
     }
 }
-fn goal_current_player(_: *mut c_void) -> u32 {
-    super::records::g_fields().mCurrentPlayer as u32
+fn goal_current_player(owner: &dyn GameWorld) -> u32 {
+    owner.inspect(|world| {
+        ee_sim::world::WorldView::from_world(world).expect("live marker world").current_player_index() as u32
+    })
 }
-fn goal_player_count(_: *mut c_void) -> u32 {
-    super::records::g_rts().mNumPlayers as u32
+fn goal_player_count(owner: &dyn GameWorld) -> u32 {
+    owner.inspect(|world| ee_sim::world::WorldView::from_world(world).expect("live marker world").num_players() as u32)
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::EeFsMemFile::new(1000, true, 1)))
@@ -391,10 +290,8 @@ fn memory_file_free(context: *mut c_void) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: ee_gamecpp_fx_damaged_tick,
-        effect_detail: ee_gamecpp_fx_effect_detail,
         current,
         goals: EeGfxGoalHost {
-            context: std::ptr::null_mut(),
             current_player: goal_current_player,
             player_count: goal_player_count,
             player: ee_gamecpp_fx_goal_player,
@@ -406,7 +303,6 @@ fn manager_world() -> EeGfxManagerWorld {
             target: ee_gamecpp_fx_goal_target,
             ground: ee_gamecpp_fx_goal_ground,
         },
-        capture: ee_gamecpp_fx_capture,
         memory_file,
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
@@ -517,7 +413,7 @@ pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major:
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args(entry: EeGfxEffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
+fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         entry,
         graphic_effect: effect as usize as u64,
@@ -560,7 +456,7 @@ pub fn ee_gamecpp_fw_unit_effect(
         keeps_unit,
         tag_point: tag_point as i32,
         goal_index: goal_index as u32,
-        ..args(EeGfxEffectEntry::Unit, effect)
+        ..args(EffectEntry::Unit, effect)
     };
     create(m, &a, handle)
 }
@@ -576,7 +472,7 @@ pub fn ee_gamecpp_fw_between_units(
     let a = EeGfxEffectArgs {
         unit: from as usize as u64,
         to_unit: to as usize as u64,
-        ..args(EeGfxEffectEntry::BetweenUnits, effect)
+        ..args(EffectEntry::BetweenUnits, effect)
     };
     create(m, &a, handle)
 }
@@ -594,7 +490,7 @@ pub fn ee_gamecpp_fw_unit_to_point(
         unit: unit as usize as u64,
         at: point(at),
         goal_index: goal_index as u32,
-        ..args(EeGfxEffectEntry::UnitToPoint, effect)
+        ..args(EffectEntry::UnitToPoint, effect)
     };
     create(m, &a, handle)
 }
@@ -606,7 +502,7 @@ pub fn ee_gamecpp_fw_placed(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    let a = EeGfxEffectArgs { at: point(at), ..args(EeGfxEffectEntry::Placed, effect) };
+    let a = EeGfxEffectArgs { at: point(at), ..args(EffectEntry::Placed, effect) };
     create(m, &a, handle)
 }
 
@@ -618,7 +514,7 @@ pub fn ee_gamecpp_fw_between(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EeGfxEffectEntry::Between, effect) };
+    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EffectEntry::Between, effect) };
     create(m, &a, handle)
 }
 
@@ -636,7 +532,7 @@ fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
         tile_count: tiles.len() as u32,
-        ..args(EeGfxEffectEntry::Weather, effect)
+        ..args(EffectEntry::Weather, effect)
     }
 }
 

@@ -17,7 +17,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, random, random_float, random_long, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
@@ -151,6 +151,7 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 /// # Safety
 /// As `damage_vent`.
 fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> i32 {
+    let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
     t.m[0][3] = position.x;
@@ -180,7 +181,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
                 list.pop();
             }
         } else if have < wanted {
-            let mut tag = random_long(0, count.wrapping_sub(1) as i32);
+            let mut tag = rng.random_long(0, count.wrapping_sub(1) as i32);
             let list = parts(r);
             let mut other = 0;
             while other < list.len() {
@@ -194,7 +195,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
                     other = 0;
                 }
             }
-            let mut part = EeGfxVentPart::new(tag, random_float(g.param3, g.param4));
+            let mut part = EeGfxVentPart::new(tag, rng.random_float(g.param3, g.param4));
             if !g.flag1 {
                 part.orientation = aim(tag, h);
             }
@@ -265,11 +266,11 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
             if !(p.next_sub <= 0.0) {
                 continue;
             }
-            p.next_sub = random_float(g.param6, g.param7);
+            p.next_sub = rng.random_float(g.param6, g.param7);
             let spread = g.param8;
-            let z = (0.5 - random()) * spread + points.from.z;
-            let y = (0.5 - random()) * spread + points.from.y;
-            let x = (0.5 - random()) * spread + points.from.x;
+            let z = (0.5 - rng.random()) * spread + points.from.z;
+            let y = (0.5 - rng.random()) * spread + points.from.y;
+            let x = (0.5 - rng.random()) * spread + points.from.x;
             Ge3DPoint { x, y, z }
         };
         h.place_linked(&place);

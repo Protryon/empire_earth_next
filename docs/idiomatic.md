@@ -1,0 +1,227 @@
+# Idiomatic Rust across the workspace
+
+Reviewed on 2026-12-16 on `rust`. The original review covered `359fa00cd0`. The figures below
+were refreshed at `57eba22f6a` across 14 crates, 2,371 tracked Rust files and 1,013,036 lines.
+
+**The biggest safety concern is in game record access. The biggest design opportunity is in
+simulation object identity.** We have good generational storage, but many callers still pass
+interchangeable integers. A few safe helpers also return mutable references whose lifetimes
+the caller can choose. Those helpers deserve attention before another pass at reducing
+the number of `unsafe` blocks.
+
+## How far along are we?
+
+The original review estimated roughly 40% idiomatic Rust, 45% mostly safe Rust retaining
+C/C++ conventions and 15% heavily C-style Rust. These are impressions from reading representative
+modules alongside the workspace scan. We did not classify each line or prove the safe interfaces sound.
+
+| Dimension | Reviewer's rating out of 10 |
+| --- | ---: |
+| Rust language adoption | 9.5 |
+| Reduction in explicit unsafe code | 9 |
+| Ownership architecture | 6 |
+| Type-driven design | 5 |
+| Idiomatic APIs | 5 |
+| Removal of inherited C++ design | 5 |
+| Overall | 6 |
+
+These ratings give context for the original assessment. For tracking progress, use the specific
+API changes and checks below. A lower count can mean code was removed, moved into a helper,
+or replaced by a different representation. The workspace's crate composition also changed.
+
+| Source pattern | Dec 6, `4444de19ab` | Dec 16, `359fa00cd0` | Dec 16, `57eba22f6a` |
+| --- | ---: | ---: | ---: |
+| Explicit `unsafe {}` blocks | 15,275 | 2,392 | 2,392 |
+| Raw pointer type matches | 26,796 | 7,000 | 7,001 |
+| Potentially unconstrained mutable return lifetimes | 210 | 139 | 137 |
+| Function signatures mentioning `u64` | 7,720 | 12,844 | 12,843 |
+
+Since December 6, explicit unsafe blocks fell 84% and raw pointer matches fell 74%.
+Signatures mentioning `u64` rose 66%. Ordinary counters, timestamps and other numeric values
+also match. The counts alone cannot establish how many pointers became integer handles.
+
+At the refreshed revision there were also 1,885 `fn ee_*` names, 442 `repr(C` matches,
+101 `thread_local!` invocations and three `static mut` declarations. Review each in context.
+For example, [database record layouts](../crates/ee_data/src/tables.rs) supply field names
+and widths to data tooling. Preserve required file and ABI layouts at their boundaries.
+
+## Crate map
+
+The counts include tests and generated Rust. The last column summarizes the sampled design.
+
+| Crate | Lines | Unsafe blocks | Assessment |
+| --- | ---: | ---: | --- |
+| `ee_sim` | 385,064 | 19 | Typed arenas and borrowed world state coexist with pervasive integer handles. |
+| `ee_game` | 291,184 | 51 | Strong iced UI, older screen adapters and high-risk record access in `gamecpp`. |
+| `ee_render` | 108,328 | 564 | New renderer uses owned state. Older GE, GFX and DX7 paths retain pointer dispatch. |
+| `ee_won_net` | 68,871 | 1,218 | Opaque pointers, callback tables and manual lifetime conventions. |
+| `ee_base` | 49,073 | 136 | Mostly idiomatic with platform-specific low-level code. |
+| `ee_won_lobby` | 48,559 | 404 | Legacy object and callback interfaces remain widespread. |
+| `ee_data` | 19,499 | 0 | Layout-driven records alongside Rust conversion code. |
+| `ee_audio` | 13,248 | 0 | Mixer APIs still expose status codes and output parameters. |
+| `ee_net` | 12,665 | 0 | Typed hosts coexist with integer operation dispatch. |
+| `ee_iced` | 9,664 | 0 | Strong use of Rust UI types. |
+| `ee_lobby_api` | 3,194 | 0 | Typed protocol events and errors. |
+| `ee_net_tcp` | 2,405 | 0 | Small, largely idiomatic transport layer. |
+| `ee_won_core` | 1,092 | 0 | Focused shared model types. |
+| `xtask` | 190 | 0 | Straightforward Rust tooling. |
+
+## What to reuse
+
+- [Arena](../crates/ee_sim/src/arena.rs) uses typed keys and generations to reject stale IDs.
+  Its two-entry mutable lookup uses disjoint slice borrows. [Groups](../crates/ee_sim/src/world/group.rs)
+  already exposes `get(GroupId) -> Option<&Group>` and a mutable counterpart tied to the store.
+- [Iced UI](../crates/ee_game/src/iced_ui/won_internet.rs) uses enums for connection status,
+  subviews and modal state. Across 82,702 lines in `ee_game/src/iced_ui`, the scan found no
+  explicit unsafe blocks, raw pointer types or `ee_*` function definitions.
+- [SceneState](../crates/ee_render/src/renderer/scene_state.rs) owns renderer state and exposes
+  ordinary methods. The 16,129 lines in `ee_render/src/renderer` contain no explicit unsafe
+  blocks or raw pointer types.
+- [Lobby events](../crates/ee_lobby_api/src/event.rs) show how each operation can carry its
+  own typed payload. This is a useful model for internal dispatch too.
+
+## Priorities and verification
+
+### P0 — Tie mutable references to their owners
+
+[gamecpp/records.rs](../crates/ee_game/src/gamecpp/records.rs#L30) exposes this helper.
+[`P`](../crates/ee_game/src/gamecpp/mod.rs) is an alias for `usize`.
+
+```rust
+pub(crate) fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
+    // SAFETY: the caller holds a live object handle for the record's layout offset.
+    unsafe { &mut *at_head(object, offset) }
+}
+```
+
+The caller chooses the type and lifetime. A live address alone cannot guarantee alignment,
+the correct type, continued validity or exclusive access. Even the higher-level
+[`settings<'a>()`](../crates/ee_game/src/gamecpp/records.rs#L780) returns a mutable reference
+without borrowing an owner. Two safe calls can request overlapping mutable references.
+
+The scan flagged 113 candidates in `gamecpp` out of 137 workspace-wide, down from 115 of
+139 in the first review. These are review targets. No runtime failure was established.
+
+Start with settings and player records. Borrow the actual owner, return shared references for
+reads and tie mutable results to `&mut self` or a guard. Where a raw boundary is unavoidable,
+isolate it and document how the caller proves validity and exclusivity. Verify that safe callers
+cannot hold two mutable borrows of the same record or retain one after the owner is dropped.
+Include nested callbacks in the review.
+
+### P1 — Carry typed IDs through simulation callers
+
+[Group access](../crates/ee_sim/src/units/group_obj.rs#L65) exposes a packed generational key
+as a pointer-shaped token. This particular token is never dereferenced. The interface still
+loses the distinction between different kinds of object.
+
+```rust
+pub type G = *mut EeUnitsGroup;
+
+fn raw_of(g: G) -> u64 {
+    g as usize as u64
+}
+
+pub fn player_of_in(w: &World, g: u64) -> u64 {
+    w.groups().get_raw(g).map_or(0, |gr| gr.player)
+}
+```
+
+In `ee_sim/src/units`, 9,369 of 17,120 signature matches mention `u64`. Start with the group
+and player path. Change stored links, host traits and callers together. A possible target
+after migrating the player field to `Option<PlayerId>` is shown below.
+
+```rust
+impl World {
+    pub fn group_player(&self, group: GroupId) -> Option<PlayerId> {
+        self.groups().get(group)?.player
+    }
+}
+```
+
+Keep raw conversions at serialization or external boundaries. Preserve the distinction between
+saved IDs and live keys. Use `Option` for absence and a specific error when callers must distinguish
+a stale key from a missing owner. Check deleted and reused slots, wrong-kind IDs, old save loading,
+deterministic iteration and replay parity.
+
+### P1 — Reduce manual ownership in WON
+
+`ee_won_net` and `ee_won_lobby` contain 1,622 of 2,392 explicit unsafe blocks (68%).
+[Core hooks](../crates/ee_won_net/src/cppcore.rs#L121) pass completion and operation objects
+as `*mut c_void` through unsafe callbacks. Trace who owns each operation through completion,
+cancellation and shutdown. Replace internal callbacks with typed events or methods, use weak
+back-references where ownership cycles exist, and retire unused adapters. Preserve protocol
+behavior and test cancellation, disconnect, reconnect and late completions.
+
+### P2 — Replace generic dispatch, status codes and hidden state
+
+- [Audio mixer](../crates/ee_audio/src/sound/mixerobj.rs#L268) exposes
+  `ee_sound_mixer_get(index: u32, out: &mut usize) -> i32`. Return a typed mixer ID through
+  `Option` or `Result` according to the actual failure modes. Test invalid and removed mixers.
+- [Network queue](../crates/ee_net/src/net/ffi.rs#L258) takes an operation and four `usize`
+  slots and returns `isize`. Give each operation typed arguments and results. Verify queue
+  ordering and error propagation. [Texture operations](../crates/ee_render/src/ge/texobj.rs)
+  use a similar convention.
+- Move mutable globals to the owner that controls their lifetime. Verify initialization,
+  repeated teardown and independent instances. Keep thread-local state where thread affinity
+  is an actual requirement.
+
+### P3 — Clean up names and comments
+
+Remove obsolete C++ descriptions, prefixes and redundant wrappers as interfaces change.
+For example, the opening comment in `group_obj.rs` still describes addresses, while the
+group type documents packed generational keys. Keep useful provenance and layout constraints.
+
+## Reproducing the review
+
+Run the following from the repository root with Python 3 and Git. The scan reads committed
+Rust files under `crates/` without switching branches. Replace the final revision with `HEAD`
+for a new comparison. It strips line comments approximately and uses text patterns, so
+strings, macros, formatting and unusual signatures can produce missed or extra matches.
+It counts explicit blocks separately from unsafe function declarations. The lifetime pattern
+looks for a safe function returning `&'a mut` without a reference in the matched parameter list.
+
+```sh
+python3 - <<'PY'
+import collections
+import re
+import subprocess
+import tarfile
+
+patterns = {
+    "blocks": rb"\bunsafe\s*\{",
+    "raw": rb"\*(?:const|mut)\s",
+    "lifetimes": rb"(?m)^\s*(?:pub(?:\([^)]*\))? )?fn \w+<'a[^>]*>\([^&()]*\) -> &'a mut ",
+    "signatures": rb"\bfn\s+\w+[^;{}]*(?=[;{])",
+    "u64": rb"\bfn\s+\w+[^;{}]*?\bu64\b[^;{}]*(?=[;{])",
+    "prefix": rb"\bfn ee_",
+    "layout": rb"repr\(C",
+    "tls": rb"thread_local!",
+    "static_mut": rb"\bstatic mut\b",
+}
+for rev in ("4444de19ab", "359fa00cd0", "57eba22f6a"):
+    counts = collections.defaultdict(collections.Counter)
+    with subprocess.Popen(["git", "archive", rev, "crates"], stdout=subprocess.PIPE) as git:
+        with tarfile.open(fileobj=git.stdout, mode="r|") as archive:
+            for entry in archive:
+                if not entry.name.endswith(".rs"):
+                    continue
+                data = archive.extractfile(entry).read()
+                code = re.sub(rb"//[^\n]*", b"", data)
+                row = {k: len(re.findall(p, code)) for k, p in patterns.items()}
+                row.update(files=1, lines=data.count(b"\n"))
+                parts = entry.name.split("/")
+                for key in ("all", parts[1], "/".join(parts[1:4])):
+                    counts[key].update(row)
+        if git.wait():
+            raise SystemExit("git archive failed")
+    for key in sorted(counts):
+        if "/" not in key or key.endswith(("/units", "/gamecpp", "/iced_ui", "/renderer")):
+            print(rev, key, dict(counts[key]))
+PY
+```
+
+`cargo clippy --workspace --all-targets` passed on Linux at both December 16 revisions.
+Clippy cannot establish
+aliasing guarantees or decide whether an integer represents the right domain object.
+For the design constraints, see the [object model plan](progress/unsafe-phase3-plan.md)
+and [modernization plan](MODERNIZATION_PLAN.md).
