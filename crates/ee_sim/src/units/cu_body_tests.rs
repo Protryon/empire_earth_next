@@ -39,10 +39,6 @@ impl CuHost for Mock {
         self.jit_count += 1;
     }
 
-    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-        assert_eq!(tile, 5);
-        vec![100]
-    }
     fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         if op == Trace::Read(Query::UnitId) {
             assert_eq!(unit, 1 + self.count(op) as u64, "read the newly completed part");
@@ -369,28 +365,57 @@ fn insurance_notices_pass_the_thresholds() {
 }
 
 #[test]
-fn contacts_are_mutual_and_in_one_layer() {
-    let mut h = Mock::default()
-        .answer(Trace::ReadFloat(FloatField::InnerSphere), 0, bits(0.5))
-        .answer(Trace::LocationX, 0, bits(10.5))
-        .answer(Trace::LocationY, 0, bits(20.5))
-        .answer(Trace::MapTile, 0, 5)
-        .answer(Trace::ComplexUnit, 100, 7)
-        .answer(Trace::Peer(Query::CollisionFlag), 7, 1)
-        .answer(Trace::Peer(Query::HitPoints), 7, 5)
-        .answer(Trace::Peer(Query::Class(ClassField::Handle)), 7, 70);
-    find_contacts(&mut h, 1);
-    // a radius of 0.5 covers tiles 10..=11 x 20..=21
-    assert_eq!(h.count(Trace::MapTile), 4);
-    assert!(h.log.contains(&(Trace::MapTile, 0, 10, 20)));
-    assert!(h.log.contains(&(Trace::MapTile, 0, 11, 21)));
-    assert!(h.log.contains(&(Trace::AddContact, 1, 7, 0)));
-    assert!(h.log.contains(&(Trace::AddContact, 7, 1, 0)));
-    // another layer: no contact
-    let mut h = h.answer(Trace::FliesOver, 70, 1);
-    h.log.clear();
-    find_contacts(&mut h, 1);
-    assert_eq!(h.count(Trace::AddContact), 0);
+fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
+    use crate::{
+        ids::ClassId,
+        world::{Map, Unit, UnitClass},
+        World,
+    };
+    let mut world = World::new();
+    let class = ClassId::new(1);
+    let mut fields = UnitClass::new();
+    fields.fields.mInnerCollisionSphere = 0.5;
+    world.unit_classes_mut().insert(class, fields);
+    let mut make = || {
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mHitPoints = 5;
+        unit.unit.mUnitClass = Some(class);
+        unit.complex.mIsCollidable = 1;
+        unit.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.physical_model.location.m[0][3] = 1.5;
+        unit.physical_model.location.m[1][3] = 1.5;
+        let (id, h) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, h)
+    };
+    let ((actor, unit), (first, a), (last, b), (hidden, c), (other, d)) = (make(), make(), make(), make(), make());
+    world.units_mut().get_mut(hidden).unwrap().complex.mIsFoundation = true;
+    let mut second = UnitClass::new();
+    second.fields.mDomains = 8;
+    world.unit_classes_mut().insert(ClassId::new(2), second);
+    world.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(ClassId::new(2));
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 4;
+    map.reserve_tiles(4);
+    map.reset_grid(16);
+    for (x, y, h) in [(1, 1, a), (1, 2, c), (2, 1, d), (2, 2, b)] {
+        let (index, _) = map.take_next_tile(0.).unwrap();
+        map.set_grid_slot(x, y, Some(index));
+        map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(h);
+    }
+    world.install_map(map);
+    for _ in 0..2 {
+        find_contacts_in(&mut world, unit);
+    }
+    assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
+    assert_eq!(world.units().holders(actor), Some(3));
+    for id in [first, last] {
+        assert_eq!(world.units().get(id).unwrap().contacts(), [unit]);
+        assert_eq!(world.units().holders(id), Some(2));
+    }
+    for id in [hidden, other] {
+        assert_eq!(world.units().holders(id), Some(1));
+    }
 }
 
 #[test]
@@ -467,4 +492,28 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     assert_eq!(selected.generate().to_bits(), expected.generate().to_bits());
     assert_eq!(fallback.generate().to_bits(), expected.generate().to_bits());
     assert_eq!(world.shared.random.seed(), expected.seed);
+}
+
+#[test]
+fn insurance_credits_live_totals_and_resumes_after_each_notice() {
+    let mut world = crate::World::new();
+    let key = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    let handle = player.as_handle();
+    player.saved.mInsuranceRefunds = [99, 10, 0, 0, 0];
+    player.saved.mResourceCaps = [1, 1, 10, 10, 10, 10, 10];
+    world.set_player(key, player);
+    let before = RefundBalances(handle).resolve(&world, 0);
+    let player = world.player_mut(key).unwrap();
+    player.saved.mInsuranceRefunds[0] = 199;
+    player.saved.mResourceCaps[2] = 120;
+    before.credit(&mut world, handle);
+    assert_eq!(world.player(key).unwrap().saved.mInsuranceRefunds, [309, 10, 0, 0, 0]);
+    let mut notice = NextNotice { player: handle, before: before.totals, start: 0 };
+    assert_eq!(notice.resolve(&world, 0), Some((0, 300)));
+    notice.start = 1;
+    world.player_mut(key).unwrap().saved.mInsuranceRefunds[1] = 19;
+    assert_eq!(notice.resolve(&world, 0), Some((1, 19)));
+    notice.start = 2;
+    assert_eq!(notice.resolve(&world, 0), None);
 }
