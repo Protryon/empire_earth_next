@@ -115,7 +115,7 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         self.terrain().tile(x, y).texture_set_id as u32
     }
     fn vertex_color(&mut self, x: u32, y: u32) -> [f32; 3] {
-        super::rast::render_terrain_of(self.map).vertex_color(self.terrain(), x, y)
+        self.owner.expect("minimap owner").terrain_views.read(self.map).vertex_color(self.terrain(), x, y)
     }
     fn normal(&mut self, x: u32, y: u32) -> GeVector {
         *self.terrain().point(x, y).normal.expect("a quantized normal")

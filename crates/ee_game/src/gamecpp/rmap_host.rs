@@ -8,7 +8,8 @@ use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame};
 use ee_sim::rmap::rmv::{script_generator, script_name};
 
-struct RmapWorld {
+struct RmapWorld<'a> {
+    owner: &'a crate::sim_world::WorldCell,
     map: usize,
     directory: Vec<u8>,
     // Each attempt and every nested include sees the same first result, including a missing file.
@@ -34,7 +35,7 @@ pub(crate) fn create_random_map(
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let world_arg = ee_sim::rmap::object::World {
         owner,
-        game: &RmapWorld { map, directory, inputs: Default::default() },
+        game: &RmapWorld { owner, map, directory, inputs: Default::default() },
         players,
         map,
         start_epoch,
@@ -44,7 +45,7 @@ pub(crate) fn create_random_map(
     ee_sim::rmap::object::create_selected_map(world_arg, local_index, generator, seed, out_location)
 }
 
-impl RmapWorld {
+impl RmapWorld<'_> {
     fn read_input(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.inputs
             .borrow_mut()
@@ -58,7 +59,7 @@ impl RmapWorld {
     }
 }
 
-impl MapGame for RmapWorld {
+impl MapGame for RmapWorld<'_> {
     fn start_profile(&self, label: &'static str) -> Box<dyn FnOnce()> {
         let start = ee_base::time::ee_time_get();
         Box::new(move || {
@@ -76,14 +77,14 @@ impl MapGame for RmapWorld {
         sum == r.mL195608 || y.wrapping_sub(x) == r.mL195610 || sum == r.mL19560C || x.wrapping_sub(y) == r.mL195610
     }
     fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
-        mx::ee_gamecpp_mx_paint(std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
+        mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
     fn set_cliff_texture(&self, texture: i32) {
-        mx::ee_gamecpp_mx_set_cliff_texture(std::ptr::with_exposed_provenance_mut(self.map), texture);
+        mx::ee_gamecpp_mx_set_cliff_texture(self.owner, std::ptr::with_exposed_provenance_mut(self.map), texture);
     }
     fn update_cliffs(&self) {
         let size = super::map::rts(self.map).mSize;
-        mx::ee_gamecpp_mx_update_cliffs(std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
+        mx::ee_gamecpp_mx_update_cliffs(self.owner, std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
     }
     fn tile_unit(&self) -> f32 {
         super::map::rts(self.map).mF1955F4

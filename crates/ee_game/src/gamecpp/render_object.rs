@@ -499,7 +499,10 @@ pub fn restart_frame_clocks(now: u32) {
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
-pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ee_gamecpp_ro_fn10c036(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
@@ -603,7 +606,7 @@ pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTarg
     }
     if (changed || step.fade_changed) && camera.following() {
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = super::rast::light_terrain(world_render_terrain());
+        let lights = super::rast::light_terrain(&world_render_terrain(owner));
         super::ro_views::te_terrain_lights(lights);
     }
     let hidden = super::global_objects::with_pref(|p| p.mL5BC);
@@ -613,7 +616,10 @@ pub fn ee_gamecpp_ro_fn10c036(camera: &ee_sim::world::camera_targets::CameraTarg
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
-pub fn ee_gamecpp_ro_fn10e8d1(camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn ee_gamecpp_ro_fn10e8d1(
+    owner: &crate::sim_world::WorldCell,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+) {
     let last = {
         let mut s = TERRAIN_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -622,27 +628,28 @@ pub fn ee_gamecpp_ro_fn10e8d1(camera: &ee_sim::world::camera_targets::CameraTarg
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
-        ee_gamecpp_ro_fn10c036(camera);
+        ee_gamecpp_ro_fn10c036(owner, camera);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && world_render_terrain().space_cliff_texture_count() < 1
+            && world_render_terrain(owner).space_cliff_texture_count() < 1
             && CLIFF_TEXTURES.lock().unwrap().is_empty()
         {
             load_cliff_textures();
         }
         let need_cliffs = crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0
-            && world_render_terrain().space_cliff_texture_count() < 1;
-        let render = world_render_terrain_mut();
+            && world_render_terrain(owner).space_cliff_texture_count() < 1;
+        let mut render = world_render_terrain_mut(owner);
         if need_cliffs {
             render.set_space_cliff_textures(&CLIFF_TEXTURES.lock().unwrap());
         }
         render.update_visible_terrain(world_terrain(), super::records::ref_of(viewport), orthographic());
+        drop(render);
         apply_lighting(EeGfxLighting::Terrain);
-        let lights = super::rast::light_terrain(world_render_terrain());
+        let lights = super::rast::light_terrain(&world_render_terrain(owner));
         super::ro_views::te_terrain_lights(lights);
     }
     if !camera.following() || elapsed >= 100 {
         let following = camera.following();
-        let ripple = super::rast::transform_to_camera(world_render_terrain(), elapsed as f32 / 1000.0, following);
+        let ripple = super::rast::transform_to_camera(&world_render_terrain(owner), elapsed as f32 / 1000.0, following);
         super::ro_views::te_terrain_ripple(ripple);
         *TERRAIN_LAST.lock().unwrap() = Some(now);
     }
@@ -675,9 +682,12 @@ fn load_cliff_textures() {
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-pub fn ee_gamecpp_ro_queue_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_ro_queue_effects(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     // Release the mesh before replacing the queues, which can reenter rendering.
-    let rows = world_render_terrain().visible_rows().to_vec();
+    let rows = world_render_terrain(owner).visible_rows().to_vec();
     exec_ro(RoCmd::EffectQueuesFill(session, &rows));
 }
 
@@ -1479,7 +1489,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(
         SWAY_LAST.store(last, Relaxed);
     }
     let camera = &session.camera;
-    ee_gamecpp_ro_fn10e8d1(camera);
+    ee_gamecpp_ro_fn10e8d1(owner, camera);
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());
@@ -1539,7 +1549,8 @@ pub fn ee_gamecpp_ro_fill_render_lists(
     }
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset();
-    for &[y, first, last] in world_render_terrain().visible_rows() {
+    let rows = world_render_terrain(owner).visible_rows().to_vec();
+    for [y, first, last] in rows {
         for x in first..=last {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             if !super::map::tile_visible_to(tile, player) && !free_camera {
@@ -1640,7 +1651,7 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
 /// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
 /// command, build state and selection).
-pub(super) fn world_key(world: &ee_sim::World, player: u64, group: u64) -> u64 {
+pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::World, player: u64, group: u64) -> u64 {
     let mut key = Fnv::new();
     let player = world.player_by_handle(player).expect("published RFIL player");
     let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
@@ -1656,7 +1667,7 @@ pub(super) fn world_key(world: &ee_sim::World, player: u64, group: u64) -> u64 {
     key.add(id(player.objects.mSelectedViewedUnit.raw()));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
     let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
-    let terrain: &ee_render::renderer::terrain_state::TerrainRender = map.render.get().expect("map terrain");
+    let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);
     for &[y, first, last] in terrain.visible_rows() {
         for x in first..=last {
             let tile = map.tile(i64::from(x as u32), i64::from(y as u32));

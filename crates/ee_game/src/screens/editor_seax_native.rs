@@ -107,19 +107,19 @@ pub(crate) fn native(
     use crate::gamecpp::map::editor_tile_at;
     Some(match op {
         PAINT_RECT => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint_rect(map(), l(0), l(1), l(2), l(3), l(4), l(5));
+            crate::gamecpp::map_more::ee_gamecpp_mx_paint_rect(cell, map(), [l(0), l(1), l(2), l(3)], l(4), l(5));
             0
         }
         SEA_CLIFFS | SEW_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_update_cliffs(map(), l(0), l(1), l(2), l(3));
+            crate::gamecpp::map_more::ee_gamecpp_mx_update_cliffs(cell, map(), l(0), l(1), l(2), l(3));
             0
         }
         FLAT_CLIFFS => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_remove_flat_cliffs(map(), u(0), u(1), u(2), u(3));
+            crate::gamecpp::map_more::ee_gamecpp_mx_remove_flat_cliffs(cell, map(), u(0), u(1), u(2), u(3));
             0
         }
         PAINT_TERRAIN => {
-            crate::gamecpp::map_more::ee_gamecpp_mx_paint(map(), l(0), l(1), l(2));
+            crate::gamecpp::map_more::ee_gamecpp_mx_paint(cell, map(), l(0), l(1), l(2));
             0
         }
         SEA_MM_RECT => {

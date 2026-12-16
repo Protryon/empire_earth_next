@@ -211,39 +211,6 @@ impl Tile {
     }
 }
 
-/// The state a renderer keeps per map (the simulation never reads it): one value of the renderer's own type, set
-/// when the map is made and dropped with it.
-#[derive(Default)]
-pub struct MapRenderSlot(Option<Box<dyn std::any::Any + Send + Sync>>);
-
-impl MapRenderSlot {
-    /// The slot's value, replacing any.
-    pub fn set<T: std::any::Any + Send + Sync>(&mut self, value: T) {
-        self.0 = Some(Box::new(value));
-    }
-
-    /// The value, if one of type `T` is set.
-    pub fn get<T: std::any::Any>(&self) -> Option<&T> {
-        self.0.as_ref().and_then(|v| v.downcast_ref())
-    }
-
-    /// The value to change, if one of type `T` is set.
-    pub fn get_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.0.as_mut().and_then(|v| v.downcast_mut())
-    }
-
-    /// The value dropped.
-    pub fn clear(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl std::fmt::Debug for MapRenderSlot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.0.is_some() { "MapRenderSlot(set)" } else { "MapRenderSlot(empty)" })
-    }
-}
-
 /// Owned game map (`EEMap` + `RTSMap`) stored inside [`World`](crate::world::World).
 #[derive(Debug)]
 pub struct Map {
@@ -264,11 +231,8 @@ pub struct Map {
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
     /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
     effect_regions: usize,
-    /// The map's terrain (`mTerrainMesh`'s height field, tiles and colours; its drawing half is the renderer's,
-    /// `render`).
+    /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
-    /// The renderer's per-map state (its terrain's: textures, colours, the visible frame), opaque to the simulation.
-    pub render: MapRenderSlot,
     /// Shared by terrain updates and the graphics snapshot.
     pub colored_rectangles: std::sync::Mutex<Vec<EeMapColoredRectangle>>,
     /// Continent outline tile runs (`mTileRuns`).
@@ -302,7 +266,6 @@ impl Map {
             unit_regions: None,
             effect_regions: 0,
             terrain: crate::terrain::TerrainField::default(),
-            render: MapRenderSlot::default(),
             colored_rectangles: std::sync::Mutex::default(),
             tile_runs: Vec::new(),
             l1955ec: 0,

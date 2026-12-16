@@ -92,7 +92,7 @@ pub fn ee_gamecpp_gu_scene_starting(camera: &ee_sim::world::camera_targets::Came
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
 /// reference restored.
-pub fn ee_gamecpp_wa_render_scene() {
+pub fn ee_gamecpp_wa_render_scene(owner: &crate::sim_world::WorldCell) {
     let alpha_ref = scene(|s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
@@ -105,9 +105,9 @@ pub fn ee_gamecpp_wa_render_scene() {
     });
     apply_lighting(EeGfxLighting::Off);
     apply_lighting(EeGfxLighting::SceneFog);
-    let render = snapshot().render();
-    if let Some(render) = render {
-        draw_water(render);
+    let map = snapshot().map;
+    if map != 0 {
+        draw_water(&owner.terrain_views.read(map));
     }
     super::effect_queues_draw(6);
     scene(|s| s.alpha_ref = alpha_ref);
@@ -241,9 +241,12 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn ee_gamecpp_te_frame_starting(session: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn ee_gamecpp_te_frame_starting(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let camera = &session.camera;
-    super::render_object::ee_gamecpp_ro_fn10c036(camera);
+    super::render_object::ee_gamecpp_ro_fn10c036(owner, camera);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let dimensions = crate::gamecpp::records::world_map_rts();
     let frame = EeGfxTerrainFrame {
@@ -258,26 +261,22 @@ pub fn ee_gamecpp_te_frame_starting(session: &ee_sim::world::game_hooks::SharedW
     te_sky_meshes(&frame);
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let (runs, mesh) = {
+    let runs = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
-        super::render_object::ee_gamecpp_ro_fn10e8d1(camera);
+        super::render_object::ee_gamecpp_ro_fn10e8d1(owner, camera);
         let all_seen = super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || camera.free();
-        let mesh = world_render_terrain_mut();
-        mesh.update_fog_of_war(world_terrain(), all_seen);
-        let runs = crate::rts::map::map(super::map::world_map())
+        world_render_terrain_mut(owner).update_fog_of_war(world_terrain(), all_seen);
+        crate::rts::map::map(super::map::world_map())
             .tile_runs
             .as_slice()
             .iter()
             .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
-            .collect();
-        (runs, &*mesh)
+            .collect()
     };
     snapshot().grid_runs = runs;
     sn_take_terrain();
     #[cfg(not(test))]
-    te_terrain_frame(&frame, mesh);
-    #[cfg(test)]
-    let _ = mesh;
+    te_terrain_frame(&frame, &super::rast::world_render_terrain(owner));
 }
 
 /// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
@@ -627,12 +626,6 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    /// The frame's map's terrain render state (None outside a game): drawn in place, not copied (its frame is the
-    /// graphics thread's own).
-    fn render(&self) -> Option<&'static TerrainRender> {
-        (self.map != 0).then(|| super::rast::render_terrain_of(self.map))
-    }
-
     /// The frame's map's terrain.
     fn terrain(&self) -> &'static TerrainField {
         super::rast::terrain_of(self.map)
@@ -799,7 +792,7 @@ pub(super) fn rc_fill(
         } else {
             world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
         };
-        f.world_key = super::render_object::world_key(world, player, group);
+        f.world_key = super::render_object::world_key(owner, world, player, group);
         rfil::ClassNames::capture(world, handles)
     });
     exec_rv(RvCmd::RfilWrite(&classes, &f));

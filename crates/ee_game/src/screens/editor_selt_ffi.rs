@@ -170,7 +170,13 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
     use crate::gamecpp::{h, records, O};
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
-    let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
+    let mesh = || {
+        owner
+            .or_else(|| super::editor_form_ffi::editor_owner(0))
+            .expect("live editor session")
+            .terrain_views
+            .write(records::g_rts().mMap as usize)
+    };
     match op {
         EE_SCREENS_SELTX_LEAVE_EDITOR => UiSignal::CloseEditor.post(),
         EE_SCREENS_SELTX_START_TEST => UiSignal::SaveAndTest.post(),
@@ -204,11 +210,11 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
 
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), true);
+            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, &mut mesh(), true);
         }
         EE_SCREENS_SELTX_TERRAIN_UNLOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), false);
+            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, &mut mesh(), false);
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
