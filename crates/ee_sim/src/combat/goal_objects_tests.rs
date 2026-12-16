@@ -27,9 +27,6 @@ impl GoalHost for Mock {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn allocate_goal(&mut self, _kind: u8, _arg: bool) -> u64 {
-        panic!("unexpected goal allocation")
-    }
     fn can_reach(&mut self, u: u64, tile: [i32; 2]) -> bool {
         self.log.push(Event::Reach(u, tile));
         self.reach
