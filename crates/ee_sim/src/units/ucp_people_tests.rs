@@ -84,7 +84,7 @@ impl CitizenHost for Citizen {
     fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
         thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
-    fn place_effect(&mut self, _: &EffectSource, id: u32, _: [f32; 3]) {
+    fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
         self.placed.push(id);
     }
     fn sound_at(&self, _: [f32; 3]) -> [f32; 3] {
@@ -301,7 +301,7 @@ impl ConversionHost for Priest {
     fn conversion_effects(&self, _: u64) -> ConversionEffects {
         ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
     }
-    fn create_effect(&mut self, _: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool {
+    fn create_effect(&mut self, _: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
         self.events.push(Effect(unit, effect));
         *handle = effect + 1;
         true
@@ -366,7 +366,7 @@ impl ConversionHost for Priest {
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
     }
-    fn destroy(&mut self, _: Provider, handle: u32) {
+    fn destroy(&mut self, handle: u32) {
         self.events.push(Destroy(handle));
         if let Some(replacement) = self.replace_smoke.take() {
             self.smoke = replacement;
@@ -411,7 +411,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
     let read = |world: &World| {
         ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| {
-            assert!(Arc::ptr_eq(&fx.effects.catalog, &world.shared.graphic_effects));
+            assert!(Arc::ptr_eq(&fx.effects, &world.shared.graphic_effects));
             (t, fx.indicator)
         })
     };

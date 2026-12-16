@@ -33,6 +33,7 @@ struct Mock {
     created: EffectCreated,
     old_handle: EffectHandle,
     requests: Vec<EffectRequest<'static>>,
+    emitted: Vec<EffectRequest<'static>>,
 
     pub frame: u32,
     pub rot_time: i32,
@@ -174,9 +175,9 @@ impl UcHost for Mock {
             owner: self.spawn_owner(unit),
         })
     }
-    fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
+    fn muzzle_flash(&mut self, unit: u64) -> Option<u64> {
         assert_eq!(unit, 9);
-        Some((Provider::default(), 3))
+        Some(3)
     }
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         self.owners.push((shot, owner));
@@ -247,10 +248,13 @@ impl UcHost for Mock {
         self.path_dropped = true;
     }
 
-    fn healing_graphic(&self, _: u64) -> Option<(Provider, u64, u32)> {
-        self.graphic.map(|(handle, kind)| (Provider::default(), handle, kind))
+    fn healing_graphic(&self, _: u64) -> Option<(u64, u32)> {
+        self.graphic
     }
-    fn create_effect_at(&mut self, _: Provider, request: EffectRequest<'static>) -> EffectCreated {
+    fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
+        self.emitted.push(request);
+    }
+    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
         self.requests.push(request);
         self.created
     }
@@ -352,7 +356,7 @@ fn heal_needs_a_goal_in_range() {
         let mut h = Mock { goal, ..Default::default() };
         heal(&mut h, 100, 1);
         assert!(h.path_dropped);
-        assert!(h.animations.is_empty() && h.requests.is_empty());
+        assert!(h.animations.is_empty() && h.requests.is_empty() && h.emitted.is_empty());
     }
 }
 
@@ -371,6 +375,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
     );
+    assert!(h.emitted.is_empty());
     assert_eq!(h.edits, [(1, UnitEdit::HealEffect(55))]);
     assert_eq!(h.animations, [(1, 3)]);
     let mut h = base(0x2c);
@@ -475,9 +480,10 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.started, [(9, 10003)]);
     assert_eq!(h.changed, [9]);
     assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
-    assert_eq!(h.requests.len(), 1);
-    assert_eq!(h.requests[0].graphic_effect, 3);
-    let EffectPlace::Placed { at } = &h.requests[0].place else { panic!() };
+    assert!(h.requests.is_empty(), "muzzle flashes do not require an effect handle");
+    assert_eq!(h.emitted.len(), 1);
+    assert_eq!(h.emitted[0].graphic_effect, 3);
+    let EffectPlace::Placed { at } = &h.emitted[0].place else { panic!() };
     assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
 }
