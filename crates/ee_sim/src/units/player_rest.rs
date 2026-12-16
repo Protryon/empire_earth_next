@@ -311,10 +311,10 @@ pub(super) enum GoalFinish {
     Leave(crate::ids::GroupId),
 }
 
-/// The computer player's override and group callbacks run only after the
-/// queue read and the plain player's detach flag update have finished.
+/// Resolve the controller before changing any plain-player detach flags.
+/// Group and transport callbacks run after the unit step releases the world.
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_goal(self) -> GoalFinish {
+    pub(super) fn finish_goal(&mut self) -> GoalFinish {
         let Some(id) = self.key else { return GoalFinish::Done };
         let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
         let owner = super::rec::player_handle_in(self.world, player);
@@ -331,17 +331,21 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-impl GoalFinish {
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        match self {
-            Self::Computer(player) => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
-            Self::Done => {}
-            Self::Leave(group) => crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups::for_owner(owner),
-                std::ptr::with_exposed_provenance_mut(group.to_raw() as usize),
-                unit,
-            ),
+impl super::step::UnitStep<'_> {
+    pub(super) fn advance_goal(
+        mut self,
+        computer: &mut Option<crate::cp::player_game::GoalDone>,
+    ) -> Option<crate::cp::player_game::GoalCallback> {
+        if computer.is_none() {
+            match self.finish_goal() {
+                GoalFinish::Done => return None,
+                GoalFinish::Leave(group) => return Some(crate::cp::player_game::GoalCallback::Leave(group)),
+                GoalFinish::Computer(player) => {
+                    *computer = Some(crate::cp::player_game::GoalDone::start(&self, player))
+                }
+            }
         }
+        computer.as_mut()?.advance(self.world)
     }
 }
 
