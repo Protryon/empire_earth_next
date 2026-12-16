@@ -179,13 +179,6 @@ pub mod game {
         })
     }
 
-    pub(crate) fn current_element(
-        scene: v::ScenarioContext<'_>,
-        kind: lists::ScenarioElementKind,
-        index: usize,
-    ) -> Option<crate::ids::ScenarioElementId> {
-        scene.current_lists(|lists| lists.list(kind).get(index).copied())
-    }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
