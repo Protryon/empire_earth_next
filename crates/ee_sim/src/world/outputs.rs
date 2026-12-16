@@ -1,5 +1,5 @@
 //! Outputs of one simulation update. The game consumes them in sequence
-//! after releasing the world and before the next simulation operation.
+//! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
 use crate::ids::UnitId;
@@ -86,6 +86,24 @@ pub enum Output {
     },
     #[cfg(test)]
     Researched(i32),
+}
+
+impl Output {
+    /// Only independent values may cross a phase boundary. A new variant
+    /// stays synchronous until its resource and timing constraints are known.
+    pub(super) fn can_defer(&self) -> bool {
+        matches!(
+            self,
+            Self::Llm(_)
+                | Self::PlayerAlert(_)
+                | Self::RefreshGroup
+                | Self::WonderStarted { .. }
+                | Self::MayNotUnpack
+                | Self::UpdateJit
+                | Self::ImprovementRejected(_)
+                | Self::ShowEpochName
+        )
+    }
 }
 
 impl crate::World {
