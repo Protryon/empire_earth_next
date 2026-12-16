@@ -82,18 +82,27 @@ pub(crate) fn cbh_civ_locked() -> bool {
     read_current_saved(|saved| saved.mCivilizationLocked)
 }
 
+fn edit_current_saved(change: impl FnOnce(&mut EeUnitsPlayerSaved)) {
+    dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        let Some(player) = screen.live.and_then(|w| w.current_player()) else { return };
+        let handle = player.handle();
+        owner.update(std::panic::Location::caller(), |world| {
+            if let Some(player) = world.player_by_handle_mut(handle) {
+                change(&mut player.saved);
+            }
+        });
+    });
+}
+
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen = value`.
 pub(crate) fn cbh_set_civ_chosen(value: bool) {
-    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
-        saved.mCivilizationChosen = value;
-    });
+    edit_current_saved(|saved| saved.mCivilizationChosen = value);
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool) {
-    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
-        saved.mCivilizationLocked = value;
-    });
+    edit_current_saved(|saved| saved.mCivilizationLocked = value);
 }
 
 /// `gWorld.mPlayers[index]` (the civilization capture's).

@@ -73,15 +73,12 @@ pub(crate) fn civ_apply(x: &mut impl CivHost, player: i32, selected: Option<&[u8
     true
 }
 
-/// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's
-/// game options, player i0's shared line of sight, its computer player's flags (set to i3 != 0, `SetActive` aside)
-/// and citizen percentage (f0); None for the C++'s.
+/// World options and the class palette. Player fields are handled by editor_tech.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn record(owner: Option<&crate::sim_world::WorldCell>, op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::gamecpp::{global_objects::with_world_options, records};
     use crate::screens::editor_players::*;
     use crate::screens::editor_sepl::*;
-    use ee_sim::world::player_fields::{with_computer_fields_mut, with_player_fields, with_player_fields_mut};
     const OPT_LIMIT: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT as u32;
     const OPT_WONDERS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_WONDERS as u32;
     const OPT_VICTORY: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY as u32;
@@ -96,10 +93,6 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     const WORLD_LAST: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_CARBON as u32;
     const WORLD_SET_FIRST: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_WONDERS as u32;
     const WORLD_SET_LAST: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_CARBON as u32;
-    const AI_GET_LAST: u32 = EE_SCREENS_SEPX_AI_GET + 7;
-    const AI_SET_FIRST: u32 = EE_SCREENS_SEPX_AI_SET + 1;
-    const AI_SET_LAST: u32 = EE_SCREENS_SEPX_AI_SET + 7;
-    let player = || records::g_rts().mPlayers.get(i[0] as usize).map_or(0, |&p| p as u64);
     Some(match op {
         WORLD_FIRST..=WORLD_LAST => world_value((op - EE_SCREENS_SEPX_WORLD_GET) as i32, None),
         WORLD_SET_FIRST..=WORLD_SET_LAST => world_value((op - EE_SCREENS_SEPX_WORLD_SET) as i32, Some(i[0])),
@@ -121,62 +114,9 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
                 _ => o.mCheatCodes as i32,
             }
         }),
-        EE_SCREENS_SEPX_TT_CLASS_EXISTS => {
-            #[cfg(not(test))]
-            let c = match super::editor_form_ffi::editor_owner(0) {
-                Some(owner) => records::uc_at_in(owner, i[0] as usize),
-                None => records::uc_at(i[0] as usize),
-            };
-            #[cfg(test)]
-            let c = records::uc_at(i[0] as usize);
-            (c != 0) as i32
-        }
+        EE_SCREENS_SEPX_TT_CLASS_EXISTS => i32::from(records::uc_at_in(owner?, i[0] as usize) != 0),
         EE_SCREENS_SEPX_TT_AI_KIND => {
-            let read = |c: ee_sim::world::view::ClassView<'_>| c.unit_class().fields.mAIKind as i32;
-            #[cfg(not(test))]
-            let kind = match super::editor_form_ffi::editor_owner(0) {
-                Some(owner) => records::with_class_at_in(owner, i[0] as usize, read),
-                None => records::with_class_at(i[0] as usize, read),
-            };
-            #[cfg(test)]
-            let kind = records::with_class_at(i[0] as usize, read);
-            kind.unwrap_or(0)
-        }
-        EE_SCREENS_SEPX_CAP => {
-            with_player_fields(player(), |_, saved| saved.mResourceCaps.get(i[2] as usize).copied().unwrap_or(0))
-                .unwrap_or(0)
-        }
-        EE_SCREENS_SEPX_SET_CAP => with_player_fields_mut(player(), |saved, _| {
-            let Some(cap) = saved.mResourceCaps.get_mut(i[2] as usize) else { return 0 };
-            *cap = i[3];
-            *cap
-        })
-        .unwrap_or(0),
-        EE_SCREENS_SEPX_LOS => with_player_fields(player(), |_, saved| saved.mSharedLOS as i32).unwrap_or(0),
-        EE_SCREENS_SEPX_CITIZENS => {
-            f[0] = with_computer_fields_mut(player(), |c| c.mCitizenPercentage).unwrap_or_default();
-            0
-        }
-        EE_SCREENS_SEPX_AI_GET..=AI_GET_LAST | AI_SET_FIRST..=AI_SET_LAST => {
-            let write = op >= AI_SET_FIRST;
-            let k = op - if write { EE_SCREENS_SEPX_AI_SET } else { EE_SCREENS_SEPX_AI_GET };
-            with_computer_fields_mut(player(), |c| {
-                let flag = match k {
-                    0 => &mut c.mActive,
-                    1 => &mut c.mIsCheating,
-                    2 => &mut c.mCanAttack,
-                    3 => &mut c.mCanDefend,
-                    4 => &mut c.mCanBuild,
-                    5 => &mut c.mCanExplore,
-                    6 => &mut c.mIgnoreOthers,
-                    _ => &mut c.mCanGather,
-                };
-                if write {
-                    *flag = i[3] != 0;
-                }
-                *flag as i32
-            })
-            .unwrap_or(0)
+            records::with_class_at_in(owner?, i[0] as usize, |c| c.unit_class().fields.mAIKind as i32).unwrap_or(0)
         }
         _ => return None,
     })

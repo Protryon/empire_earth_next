@@ -49,14 +49,20 @@ pub fn seet(
 
 /// Shared world and player operations for the scenario editor.
 #[cfg(not(test))]
-pub(crate) fn sepl(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn sepl(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    q: [usize; 3],
+    i: &mut [i32; 4],
+    f: &mut [f32; 4],
+) -> i32 {
     if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_MAX_PLAYERS {
         return crate::gamecpp::records::g_fields().mMaxPlayers as i32;
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
         if let Some(r) =
-            crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
+            crate::screens::editor_seplx::record(owner, op, i).or_else(|| crate::screens::editor_seplx::counted(op, p))
         {
             return r;
         }
@@ -68,7 +74,7 @@ pub(crate) fn sepl(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         {
             return r;
         }
-        if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
+        if let Some(r) = crate::screens::editor_tech::sepx(owner, op, i, f) {
             return r;
         }
         crate::screens::editor_more_direct::sepx(op, i).unwrap_or(0)

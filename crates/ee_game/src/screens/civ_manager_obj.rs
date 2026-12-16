@@ -59,7 +59,7 @@ pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(
 ) -> bool {
     let plan = ee_sim::tech::civ::UpgradePlan::prepare_in(owner, upgrade);
     let capture = super::civ_capture::apply_begin(c, upgrade, player, &plan);
-    let result = plan.apply(&mut Host::new(c), player);
+    let result = plan.apply(&mut Host::new(c, owner), player);
     if let (Some(a), Some(owner)) = (capture, &plan.capture) {
         owner.commit(b"CVAP", &super::civ_capture::apply_end(c, a, result));
     }

@@ -175,22 +175,24 @@ pub fn editor_up() -> bool {
 /// attack choice prefers a human, and the classic's early raids went to this seat, which never fights back (the
 /// computers stay at war with each other; an observer seat, or its units removed, ends the single-player game at
 /// once).
-pub fn prepare_human(human_out: bool) {
-    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    if ee_sim::world::player_fields::with_player_fields_mut(human as u64, |saved, _| {
-        saved.mCivilizationChosen = true;
-        saved.mCivilizationLocked = true;
-    })
-    .is_none()
-    {
+pub fn prepare_human(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    view: ee_sim::world::WorldView<'_>,
+    human_out: bool,
+) {
+    let Some(human) = view.current_player().map(|p| p.handle() as usize) else { return };
+    let prepared = owner.update(|world| {
+        let Some(player) = world.player_by_handle_mut(human as u64) else { return false };
+        player.saved.mCivilizationChosen = true;
+        player.saved.mCivilizationLocked = true;
+        true
+    });
+    if !prepared || !human_out {
         return;
     }
-    if !human_out {
-        return;
-    }
-    for i in 1..h(O::NumPlayers, 0, &[]) {
-        let other = crate::tech_tree::objects::world_player(i);
-        if other == 0 || other == human {
+    for i in 1..view.num_players() as usize {
+        let Some(other) = view.player(i).map(|p| p.handle() as usize) else { continue };
+        if other == human {
             continue;
         }
         h(O::PlayerSetStance, human, &[other as i64]);

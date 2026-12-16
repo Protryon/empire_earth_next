@@ -51,7 +51,12 @@ pub trait Game: Send + Sync {
     fn control_with_event(&self, form: u32, code: u32) -> i32;
     fn physics(&self) -> EeSimDriverPhysics;
     fn editor_up(&self) -> bool;
-    fn prepare_human(&self, human_out: bool);
+    fn prepare_human(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        view: ee_sim::world::WorldView<'_>,
+        human_out: bool,
+    );
     fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>);
     fn checksum_fields(&self) -> String;
     /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
@@ -154,8 +159,13 @@ impl Game for CppGame {
     fn editor_up(&self) -> bool {
         super::sim_host::editor_up()
     }
-    fn prepare_human(&self, human_out: bool) {
-        super::sim_host::prepare_human(human_out)
+    fn prepare_human(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        view: ee_sim::world::WorldView<'_>,
+        human_out: bool,
+    ) {
+        super::sim_host::prepare_human(owner, view, human_out)
     }
     fn loaded_physics(&self) -> (EeSimDriverPhysics, Option<std::sync::Arc<ee_sim::world::game_hooks::LoadQueue>>) {
         super::sim_host::loaded_physics()

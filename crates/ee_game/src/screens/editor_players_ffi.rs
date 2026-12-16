@@ -181,7 +181,7 @@ impl SeplHost for Host {
                 );
                 0
             } else {
-                crate::screens::editor_direct::sepl(op, p, i, f)
+                crate::screens::editor_direct::sepl(Some(self.0), op, p, i, f)
             }
         })
     }

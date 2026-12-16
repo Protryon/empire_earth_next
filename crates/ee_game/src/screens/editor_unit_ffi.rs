@@ -392,7 +392,7 @@ impl SeplHost for Host<'_> {
                 return flags;
             }
             if op < 300 {
-                return super::editor_direct::sepl(op, p, i, f);
+                return super::editor_direct::sepl(Some(self.1), op, p, i, f);
             }
             super::editor_seunx::compose(
                 &mut |op, p, i, f, out| statement(self, op, p, i, f, out),

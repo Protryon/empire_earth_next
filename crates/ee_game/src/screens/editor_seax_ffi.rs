@@ -40,7 +40,7 @@ pub(crate) fn host(
     if let Some(r) = crate::screens::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f) {
         return r;
     }
-    if let Some(r) = crate::screens::editor_tech::seax(op, p) {
+    if let Some(r) = crate::screens::editor_tech::seax(owner, op, p) {
         return r;
     }
     sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f)

@@ -5,35 +5,43 @@
 
 use ee_sim::tech::civ_apply::*;
 use ee_sim::units::player_units::Roster;
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved};
+use ee_sim::world::game_hooks::GameWorld;
+use ee_sim::world::Player;
 
 use crate::screens::civ_whole::CbHost;
 use crate::screens::game_cpp::Cpp;
 
-/// The records are borrowed only for arithmetic and field copies. Host calls
-/// must happen before or after the operation, never under a world borrow.
-trait Records {
-    fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields));
-}
-
-pub(super) struct WorldRecords;
-
-impl Records for WorldRecords {
-    fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {
-        ee_sim::world::player_fields::with_player_fields_mut(handle as u64, visit);
-    }
-}
-
-pub(super) struct Host<'a, C: Cpp + ?Sized, R = WorldRecords> {
+pub(super) struct Host<'a, C: Cpp + ?Sized> {
     c: &'a mut C,
-    records: R,
+    owner: &'a dyn GameWorld,
 }
 impl<'a, C: Cpp + ?Sized> Host<'a, C> {
-    pub(super) fn new(c: &'a mut C) -> Self {
-        Self { c, records: WorldRecords }
+    pub(super) fn new(c: &'a mut C, owner: &'a dyn GameWorld) -> Self {
+        Self { c, owner }
+    }
+
+    // Resolve the published handle before borrowing the arena. Only copy fields
+    // while the player is borrowed, as the host calls can reenter the world.
+    fn read<R: Default>(&mut self, player: i32, f: impl FnOnce(&Player) -> R) -> R {
+        let handle = self.c.civc_player(i64::from(player)) as u64;
+        if handle == 0 {
+            return R::default();
+        }
+        self.owner.inspect(|world| world.player_by_handle(handle).map(f).unwrap_or_default())
+    }
+
+    fn edit(&mut self, player: i32, change: impl FnOnce(&mut Player)) {
+        let handle = self.c.civc_player(i64::from(player)) as u64;
+        if handle != 0 {
+            self.owner.update(|world| {
+                if let Some(player) = world.player_by_handle_mut(handle) {
+                    change(player);
+                }
+            });
+        }
     }
 }
-impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
+impl<C: Cpp + ?Sized> CivHost for Host<'_, C> {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
         EeTechCivStats::for_player(Roster::Slot(player as usize), unit)
     }
@@ -61,28 +69,22 @@ impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
         }
     }
     fn conversion(&mut self, player: i32) -> f32 {
-        let mut value = 0.;
-        self.records.player(self.c.civc_player(i64::from(player)), |_, fields| value = fields.mConversionFactor);
-        value
+        self.read(player, |p| p.fields.mConversionFactor)
     }
     fn set_conversion(&mut self, player: i32, value: f32) {
-        self.records.player(self.c.civc_player(i64::from(player)), |_, fields| fields.mConversionFactor = value);
+        self.edit(player, |p| p.fields.mConversionFactor = value);
     }
     fn high_ground(&mut self, player: i32) -> f32 {
-        let mut value = 0.;
-        self.records.player(self.c.civc_player(i64::from(player)), |saved, _| value = saved.mHighGroundBonus);
-        value
+        self.read(player, |p| p.saved.mHighGroundBonus)
     }
     fn set_high_ground(&mut self, player: i32, value: f32) {
-        self.records.player(self.c.civc_player(i64::from(player)), |saved, _| saved.mHighGroundBonus = value);
+        self.edit(player, |p| p.saved.mHighGroundBonus = value);
     }
     fn share_bonus(&mut self, player: i32) -> i32 {
-        let mut value = 0;
-        self.records.player(self.c.civc_player(i64::from(player)), |_, fields| value = fields.mShareBonus);
-        value
+        self.read(player, |p| p.fields.mShareBonus)
     }
     fn set_share_bonus(&mut self, player: i32, value: i32) {
-        self.records.player(self.c.civc_player(i64::from(player)), |_, fields| fields.mShareBonus = value);
+        self.edit(player, |p| p.fields.mShareBonus = value);
     }
     fn population_limit(&mut self, player: i32) -> i32 {
         self.c.civh_population_limit(player) as i32
@@ -121,7 +123,7 @@ impl<C: Cpp + ?Sized, R: Records> CivHost for Host<'_, C, R> {
         self.c.civh_pulse_sight(player, radius, unit);
     }
     fn mining_limit(&mut self, player: i32, value: i32) {
-        self.records.player(self.c.civc_player(i64::from(player)), |_, fields| fields.mMiningLimit = value);
+        self.edit(player, |p| p.fields.mMiningLimit = value);
     }
     fn camouflage(&mut self, player: i32) {
         self.c.civh_camouflage(player);
@@ -171,24 +173,14 @@ mod tests {
     use super::*;
     use crate::screens::game_cpp::Fake;
 
-    #[derive(Default)]
-    struct TestRecords {
-        saved: EeUnitsPlayerSaved,
-        fields: EeUnitsPlayerFields,
-    }
-
-    impl Records for TestRecords {
-        fn player(&mut self, handle: usize, visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields)) {
-            assert_eq!(handle, 9);
-            visit(&mut self.saved, &mut self.fields);
-        }
-    }
+    use crate::sim_world::WorldCell;
+    use std::panic::Location;
 
     #[test]
     fn the_sight_walks_the_units_of_the_type() {
         let mut fake = Fake::default();
         fake.answer("civh_first_unit", &[10]).answer("civh_next_unit", &[11, 0]).answer("civh_unit_type", &[7, 8]);
-        Host::new(&mut fake).sight(2, 7, true);
+        Host::new(&mut fake, &WorldCell::isolated()).sight(2, 7, true);
         assert_eq!(
             fake.calls(),
             "civh_first_unit(2)\ncivh_unit_type(10)\ncivh_sight_on(10)\ncivh_next_unit(10)\ncivh_unit_type(11)\n\
@@ -199,9 +191,9 @@ mod tests {
     #[test]
     fn the_nodes_answers_and_the_allowed_tech() {
         let mut fake = Fake::default();
-        assert_eq!(Host::new(&mut fake).researched(2, 7), None);
+        assert_eq!(Host::new(&mut fake, &WorldCell::isolated()).researched(2, 7), None);
         fake.answer("civh_node", &[40]);
-        Host::new(&mut fake).allow_tech(2, 7, false);
+        Host::new(&mut fake, &WorldCell::isolated()).allow_tech(2, 7, false);
         assert!(fake
             .calls()
             .ends_with("civh_node(2, 7)\ncivh_node_set_allowed(40, false)\ncivh_node_set_obsolete(40)"));
@@ -210,33 +202,44 @@ mod tests {
     #[test]
     fn a_missing_player_does_not_project_any_records() {
         let mut fake = Fake::default();
-        assert_eq!(Host::new(&mut fake).share_bonus(2), 0);
+        assert_eq!(Host::new(&mut fake, &WorldCell::isolated()).share_bonus(2), 0);
         assert_eq!(fake.calls(), "civc_player(2)");
     }
 
     #[test]
     fn a_mining_limit_changes_only_the_live_player_field() {
-        let mut records = TestRecords::default();
-        records.saved.mHighGroundBonus = 3.5;
+        let owner = WorldCell::isolated();
+        let other = WorldCell::isolated();
+        let mut player = Box::new(Player::new());
+        player.saved.mHighGroundBonus = 3.5;
+        let handle = owner.update(Location::caller(), |w| w.register_unplaced_player(player));
         let mut fake = Fake::default();
-        fake.answer("civc_player", &[9]);
-        let mut h = Host { c: &mut fake, records };
-        h.mining_limit(2, 12);
-        assert_eq!(h.records.fields.mMiningLimit, 12);
-        assert_eq!(h.records.saved.mHighGroundBonus, 3.5);
-        assert_eq!(fake.calls(), "civc_player(2)");
+        fake.answer("civc_player", &[handle as i64, handle as i64]);
+        Host::new(&mut fake, &owner).mining_limit(2, 12);
+        Host::new(&mut fake, &other).mining_limit(2, 55);
+        owner.inspect(Location::caller(), |world| {
+            let player = world.player_by_handle(handle).unwrap();
+            assert_eq!(player.fields.mMiningLimit, 12);
+            assert_eq!(player.saved.mHighGroundBonus, 3.5);
+        });
+        assert_eq!(fake.calls(), "civc_player(2)\ncivc_player(2)");
     }
 
     #[test]
     fn a_share_bonus_read_and_high_ground_write_are_independent() {
-        let mut records = TestRecords::default();
-        records.fields.mShareBonus = 3;
+        let owner = WorldCell::isolated();
+        let mut player = Box::new(Player::new());
+        player.fields.mShareBonus = 3;
+        let handle = owner.update(Location::caller(), |w| w.register_unplaced_player(player));
         let mut fake = Fake::default();
-        fake.answer("civc_player", &[9, 9]);
-        let mut h = Host { c: &mut fake, records };
+        fake.answer("civc_player", &[handle as i64, handle as i64]);
+        let mut h = Host::new(&mut fake, &owner);
         assert_eq!(h.share_bonus(2), 3);
         h.set_high_ground(2, 1.5);
-        assert_eq!(h.records.saved.mHighGroundBonus, 1.5);
-        assert_eq!(h.records.fields.mShareBonus, 3);
+        owner.inspect(Location::caller(), |world| {
+            let player = world.player_by_handle(handle).unwrap();
+            assert_eq!(player.fields.mShareBonus, 3);
+            assert_eq!(player.saved.mHighGroundBonus, 1.5);
+        });
     }
 }

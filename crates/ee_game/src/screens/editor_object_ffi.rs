@@ -130,7 +130,7 @@ impl SeplHost for Host {
             crate::screens::editor_hosts::seobx(op, call.args, i, f)
         } else {
             crate::screens::editor_world::host(op, i, f, |i, f| {
-                crate::screens::editor_direct::sepl(op, call.args, i, f)
+                crate::screens::editor_direct::sepl(Some(self.0), op, call.args, i, f)
             })
         }
     }
