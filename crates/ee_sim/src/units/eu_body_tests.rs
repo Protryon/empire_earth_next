@@ -245,7 +245,8 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     let pending = UnitStep::for_tick(&mut world, unit).release_camera(&mut slots).unwrap();
     assert_eq!((pending.unit, pending.slot, pending.id), (unit, 1, 23));
     assert!(matches!(pending.release, Release::Simple));
-    assert_eq!(world.units().holders(id), Some(0));
+    // The last holder stays in the arena until the deferred destructor runs.
+    assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(camera.unit(0), u32::MAX);
     assert_eq!(camera.unit(1), 23);
     assert!(!camera.take_target_reset());
