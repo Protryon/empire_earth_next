@@ -728,7 +728,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
                     let attack = super::goal_cast(owner, goal, 2);
                     if attack != 0 {
                         add_held_ghost(
-                            ee_sim::combat::goal_attack::ee_combat_attack_of(attack as u64).target as P,
+                            ee_sim::combat::goal_attack::attack_of_for(owner, attack as u64).target as P,
                             &mut dead,
                             &mut simple,
                         );

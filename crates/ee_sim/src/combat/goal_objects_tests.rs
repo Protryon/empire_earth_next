@@ -13,6 +13,7 @@ enum Event {
 /// A mock world: a reachable flag, the unit's location, a file of float bits; every operation logged.
 #[derive(Default)]
 struct Mock {
+    session: crate::world::game_hooks::TestOwner,
     reach: bool,
     location: [u32; 3],
     file: File<3>,
@@ -20,6 +21,9 @@ struct Mock {
 }
 
 impl GoalHost for Mock {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        &self.session
+    }
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
@@ -44,61 +48,73 @@ const UNIT: u64 = 0x600;
 
 #[test]
 fn the_destination_is_the_unit_when_the_tile_is_reachable_else_the_target() {
-    ground_create(GOAL, [10.75, -3.25, 1.5]);
     let mut h =
         Mock { reach: true, location: [1.0f32.to_bits(), 2.0f32.to_bits(), 0.5f32.to_bits()], ..Default::default() };
+    ground_create(&h.session, GOAL, [10.75, -3.25, 1.5]);
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, h.location);
     // UMFloor of the target's x and y: 10 and -4
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Location(UNIT), Event::Tell(UNIT, h.location)]);
-    let mut h = Mock::default();
+    h = Mock { session: h.session, ..Default::default() };
     let out = ground_destination(&mut h, GOAL, UNIT);
     assert_eq!(out, bits([10.75, -3.25, 1.5]));
     assert_eq!(h.log, [Event::Reach(UNIT, [10, -4]), Event::Tell(UNIT, out)]);
-    goal_drop(GOAL);
+    goal_drop(&h.session, GOAL);
+}
+
+#[test]
+fn matching_handles_are_isolated_across_combat_sessions() {
+    let first = Mock::default();
+    let second = Mock::default();
+    ground_create(first.session(), GOAL, [1., 2., 3.]);
+    ground_create(second.session(), GOAL, [4., 5., 6.]);
+    assert_eq!(ground_target_bits(first.session(), GOAL), bits([1., 2., 3.]));
+    goal_drop(first.session(), GOAL);
+    assert_eq!(ground_target_bits(second.session(), GOAL), bits([4., 5., 6.]));
 }
 
 #[test]
 fn the_checksum_sums_the_raw_bits() {
+    let h = Mock::default();
     let goal = GOAL + 1;
-    ground_create(goal, [-1.0, 2.0, 3.0]);
+    ground_create(&h.session, goal, [-1.0, 2.0, 3.0]);
     let want = ((-1.0f32).to_bits() as i32).wrapping_add(2.0f32.to_bits() as i32).wrapping_add(3.0f32.to_bits() as i32);
-    assert_eq!(ground_checksum(goal), want);
-    goal_drop(goal);
-    assert_eq!(ground_checksum(goal), 0, "no record: 0, 0, 0");
+    assert_eq!(ground_checksum(&h.session, goal), want);
+    goal_drop(&h.session, goal);
+    assert_eq!(ground_checksum(&h.session, goal), 0, "no record: 0, 0, 0");
 }
 
 #[test]
 fn save_and_load_round_trip_and_stop_at_the_first_error() {
     let goal = GOAL + 2;
-    ground_create(goal, [4.0, 5.0, 6.0]);
     let mut h = Mock::default();
+    ground_create(&h.session, goal, [4.0, 5.0, 6.0]);
     assert_eq!(ground_save(&mut h, goal), 0);
     assert_eq!(h.file.fields, bits([4.0, 5.0, 6.0]).map(Field::Float));
     let other = GOAL + 3;
-    ground_create(other, [0.0, 0.0, 0.0]);
+    ground_create(&h.session, other, [0.0, 0.0, 0.0]);
     assert_eq!(ground_load(&mut h, other), 0);
     let mut t = [0.0f32; 3];
-    ee_combat_ground_target(other, &mut t);
+    ee_combat_ground_target(&h.session, other, &mut t);
     assert_eq!(t, [4.0, 5.0, 6.0]);
     // a failed second write: one coordinate written, the error answered
-    let mut h = Mock::default();
+    h.file = Default::default();
     h.file.fail_at = Some(1);
     assert_eq!(ground_save(&mut h, goal), 3);
     assert_eq!(h.file.fields.len(), 1);
     // a failed second read: the first coordinate read is kept, the rest as before
-    let mut h = Mock::default();
+    h.file = Default::default();
     h.file.fields = bits([7.0, 8.0, 9.0]).map(Field::Float).to_vec();
     h.file.fail_at = Some(1);
     assert_eq!(ground_load(&mut h, other), 3);
-    ee_combat_ground_target(other, &mut t);
+    ee_combat_ground_target(&h.session, other, &mut t);
     assert_eq!(t, [7.0, 5.0, 6.0]);
     h.file.closed = true;
     assert_eq!(ground_load(&mut h, other), 4);
     assert_eq!(ground_save(&mut h, goal), 4);
-    assert_eq!(ground_target_bits(other), bits(t));
-    goal_drop(goal);
-    goal_drop(other);
+    assert_eq!(ground_target_bits(&h.session, other), bits(t));
+    goal_drop(&h.session, goal);
+    goal_drop(&h.session, other);
 }
 
 #[test]

@@ -98,6 +98,15 @@ impl FacingHost for Mock {
     }
 }
 
+impl HealingSearch for Mock {
+    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
+        self.rest.checked.push(other);
+        true
+    }
+    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
+        other == self.rest.reachable
+    }
+}
 impl UcRestRust for Mock {
     fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
@@ -149,13 +158,6 @@ impl UcRestRust for Mock {
 
     fn sight_range(&mut self, _: u64) -> f32 {
         self.rest.sight
-    }
-    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
-        self.rest.checked.push(other);
-        true
-    }
-    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
-        other == self.rest.reachable
     }
 
     fn missing_volcano(&mut self) {

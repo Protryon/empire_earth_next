@@ -120,7 +120,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             .unwrap_or_default()
     }
     fn ground_target(&mut self, goal: u64) -> [f32; 3] {
-        let pt = crate::combat::goal_objects::ground_target_point_for(Some(self.records.owner), goal);
+        let pt = crate::combat::goal_objects::ground_target_point_for(self.records.owner, goal);
         [pt.x, pt.y, pt.z]
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
@@ -130,7 +130,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         destination_in(self.records.owner, unit, goal, target);
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of_for(Some(self.records.owner), goal).target
+        crate::combat::goal_attack::attack_of_for(self.records.owner, goal).target
     }
     fn complex(&mut self, unit: u64) -> u64 {
         self.records.owner.inspect(|w| rec::complex_handle_in(w, unit))

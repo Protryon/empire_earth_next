@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 /// id, player; the players' ids and enemies; a file and the last group notification.
 #[derive(Default)]
 struct World {
+    session: crate::world::game_hooks::TestOwner,
     units: BTreeMap<u64, Unit>,
     players: BTreeMap<u64, (u32, Vec<u8>)>,
     file: File<3>,
@@ -42,6 +43,9 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        &self.session
+    }
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
@@ -173,7 +177,7 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
     let goal = 0x7001;
     let mut w = world();
     create(&mut w, goal, ATTACKER, TARGET, true);
-    let a = attack_of(goal);
+    let a = attack_of_for(&w.session, goal);
     assert_eq!((a.attacker, a.target, a.tile, a.convert, a.sidestep), (ATTACKER, TARGET, [5, 6], 1, 0));
     assert_eq!(a.location, [5.5f32.to_bits(), 6.5f32.to_bits(), 0]);
     assert_eq!(w.units[&TARGET].refs, 1);
@@ -183,7 +187,7 @@ fn create_counts_references_and_tiles_and_destroy_undoes_them() {
     assert_eq!(w.units[&TARGET].refs, 0);
     assert_eq!(w.units[&COMPLEX].attackers, 0);
     assert_eq!(w.attacks[&ATTACKER], (0, 1), "the last attack ended: combat state 1");
-    assert_eq!(attack_of(goal), EeCombatAttackGoal::default(), "the record went");
+    assert_eq!(attack_of_for(&w.session, goal), EeCombatAttackGoal::default(), "the record went");
 }
 
 #[test]
@@ -197,18 +201,18 @@ fn a_human_attacker_counts_no_attacker_and_an_animal_no_attack_and_a_carrier_giv
     create(&mut w, goal, ATTACKER, TARGET, false);
     assert_eq!(w.units[&COMPLEX].attackers, 0);
     assert!(!w.attacks.contains_key(&ATTACKER));
-    let a = attack_of(goal);
+    let a = attack_of_for(&w.session, goal);
     assert_eq!(a.target, 0x900, "the carrier's attack part");
     // the location is the original target's tile centre
     assert_eq!(a.location[0], 5.5f32.to_bits());
-    goal_drop(goal);
+    goal_drop(&w.session, goal);
     // a priest takes the carrier itself
     let mut w = world();
     w.unit(ATTACKER).flags = Attacker { priest: true, ..Default::default() };
     w.unit(COMPLEX).parts = 1;
     create(&mut w, goal, ATTACKER, TARGET, false);
-    assert_eq!(attack_of(goal).target, TARGET);
-    goal_drop(goal);
+    assert_eq!(attack_of_for(&w.session, goal).target, TARGET);
+    goal_drop(&w.session, goal);
 }
 
 #[test]
@@ -217,18 +221,18 @@ fn set_target_replace_and_gate() {
     let mut w = world();
     create(&mut w, goal, ATTACKER, TARGET, false);
     set_target(&mut w, goal, 0);
-    assert_eq!(attack_of(goal).tile, [-10000, -10000]);
+    assert_eq!(attack_of_for(&w.session, goal).tile, [-10000, -10000]);
     assert_eq!(w.units[&TARGET].refs, 0);
     set_target(&mut w, goal, TARGET);
     replace_unit(&mut w, goal, COMPLEX, 0x400);
-    assert_eq!(attack_of(goal).target, 0x400);
+    assert_eq!(attack_of_for(&w.session, goal).target, 0x400);
     assert_eq!((w.units[&TARGET].refs, w.units[&0x400].refs), (0, 1));
     replace_unit(&mut w, goal, ATTACKER, 0x500);
-    assert_eq!(attack_of(goal).attacker, 0x500);
+    assert_eq!(attack_of_for(&w.session, goal).attacker, 0x500);
     w.unit(0x400).category = CATEGORY_GATE;
     retarget_gate_part(&mut w, goal);
-    assert_eq!(attack_of(goal).target, 0x900);
-    goal_drop(goal);
+    assert_eq!(attack_of_for(&w.session, goal).target, 0x900);
+    goal_drop(&w.session, goal);
 }
 
 #[test]
@@ -239,14 +243,14 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
     let incoming = [2.0f32.to_bits(), 3.0f32.to_bits(), 4.0f32.to_bits()];
     let out = destination(&mut w, goal, ATTACKER, incoming);
     assert_eq!(out, [2.0f32.to_bits(), 3.0f32.to_bits(), 7.0f32.to_bits()], "firing: the caller's x, y kept");
-    assert_eq!(attack_of(goal).location, out);
+    assert_eq!(attack_of_for(&w.session, goal).location, out);
     w.unit(COMPLEX).velocity = 0.5;
     w.unit(TARGET).tile = [8, 9];
     let out = destination(&mut w, goal, ATTACKER, incoming);
     assert_eq!(out, [1.0f32.to_bits(); 3]);
-    assert_eq!(attack_of(goal).tile, [8, 9], "the target's tile updated");
+    assert_eq!(attack_of_for(&w.session, goal).tile, [8, 9], "the target's tile updated");
     assert_eq!(w.told, Some((ATTACKER, out)));
-    goal_drop(goal);
+    goal_drop(&w.session, goal);
 }
 
 #[test]
@@ -265,7 +269,7 @@ fn suits_an_enemy_target() {
     assert!(!suits(&mut w, goal, ATTACKER), "cannot be attacked");
     w.unit(TARGET).attackable = true;
     assert!(suits(&mut w, goal, ATTACKER));
-    goal_drop(goal);
+    goal_drop(&w.session, goal);
     assert!(!suits(&mut w, goal, ATTACKER), "no target");
 }
 
@@ -274,9 +278,9 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     let goal = 0x7006;
     let mut w = world();
     create(&mut w, goal, ATTACKER, TARGET, true);
-    let mut a = attack_of(goal);
+    let mut a = attack_of_for(&w.session, goal);
     a.sidestep = 2;
-    put(goal, a);
+    put(&w.session, goal, a);
     assert_eq!(save(&mut w, goal, true, false), 0);
     assert_eq!(
         w.file.fields,
@@ -293,13 +297,13 @@ fn save_load_round_trip_with_and_without_the_live_state() {
         ]
     );
     let loaded = 0x7007;
-    create_empty(loaded);
+    create_empty(&w.session, loaded);
     assert_eq!(load(&mut w, loaded, 0, 0x110, true), 0);
-    let b = attack_of(loaded);
+    let b = attack_of_for(&w.session, loaded);
     assert_eq!((b.target, b.attacker, b.tile, b.convert, b.location, b.sidestep), (22, 11, a.tile, 1, a.location, 2));
     // RepairPointers: the ids back to units, the target referenced, the attack counted
     assert_eq!(repair(&mut w, loaded, true), 0);
-    let b = attack_of(loaded);
+    let b = attack_of_for(&w.session, loaded);
     assert_eq!((b.target, b.attacker), (TARGET, ATTACKER));
     assert_eq!(w.units[&TARGET].refs, 2);
     // a dead target without the ghosts' format: -1, and RepairPointers clears both
@@ -310,22 +314,25 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     assert_eq!(w.file.fields[0], Field::U32(u32::MAX));
     w.file.read_at = 0;
     let old = 0x7008;
-    create_empty(old);
+    create_empty(&w.session, old);
     // a save before 0.238 has no convert flag
     w.file.fields.remove(4);
     assert_eq!(load(&mut w, old, 0, 0xed, false), 0);
-    assert_eq!(attack_of(old).convert, 0);
+    assert_eq!(attack_of_for(&w.session, old).convert, 0);
     assert_eq!(repair(&mut w, old, false), 3);
-    assert_eq!((attack_of(old).target, attack_of(old).attacker), (0, 0));
+    assert_eq!((attack_of_for(&w.session, old).target, attack_of_for(&w.session, old).attacker), (0, 0));
     // a failed read stops at its place
     w.file.read_at = 0;
     w.file.fail_at = Some(1);
     let failed = 0x7009;
-    create_empty(failed);
+    create_empty(&w.session, failed);
     assert_eq!(load(&mut w, failed, 0, 0x110, false), 3);
-    assert_eq!((attack_of(failed).target, attack_of(failed).attacker), (0xffff_ffff, 0));
+    assert_eq!(
+        (attack_of_for(&w.session, failed).target, attack_of_for(&w.session, failed).attacker),
+        (0xffff_ffff, 0)
+    );
     for g in [goal, loaded, old, failed] {
-        goal_drop(g);
+        goal_drop(&w.session, g);
     }
 }
 
@@ -334,7 +341,7 @@ fn the_checksum_sums_bits_ids_and_tile() {
     let goal = 0x700a;
     let mut w = world();
     create(&mut w, goal, ATTACKER, TARGET, false);
-    let a = attack_of(goal);
+    let a = attack_of_for(&w.session, goal);
     let want = (a.location[0] as i32)
         .wrapping_add(a.location[1] as i32)
         .wrapping_add(a.location[2] as i32)
@@ -342,7 +349,7 @@ fn the_checksum_sums_bits_ids_and_tile() {
         .wrapping_add(22)
         .wrapping_add(5 + 6);
     assert_eq!(checksum(&mut w, goal), want);
-    goal_drop(goal);
+    goal_drop(&w.session, goal);
 }
 
 #[test]

@@ -24,7 +24,7 @@ pub(crate) fn cg_set_transformation(owner: &dyn GameWorld, unit: u64, m: &ee_bas
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
 /// effect).
 pub(super) fn shot_class(owner: &dyn GameWorld, class: u64) -> ShotClass {
-    read_class_for(Some(owner), class, |k| ShotClass {
+    read_class_for(owner, class, |k| ShotClass {
         projectile: k.links.mProjectileClass.is_some(),
         ammunition: k.fields.mUsesAmmunition,
         muzzle_flash: !k.links.mMuzzleFlashEffect.is_null(),
@@ -35,6 +35,6 @@ pub(super) fn shot_class(owner: &dyn GameWorld, class: u64) -> ShotClass {
 
 pub(super) fn take_hit(world_owner: &dyn GameWorld, victim: u64, source: u64, amount: i32) {
     let owner = crate::units::cu_fwd_view::owner_in(world_owner, source);
-    let id = read_player_for(Some(world_owner), owner, |pl| pl.rts.mPlayerID as u32).unwrap_or(0);
+    let id = read_player_for(world_owner, owner, |pl| pl.rts.mPlayerID as u32).unwrap_or(0);
     crate::units::eu_hit::game::run_take_hit(world_owner, (victim, source), i64::from(amount), id, 1);
 }

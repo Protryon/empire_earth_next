@@ -152,7 +152,7 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
                 check_stalled = u.command_type() == k::ACTION_WAIT_FOR_SITE && target != 0;
                 target
             }
-            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of(g).target,
+            Some(k::GOAL_ATTACK_UNIT) => crate::combat::goal_attack::attack_of_for(state.owner, g).target,
             _ => 0,
         };
     }

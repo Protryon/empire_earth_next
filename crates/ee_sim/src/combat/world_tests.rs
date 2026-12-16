@@ -809,8 +809,15 @@ fn stored_queries_distinguish_an_unset_tile_from_zero_and_remember_ignored_targe
         [0, 0]
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
+    let owner = crate::world::game_hooks::TestOwner::default();
     let host = EeCombatWorldHost {
-        query: EeCombatQueryHost { owner: None, ctx: Some(&ctx), location, intersects, footprint_tile: footprint },
+        query: EeCombatQueryHost {
+            owner: Some(&owner),
+            ctx: Some(&ctx),
+            location,
+            intersects,
+            footprint_tile: footprint,
+        },
         class: 0,
     };
     let mut host = host;

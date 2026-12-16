@@ -21,7 +21,7 @@ pub(super) fn read_records<R>(
     }
     #[cfg(test)]
     {
-        crate::combat::world_views::inspect_or_global(owner, read)
+        owner.expect("record fixture requires an owner or a borrowed world").inspect(read)
     }
     #[cfg(not(test))]
     {

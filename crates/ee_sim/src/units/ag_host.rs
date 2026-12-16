@@ -363,23 +363,23 @@ impl AgHost for AgGame<'_> {
         );
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).target
+        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
     }
     fn is_convert_attack(&mut self, goal: u64) -> bool {
-        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).convert != 0
+        crate::combat::goal_attack::attack_of_for(self.owner, goal).convert != 0
     }
     fn clear_attacker(&mut self, goal: u64) {
         // `SetAttacker(NULL)`
-        let a = crate::combat::goal_attack::attack_of_for(Some(self.owner), goal);
+        let a = crate::combat::goal_attack::attack_of_for(self.owner, goal);
         let cleared = crate::combat::goal_attack::EeCombatAttackGoal { attacker: 0, ..a };
         crate::combat::goal_objects::set_goal_kind_for(
-            Some(self.owner),
+            self.owner,
             goal,
             crate::world::goal::GoalKind::AttackUnit(cleared),
         );
     }
     fn heal_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_heal::heal_target_for(Some(self.owner), goal)
+        crate::combat::goal_heal::heal_target_for(self.owner, goal)
     }
     fn suits(&mut self, goal: u64, u: u64) -> bool {
         goal_call(self.owner, crate::units::rust_goal::GoalAction::Suits, goal, u, 0, &mut EeUnitsGoalIo::default())

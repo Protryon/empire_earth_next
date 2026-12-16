@@ -66,6 +66,11 @@ impl Mock {
     }
 }
 
+impl crate::units::uc_body::UnitActionHost for Mock {
+    fn attack_unit_target(&mut self, goal: u64) -> u64 {
+        self.targets.get(&goal).copied().unwrap_or_default()
+    }
+}
 impl Production for Mock {
     fn population_limit(&mut self, _: u64) -> i32 {
         self.limit
@@ -236,9 +241,7 @@ impl UcHost for Mock {
     fn first_queued_goal(&mut self, _: u64, _: usize) -> u64 {
         self.queued
     }
-    fn attack_unit_target(&mut self, goal: u64) -> u64 {
-        self.targets.get(&goal).copied().unwrap_or_default()
-    }
+
     fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
         *point = [5.5, 6.5, 0.0];
     }

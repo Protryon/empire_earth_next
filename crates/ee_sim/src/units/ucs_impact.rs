@@ -245,7 +245,7 @@ mod game {
             crate::world::RecordRead::scope(|t| Some(rec::unit_view(t, unit)?.tile()?.height())).unwrap_or_default()
         }
         fn attack_target(&mut self, unit: u64) -> u64 {
-            crate::combat::goal_attack::attack_of_for(Some(self.records.owner), self.current_goal(unit)).target
+            crate::combat::goal_attack::attack_of_for(self.records.owner, self.current_goal(unit)).target
         }
         fn building(&mut self, unit: u64) -> bool {
             (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(

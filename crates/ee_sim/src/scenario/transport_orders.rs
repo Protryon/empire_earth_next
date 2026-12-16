@@ -187,6 +187,7 @@ mod live {
     impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
         fn can_heal(&mut self, healer: u32, target: u32) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(
+                self.scene.owner(),
                 self.scene.complex_unit(healer),
                 self.scene.complex_unit(target),
             ) != 0

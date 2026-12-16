@@ -22,7 +22,7 @@ const K_MODIFIER_SHIFT: i64 = 1;
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
+    pub(crate) use ee_sim::combat::goal_objects::ground_target_point_for;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
     pub(crate) use ee_sim::units::group_host::ee_units_group_unit;
@@ -174,7 +174,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::ee_combat_attack_of(c.h).target as i64
+            ee_sim::combat::goal_attack::attack_of_for(owner, c.h).target as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
@@ -295,7 +295,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = sys::ee_combat_ground_target_point(c.h);
+            let pt: Ge3DPoint = sys::ground_target_point_for(owner, c.h);
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }

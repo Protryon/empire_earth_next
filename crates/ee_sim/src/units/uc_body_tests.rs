@@ -121,6 +121,14 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
+    fn heal_target(&self, goal: u64) -> u64 {
+        assert_eq!(goal, 7);
+        if self.animations.is_empty() {
+            9
+        } else {
+            10
+        }
+    }
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         self.queries.push((class, unit, sound));
         [0.5, 0., 0.]
@@ -238,14 +246,7 @@ impl UcHost for Mock {
         assert_eq!(unit, 1);
         self.path_dropped = true;
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        assert_eq!(goal, 7);
-        if self.animations.is_empty() {
-            9
-        } else {
-            10
-        }
-    }
+
     fn healing_graphic(&self, _: u64) -> Option<(Provider, u64, u32)> {
         self.graphic.map(|(handle, kind)| (Provider::default(), handle, kind))
     }

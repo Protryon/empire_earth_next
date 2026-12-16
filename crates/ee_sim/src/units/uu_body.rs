@@ -1675,7 +1675,7 @@ pub mod game {
             goals::ee_units_unit_set_goal(worker, goal, false, 0);
         }
         fn attack_target(&self, goal: u64) -> u64 {
-            let target = crate::combat::goal_attack::ee_combat_attack_of(goal).target;
+            let target = crate::combat::goal_attack::attack_of_for(self.owner, goal).target;
             self.inspect_world(|w| {
                 crate::units::rec::UnitKey::ComplexOf(target).resolve(w).map_or(0, |(_, u)| u.as_handle())
             })
@@ -1945,7 +1945,7 @@ pub mod game {
     pub(crate) fn can_ballistic_hit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
 
-        let mut line = uu_line::game::Game::for_owner(Some(owner));
+        let mut line = uu_line::game::Game::for_owner(owner);
         let (_, tag) = uu_fill::approach_attach_point(&mut line, unit);
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;

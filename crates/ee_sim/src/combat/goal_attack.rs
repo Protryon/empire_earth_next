@@ -8,7 +8,7 @@
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
 use super::goal_objects::{load_point, save_point};
-use crate::combat::goal_objects::{goal_drop, set_goal_kind, GoalHost};
+use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
 use crate::units::goal_obj::GoalFile;
 use crate::world::goal::GoalKind;
 
@@ -34,19 +34,15 @@ pub struct EeCombatAttackGoal {
     pub convert: u8,
 }
 
-pub(crate) fn attack_of_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> EeCombatAttackGoal {
+pub fn attack_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatAttackGoal {
     crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
         Some(GoalKind::AttackUnit(a)) => *a,
         _ => EeCombatAttackGoal::default(),
     })
 }
 
-pub fn attack_of(goal: u64) -> EeCombatAttackGoal {
-    attack_of_for(None, goal)
-}
-
-pub(crate) fn put(goal: u64, a: EeCombatAttackGoal) {
-    set_goal_kind(goal, GoalKind::AttackUnit(a));
+pub(crate) fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, a: EeCombatAttackGoal) {
+    set_goal_kind_for(owner, goal, GoalKind::AttackUnit(a));
 }
 
 /// `EEUGAttackUnit(inAttacker, inTarget, inArg3, inIsConvert)`'s body after the base goal: the AI attacker count on a
@@ -81,18 +77,18 @@ pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, con
         h.begin_attack(attacker, false);
     }
     a.sidestep = 0;
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
-pub fn create_empty(goal: u64) {
-    put(goal, EeCombatAttackGoal::default());
+pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) {
+    put(owner, goal, EeCombatAttackGoal::default());
 }
 
 /// `~EEUGAttackUnit`: the player's attack ended (not on an animal), the AI attacker count, the target released. The
 /// record goes.
 pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     if a.attacker != 0 && a.target != 0 && h.family(a.target) != FAMILY_ANIMAL {
         h.end_attack(a.attacker);
     }
@@ -108,12 +104,12 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
         }
         h.dereference(a.target);
     }
-    goal_drop(goal);
+    goal_drop(h.session(), goal);
 }
 
 /// `SetTarget(inTarget)`: the reference moved, the target's tile (-10000 without one).
 pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     if a.target != 0 {
         h.dereference(a.target);
     }
@@ -125,12 +121,12 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
     } else {
         a.tile = [OFF_MAP, OFF_MAP];
     }
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
 }
 
 /// `RetargetGatePart`: a gate target becomes the part `EEGetAttackPart` gives.
 pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     if h.category(a.target) == CATEGORY_GATE {
         let complex = h.complex(a.target);
         let part = h.attack_part(a.attacker, complex);
@@ -140,14 +136,14 @@ pub fn retarget_gate_part<H: GoalHost>(h: &mut H, goal: u64) {
 
 /// `UpdateTargetTile`: the target's tile now.
 pub fn update_target_tile<H: GoalHost>(h: &mut H, goal: u64) {
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     a.tile = h.tile(a.target);
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
 }
 
 /// `ReplaceUnit(old, new)`: the attacker, or a target whose complex unit is the old unit (the reference moved).
 pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     if old == a.attacker {
         a.attacker = new;
     } else if a.target != 0 {
@@ -160,22 +156,22 @@ pub fn replace_unit<H: GoalHost>(h: &mut H, goal: u64, old: u64, new: u64) {
     } else {
         return;
     }
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
 }
 
 /// `GetDestination(inUnit, out)`: a lead position on a moving target, else a firing position (both for the goal's
 /// attacker) on the caller's point `inout` (the positions may leave parts of it); kept as the goal's location with the
 /// target's tile; the unit's group told. Returns the point's bits.
 pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]) -> [u32; 3] {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     let complex = h.complex(a.target);
     let moving = complex != 0 && h.velocity(complex) > 0.0;
     let mut point = inout.map(f32::from_bits);
     h.attack_position(a.attacker, a.target, !moving, &mut point);
     let out = point.map(f32::to_bits);
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     a.location = out;
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
     update_target_tile(h, goal);
     h.tell_group(unit, out);
     out
@@ -184,7 +180,7 @@ pub fn destination<H: GoalHost>(h: &mut H, goal: u64, unit: u64, inout: [u32; 3]
 /// `Suits(inUnit)`: the target is another player's, an enemy of the unit's player, and (with an ammunition type) can
 /// be attacked and is damaged by it (`EEDamageFactor` of its family).
 pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     if a.target == 0 {
         return false;
     }
@@ -205,7 +201,7 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
 
 /// The checksum's own part: the location's raw bits, the attacker's and target's ids, the target's last tile.
 pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     let mut sum = 0i32;
     for b in a.location {
         sum = sum.wrapping_add(b as i32);
@@ -223,7 +219,7 @@ pub fn checksum<H: GoalHost>(h: &mut H, goal: u64) -> i32 {
 /// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
 /// state (`live`), the destination and the sidestep count. The first error is answered.
 pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 {
-    let a = attack_of_for(h.world_owner(), goal);
+    let a = attack_of_for(h.session(), goal);
     let held = a.target != 0 && (h.hit_points(a.target) > 0 || ghosts);
     let id = if held { h.unit_id(a.target) } else { NO_ID };
     let mut r = h.file().write_u32(id);
@@ -256,7 +252,7 @@ pub fn save<H: GoalHost>(h: &mut H, goal: u64, live: bool, ghosts: bool) -> i32 
 /// target's last tile, the convert flag (from 0.238), with the live state the destination and the sidestep count. A
 /// failed read keeps what was read before it; the first error is answered.
 pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: bool) -> i32 {
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     let result = 'read: {
         let mut file = h.file();
         let mut id = 0;
@@ -292,7 +288,7 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
         }
         r
     };
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
     result
 }
 
@@ -300,7 +296,7 @@ pub fn load<H: GoalHost>(h: &mut H, goal: u64, major: u32, minor: u32, live: boo
 /// referenced, its tile when none was saved, the attacker's player's attack counted as the running game counts it
 /// (`live`: the save has the live state). 3 and both cleared when the target is gone.
 pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
-    let mut a = attack_of_for(h.world_owner(), goal);
+    let mut a = attack_of_for(h.session(), goal);
     let mut result = 3;
     let target_id = a.target as u32;
     if target_id != NO_ID {
@@ -331,27 +327,14 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
         a.target = 0;
         a.attacker = 0;
     }
-    crate::combat::goal_objects::set_goal_kind_for(h.world_owner(), goal, GoalKind::AttackUnit(a));
+    crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
     result
 }
 
-// ---- the C ABI (the record's fields for the accessors; the bodies are goal_dispatch.rs's)
-
-/// The record of the goal replaced by `*value` (the C++'s writes of single fields: the attacker, the location, the
-/// sidestep count).
-pub fn ee_combat_attack_set(goal: u64, value: &EeCombatAttackGoal) {
-    put(goal, *value);
-}
-
-/// The attack goal's record by value (`EEUnitGoal::Attack()`).
-pub fn ee_combat_attack_of(goal: u64) -> EeCombatAttackGoal {
-    attack_of(goal)
-}
-
-pub fn set_attacker(goal: u64, attacker: u64) {
-    let mut r = attack_of(goal);
+pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
+    let mut r = attack_of_for(owner, goal);
     r.attacker = attacker;
-    put(goal, r);
+    put(owner, goal, r);
 }
 
 /// A completed detour also charges eight attempts to the path goal.

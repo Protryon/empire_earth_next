@@ -70,11 +70,11 @@ fn pair(
     let Some((ac, bc)) = read_unit_in(owner, UnitKey::Id(id), |w, _| Some((a.class_in(w)?, b.class_in(w)?))) else {
         return;
     };
-    ee_units_lf_can_heal(a.handle(), b.handle());
-    ee_units_lf_can_heal(b.handle(), a.handle());
-    ee_units_lf_can_heal(a.handle(), a.handle());
+    ee_units_lf_can_heal(owner, a.handle(), b.handle());
+    ee_units_lf_can_heal(owner, b.handle(), a.handle());
+    ee_units_lf_can_heal(owner, a.handle(), a.handle());
     if let Some(o) = other {
-        ee_units_lf_can_heal(a.handle(), o);
+        ee_units_lf_can_heal(owner, a.handle(), o);
     }
     let sf = &s.upgrade().fields;
     let tf = &t.upgrade().fields;

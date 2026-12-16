@@ -717,7 +717,7 @@ impl CondHost for ClsGame<'_> {
         self.trigger_state(unit, cond::Focus::GoalClock(goal)).elapsed >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of(goal).target
+        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
     }
     fn auto_waypoint(&mut self, unit: u64) -> bool {
         self.trigger_state(unit, cond::Focus::AutoWaypoint).auto_waypoint_queued
