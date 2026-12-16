@@ -19,7 +19,7 @@ use crate::lobbyprv::{
     EeWonLobbyPrvField, EeWonLobbyPrvOp, EE_WON_LOBBY_THROWN,
 };
 use crate::logicmgr::{ee_won_logicmgr_call, ee_won_logicmgr_free, ee_won_logicmgr_new, EeWonLogicMgrCall};
-use crate::logics::{EeWonLogicCall, EeWonLogicKind, LogicRef};
+use crate::logics::{EeWonLogicKind, LogicRef};
 use crate::logicshell::{self, EeWonLogicShellKind, EeWonLogicShellV};
 use crate::modelobj::{self, EeWonModelField, EeWonModelKind};
 use crate::persistobj::{self, EeWonPersistCall};
@@ -155,12 +155,6 @@ pub(crate) fn has_prv() -> bool {
     lock().prv.is_some()
 }
 
-pub(crate) fn set_promotion(promotion: Option<crate::lanview::Promotion>) {
-    if let Some(session) = lock().prv.as_mut() {
-        session.promotion = promotion.map(std::sync::Arc::new);
-    }
-}
-
 pub(crate) fn promotion() -> Option<std::sync::Arc<crate::lanview::Promotion>> {
     lock().prv.as_ref()?.promotion.clone()
 }
@@ -170,20 +164,8 @@ pub(crate) fn game_persist() -> Option<persistobj::PersistRef> {
     persistobj::made_persist(pd as *const c_void)
 }
 
-pub(crate) fn set_login_enabled(enabled: bool) {
-    if let Some(session) = lock().prv.as_mut() {
-        session.login_enabled = enabled;
-    }
-}
-
 pub fn login_enabled() -> bool {
     lock().prv.as_ref().is_some_and(|p| p.login_enabled)
-}
-
-pub(crate) fn set_init_detail(detail: String) {
-    if let Some(session) = lock().prv.as_mut() {
-        session.init_detail = detail;
-    }
 }
 
 pub fn init_detail() -> String {
@@ -243,39 +225,10 @@ pub(crate) fn init_error() -> Option<String> {
     lock().init_error.clone()
 }
 
-pub(crate) fn reset_room_dir() {
-    let old = {
-        let mut g = lock();
-        let Some(p) = g.prv.as_mut() else { return };
-        let dir = p.servers[2];
-        rc_assign(&mut p.servers[3], dir)
-    };
-    rc_drop_val(old);
-}
-
-// ---- Makers for the 7 logics
-
-fn make_account(self_logic: *mut c_void) -> logicshell::LogicObj {
-    logicshell::LogicObj::Logic(LogicRef::new(
-        EeWonLogicKind::Account,
-        self_logic,
-        Some(crate::gamelogic::game_account_host),
-    ))
-}
+// ---- Makers for the logics (gameprv's slots 0 and 2, AccountLogic's and InitLogic's, stay empty)
 
 fn make_dialog(self_logic: *mut c_void) -> logicshell::LogicObj {
     logicshell::LogicObj::Raw(ee_won_dlglogic_new(self_logic, None).cast())
-}
-
-fn make_init(self_logic: *mut c_void) -> logicshell::LogicObj {
-    let sess = unsafe {
-        ee_won_net::rustref::ee_won_rustref_make(
-            ee_won_net::cppcore::EeWonCoreObject::HttpSession,
-            ee_won_net::cppcore::bound_core(),
-        )
-    };
-    logicshell::ee_won_logicshell_made_set_slot(self_logic, 0, sess);
-    logicshell::LogicObj::Logic(LogicRef::new(EeWonLogicKind::Init, self_logic, Some(crate::gamelogic::game_init_host)))
 }
 
 fn make_staging(self_logic: *mut c_void) -> logicshell::LogicObj {
@@ -628,16 +581,9 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             }
             0
         }
-        O::AccountLogicNew
-        | O::DialogLogicNew
-        | O::InitLogicNew
-        | O::StagingLogicNew
-        | O::LanLogicNew
-        | O::PingLogicNew => {
+        O::DialogLogicNew | O::StagingLogicNew | O::LanLogicNew | O::PingLogicNew => {
             let (idx, kind, maker): (usize, EeWonLogicShellKind, logicshell::EeWonLogicMakerFn) = match op {
-                O::AccountLogicNew => (0, EeWonLogicShellKind::Account, Some(make_account)),
                 O::DialogLogicNew => (1, EeWonLogicShellKind::Dialog, Some(make_dialog)),
-                O::InitLogicNew => (2, EeWonLogicShellKind::Init, Some(make_init)),
                 O::StagingLogicNew => (4, EeWonLogicShellKind::Staging, Some(make_staging)),
                 O::LanLogicNew => (5, EeWonLogicShellKind::Lan, Some(make_lan)),
                 _ => (6, EeWonLogicShellKind::Ping, Some(make_ping)),
@@ -646,20 +592,13 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             let old = rc_assign(&mut p.logics[idx], l);
             rc_drop_val(old);
             match kind {
-                EeWonLogicShellKind::Account | EeWonLogicShellKind::Init | EeWonLogicShellKind::Ping => l as isize,
+                EeWonLogicShellKind::Ping => l as isize,
                 _ => logicshell::ee_won_logicshell_made_rust(l as *const c_void) as isize,
             }
         }
-        O::AddAccountLogic
-        | O::AddDialogLogic
-        | O::AddStagingLogic
-        | O::AddInitLogic
-        | O::AddLanLogic
-        | O::AddPingLogic => {
+        O::AddDialogLogic | O::AddStagingLogic | O::AddLanLogic | O::AddPingLogic => {
             let idx = match op {
-                O::AddAccountLogic => 0,
                 O::AddDialogLogic => 1,
-                O::AddInitLogic => 2,
                 O::AddStagingLogic => 4,
                 O::AddLanLogic => 5,
                 _ => 6,
@@ -894,12 +833,6 @@ pub fn ee_won_lobby_game_screen_type() -> i32 {
     current_screen().map_or(0, |screen| screen.game_type(crate::lanview::active_tab()))
 }
 
-pub(crate) fn ee_won_lobby_show_internet_screen() {
-    if let Some(p) = lock().prv.as_mut() {
-        p.screen = Screen::Internet;
-    }
-}
-
 pub(crate) fn ee_won_lobby_show_lan_screen() {
     {
         let mut g = lock();
@@ -1008,25 +941,27 @@ pub(crate) fn ee_won_lobby_set_client_ignored(client: *mut c_void, ignored: bool
     persistobj::lobby_call_text1(EeWonPersistCall::SetIgnored, name.units(), i64::from(ignored));
 }
 
-/// Copies `mSysTOUPath` (`which == 0`) or `mGameTOUPath` (`which == 1`) into `out` (returns length).
-pub(crate) fn tou_path(which: i32) -> Vec<u8> {
-    let g = lock();
-    let Some(p) = g.prv.as_ref() else { return Vec::new() };
-    if which == 0 {
-        p.sys_tou_path.clone()
-    } else {
-        p.game_tou_path.clone()
-    }
-}
-
-/// `LobbyResetRoomDir()` C++ entry (for `InitHost::ResetRoomDir`).
-pub(crate) fn ee_won_lobby_reset_room_dir() {
-    reset_room_dir();
-}
-
 /// `LobbyExit(status)` C++ entry.
 pub(crate) fn ee_won_lobby_exit(status: i32) {
     crate::lobbyrun::exit_with_status(status);
+}
+
+/// The lobby opened: the saved settings and network adapter, the LAN's UDP port, the lobby music (looping, on
+/// when the settings say so). The Internet page is the lobby service's; nothing of WON's starts.
+fn open_lobby() {
+    use crate::resource::EeWonLobbyRes as R;
+    use ee_won_core::sound::SoundCall as SC;
+    persistobj::lobby_call_num(EeWonPersistCall::LoadGlobal, 0, 0);
+    let adapter = persistobj::lobby_call_num(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
+    ee_won_net::ipobj::ee_won_ipaddr_set_local_host(adapter, true);
+    ee_won_lobby_bind_udp_port();
+    if !has_prv() {
+        return;
+    }
+    crate::eesound::res_sound(R::LobbyGlobal_LobbyMusic_Sound, SC::SetLooping, 1);
+    let music =
+        persistobj::lobby_call_num(EeWonPersistCall::Flag, crate::prefsobj::EeWonPrefsFlag::LobbyMusic as i64, 0);
+    crate::eesound::res_sound(R::LobbyGlobal_LobbyMusic_Sound, if music != 0 { SC::Play } else { SC::Stop }, 0);
 }
 
 pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp) -> Option<isize> {
@@ -1052,8 +987,8 @@ pub(crate) fn run_op(op: crate::lobbyrun::EeWonRunOp) -> Option<isize> {
             crate::netdisp::ee_won_netdisp_call(None, crate::netdisp::EeWonNetDispCall::Resume, 0, 0);
             0
         }
-        O::InitLogicInit => {
-            lobbyprv::logic_call(lobbyprv::Logic::Init, EeWonLogicCall::InitInit, 0, 0, 0);
+        O::Open => {
+            open_lobby();
             0
         }
         _ => return None,
@@ -1156,82 +1091,6 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
 }
 
 // ---- LobbyCtrlHost, LobbyDialogHost, DialogLogicHost in Rust (R6 WON round 56)
-
-pub(crate) fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
-    ee_won_net::cppcore::object_of(op as *mut c_void, ee_won_net::cppcore::EeWonCoreObject::HostOp)
-        as *mut ee_won_net::hostop::EeWonHostOp
-}
-
-pub(crate) fn host_bytes(op: isize, field: i32, idx: isize) -> Vec<u8> {
-    let mut out = Vec::<u8>::new();
-    let h = host_of(op);
-    if !h.is_null() {
-        // SAFETY: `h` is a live `EeWonHostOp*`
-        unsafe {
-            ee_won_net::hostop::ee_won_hostop_bytes(
-                h,
-                field,
-                idx as i64,
-                vec_sink,
-                &mut out as *mut Vec<u8> as *mut c_void,
-            );
-        }
-    }
-    out
-}
-
-unsafe extern "C" fn wide_u32_sink(ctx: *mut c_void, chars: *const c_void, count: usize) {
-    if !ctx.is_null() && !chars.is_null() && count > 0 {
-        // SAFETY: `ctx` is `&mut Vec<u32>`, `chars` has `count` `u16` units (width 2)
-        let src = unsafe { std::slice::from_raw_parts(chars as *const u16, count) };
-        let dst = unsafe { &mut *(ctx as *mut Vec<u32>) };
-        dst.extend(src.iter().map(|&u| u as u32));
-    }
-}
-
-fn auth_login_units(auth: isize, which: i32) -> Vec<u32> {
-    let core = made_auth_core(auth as *const c_void);
-    let mut out = Vec::<u32>::new();
-    if !core.is_null() {
-        // SAFETY: live auth context
-        unsafe {
-            ee_won_net::authlogin::ee_won_auth_login_text_wide(
-                ee_won_authctx_login(core),
-                which,
-                2,
-                wide_u32_sink,
-                &mut out as *mut Vec<u32> as *mut c_void,
-            );
-        }
-    }
-    out
-}
-
-pub(crate) fn account_profile() -> crate::lanview::AccountProfile {
-    lock().prv.as_ref().map(|p| p.profile.clone()).unwrap_or_default()
-}
-
-pub(crate) fn receive_account_profile(email: String, newsletter: bool) {
-    if let Some(p) = lock().prv.as_mut() {
-        p.profile.revision = p.profile.revision.wrapping_add(1);
-        p.profile.email = email;
-        p.profile.newsletter = newsletter;
-        p.profile.password_error = false;
-    }
-}
-
-/// UpdateAccountCtrl checked the current password before either request. Keep the
-/// authenticated value local to the session and out of the screen snapshot.
-pub(crate) fn allow_profile_request(entered: &str) -> bool {
-    let auth = lock().prv.as_ref().map_or(0, |p| p.auth_context);
-    let valid = auth != 0
-        && !entered.is_empty()
-        && entered.encode_utf16().map(u32::from).eq(auth_login_units(auth as isize, 2));
-    if let Some(p) = lock().prv.as_mut() {
-        p.profile.password_error = !valid;
-    }
-    valid
-}
 
 /// `DialogLogicHost` ops answered in Rust (`dlglogic.rs::op` delegates here).
 pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp) -> Option<isize> {

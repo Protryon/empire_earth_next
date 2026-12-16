@@ -1,37 +1,31 @@
 //! Game-side logic hosts in Rust (R6 WON round 57): replaces `InitHost`, `AccountHost`, `PingLogicHost`,
 //! `RoutingHost`, `ee_won_lobbycpp_call` (`StagingLogic` / `LanLogic`), and `EELobbyGameHost` in `WONLobbyPrv.cpp`.
 
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::account_data::with_fields;
 use crate::eegame::{EeWonEeGameCall, EeWonEeGameOp};
-use crate::flow::save_tou;
 use crate::gameprv::{
-    self, ee_won_lobby_auth_context, ee_won_lobby_bind_udp_port, ee_won_lobby_exit, ee_won_lobby_game_screen_type,
-    ee_won_lobby_is_cdkey_valid, ee_won_lobby_play_sound, ee_won_lobby_reset_room_dir, ee_won_lobby_set_client_ignored,
-    ee_won_lobby_show_internet_screen, ee_won_lobby_show_lan_screen, ee_won_lobby_show_login_page,
+    ee_won_lobby_auth_context, ee_won_lobby_exit, ee_won_lobby_game_screen_type, ee_won_lobby_is_cdkey_valid,
+    ee_won_lobby_play_sound, ee_won_lobby_set_client_ignored, ee_won_lobby_show_lan_screen,
     ee_won_lobby_show_login_screen, ee_won_lobby_staging_bytes, show_lobby_error,
 };
 use crate::hostops::rc;
 use crate::lobbyconf::{self};
 use crate::lobbyhost::{ee_won_lobby_sink, EeWonLobbyOp, EeWonLobbyResult};
-use crate::lobbyprv::{self, ee_won_lobbyprv_my_address, ee_won_lobbyprv_tou_newer};
+use crate::lobbyprv::{self, ee_won_lobbyprv_my_address};
 use crate::lobbytext;
 use crate::logics::{ee_won_pingop_body, EeWonLogicOp};
-use crate::logicshell::{
-    ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot, ee_won_logicshell_made_set_text,
-    ee_won_logicshell_made_slot, promotion_link,
-};
+use crate::logicshell::{ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot, ee_won_logicshell_made_slot};
 use crate::modelbuf::{self, EeWonModelBufCall};
 use crate::modelobj::{self, EeWonModelField, ModelText as MT};
 use crate::netdisp::{ee_won_netdisp_call, EeWonNetDispCall};
-use crate::persistobj::{self, ee_won_persist_user_number, ee_won_persist_user_set_tou, EeWonPersistCall};
-use crate::prefsobj::{EeWonPrefsFlag, EeWonPrefsText};
+use crate::persistobj::{self, EeWonPersistCall};
+use crate::prefsobj::EeWonPrefsText;
 use crate::resource::{self, EeWonLobbyRes};
 use crate::stagingobj::{ee_won_staging_call, EeWonStaging, EeWonStagingCall};
-use crate::text_handle::{self, EE_WON_GSTR_WCHAR};
+use crate::text_handle::EE_WON_GSTR_WCHAR;
 use ee_won_core::text::WonText;
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
@@ -41,33 +35,22 @@ use ee_won_net::authobj::{
 use ee_won_net::buffer::{ee_won_reader_set, ee_won_writer_append, ee_won_writer_to_bytes, EeWonReadBuffer};
 use ee_won_net::cppcore::{EeWonCoreObject, EeWonCoreSocketOp};
 use ee_won_net::hostbase::EeWonHostInit;
-use ee_won_net::hostop::ee_won_hostop_num;
-use ee_won_net::httpdoc::EE_WON_HTTPDOC_DOCUMENT;
-use ee_won_net::httpget::EE_WON_HTTPGET_LOCAL_PATH;
 use ee_won_net::ipobj::{
-    ee_won_ipaddr_assign, ee_won_ipaddr_free, ee_won_ipaddr_new, ee_won_ipaddr_set_host_order,
-    ee_won_ipaddr_set_local_host, ee_won_ipaddr_set_remember_host, ee_won_ipaddr_six, EeWonIpAddr,
+    ee_won_ipaddr_assign, ee_won_ipaddr_free, ee_won_ipaddr_new, ee_won_ipaddr_set_host_order, ee_won_ipaddr_six,
+    EeWonIpAddr,
 };
 use ee_won_net::netmade::{
-    ee_won_netmade_bind_local, ee_won_netmade_host_op_init, ee_won_netmade_socket, ee_won_netmade_socketop,
-    ee_won_netmade_udp_sendrecvop,
+    ee_won_netmade_bind_local, ee_won_netmade_host_op_init, ee_won_netmade_socketop, ee_won_netmade_udp_sendrecvop,
 };
 use ee_won_net::peerobj::EE_WON_AUTHOBJ_FIRST_COMMUNITY;
 use ee_won_net::peerop::ee_won_hostop_peerauth;
 use ee_won_net::qsock::{ee_won_queuesocket_queue_op, EeWonQueueSocket};
-use ee_won_net::reqdir::{EE_WON_REQOP_ACCOUNT_EMAIL, EE_WON_REQOP_ACCOUNT_NEWSLETTER};
-use ee_won_net::reqhost::ee_won_hostop_new_request;
-use ee_won_net::reqmake::{ee_won_reqmake_create_account, ee_won_reqmake_update_account};
 use ee_won_net::udpmgr::{ee_won_udpmanager_send, EeWonUdpManager};
 use ee_won_net::udpops::{ee_won_udprecvop_address, EeWonUdpRecvOp};
-use ee_won_net::wonfile::{ee_won_file_free, ee_won_file_new, ee_won_file_op, EE_WON_FILE_MODIFY_TIME};
 
-const AUTH_TYPE_SESSION: i32 = 1;
 const AUTH_TYPE_PERSISTENT: i32 = 2;
-const K_INIT_FIREWALL_SOCKET: i32 = 2;
 const K_STAGING_GAME: i32 = 0;
 const K_STAGING_MY_CLIENT: i32 = 1;
-const HTTP_DOC_OWNER_SYS: isize = 0;
 
 fn persist_call(c: EeWonPersistCall, a: i64, b: i64) -> isize {
     persistobj::lobby_call_num(c, a, b)
@@ -91,16 +74,6 @@ fn utf16le_from_u32(units: &[u32]) -> Vec<u8> {
     out
 }
 
-fn file_modify_time(path: &[u8]) -> isize {
-    // SAFETY: `path` is a valid byte slice
-    unsafe {
-        let f = ee_won_file_new(path.as_ptr(), path.len());
-        let t = ee_won_file_op(f, EE_WON_FILE_MODIFY_TIME, 0, null(), 0);
-        ee_won_file_free(f);
-        t as i32 as isize
-    }
-}
-
 /// Keep the displayed text alive after routing releases its temporary string.
 fn chat_notice(text: isize) {
     if text == 0 {
@@ -109,26 +82,6 @@ fn chat_notice(text: isize) {
     if let Some(logic) = lobbyprv::dialog_logic() {
         let message = crate::lanview::LobbyDialog::message(0, text);
         logic.begin_notice(message, false, Box::new(|| {}));
-    }
-}
-
-fn wide_units(bytes: &[u8]) -> Vec<u32> {
-    if bytes.is_empty() {
-        return Vec::new();
-    }
-    if EE_WON_GSTR_WCHAR == 2 {
-        bytes.as_chunks::<2>().0.iter().map(|&c| u32::from(u16::from_ne_bytes(c))).collect()
-    } else {
-        bytes.as_chunks::<4>().0.iter().map(|&c| u32::from_ne_bytes(c)).collect()
-    }
-}
-
-fn gstr_ptr(gstring_ptr: isize) -> isize {
-    if gstring_ptr != 0 {
-        // SAFETY: `gstring_ptr` is a live `GUIString*` (one `TextHandle*` pointer)
-        unsafe { *(gstring_ptr as *const isize) }
-    } else {
-        text_handle::ee_won_gstr_empty() as isize
     }
 }
 
@@ -237,246 +190,6 @@ pub(crate) fn game_ping_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: i
             rc(true, op_ptr);
             op_ptr
         }
-        _ => 0,
-    }
-}
-
-/// `InitHost` in Rust (replaces `WONLobbyPrv.cpp::InitHost`).
-///
-/// # Safety
-/// Arguments match `EeWonLogicOp`'s FFI contract.
-pub(crate) fn game_init_host(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c: isize, _d: isize) -> isize {
-    use EeWonLogicOp as O;
-    match op {
-        O::Exit => {
-            ee_won_lobby_exit(a as i32);
-            0
-        }
-        O::Root => isize::from(gameprv::has_prv()),
-        O::InitStatusText | O::InitStatusRes | O::InitStatusEmpty => {
-            let detail = match op {
-                O::InitStatusText => gstr_ptr(b),
-                O::InitStatusRes => resource::string_data(c as usize),
-                _ => 0,
-            };
-            gameprv::set_init_detail(lobbytext::won_text(detail).to_string());
-            0
-        }
-        O::LoadPrefs => {
-            persist_call(EeWonPersistCall::LoadGlobal, 0, 0);
-            let adapter = persist_call(EeWonPersistCall::NetworkAdapter, 0, 0) as i32;
-            ee_won_ipaddr_set_local_host(adapter, true);
-            0
-        }
-        O::SysTouModifyTime => file_modify_time(&gameprv::tou_path(0)),
-        O::GameTouModifyTime => file_modify_time(&gameprv::tou_path(1)),
-        O::BindUdp => {
-            ee_won_lobby_bind_udp_port();
-            0
-        }
-        O::EnableLogin => {
-            gameprv::set_login_enabled(b != 0);
-            0
-        }
-        O::LobbyMusic => isize::from(persist_call(EeWonPersistCall::Flag, EeWonPrefsFlag::LobbyMusic as i64, 0) != 0),
-        O::RememberHostAddress => {
-            let ip = ee_won_ipaddr_new();
-            // SAFETY: `ip` is a fresh `EeWonIpAddr`
-            unsafe {
-                ee_won_ipaddr_set_remember_host(ip, true);
-                ee_won_ipaddr_free(ip);
-            }
-            0
-        }
-        O::ResetRoomDir => {
-            ee_won_lobby_reset_room_dir();
-            0
-        }
-        O::PromotionImage => {
-            let path = gameprv::host_bytes(a, EE_WON_HTTPGET_LOCAL_PATH, 0);
-            let image = std::str::from_utf8(&path).ok().filter(|path| !path.is_empty());
-            gameprv::set_promotion(
-                image.map(|path| crate::lanview::Promotion { image: path.into(), link: promotion_link(obj) }),
-            );
-            0
-        }
-        O::SetPromotionLink => {
-            // SAFETY: `obj` is a live `RustLogic`, `a` points to `b` bytes
-            unsafe { ee_won_logicshell_made_set_text(obj, a as *const u8, b as usize) };
-            0
-        }
-        O::SaveTOU => {
-            let doc = gameprv::host_bytes(a, EE_WON_HTTPDOC_DOCUMENT, b);
-            let path = gameprv::tou_path(if b == HTTP_DOC_OWNER_SYS { 0 } else { 1 });
-            let cpath = CString::new(path).unwrap_or_default();
-            isize::from(save_tou(&cpath, &doc))
-        }
-        O::BroadcastNoPromotion => {
-            gameprv::set_promotion(None);
-            0
-        }
-        O::FirewallSocketNew => {
-            let sock = unsafe { ee_won_netmade_socket(0) };
-            ee_won_logicshell_made_set_slot(obj, K_INIT_FIREWALL_SOCKET, sock);
-            0
-        }
-        O::ShowInternet => {
-            ee_won_lobby_show_internet_screen();
-            0
-        }
-        _ => 0,
-    }
-}
-
-/// `AccountHost` in Rust (replaces `WONLobbyPrv.cpp::AccountHost`).
-///
-/// # Safety
-/// Arguments match `EeWonLogicOp`'s FFI contract.
-pub(crate) fn game_account_host(_obj: *mut c_void, op: EeWonLogicOp, a: isize, b: isize, c: isize, _d: isize) -> isize {
-    use EeWonLogicOp as O;
-    match op {
-        O::Exit => {
-            ee_won_lobby_exit(a as i32);
-            0
-        }
-        O::AuthContext => ee_won_lobby_auth_context() as isize,
-        O::ShowCreateAccount => {
-            ee_won_lobby_show_login_page(1);
-            0
-        }
-        O::ShowLostPassword => {
-            ee_won_lobby_show_login_page(2);
-            0
-        }
-        O::ShowLostUsername => {
-            ee_won_lobby_show_login_page(3);
-            0
-        }
-        O::UpdateAccountNew => {
-            let Some((password, email)) = with_fields(c, |v| (v.new_password.clone(), v.email.clone())) else {
-                return 0;
-            };
-            let pw_units = password.units();
-            // SAFETY: slices are valid; `a` is `ServerContext*`, `b` is `AuthContext*`
-            let op_ptr = unsafe {
-                let req = ee_won_reqmake_update_account(
-                    pw_units.as_ptr() as *const c_void,
-                    pw_units.len(),
-                    4,
-                    email.as_ptr(),
-                    email.len(),
-                );
-                ee_won_hostop_new_request(req, true, a as *mut c_void, null_mut(), AUTH_TYPE_SESSION, b as *mut c_void)
-            } as isize;
-            rc(true, op_ptr);
-            op_ptr
-        }
-        O::CreateAccountNew => {
-            let Some((name, pw, email, nl, month, day, year)) = with_fields(b, |v| {
-                (v.username.clone(), v.password.clone(), v.email.clone(), v.newsletter, v.month, v.day, v.year)
-            }) else {
-                return 0;
-            };
-            // SAFETY: slices are valid; `a` is `ServerContext*`
-            let op_ptr = unsafe {
-                let req = ee_won_reqmake_create_account(
-                    name.as_ptr() as *const c_void,
-                    name.len() / EE_WON_GSTR_WCHAR,
-                    pw.as_ptr() as *const c_void,
-                    pw.len() / EE_WON_GSTR_WCHAR,
-                    EE_WON_GSTR_WCHAR as u32,
-                    email.as_ptr(),
-                    email.len(),
-                    nl,
-                    month,
-                    day,
-                    year,
-                );
-                ee_won_hostop_new_request(req, true, a as *mut c_void, null_mut(), -1, null_mut())
-            } as isize;
-            rc(true, op_ptr);
-            op_ptr
-        }
-        O::BroadcastAccount => {
-            let email = gameprv::host_bytes(a, EE_WON_REQOP_ACCOUNT_EMAIL, 0);
-            let email_gstr = gameprv::gstr_from_ascii(&email) as isize;
-            // SAFETY: `host_of(a)` is a live `EeWonHostOp*`
-            let nl = unsafe { ee_won_hostop_num(gameprv::host_of(a), EE_WON_REQOP_ACCOUNT_NEWSLETTER, 1) } != 0;
-            gameprv::receive_account_profile(lobbytext::won_text(email_gstr).to_string(), nl);
-            rc(false, email_gstr);
-            0
-        }
-        O::UserSetTOUNow => {
-            if let Some((sys, game)) = lobbyprv::tou_times() {
-                // SAFETY: `a` is a live `EeWonPersistUser*`
-                unsafe {
-                    ee_won_persist_user_set_tou(
-                        a as *mut crate::persistobj::EeWonPersistUser,
-                        i64::from(sys),
-                        i64::from(game),
-                    );
-                }
-            }
-            0
-        }
-        O::SaveGlobalPrefsNow => {
-            persist_call(EeWonPersistCall::SaveGlobal, 1, 0);
-            0
-        }
-        O::SetCurrentUser => {
-            persist_call(EeWonPersistCall::SetCurrentUser, a as i64, 0);
-            0
-        }
-        #[cfg(test)]
-        O::RootWindow | O::KeyMod => 0,
-        O::UserTOUNewer => {
-            let u = a as *const crate::persistobj::EeWonPersistUser;
-            // SAFETY: `u` is a live `EeWonPersistUser*`
-            let (sys, game) =
-                unsafe { (ee_won_persist_user_number(u, 1) as i32, ee_won_persist_user_number(u, 2) as i32) };
-            isize::from(ee_won_lobbyprv_tou_newer(sys, game))
-        }
-        O::AuthSetUserNameOf => {
-            let core = made_auth_core(a as *const c_void);
-            if !core.is_null() {
-                let Some(bytes) = with_fields(b, |v| utf16le_from_u32(&wide_units(&v.username))) else { return 0 };
-                // SAFETY: `core` is a live auth context, `bytes` holds UTF-16 LE bytes
-                unsafe {
-                    ee_won_auth_login_set_wide(
-                        ee_won_authctx_login(core),
-                        EE_WON_AUTH_LOGIN_NAME,
-                        null(),
-                        EE_WON_GSTR_WCHAR as u32,
-                        0,
-                        bytes.as_ptr(),
-                        bytes.len(),
-                        0,
-                    );
-                }
-            }
-            0
-        }
-        O::AuthSetPasswordOf => {
-            let core = made_auth_core(a as *const c_void);
-            if !core.is_null() {
-                let Some(bytes) = with_fields(b, |v| utf16le_from_u32(&wide_units(&v.password))) else { return 0 };
-                // SAFETY: `core` is a live auth context, `bytes` holds UTF-16 LE bytes
-                unsafe {
-                    ee_won_auth_login_set_wide(
-                        ee_won_authctx_login(core),
-                        EE_WON_AUTH_LOGIN_PASSWORD,
-                        null(),
-                        EE_WON_GSTR_WCHAR as u32,
-                        0,
-                        bytes.as_ptr(),
-                        bytes.len(),
-                        0,
-                    );
-                }
-            }
-            0
-        }
-        O::CDKeyValid => isize::from(ee_won_lobby_is_cdkey_valid()),
         _ => 0,
     }
 }

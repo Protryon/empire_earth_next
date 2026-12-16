@@ -1285,32 +1285,6 @@ impl PersistRef {
 /// Live `RcBoxed` shells mapped to their `PersistRef` (freed when the shell's last RefCount drops).
 static BY_RC: Mutex<Option<HashMap<usize, PersistRef>>> = Mutex::new(None);
 
-/// A saved user's field: 0 the id, 1 and 2 the two longs (the terms of use's times), 3 the last use.
-///
-/// # Safety
-/// `u` is a live record.
-pub(crate) unsafe fn ee_won_persist_user_number(u: *const EeWonPersistUser, field: i32) -> i64 {
-    // SAFETY: the caller's contract
-    let u = unsafe { &*u };
-    match field {
-        0 => u.user_id,
-        1 => u.value04,
-        2 => u.value08,
-        _ => u.last_use,
-    }
-}
-
-/// Sets a saved user's two longs (`LobbyGetTOUTimes(user->mValue04, user->mValue08)`).
-///
-/// # Safety
-/// `u` is a live record.
-pub(crate) unsafe fn ee_won_persist_user_set_tou(u: *mut EeWonPersistUser, value04: i64, value08: i64) {
-    // SAFETY: the caller's contract
-    let u = unsafe { &mut *u };
-    u.value04 = value04;
-    u.value08 = value08;
-}
-
 // ---- the hosts' ops that were Lobby* calls, answered here in the game (round 15)
 
 /// Whether the game has created its `LobbyPersistentData` (the drivers' hosts answer these ops themselves).
@@ -1380,30 +1354,6 @@ fn lobby() -> Option<PersistRef> {
         return None;
     }
     crate::lobbyprv::game_persist()
-}
-
-fn names_for_login(data: &EeWonPersist) -> crate::lanview::LoginNames {
-    let mut list = crate::lanview::LoginNames::default();
-    let mut latest = 0;
-    for i in 0..data.users.len() {
-        let name = WonText::from_units(data.users.units_at(i)).to_string();
-        if name.is_empty() {
-            continue;
-        }
-        let last_use = data.users.at(i).last_use;
-        if last_use > latest {
-            latest = last_use;
-            list.selected = Some(list.names.len());
-        }
-        list.names.push(name);
-    }
-    list
-}
-
-pub(crate) fn login_names() -> crate::lanview::LoginNames {
-    let Some(data) = lobby() else { return Default::default() };
-    let guard = data.0.lock().unwrap_or_else(|e| e.into_inner());
-    names_for_login(&guard)
 }
 
 /// Invokes a persist call on `p` (or returns `no_data` if `None`) with owned `Vec<u32>` texts.
@@ -1521,22 +1471,6 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize>
         }
         _ => lobby_op(p.as_ref(), op),
     }
-}
-
-/// A call on the lobby's object with two wide texts' bytes (`wchar_t` units), in the game only (AccountLogic's saved
-/// users of a lobby event's name and password: lobbytext.rs).
-pub(crate) fn game_text_call(call: EeWonPersistCall, t1: &[u8], t2: &[u8], a: i64) -> Option<isize> {
-    if !in_game() {
-        return None;
-    }
-    let to_units = |b: &[u8]| -> Vec<u32> {
-        if ee_won_core::guistring::WCHAR == 2 {
-            b.as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_ne_bytes(*c))).collect()
-        } else {
-            b.as_chunks::<4>().0.iter().map(|c| u32::from_ne_bytes(*c)).collect()
-        }
-    };
-    Some(call_on(lobby().as_ref(), call, to_units(t1), to_units(t2), a, 0).0)
 }
 
 /// `LobbyPC1(call, Txt(t), a)` on the lobby's object, in the game only.

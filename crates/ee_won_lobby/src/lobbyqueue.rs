@@ -143,16 +143,6 @@ pub(crate) fn observe_input(input: Interaction) {
 }
 
 // AccountLogic expects the WON layout (shift, alt, control). The platform swaps the last two.
-fn won_modifiers(modifiers: u32) -> i32 {
-    use ee_base::plat_ui::keys::{PLAT_MOD_ALT, PLAT_MOD_CONTROL, PLAT_MOD_SHIFT};
-    i32::from(modifiers & PLAT_MOD_SHIFT != 0)
-        | (i32::from(modifiers & PLAT_MOD_ALT != 0) << 1)
-        | (i32::from(modifiers & PLAT_MOD_CONTROL != 0) << 2)
-}
-
-pub(crate) fn key_mod() -> i32 {
-    UI.lock().as_ref().map_or(0, |s| won_modifiers(s.modifiers))
-}
 
 pub(crate) fn pump() {
     UI.pump(tick(), crate::gameprv::dispatch_timer, crate::lobbyrun::running);
@@ -166,7 +156,6 @@ mod tests {
     fn interaction_resets_idle_time_and_focus_loss_clears_held_modifiers() {
         let q = Queue(Mutex::new(None));
         q.open(1);
-        assert_eq!(won_modifiers(ee_base::plat_ui::keys::PLAT_MOD_CONTROL), 4);
         q.observe_input(Interaction::Key(7), 10);
         q.observe_input(Interaction::PointerOrText, 20);
         assert_eq!(q.lock().as_ref().unwrap().modifiers, 7);
