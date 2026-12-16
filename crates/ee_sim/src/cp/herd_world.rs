@@ -302,7 +302,25 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     if leaving {
         ExitState::HeadingOut
     } else {
-        ExitState::NeedsGoal(())
+        ExitState::NeedsGoal
+    }
+}
+
+impl super::herd::ExitWalk<'_> {
+    fn next_unit(&mut self, world: &crate::World) -> Option<u64> {
+        use super::herd::ExitState;
+        for &id in &mut self.members {
+            let unit = SavedMember(id).select_in(world).unwrap_or(0);
+            match exit_state_in(world, unit) {
+                ExitState::Outside => continue,
+                ExitState::HeadingOut => self.all_outside = false,
+                ExitState::NeedsGoal => {
+                    self.all_outside = false;
+                    return Some(unit);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -909,27 +927,32 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>> {
-            let state = Grid
-                .read_for(self.owner, |world, _| match exit_state_in(world, u) {
-                    ExitState::Outside => ExitState::Outside,
-                    ExitState::HeadingOut => ExitState::HeadingOut,
-                    ExitState::NeedsGoal(()) => ExitState::NeedsGoal(
-                        AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world),
-                    ),
-                })
-                .expect("terrain");
-            match state {
-                ExitState::Outside => ExitState::Outside,
-                ExitState::HeadingOut => ExitState::HeadingOut,
-                ExitState::NeedsGoal(draw) => ExitState::NeedsGoal(self.finish_sample(draw.draw())),
+        fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
+            // Scan in the current world until an animal needs a draw. Check
+            // corners only after the draw, against the then-live terrain.
+            use std::ops::ControlFlow::{Break, Continue};
+            let mut edge = None;
+            loop {
+                let next = Grid
+                    .read_for(self.owner, |world, _| {
+                        if let Some((unit, point)) = edge {
+                            return Break(Some((unit, exit_tile(point, |x, y| tile_exists(world, x, y)))));
+                        }
+                        let Some(unit) = walk.next_unit(world) else { return Break(None) };
+                        let draw = AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world);
+                        Continue((unit, draw))
+                    })
+                    .expect("terrain");
+                match next {
+                    Break(result) => return result,
+                    Continue((unit, draw)) => {
+                        let Some(point) = self.finish_sample(draw.draw()) else {
+                            return Some((unit, EeHerdPoint::new(OFF_MAP, OFF_MAP)));
+                        };
+                        edge = Some((unit, point));
+                    }
+                }
             }
-        }
-        fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
-            Grid.read_for(self.owner, |_, grid| {
-                exit_tile(point, |x, y| grid.map.is_some_and(|m| m.tile(x.into(), y.into()).is_some()))
-            })
-            .expect("terrain")
         }
         fn flags(&mut self) -> (bool, bool) {
             self.ctx.runtime.transition
@@ -1064,10 +1087,15 @@ mod tests {
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);
-        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal(()));
+        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
+        let mut walk = crate::cp::herd::ExitWalk::new(&[7, 7]);
+        assert_eq!(walk.next_unit(&w), Some(unit));
         let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
         w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
         assert_eq!(exit_state_in(&w, unit), ExitState::HeadingOut);
+        assert_eq!(walk.next_unit(&w), None);
+        assert!(!walk.all_outside);
         w.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = -0.1;
         assert_eq!(exit_state_in(&w, unit), ExitState::Outside);
     }
