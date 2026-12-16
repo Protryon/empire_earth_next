@@ -2,7 +2,7 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
 //! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
 
-use ee_render::gx::ffi::{draw_into_frame, log_line, with_renderer};
+use ee_render::renderer::system::{draw_into_frame, log_line, with_renderer};
 use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins.
@@ -39,7 +39,7 @@ pub fn run_pass(pass: Pass) {
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
 /// pointer (GX's back buffer until R4); false when nothing was presented yet. `draw` must not call GX.
 pub fn overlay(draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
-    ee_render::gx::ffi::draw_overlay(draw)
+    ee_render::renderer::system::draw_overlay(draw)
 }
 
 /// Flushes any recorded in-world 2D draws (`Pass::World2d`).

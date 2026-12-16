@@ -1953,3 +1953,96 @@ both runs reproduced that difference on the baseline alone. Its second capture m
 at tolerance 8. Evidence in `build/p3-render-comparison` and `build/p3-stone-{before,after}-repeat`.
 The 10 game render-object tests and 379 graphics tests passed, as did workspace Clippy and the unsafe
 ratchet. The other renderer sessions and the Windows gates have not run for this change.
+
+### R4, lane r4-gx: GX's typed ids, its owner in the renderer, no C layouts (2026-12-16, branch `r4-gx`)
+
+The scope is GX (`gx/`) and the 2D side of `dx7/` (`gx.rs`, `surfobj.rs`, `scrobj.rs`, `draw2d.rs`). The base is
+`origin/idiomatic-render` 14dd6eec2c.
+
+What changed:
+- **Typed ids, safe entry points** (`98b98b327e`). `gx/ffi.rs` no longer exports `gx_*` C functions; every one
+  of them is deleted (the last C caller had gone).
+  - The display, device and vertex-buffer tables hand out `DirectDrawId`, `DeviceId` and `VertexBufferId`
+    (`NonZeroUsize`). Surfaces are `SurfaceId`.
+  - Calls return `Result`/`Option` (`dd_create`, `dd_create_surface`, `surface_lock -> Result<GxSurfaceDesc, _>`,
+    `surface_get_attached -> Option`) instead of filling out-params.
+  - `game_size` returns a pair.
+  - Pixels are read through `with_surface_bytes(id, f)`, not a pointer.
+- **The owner moved to the renderer.** `renderer::system` holds the one `System { renderer, display }` behind a
+  re-entrant lock. Before this, GX owned the renderer.
+  - `with_renderer`, `with_active_renderer`, `with_initialized_renderer`, `draw_into_frame` and `draw_overlay` live
+    there.
+  - `gx::ffi` re-exports them, so other lanes' callers did not change.
+  - The present hook is `fn(PresentedFrame)`. `PresentedFrame` is an opaque surface, and the fixture reads it
+    through `read_frame -> Option<FrameImage>`. Before, the hook took a C pointer, a pitch and a size, under the lock.
+- **Adapter and device selection** (`5bfc7f9ecd`) moved to `renderer::gpu`. It contains `GpuConfig::from_env`
+  (EE_WGPU_BACKEND, _FLAGS, _DX12_COMPILER, _FALLBACK), `Gpu::new`, `GpuError` and `AdapterInfo`. GX's
+  `StartConfig`/`StartError` and its own env parsing are gone.
+- **No C layouts** (`f8f260fa19`). Every `#[repr(C)]` in GX is gone.
+  - The uniforms write their bytes field by field (`FixedFunctionUniform::to_bytes`, `BlitUniform::to_bytes`)
+    instead of being cast.
+  - `GxBltFx`, `GxDeviceIdentifier` and `GxVertexBufferDesc` are deleted, as is the layout test.
+- **DX7 2D objects** (`f523c33edc`, `9b0428a694`, `77478d1cef`). A surface or screen holds an `Objects` value. Its
+  typed unsafe methods replace the integer `EeDx7ObjOp` dispatch at each call site: `surface_new`,
+  `surface_reference`, `surface_metrics`, `probe_window`, `window_os`, `dispatch_events` and the rest.
+  - The game host is a `OnceLock` (it was a `static mut`).
+  - The screen list is test-only (`e1b00eb50b`).
+  - `dx7/gx.rs` converts between `H` and the typed ids at one boundary: `surface`, `surface_h`, `device`,
+    `vertex_buffer`, `status`.
+- **Deleted**: `dd_enumerate`, `surface_render_scale` (unused, `c91b7af903`), `Surface.handle`,
+  `surface_of_handle`.
+
+Counts, all of GX plus the four DX7 2D files plus the new `renderer/{system,gpu}.rs`, at 14dd6eec2c and then at
+the tip:
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| `unsafe {` | 41 | 32 |
+| `unsafe` | 83 | 74 |
+| `*mut`/`*const` | 179 | 79 |
+| `fn gx_` | 14 | 1 (the log) |
+| `fn ee_` | 3 | 3 |
+| `repr(C)` | 17 | 0 |
+
+Unsafe census, ee_render, against 14dd6eec2c (the ratchet passes):
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| blocks | 300 | 291 |
+| total | 626 | 617 |
+| repr_c | 27 | 11 |
+| raw_ptr_fns | 452 | 408 |
+| ptr_casts | 210 | 193 |
+| c_types | 785 | 699 |
+
+ee_game, against 14dd6eec2c:
+
+| | 14dd6eec2c | tip |
+|---|---|---|
+| blocks | 50 | 49 |
+| extern_c_fn | 3 | 2 |
+
+Checks:
+- Both builds link (`build/b-release.log`, `build/b-test.log`).
+- `rust_build.py gate` PASS (`build/gate.log`); ee_render's 231 tests pass.
+- Oracle seed 2 is identical to the ref.
+- render_compare `core`: B run `build/render_compare/runs/20261216-051806-r4gx`, A run `â€¦/20261216-040956-base-14dd6eec2c`,
+  comparison `build/render_compare/r4gx-vs-base`. Every shot is 0.0000% (max channel difference 1), except the eight
+  `map-*` shots, which carry the known 0.0202% `0, 814, 241, 814` HUD strip above (step 5 part 2), not a change.
+- Under load from five lanes, the first B run failed `stone-home-near.again` and `editor-brush.again`, with "no frame
+  presented" or "the frame is blank". Each failure followed a `GX: read-back of 1382x866 timed out` (the 10 s GPU wait
+  in the fixture's read-back).
+  - The A exe logged the same timeout: in `industrial`, which then failed, and twice in a passing `stone`.
+  - Both sessions passed on a rerun into the B run.
+  - The read-back and the GPU wait did not change. It is GPU contention, not this branch.
+- `gates.sh` GATES PASS on the tip's test exe (`build/gates/`): tour; ai-game PT 9614, units [5, 28, 27], alive
+  [2, 3], classic_lua x 2; lan-game PT 2896/2902. The WARP fallback (`EE_WGPU_FALLBACK`) was not run.
+
+Remaining in this scope:
+- **The effects' screen lines are GX's last fixed-function draw.** They go `draw_screen_line` â†’ `ee_dx7r_draw_lines`
+  â†’ `draw2d::draw_lines` â†’ D3D `DrawPrimitive`. Moving them to the renderer's 2D list (other lanes' files) lets GX's
+  device, its uniforms, colour keys and fixed-function shaders go.
+- The `Gx` trait in `dx7/api.rs` still has DirectDraw-shaped calls (status ints, tuples), and `H` is untyped; the
+  typed ids stop at `dx7/gx.rs`.
+- Still unsafe: `draw2d.rs`, and the `Objects` methods (C++ objects).
+- Present/swap and the surfaces are still GX's, under `renderer::system`. The `CAPTURE` global remains.
