@@ -300,8 +300,13 @@ fn replacement_after_verification_keeps_its_link() {
     assert_ne!(new, id);
     assert_eq!(handle, unit);
     initialize_rts(&mut h.world, handle, true);
-    assert_eq!(release_node(&mut h.world, unit, Some(id)), Ok(()));
+    h.world.units_mut().set_holders(new, 2);
+    assert!(!release_verified(&mut h.world, unit, id, true));
+    assert_eq!(h.world.units().holders(new), Some(2));
     assert!(h.unit(handle).rts.mTileNode.is_some());
+    assert!(release_verified(&mut h.world, unit, new, true));
+    assert_eq!(h.world.units().holders(new), Some(0));
+    assert!(h.unit(handle).rts.mIsNodeFreed);
 }
 
 #[test]

@@ -599,13 +599,7 @@ impl PendingModelRelease {
         let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
         match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
             Ok(released) => released,
-            Err(id) => {
-                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id);
-                !last
-                    || UnitStep::for_owner(owner, unit, |step| {
-                        step.key == Some(id) && step.world.units_mut().set_holders(id, 0)
-                    })
-            }
+            Err(id) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id, last),
         }
     }
 
