@@ -1637,7 +1637,7 @@ mod tests {
     fn unit_queues_and_goal_geometry_run_isolated_across_two_game_worlds() {
         use crate::units::goal_calls::{
             goal_location_point_any_in, goal_location_yaw_any_in, goal_new_location_in, goal_set_location_point_any_in,
-            location_goal_of_for, location_goal_point_for, location_goal_set_point_for, set_group_movement_for,
+            location_goal_of_in, location_goal_point_in, location_goal_set_point_for, set_group_movement_for,
             set_path_attempts_for,
         };
         use crate::units::goals::{
@@ -1716,9 +1716,9 @@ mod tests {
         location_goal_set_point_for(first, dest_a, [12.0, 23.0, 34.0]);
         second.update(|world| goal_set_location_point_any_in(world, dest_b, [78.0, 89.0, 90.0]));
 
-        assert_eq!(location_goal_of_for(first, dest_a).location, [12.0, 23.0, 34.0]);
-        assert!(location_goal_of_for(first, dest_a).group_movement);
-        assert_eq!(location_goal_point_for(second, dest_b).x, 78.0);
+        assert_eq!(first.inspect(|world| location_goal_of_in(world, dest_a)).location, [12.0, 23.0, 34.0]);
+        assert!(first.inspect(|world| location_goal_of_in(world, dest_a)).group_movement);
+        assert_eq!(second.inspect(|world| location_goal_point_in(world, dest_b)).x, 78.0);
         first.inspect(|world| {
             assert_eq!(goal_location_point_any_in(world, dest_a).y, 23.0);
             assert_eq!(goal_location_yaw_any_in(world, dest_a), 0.5);

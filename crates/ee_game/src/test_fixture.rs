@@ -274,7 +274,8 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 c.f[0] = 0.0;
                 return Some(0);
             }
-            let pt: Ge3DPoint = ee_sim::units::goal_calls::location_goal_point_for(owner, c.h);
+            let session: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+            let pt: Ge3DPoint = session.inspect(|world| ee_sim::units::goal_calls::location_goal_point_in(world, c.h));
             c.f[0] = if i[0] == 0 { pt.x } else { pt.y };
             0
         }

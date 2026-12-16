@@ -160,10 +160,6 @@ pub fn unload_transport_in(owner: &dyn crate::world::game_hooks::GameWorld, goal
     crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadFields, (0, 0)) as u64
 }
 
-pub fn location_goal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeUnitsLocationGoal {
-    owner.inspect(|w| location_goal_of_in(w, goal))
-}
-
 pub fn location_goal_of_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {
     crate::units::location::get_in(world, goal)
 }
@@ -184,10 +180,6 @@ pub fn location_goal_set_point_for(owner: &dyn crate::world::game_hooks::GameWor
 
 pub fn location_goal_set_point_in(world: &mut crate::World, goal: u64, point: [f32; 3]) {
     crate::units::location::PathEdit::Point(point).apply_in(world.goals_mut(), goal);
-}
-
-pub fn location_goal_point_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Ge3DPoint {
-    owner.inspect(|w| location_goal_point_in(w, goal))
 }
 
 pub fn location_goal_point_in(world: &crate::World, goal: u64) -> Ge3DPoint {
@@ -396,11 +388,11 @@ mod tests {
         set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, true);
         crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7)).apply(g);
         location_goal_set_point_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, [4.0, 5.0, 6.0]);
-        let r = location_goal_of_for(crate::units::rust_goal::TEST_GOAL_OWNER, g);
+        let r = crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g));
         assert_eq!(r.location, [4.0, 5.0, 6.0]);
         assert_eq!((r.yaw, r.forced_move, r.group_movement, r.group_path_state), (0.5, true, true, 7));
         set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, false);
-        assert!(!location_goal_of_for(crate::units::rust_goal::TEST_GOAL_OWNER, g).group_movement);
+        assert!(!crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g)).group_movement);
     }
 
     #[test]

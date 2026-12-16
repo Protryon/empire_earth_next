@@ -403,7 +403,7 @@ mod goals {
         location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0]);
         assert_eq!(capture_location_in(&first, a).2, [21.0, 22.0, 23.0]);
         assert_eq!(capture_location_in(&first, copy), (GOAL_LOCATION, 2, start.location));
-        assert_eq!(location_goal_of_for(&first, copy), start);
+        assert_eq!(first.inspect(|world| location_goal_of_in(world, copy)), start);
         assert!(first.inspect(|w| goal_base_in(w, copy).unwrap().b1c));
         assert!(!second.inspect(|w| goal_base_in(w, b).unwrap().b1c));
 

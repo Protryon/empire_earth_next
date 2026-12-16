@@ -4,7 +4,6 @@ use super::*;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_records::{RecordEdit, RecordUpdate};
 use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec};
-use crate::world::unit::PendingComplexUnitRefs;
 use crate::world::unit_fields::behavior_id_from_index;
 
 struct Repair<'a> {
@@ -17,44 +16,40 @@ impl GoalRepair for Repair<'_> {
     fn queues(&self) -> usize {
         goals::queue_count(self.owner, self.unit)
     }
-    fn goal(&self, queue: usize, index: usize) -> Option<u64> {
-        goals::with_queue(self.owner, self.unit, queue, |q| q.goal(index)).flatten()
+    fn repair(&mut self, queue: usize, index: usize) -> Option<(u64, i32)> {
+        let (goal, call) = rec::with_world_unit_in(self.owner, self.unit, |world, _, u| {
+            let goal = u.owned_goal_queue(queue)?.goal(index)?;
+            let call = goal_obj::GoalCall::from_record(
+                goal,
+                crate::units::rust_goal::GoalAction::Repair,
+                world.goals().get_raw(goal),
+            );
+            Some((goal, call))
+        })??;
+        let status = call.invoke_in(self.owner, (self.version.major.into(), self.version.minor.into()));
+        Some((goal, status as i32))
     }
-    fn repair(&mut self, goal: u64) -> i32 {
-        goal_obj::invoke_in(
-            self.owner,
-            goal,
-            crate::units::rust_goal::GoalAction::Repair,
-            (self.version.major.into(), self.version.minor.into()),
-        ) as i32
-    }
-    fn kind(&self, goal: u64) -> u8 {
-        self.owner.inspect(|w| goal_obj::goal_kind_at_in(w, goal as usize))
-    }
-    fn restore_attacker(&mut self, goal: u64) {
-        use crate::combat::goal_attack::*;
-        if attack_of_for(self.owner, goal).attacker != self.unit {
-            set_attacker(self.owner, goal, self.unit);
-        }
-    }
-    fn repatrol(&mut self) {
-        self.owner.update(|world| crate::units::player_rest::add_to_repatrol(world, self.unit));
-    }
-    fn auto(&self, goal: u64) -> bool {
-        goal_calls::location_goal_of_for(self.owner, goal).auto_waypoint
-    }
-    fn resume_build(&mut self, goal: u64) {
-        self.edit(UnitEdit::CurrentResearch(crate::units::build::technology(self.owner, goal)));
+    fn finish(&mut self, repaired: Repaired) -> bool {
+        repaired.commit_in(self.owner, self.unit)
     }
     fn clear(&mut self, queue: usize) {
         goals::clear_queue_in(self.owner, self.unit, queue);
     }
     fn idle_after_failure(&mut self) {
-        if self.has_class() && self.command() != 6000 {
+        let idle = rec::with_world_unit_in(self.owner, self.unit, |w, _, u| {
+            u.unit.mUnitClass.is_some()
+                && crate::world::UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.command_type()) != 6000
+        })
+        .unwrap_or(false);
+        if idle {
             cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, ACTION_IDLE);
-            if self.read(|u| u.complex.mCurrentPhysicsAction) != PHYSICS_ACTION_REPAIRED {
-                self.edit(UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED));
-            }
+            crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+                if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                    if u.complex.mCurrentPhysicsAction != PHYSICS_ACTION_REPAIRED {
+                        UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED).apply(u);
+                    }
+                }
+            });
         }
     }
 }
@@ -62,9 +57,6 @@ impl GoalRepair for Repair<'_> {
 impl Repair<'_> {
     fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
         rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
-    }
-    fn pending(&self, f: impl FnOnce(&PendingComplexUnitRefs) -> u32) -> u32 {
-        self.read(|u| u.pending_load_refs().map_or(0, f))
     }
     fn player(&self) -> u64 {
         crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }
@@ -76,10 +68,6 @@ impl Repair<'_> {
     fn edit(&self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
     }
-    fn command(&self) -> u32 {
-        self.owner.inspect(|w| crate::world::UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.command_type()))
-    }
-
     fn patrol(&self, result: i32) -> i32 {
         crate::units::dop_records::RestorePatrol(result).commit_in(self.owner, self.unit)
     }
@@ -101,19 +89,20 @@ impl Repair<'_> {
         }
     }
     // Repair uses the stats graphic, even while the linked model is a foundation.
-    fn stats_model(&self) -> host_fwd::UnitModel {
-        self.owner.inspect(|world| {
-            let handle = self.unit;
-            let record = rec::unit_in(world, handle);
-            let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-            host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
-        })
+    fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
+        let record = rec::unit_in(world, handle);
+        let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
     fn model_and_wonder(&self) {
-        let model = host_fwd::unit_model_state(self.owner, self.unit);
-        let parts = model.assets.graphics.turret_count(model.handle);
-        self.edit(UnitEdit::ResizeTurrets(parts));
-        let model = self.stats_model();
+        let model = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            let model = host_fwd::UnitModel::linked(step.world, rec::unit_in(step.world, step.handle));
+            let parts = model.assets.graphics.turret_count(model.handle);
+            if let Some(u) = rec::unit_mut_in(step.world, step.handle) {
+                UnitEdit::ResizeTurrets(parts).apply(u);
+            }
+            Self::stats_model(step.world, step.handle)
+        });
         let (start, last) = model
             .assets
             .graphics
@@ -127,15 +116,20 @@ impl Repair<'_> {
         if research != TECH_NONE {
             host_fwd::UnitMedia::LoadTechnology(research).post(self.owner, self.unit);
         }
-        let kind = rec::with_unit_and_class_in(self.owner, self.unit, |world, unit, class| {
+        let loading = rec::with_unit_and_class_in(self.owner, self.unit, |world, unit, class| {
             let tech = class.map_or(0, |c| c.fields.mTechnology);
-            let tree = world.player(unit.rts.mPlayer?)?.objects.mTechnologies?;
-            let node = world.tech().tree_get(tree, tech)?;
-            Some(world.tech().node_data(node)?.fields.mKind)
+            let kind = unit
+                .rts
+                .mPlayer
+                .and_then(|id| world.player(id))
+                .and_then(|p| p.objects.mTechnologies)
+                .and_then(|tree| world.tech().tree_get(tree, tech))
+                .and_then(|node| world.tech().node_data(node))
+                .map(|n| n.fields.mKind);
+            wonder_timer(self.version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)
         })
         .flatten();
-        let (hp, built) = self.read(|u| (u.unit.mHitPoints, u.complex.mIsBuilt));
-        if let Some(loading) = wonder_timer(self.version, kind, hp, built) {
+        if let Some(loading) = loading {
             let refs = crate::units::player::refs_of(self.owner, self.player()).expect("a player host");
             crate::units::player::with_ref(&refs, |p| p.add_wonder(self.owner, self.unit, loading));
         }
@@ -153,21 +147,31 @@ impl Repair<'_> {
     }
 
     fn behavior_and_resources(&self) {
-        let index = self.pending(|p| p.behavior);
-        if let Some(restored) = rec::with_unit_and_class_in(self.owner, self.unit, |world, u, class| {
-            behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
-                behavior_id_from_index(world, i)
-            })
-        }) {
-            self.edit(UnitEdit::Behavior(restored));
-        }
-        if self.player() != 0 {
-            let model = self.stats_model();
-            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
-            if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
-                self.edit(UnitEdit::WeaponTag(0));
+        crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            let world = step.world;
+            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
+                return;
+            };
+            let index = u.pending_load_refs().map_or(0, |p| p.behavior);
+            let restored =
+                behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+                    behavior_id_from_index(world, i)
+                });
+            let player = rec::player_handle_in(world, u.rts.mPlayer);
+            let Some(u) = rec::unit_mut_in(world, step.handle) else {
+                return;
+            };
+            UnitEdit::Behavior(restored).apply(u);
+            if player != 0 {
+                let model = Self::stats_model(world, step.handle);
+                let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+                if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
+                    if let Some(u) = rec::unit_mut_in(world, step.handle) {
+                        UnitEdit::WeaponTag(0).apply(u);
+                    }
+                }
             }
-        }
+        });
         if let Some(last) = links::Resource::Last.commit_in(self.owner, self.unit) {
             crate::units::cu_world::set_last_resource(&mut Game::for_owner(self.owner), self.unit, last);
         }
@@ -192,36 +196,51 @@ impl Repair<'_> {
                 self.edit(UnitEdit::AreaEffects(saved));
             }
         }
-        goals::refresh_both_for(self.owner, self.unit);
+        let count = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            goals::refresh_both_in(step.world, step.handle);
+            goals::with_queue_in(step.world, step.handle, 0, |q| q.len()).unwrap_or(0)
+        });
         if auto {
-            trim_waypoints(goals::queue_len(self.owner, self.unit, 0).unwrap_or(0), || {
-                let goal = goals::with_queue(self.owner, self.unit, 0, |q| q.goal(q.len().wrapping_sub(1)))
-                    .flatten()
-                    .unwrap_or(0);
-                if goal == 0 || self.kind(goal) != Goal::kGoalLocation as u8 || !self.auto(goal) {
+            trim_waypoints(count, || {
+                let trailing = rec::with_world_unit_in(self.owner, self.unit, |world, _, u| {
+                    let goal = *u.owned_goal_queue(0)?.goals.last()?;
+                    let record = world.goals().get_raw(goal)?;
+                    Some(
+                        record.kind == Goal::kGoalLocation as u8
+                            && goal_calls::location_goal_of_in(world, goal).auto_waypoint,
+                    )
+                })
+                .flatten();
+                if trailing != Some(true) {
                     return false;
                 }
                 goals::pop_delete_queue(self.owner, self.unit, 0, false);
                 true
             });
         }
-        let rot =
-            rec::with_unit_and_class_in(self.owner, self.unit, |_, _, class| class.map(|c| c.fields.mRottingTime))
-                .flatten()
-                .unwrap_or(0);
-        if rot < self.read(|u| u.complex.mRottingAwayTime) {
-            self.edit(UnitEdit::RottingTime(rot));
-        }
-        if self.version.major == 0 && self.version.minor <= 0xca {
-            RecordEdit::ClassDeletability.commit_in(self.owner, self.unit);
-        }
-        let category =
-            rec::with_unit_and_class_in(self.owner, self.unit, |_, _, class| class.map(|c| c.fields.mCategory))
-                .flatten()
-                .unwrap_or(0);
-        if matches!(category, 6 | 0x16) && self.command() == 6001 && self.read(|u| u.unit.mResourceAmount) != 0 {
-            self.edit(UnitEdit::Resource(0));
-        }
+        crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            let world = step.world;
+            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
+                return;
+            };
+            let rot = class.map_or(0, |c| c.fields.mRottingTime);
+            if rot < u.complex.mRottingAwayTime {
+                RecordEdit::Unit(UnitEdit::RottingTime(rot)).apply(world, step.handle);
+            }
+            if self.version.major == 0 && self.version.minor <= 0xca {
+                RecordEdit::ClassDeletability.apply(world, step.handle);
+            }
+            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
+                return;
+            };
+            if class.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
+                && crate::world::UnitView::from_world_handle(world, step.handle)
+                    .is_some_and(|u| u.command_type() == 6001)
+                && u.unit.mResourceAmount != 0
+            {
+                RecordEdit::Unit(UnitEdit::Resource(0)).apply(world, step.handle);
+            }
+        });
     }
 }
 

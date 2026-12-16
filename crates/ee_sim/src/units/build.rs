@@ -111,11 +111,6 @@ impl Build {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn technology(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
-    state_for(owner, goal).technology
-}
-
 pub fn technology_in(world: &crate::World, goal: u64) -> i32 {
     state_in(world, goal).technology
 }
