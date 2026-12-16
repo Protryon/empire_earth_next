@@ -294,7 +294,7 @@ impl GoalSeed {
 
 /// Prepare a mutation in one borrow. Only owned data may escape, so
 /// constructors and reference releases can safely re-enter the same arena.
-pub(super) trait GoalMutation: Sized {
+pub(crate) trait GoalMutation: Sized {
     type Pending;
     fn prepare_in(self, world: &mut World) -> Self::Pending;
 
