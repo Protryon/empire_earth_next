@@ -220,6 +220,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn free_node(&mut self, unit: u64);
     fn reset_rts(&mut self, unit: u64);
+    #[cfg(test)]
     fn generated_count(&mut self, unit: u64) -> usize;
     fn reset_unit(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
@@ -236,7 +237,6 @@ pub trait UnitServices {
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
     fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
-    fn affecting_count(&mut self, unit: u64) -> usize;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
     fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
@@ -263,9 +263,7 @@ pub trait UnitActions {
     fn clear_model(&mut self, unit: u64);
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
-    fn affecting_removed_from(&mut self, unit: u64, index: usize);
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32;
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32;
+    fn detach_affecting_effects(&mut self, unit: u64);
     fn unit_stats_reset(&mut self, other: u64, series: i64);
     fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
