@@ -107,7 +107,7 @@ fn kill(pl: P, all: bool) {
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
 fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     let mut next = 0;
-    while let Some(slot) = ee_sim::units::player_upgrades::next_research_class(pl as u64, next) {
+    while let Some(slot) = ee_sim::units::player_upgrades::next_research_class(owner, pl as u64, next) {
         next = slot.index + 1;
         let i = slot.index as i32;
         let class = slot.class as P;

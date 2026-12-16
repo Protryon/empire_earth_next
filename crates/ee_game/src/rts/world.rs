@@ -77,11 +77,11 @@ mod rust {
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
     pub fn active_players(roster: super::PopulationRoster) -> u32 {
-        ee_sim::units::player_units::active_player_count(&roster.0)
+        ee_sim::units::player_units::active_player_count(crate::sim_world::cell(), &roster.0)
     }
     /// `EEPlayer::RecountPopulation`
     pub fn player_recount(roster: super::PopulationRoster) {
-        ee_sim::units::player_units::recount_roster(&roster.0);
+        ee_sim::units::player_units::recount_roster(crate::sim_world::cell(), &roster.0);
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(player: usize, checksum: usize) {
@@ -326,16 +326,16 @@ pub(crate) mod ffi {
             Ffi.fields(world)
         }
         fn active_players(&mut self, roster: PopulationRoster) -> u32 {
-            Ffi.active_players(roster)
+            ee_sim::units::player_units::active_player_count(self.0, &roster.0)
         }
         fn player_recount(&mut self, roster: PopulationRoster) {
-            Ffi.player_recount(roster);
+            ee_sim::units::player_units::recount_roster(self.0, &roster.0);
         }
         fn player_checksum(&mut self, player: usize, checksum: usize) {
             Ffi.player_checksum(player, checksum);
         }
         fn player_unit(&mut self, player: usize, id: u32) -> usize {
-            Ffi.player_unit(player, id)
+            ee_sim::units::player_units::player_unit(self.0, player as u64, id) as usize
         }
         fn map_delete(&mut self, map: usize) {
             if map != 0 {
@@ -346,7 +346,7 @@ pub(crate) mod ffi {
             Ffi.checksum_add_world(checksum, players);
         }
         fn update_population_limit(&mut self, world: usize, recount: bool) {
-            Ffi.update_population_limit(world, recount);
+            super::update_population_limit(self, world, recount);
         }
     }
 

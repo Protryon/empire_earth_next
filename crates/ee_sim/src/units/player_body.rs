@@ -1417,7 +1417,7 @@ pub mod game {
                         .unwrap_or(false)
                 }
                 fn recount_population(&mut self, player: u64) {
-                    player_units::recount_roster(&[player]);
+                    player_units::recount_roster(self.world_owner(),&[player]);
                 }
                 fn recount_heroes(&mut self, player: u64) {
                     if let Some(refs) = player::refs_of(player) {

@@ -86,8 +86,12 @@ impl PlayerQuery for NextResearch {
     }
 }
 
-pub fn next_research_class(player: u64, start: usize) -> Option<ResearchClass> {
-    NextResearch(start).query(player)
+pub fn next_research_class(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    start: usize,
+) -> Option<ResearchClass> {
+    owner.inspect(|w| NextResearch(start).read(w, player))
 }
 
 /// Resume a player's upgrade walk after a health change. Player slots and
@@ -123,8 +127,12 @@ impl PlayerQuery for NextUpgrade {
     }
 }
 
-pub fn next_upgrade(player: u64, start: usize) -> Option<HealthUpgrade> {
-    NextUpgrade(start).query(player)
+pub fn next_upgrade(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    start: usize,
+) -> Option<HealthUpgrade> {
+    owner.inspect(|w| NextUpgrade(start).read(w, player))
 }
 
 /// Keep only identifiers across a loader callback. The unit type for
