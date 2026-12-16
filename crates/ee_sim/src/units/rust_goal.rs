@@ -65,9 +65,9 @@ pub(super) const TEST_GOAL_OWNER: &dyn crate::world::game_hooks::GameWorld = &cr
 pub trait GoalHost {
     /// Session that owns all reads, mutations, and callbacks for this goal.
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
-    /// `Reference()` / `Dereference()` of a patrol group (`group` true) or a unit
-    fn reference(&mut self, object: u64, group: bool);
-    fn dereference(&mut self, object: u64, group: bool);
+    /// Unit holder changes only. Patrol groups have their own lifetime.
+    fn reference(&mut self, unit: u64);
+    fn dereference(&mut self, unit: u64);
     /// a unit's `mUnitID`, `mTileX`/`mTileY`, `mIsValid`, its command's type (0: none)
     fn unit_id(&mut self, unit: u64) -> u32;
     fn unit_tile(&mut self, unit: u64) -> (i64, i64);
@@ -659,26 +659,17 @@ impl GoalHost for OpHost<'_> {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.owner
     }
-    fn reference(&mut self, object: u64, group: bool) {
+    fn reference(&mut self, unit: u64) {
         #[cfg(test)]
-        let _ = (object, group);
+        let _ = unit;
         #[cfg(not(test))]
-        if group {
-            self.owner
-                .update(|w| w.patrol_groups_mut().get_raw_mut(object).expect("live patrol group handle").retain());
-        } else {
-            super::cu_fwd_view::add_unit_ref_in(self.owner, object);
-        }
+        super::cu_fwd_view::add_unit_ref_in(self.owner, unit);
     }
-    fn dereference(&mut self, object: u64, group: bool) {
+    fn dereference(&mut self, unit: u64) {
         #[cfg(test)]
-        let _ = (object, group);
+        let _ = unit;
         #[cfg(not(test))]
-        if group {
-            pg::game_dereference(self.owner, object);
-        } else {
-            super::cu_fwd_view::release_unit_ref_in(self.owner, object);
-        }
+        super::cu_fwd_view::release_unit_ref_in(self.owner, unit);
     }
     fn unit_id(&mut self, unit: u64) -> u32 {
         read_unit_for(self.owner, unit, |_, u| u.id())
@@ -757,6 +748,12 @@ impl GoalHost for OpHost<'_> {
 }
 
 impl PatrolHost for OpHost<'_> {
+    fn release_route(&mut self, group: u64) {
+        #[cfg(test)]
+        let _ = group;
+        #[cfg(not(test))]
+        pg::game_dereference(self.owner, group);
+    }
     fn advance(&mut self, goal: u64, unit: u64) -> Option<(crate::units::patrol::Patrol, u64)> {
         read_unit_for(self.owner, unit, |world, u| crate::units::patrol::advance_in(world, goal, u))
     }
@@ -818,7 +815,7 @@ impl CastAim {
 }
 
 /// Capture class and original owner together before replacement can transfer ownership.
-fn replacement_for(world: &crate::World, unit: u64, index: i32) -> Option<super::uu_body::Replacement> {
+pub(super) fn replacement_for(world: &crate::World, unit: u64, index: i32) -> Option<super::uu_body::Replacement> {
     let class = world.unit_classes().handle_at(index as usize)?;
     let player = world
         .units()
@@ -861,10 +858,10 @@ impl CalamityHost for OpHost<'_> {
     fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<crate::units::calamity::CastClass> {
         #[cfg(not(test))]
         {
-            let caster = super::tech_cases::Caster::read(self.owner, unit, technology)?;
+            let caster = super::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_link_for(self.owner, |world, _| super::tech_cases::Caster::read_in(world, unit, technology))?;
             let class = caster.class?;
             (class.handle != 0).then_some(crate::units::calamity::CastClass {
-                handle: class.handle,
                 index: i64::from(caster.index),
                 calamity: i64::from(caster.index),
                 target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),
@@ -931,12 +928,26 @@ impl CalamityHost for OpHost<'_> {
     fn spend_power(&mut self, unit: u64, cost: i32) {
         self.edit_unit(unit, UnitEdit::SpendFaith(cost));
     }
-    fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
-        use crate::tech::calamity_cast_world::Cast;
-        self.owner.inspect(|world| {
-            Cast::prepare(world, [class, unit, 0])
-                .is_some_and(|cast| cast.check(&[0.; 3], [x as u32, y as u32], true) == 0)
-        })
+    fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            use crate::tech::calamity_cast_world::Cast;
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, _| {
+                let Some(class) =
+                    super::tech_cases::Caster::read_in(world, unit, technology).and_then(|caster| caster.class)
+                else {
+                    return false;
+                };
+                class.handle != 0
+                    && Cast::prepare(world, [class.handle, unit, 0])
+                        .is_some_and(|cast| cast.check(&[0.; 3], tile.map(|v| v as u32), true) == 0)
+            })
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, technology, tile);
+            false
+        }
     }
     fn faces_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
@@ -1075,23 +1086,16 @@ impl ExploreHost for OpHost<'_> {
     fn can_stand(&mut self, unit: u64, (x, y): (i32, i32)) -> bool {
         crate::units::uu_direct::can_stand_on(self.owner, x, y, unit)
     }
-    fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+    fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
         #[cfg(not(test))]
         {
-            // SAFETY: the goal's live unit
-            crate::astar::request::path_reachable(self.owner, unit, from, to)
+            crate::astar::request::reachable_for_exploration(self.owner, unit, from, to)
         }
         #[cfg(test)]
         {
-            let _ = (unit, from, to);
-            false
+            let _ = unit;
+            super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
         }
-    }
-    fn same_area(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
-        use super::uu::PlacementReader;
-        self.owner.inspect(|world| {
-            super::uu_cases::View(world).path_area(from.into()) == super::uu_cases::View(world).path_area(to.into())
-        })
     }
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
         crate::astar::cm_inline::explore_continent_point_in(self.owner, unit)
@@ -1102,12 +1106,10 @@ impl ExploreHost for OpHost<'_> {
     fn notice_foreign(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            if self.owner.inspect(|w| w.units().len()) > 1 {
-                let target = super::uu_body::find_nearby_target(&mut super::uu_body::game::Search(self.owner), unit);
-                if target != 0 {
-                    let player = super::cu_fwd_view::owner_in(self.owner, unit);
-                    super::uai_fwd_view::notice_foreign(self.owner, player, target);
-                }
+            let target = super::uu_body::game::Search(self.owner).exploration_target(unit);
+            if target != 0 {
+                let player = super::cu_fwd_view::owner_in(self.owner, unit);
+                super::uai_fwd_view::notice_foreign(self.owner, player, target);
             }
         }
         #[cfg(test)]
@@ -1344,39 +1346,50 @@ impl OpHost<'_> {
 
 /// Recover saved transport links. A held unit can exist without a complex
 /// unit, which the save format treats differently from a missing unit.
-pub trait TransportRepair: GoalHost {
-    fn saved_complex(&mut self, id: u32) -> Option<u64>;
+pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<u64> {
+    let unit = super::ffi::UnitLookup::Held.resolve_in(world, id) as u64;
+    if unit == 0 {
+        return None;
+    }
+    let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+    Some(view.complex_unit_handle_in(world))
 }
 
-impl TransportRepair for OpHost<'_> {
-    fn saved_complex(&mut self, id: u32) -> Option<u64> {
-        self.owner.inspect(|world| {
-            let unit = world.unit_ids.resolve(id, super::ffi::UnitLookup::Held) as u64;
-            if unit == 0 {
-                return None;
-            }
-            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-            Some(view.complex_unit_handle_in(world))
-        })
+fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -> Carrier {
+    let class = u.class_in(world);
+    let (x, y) = u.tile_xy();
+    Carrier {
+        unit,
+        class: class.as_ref().map_or(0, |c| c.handle()),
+        kind: transport_kind(class.as_ref()),
+        teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
+        range: class.as_ref().map_or(0.0, |c| c.unload_range()),
+        tile: (x as i32, y as i32),
+        count: u.cargo_len() as u32,
+        first: world.units().handle_of_opt(u.cargo_id(0)),
+    }
+}
+
+struct RestoreCarrier(u32);
+impl super::goal_obj::GoalMutation for RestoreCarrier {
+    type Pending = Option<Carrier>;
+    fn prepare_in(self, world: &mut crate::World) -> Option<Carrier> {
+        let unit = saved_complex(world, self.0)?;
+        if let Some(key) = world.units().id_of_handle(unit) {
+            world.units_mut().add_holder(key);
+        }
+        let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+        Some(carrier_in(world, unit, &view))
     }
 }
 
 impl UnloadHost for OpHost<'_> {
+    fn restore_carrier(&mut self, id: u32) -> Option<Carrier> {
+        use super::goal_obj::GoalMutation;
+        RestoreCarrier(id).commit_for(self.owner)
+    }
     fn carrier(&mut self, unit: u64) -> Carrier {
-        read_unit_for(self.owner, unit, |world, u| {
-            let class = u.class_in(world);
-            let (x, y) = u.tile_xy();
-            Carrier {
-                unit,
-                class: class.as_ref().map_or(0, |c| c.handle()),
-                kind: transport_kind(class.as_ref()),
-                teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
-                range: class.as_ref().map_or(0.0, |c| c.unload_range()),
-                tile: (x as i32, y as i32),
-                count: u.cargo_len() as u32,
-                first: world.units().handle_of_opt(u.cargo_id(0)),
-            }
-        })
+        read_unit_for(self.owner, unit, |w, u| carrier_in(w, unit, u))
     }
     fn departure(&mut self, unit: u64) -> Departure {
         read_unit_for(self.owner, unit, |world, u| {
@@ -1665,13 +1678,14 @@ impl LoadHost for OpHost<'_> {
             let _ = (unit, sound);
         }
     }
-    fn replace_class(&mut self, container: u64, class: i32) {
+    fn loading_action(&mut self, goal: u64, unit: u64) -> Option<super::load::LoadingAction> {
+        super::uu_cases::read_records_in(self.owner, |view| super::load::LoadingAction::read(view.0, goal, unit))
+    }
+    fn replace_class(&mut self, replacement: super::uu_body::Replacement) {
         #[cfg(not(test))]
-        if let Some(replacement) = self.owner.inspect(|w| replacement_for(w, container, class)) {
-            super::uu_body::game::replace_for_owner(self.owner, replacement);
-        }
+        super::uu_body::game::replace_for_owner(self.owner, replacement);
         #[cfg(test)]
-        let _ = (container, class);
+        let _ = replacement;
     }
     fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
@@ -2851,8 +2865,11 @@ mod work_site_tests {
         let mut host = OpHost::with_owner(&table, &session);
         assert!(host.has_cargo(unit, passenger));
         assert!(!host.has_cargo(passenger, unit));
-        assert_eq!(host.saved_complex(11), Some(unit));
-        assert_eq!(host.saved_complex(12), None);
+        let holders = host.owner.inspect(|w| w.units().holders(key).unwrap());
+        let restored = host.restore_carrier(11).unwrap();
+        assert_eq!((restored.unit, restored.range), (unit, 3.25));
+        assert!(host.restore_carrier(12).is_none());
+        assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(holders + 1));
         assert_eq!(host.transport_class(unit), Some(ship_class));
         let before = host.carrier(unit);
         assert_eq!((before.unit, before.class, before.first, before.count), (unit, ship_class, passenger, 1));

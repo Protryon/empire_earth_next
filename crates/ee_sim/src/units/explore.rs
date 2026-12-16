@@ -188,10 +188,8 @@ pub trait ExploreHost: GoalHost {
     fn tile_screen(&mut self, unit: u64, tile: (i32, i32), rejected: bool) -> bool;
     /// `EECanStandOn(tile, unit)`
     fn can_stand(&mut self, unit: u64, tile: (i32, i32)) -> bool;
-    /// the path request from `from` to `to` with the unit's terrain flags ends in the tile's path sub sector (or one
-    /// whose links to it are blocked)
-    fn path_reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
-    fn same_area(&mut self, from: (i32, i32), to: (i32, i32)) -> bool;
+    /// A reachable path, or both tiles still in the same path area after release.
+    fn reachable(&mut self, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool;
     /// a random point of the unit's continent (a random continent for an air unit or a space fighter); none
     /// without one
     fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)>;
@@ -217,6 +215,12 @@ pub fn destroy(goal: u64) {
 #[cfg(test)]
 pub fn tile(goal: u64) -> (i32, i32) {
     state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).tile()
+}
+
+pub(crate) fn same_area(world: &crate::World, from: (i32, i32), to: (i32, i32)) -> bool {
+    use super::uu::PlacementReader;
+    let mut map = super::uu_cases::View(world);
+    map.path_area(to.into()) == map.path_area(from.into())
 }
 
 fn point(x: i32, y: i32) -> TilePoint {
@@ -257,7 +261,7 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
-                if !host.path_reachable(unit, (cx, cy), (tx, ty)) && !host.same_area((tx, ty), (cx, cy)) {
+                if !host.reachable(unit, (cx, cy), (tx, ty)) {
                     Arc::make_mut(&mut e.bad).insert(point(tx, ty));
                     continue;
                 }
@@ -563,8 +567,8 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, _o: u64, _g: bool) {}
-        fn dereference(&mut self, _o: u64, _g: bool) {}
+        fn reference(&mut self, _o: u64) {}
+        fn dereference(&mut self, _o: u64) {}
         fn unit_id(&mut self, u: u64) -> u32 {
             u as u32
         }
@@ -677,11 +681,8 @@ mod tests {
         fn can_stand(&mut self, _u: u64, tile: (i32, i32)) -> bool {
             !self.no_stand.contains(&tile)
         }
-        fn path_reachable(&mut self, _u: u64, _f: (i32, i32), t: (i32, i32)) -> bool {
-            !self.unreachable.contains(&t)
-        }
-        fn same_area(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
-            self.other_area.contains(&from) == self.other_area.contains(&to)
+        fn reachable(&mut self, _unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
+            !self.unreachable.contains(&to) || self.other_area.contains(&to) == self.other_area.contains(&from)
         }
         fn continent_point(&mut self, _u: u64) -> Option<(i32, i32)> {
             self.log.push("continent".into());

@@ -9,7 +9,7 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use crate::units::goal_obj::GoalOrder;
-use crate::units::rust_goal::TransportRepair;
+use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::units::rust_goal::{BodySnapshot, GoalAction, GoalUpdate};
 use crate::world::goal::GoalKind;
@@ -153,7 +153,8 @@ impl Departure {
     }
 }
 
-pub trait UnloadHost: TransportRepair {
+pub trait UnloadHost: GoalHost {
+    fn restore_carrier(&mut self, id: u32) -> Option<Carrier>;
     fn carrier(&mut self, unit: u64) -> Carrier;
     /// Computer players recalculate the stop for a citizen in the first cargo slot.
     fn departure(&mut self, unit: u64) -> Departure;
@@ -195,7 +196,7 @@ fn find_unload_tiles(u: &mut Unload, host: &mut dyn UnloadHost) {
 /// `EEUGUnloadTransport(transport, x, y, arg)`: the transport referenced, its range; the unload tiles found when it
 /// carries cargo.
 fn create(state: &mut impl UnloadState, goal: u64, transport: u64, x: i32, y: i32, host: &mut dyn UnloadHost) {
-    host.reference(transport, false);
+    host.reference(transport);
     let mut u = Unload { transport: Held::of(transport), destination: (x, y), ..EMPTY };
     let carrier = host.carrier(transport);
     u.range = carrier.range_squared();
@@ -218,7 +219,7 @@ fn destroy(state: &mut impl UnloadState, goal: u64, host: &mut dyn UnloadHost) {
 
 pub(super) fn release(u: Unload, host: &mut dyn UnloadHost) {
     if let Held::Object(t) = u.transport {
-        host.dereference(t, false);
+        host.dereference(t);
     }
 }
 
@@ -313,12 +314,12 @@ fn evaluate(state: &mut impl UnloadState, goal: u64, unit: u64, event: i64, host
 fn set_transport(state: &mut impl UnloadState, goal: u64, transport: u64, host: &mut dyn UnloadHost) {
     let mut u = state.get(goal);
     if let Held::Object(old) = u.transport {
-        host.dereference(old, false);
+        host.dereference(old);
     }
     u.transport = Held::of(transport);
     u.range = host.carrier(transport).range_squared();
     state.put(goal, u);
-    host.reference(transport, false);
+    host.reference(transport);
 }
 
 /// `ReplaceUnit`: a replaced transport of the same player is followed (the reference moved, its range taken); one
@@ -329,11 +330,11 @@ fn replace_unit(state: &mut impl UnloadState, goal: u64, old: u64, new: u64, hos
         return;
     }
     if host.same_player(new, old) {
-        host.dereference(old, false);
+        host.dereference(old);
         u.transport = Held::of(new);
         u.range = host.carrier(new).range_squared();
         state.put(goal, u);
-        host.reference(new, false);
+        host.reference(new);
     } else if host.hit_points(old) > 0 {
         host.start_action_only(old, ACTION_IDLE);
     }
@@ -475,10 +476,9 @@ fn load(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &
 /// 0.218 take the unload tile for all three tiles; 0.
 fn repair(state: &mut impl UnloadState, goal: u64, major: u32, minor: u32, host: &mut dyn UnloadHost) -> i32 {
     let mut u = state.get(goal);
-    if let Some(t) = host.saved_complex(u.transport.saved_id()) {
-        u.transport = Held::of(t);
-        host.reference(t, false);
-        u.range = host.carrier(t).range_squared();
+    if let Some(carrier) = host.restore_carrier(u.transport.saved_id()) {
+        u.transport = Held::of(carrier.unit);
+        u.range = carrier.range_squared();
         if major == 0 && minor <= VERSION_TILES {
             u.first = u.destination;
             u.unload = u.destination;
@@ -615,10 +615,10 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, _g: bool) {
+        fn reference(&mut self, o: u64) {
             self.log.push(format!("ref {o:x}"));
         }
-        fn dereference(&mut self, o: u64, _g: bool) {
+        fn dereference(&mut self, o: u64) {
             self.log.push(format!("deref {o:x}"));
         }
         fn unit_id(&mut self, u: u64) -> u32 {
@@ -702,13 +702,15 @@ mod tests {
         }
     }
 
-    impl TransportRepair for World {
-        fn saved_complex(&mut self, id: u32) -> Option<u64> {
-            let unit = self.find_unit(id, false);
-            (unit != 0).then_some(unit)
-        }
-    }
     impl UnloadHost for World {
+        fn restore_carrier(&mut self, id: u32) -> Option<Carrier> {
+            let unit = self.find_unit(id, false);
+            if unit == 0 {
+                return None;
+            }
+            self.reference(unit);
+            Some(self.carrier(unit))
+        }
         fn carrier(&mut self, unit: u64) -> Carrier {
             Carrier {
                 unit,

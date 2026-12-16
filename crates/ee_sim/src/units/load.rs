@@ -17,7 +17,7 @@
 use crate::units::goal_obj::GoalOrder;
 use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalAction;
-use crate::units::rust_goal::TransportRepair;
+use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held, TRIGGER_UNIT_FACING_NOT_REQUIRED};
 use crate::units::rust_goal::{GoalEffect, GoalUpdate};
 use crate::world::goal::GoalKind;
@@ -199,7 +199,13 @@ pub struct LoadUnit {
 }
 
 /// The world calls of the load goals (the FFI adapter; the tests' mock).
-pub trait LoadHost: TransportRepair {
+pub trait LoadHost: GoalHost {
+    fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction>;
+
+    fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
+        use super::goal_obj::GoalMutation;
+        RestoreManifest { goal, kind }.commit_for(self.world_owner())
+    }
     /// the unit's class's fields; the unit's
     fn load_class(&mut self, unit: u64) -> LoadClass;
     fn load_unit(&mut self, unit: u64) -> LoadUnit;
@@ -240,7 +246,7 @@ pub trait LoadHost: TransportRepair {
     /// a sound at the unit (`EESoundObject::Get(id)` with the class's parameters)
     fn play_sound(&mut self, unit: u64, sound: i64);
     /// `EEReplaceUnit(container, its player, gUnitClassTable[class])` when that class exists
-    fn replace_class(&mut self, container: u64, class: i32);
+    fn replace_class(&mut self, replacement: super::uu_body::Replacement);
     /// Stop movement and sample the animation before the random draw.
     fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>);
     fn fires_over_walls(&mut self, unit: u64) -> bool;
@@ -341,11 +347,11 @@ impl Edit {
 
 pub(super) fn apply_references(effect: GoalEffect, host: &mut dyn LoadHost) {
     match effect {
-        GoalEffect::Reference(unit) => host.reference(unit, false),
-        GoalEffect::Release(unit) => host.dereference(unit, false),
+        GoalEffect::Reference(unit) => host.reference(unit),
+        GoalEffect::Release(unit) => host.dereference(unit),
         GoalEffect::ReleaseAll(units) => {
             for unit in units {
-                host.dereference(unit, false);
+                host.dereference(unit);
             }
         }
         GoalEffect::Done => {}
@@ -515,7 +521,7 @@ fn transport_distance(l: &mut Load, host: &mut dyn LoadHost) {
 /// distance (and the garrison's upgrade).
 pub fn create(goal: u64, kind: u8, container: u64, units: &[u64], host: &mut dyn LoadHost) {
     put_for(host, goal, Load { container: Held::of(container), ..Load::empty(kind) });
-    host.reference(container, false);
+    host.reference(container);
     for u in units {
         add_unit(goal, kind, *u, host);
     }
@@ -537,7 +543,7 @@ fn clone_order(l: &Load, arg: bool, host: &mut dyn LoadHost) -> u64 {
     c.container = Held::of(l.container.object());
     c.distance = l.distance;
     put_for(host, copy, c);
-    host.reference(l.container.object(), false);
+    host.reference(l.container.object());
     for u in &l.units {
         add_unit(copy, l.kind, *u, host);
     }
@@ -561,10 +567,10 @@ pub fn destroy(goal: u64, host: &mut dyn LoadHost) {
 
 pub(super) fn release(l: &Load, host: &mut dyn LoadHost) {
     if let Held::Object(c) = l.container {
-        host.dereference(c, false);
+        host.dereference(c);
     }
     for &u in &l.units {
-        host.dereference(u, false);
+        host.dereference(u);
     }
 }
 
@@ -616,21 +622,48 @@ fn load_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
     true
 }
 
+/// The command and any successor are decided from the same manifest.
+/// Replacing the building can reenter and must run after releasing it.
+pub struct LoadingAction {
+    load: Arc<Load>,
+    command: i64,
+    replacement: Option<super::uu_body::Replacement>,
+}
+
+impl LoadingAction {
+    fn prepare(
+        load: Arc<Load>,
+        command: i64,
+        resolve: impl FnOnce(u64, i32) -> Option<super::uu_body::Replacement>,
+    ) -> Self {
+        let replacement = if load.garrison() && command == ACTION_GARRISON_UPGRADE && load.upgrade != 0 {
+            resolve(load.container.object(), load.upgrade)
+        } else {
+            None
+        };
+        Self { load, command, replacement }
+    }
+
+    pub(super) fn read(world: &crate::World, goal: u64, unit: u64) -> Option<Self> {
+        let load = state_in(world, goal)?;
+        let command = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type();
+        Some(Self::prepare(load, i64::from(command), |container, index| {
+            super::rust_goal::replacement_for(world, container, index)
+        }))
+    }
+}
+
 /// `Step`: on the unit's action, the base's loading, bumping, giving up and waiting; the garrison's upgrade.
 pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
-    let Some(l) = state(host, goal) else { return };
-    let command = host.unit_command(unit);
-    if l.garrison() {
-        match command {
-            ACTION_GARRISON_UPGRADE => {
-                if l.upgrade != 0 {
-                    host.replace_class(l.container.object(), l.upgrade);
-                }
-                return;
-            }
-            ACTION_WAIT_FOR_GARRISON_COST => return,
-            _ => {}
-        }
+    let Some(LoadingAction { load: l, command, replacement }) = host.loading_action(goal, unit) else {
+        return;
+    };
+    if let Some(request) = replacement {
+        host.replace_class(request);
+        return;
+    }
+    if l.garrison() && matches!(command, ACTION_GARRISON_UPGRADE | ACTION_WAIT_FOR_GARRISON_COST) {
+        return;
     }
     match command {
         ACTION_LOAD_INTO_CONTAINER => {
@@ -742,17 +775,17 @@ pub fn replace_unit(goal: u64, old: u64, new: u64, owner: u64, host: &mut dyn Lo
                 return;
             }
             if same && new != owner {
-                host.dereference(old, false);
+                host.dereference(old);
                 set_container(host, goal, GOAL_LOAD_GARRISON, Held::of(new));
-                host.reference(new, false);
+                host.reference(new);
                 let mut l = state_or(host, goal, GOAL_LOAD_GARRISON);
                 garrison_initialize(&mut l, host);
                 put_for(host, goal, l);
             }
         } else if same {
-            host.dereference(old, false);
+            host.dereference(old);
             set_container(host, goal, GOAL_LOAD_TRANSPORT, Held::of(new));
-            host.reference(new, false);
+            host.reference(new);
         }
     }
     if has_unit_for(host, goal, old) {
@@ -1028,23 +1061,70 @@ pub fn load(goal: u64, kind: u8, major: u32, minor: u32, host: &mut dyn LoadHost
 /// `RepairPointers`: the container from its id (the unit's complex unit, referenced) and the units found (their
 /// complex units, added); 3 and no container when it is gone. The ids are forgotten.
 pub fn repair(goal: u64, kind: u8, host: &mut dyn LoadHost) -> i32 {
-    let mut l = state_or(host, goal, kind);
-    let ids = std::mem::take(&mut l.unit_ids);
-    let Some(c) = host.saved_complex(l.container.saved_id()) else {
-        l.container = Held::None;
-        put_for(host, goal, l);
-        return 3;
-    };
-    l.container = Held::of(c);
-    put_for(host, goal, l);
-    host.reference(c, false);
-    for id in ids {
-        let Some(complex) = host.saved_complex(id) else { continue };
-        if complex != 0 {
-            add_unit(goal, kind, complex, host);
+    host.restore_manifest(goal, kind)
+}
+
+/// Saved manifests only acquire references. No unit destruction or callbacks
+/// can occur between publishing the container and adding its passengers.
+struct RestoreManifest {
+    goal: u64,
+    kind: u8,
+}
+
+trait ManifestLinks {
+    fn resolve(&mut self, id: u32) -> Option<u64>;
+    fn install(&mut self, goal: u64, state: Load);
+    fn retain(&mut self, unit: u64);
+    fn board(&mut self, manifest: &RestoreManifest, unit: u64);
+}
+
+impl ManifestLinks for crate::World {
+    fn resolve(&mut self, id: u32) -> Option<u64> {
+        super::rust_goal::saved_complex(self, id)
+    }
+    fn install(&mut self, goal: u64, state: Load) {
+        Edit::Replace(state).apply_in(self.goals_mut(), goal);
+    }
+    fn retain(&mut self, unit: u64) {
+        if let Some(id) = self.units().id_of_handle(unit) {
+            self.units_mut().add_holder(id);
         }
     }
-    0
+    fn board(&mut self, manifest: &RestoreManifest, unit: u64) {
+        if let GoalEffect::Reference(handle) =
+            (Edit::Add { kind: manifest.kind, unit }).apply_in(self.goals_mut(), manifest.goal)
+        {
+            self.retain(handle);
+        }
+    }
+}
+
+impl super::goal_obj::GoalMutation for RestoreManifest {
+    type Pending = i32;
+    fn prepare_in(self, world: &mut crate::World) -> i32 {
+        let load = state_in(world, self.goal).map(Arc::unwrap_or_clone).unwrap_or_else(|| Load::empty(self.kind));
+        self.link(load, world)
+    }
+}
+
+impl RestoreManifest {
+    fn link(self, mut load: Load, links: &mut impl ManifestLinks) -> i32 {
+        let ids = std::mem::take(&mut load.unit_ids);
+        let Some(container) = links.resolve(load.container.saved_id()) else {
+            load.container = Held::None;
+            links.install(self.goal, load);
+            return 3;
+        };
+        load.container = Held::of(container);
+        links.install(self.goal, load);
+        links.retain(container);
+        for id in ids {
+            if let Some(unit) = links.resolve(id).filter(|&unit| unit != 0) {
+                links.board(&self, unit);
+            }
+        }
+        0
+    }
 }
 
 pub(super) enum ManifestRead {
@@ -1187,10 +1267,10 @@ mod tests {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             crate::units::rust_goal::TEST_GOAL_OWNER
         }
-        fn reference(&mut self, o: u64, _g: bool) {
+        fn reference(&mut self, o: u64) {
             *self.refs.entry(o).or_default() += 1;
         }
-        fn dereference(&mut self, o: u64, _g: bool) {
+        fn dereference(&mut self, o: u64) {
             *self.refs.entry(o).or_default() -= 1;
         }
         fn unit_id(&mut self, u: u64) -> u32 {
@@ -1281,13 +1361,25 @@ mod tests {
         }
     }
 
-    impl TransportRepair for World {
-        fn saved_complex(&mut self, id: u32) -> Option<u64> {
+    impl ManifestLinks for World {
+        fn resolve(&mut self, id: u32) -> Option<u64> {
             let unit = self.find_unit(id, false);
             (unit != 0).then_some(unit)
         }
+        fn install(&mut self, goal: u64, state: Load) {
+            put_for(self, goal, state);
+        }
+        fn retain(&mut self, unit: u64) {
+            self.reference(unit);
+        }
+        fn board(&mut self, manifest: &RestoreManifest, unit: u64) {
+            add_unit(manifest.goal, manifest.kind, unit, self);
+        }
     }
     impl LoadHost for World {
+        fn restore_manifest(&mut self, goal: u64, kind: u8) -> i32 {
+            RestoreManifest { goal, kind }.link(state_or(self, goal, kind), self)
+        }
         fn load_class(&mut self, u: u64) -> LoadClass {
             self.classes.get(&u).copied().unwrap_or_default()
         }
@@ -1369,8 +1461,14 @@ mod tests {
         fn play_sound(&mut self, u: u64, s: i64) {
             self.log.push(format!("sound {u:x} {s:#x}"));
         }
-        fn replace_class(&mut self, c: u64, k: i32) {
-            self.log.push(format!("replace {c:x} {k}"));
+        fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction> {
+            let load = state(self, goal)?;
+            Some(LoadingAction::prepare(load, self.unit_command(unit), |unit, index| {
+                Some(crate::units::uu_body::Replacement { unit, class: index as u64, player: 0 })
+            }))
+        }
+        fn replace_class(&mut self, r: crate::units::uu_body::Replacement) {
+            self.log.push(format!("replace {:x} {}", r.unit, r.class as i32));
         }
         fn begin_waiting(&mut self, unit: u64) -> (i64, std::sync::Arc<ee_base::random::RandomStream>) {
             self.set_physics_action(unit, 3);
@@ -1457,6 +1555,35 @@ mod tests {
         w.goals_mut().set_kind_state(replacement.to_raw(), GoalKind::Load(state.into()));
         assert!(matches!(leave(&mut w, None), GoalEffect::Done));
         assert!(contains_in(&w, replacement.to_raw(), U1));
+    }
+
+    #[test]
+    fn saved_manifest_retains_each_passenger_once_in_file_order() {
+        use crate::units::goal_obj::GoalMutation;
+        let mut world = crate::World::new();
+        let mut register = |saved| {
+            let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.unit_ids.register(saved, handle as usize);
+            (key, handle)
+        };
+        let (ship_id, ship) = register(1);
+        let (first_id, first) = register(2);
+        let (second_id, second) = register(3);
+        let kind = GOAL_LOAD_TRANSPORT;
+        let goal = world.goals_mut().alloc(kind, false, 0).to_raw();
+        let mut load = Load::empty(kind);
+        load.container = Held::Saved(1);
+        load.unit_ids = vec![3, 84, 2, 3];
+        world.goals_mut().set_kind_state(goal, GoalKind::Load(load.into()));
+        let keys = [ship_id, first_id, second_id];
+        let counts = keys.map(|id| world.units().holders(id).unwrap());
+        assert_eq!(RestoreManifest { goal, kind }.prepare_in(&mut world), 0);
+        let load = state_in(&world, goal).unwrap();
+        assert_eq!(load.container, Held::Object(ship));
+        assert_eq!(load.units, [second, first]);
+        assert!(load.unit_ids.is_empty());
+        assert_eq!(keys.map(|id| world.units().holders(id).unwrap()), counts.map(|count| count + 1));
     }
 
     #[test]

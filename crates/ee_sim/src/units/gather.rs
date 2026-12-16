@@ -343,11 +343,11 @@ pub trait GatherHost: BuildHost {
 fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     let old = state(host, goal).resource.object();
     if old != 0 {
-        host.dereference(old, false);
+        host.dereference(old);
     }
     Edit::Resource(Held::of(unit)).apply_for(host, goal);
     if unit != 0 {
-        host.reference(unit, false);
+        host.reference(unit);
     }
 }
 
@@ -355,11 +355,11 @@ fn set_resource(goal: u64, unit: u64, host: &mut dyn GatherHost) {
 fn set_storage(goal: u64, unit: u64, host: &mut dyn GatherHost) {
     let old = state(host, goal).storage.object();
     if old != 0 {
-        host.dereference(old, false);
+        host.dereference(old);
     }
     Edit::Storage(Held::of(unit)).apply_for(host, goal);
     if unit != 0 {
-        host.reference(unit, false);
+        host.reference(unit);
     }
 }
 
@@ -371,10 +371,10 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
     g.storage = Held::of(storage);
     put_for(host, goal, g);
     if resource != 0 {
-        host.reference(resource, false);
+        host.reference(resource);
     }
     if storage != 0 {
-        host.reference(storage, false);
+        host.reference(storage);
     }
     let at = if resource != 0 { resource } else { storage };
     if at != 0 {
@@ -391,10 +391,10 @@ fn destroy(goal: u64, host: &mut dyn GatherHost) {
 
 pub(super) fn release(g: Gather, host: &mut dyn GatherHost) {
     if let Held::Object(r) = g.resource {
-        host.dereference(r, false);
+        host.dereference(r);
     }
     if let Held::Object(s) = g.storage {
-        host.dereference(s, false);
+        host.dereference(s);
     }
 }
 
@@ -689,11 +689,11 @@ fn replace_unit(goal: u64, old: u64, new: u64, host: &mut dyn GatherHost) {
     }
     if host.build_unit(new).player == host.build_unit(s).player {
         Edit::Storage(Held::Object(new)).apply_for(host, goal);
-        host.reference(new, false);
+        host.reference(new);
     } else {
         Edit::Storage(Held::None).apply_for(host, goal);
     }
-    host.dereference(old, false);
+    host.dereference(old);
 }
 
 /// `GetGoalLocation`: the waiting area while waiting with no current target, else the destination.
@@ -901,7 +901,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
         let r = host.restore_target(id, false);
         Edit::Resource(Held::of(r)).apply_for(host, goal);
         if r != 0 {
-            host.reference(r, false);
+            host.reference(r);
         } else {
             result = 3;
         }
@@ -913,7 +913,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
         let s = host.restore_target(id, true);
         Edit::Storage(Held::of(s)).apply_for(host, goal);
         if s != 0 {
-            host.reference(s, false);
+            host.reference(s);
         } else {
             result = 3;
         }
