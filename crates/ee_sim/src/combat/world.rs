@@ -304,7 +304,7 @@ pub trait WorldHost: QueryHost {
     fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::wall_spot(self.world_owner(), unit, target, point)
+            crate::combat::cg_world::wall_spot(self.action_session(), unit, target, point)
         }
         #[cfg(test)]
         {
@@ -316,7 +316,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::uu_body::find_new_target_near_old(
-                &mut crate::units::uu_body::game::Game::for_optional_owner(self.world_owner()),
+                &mut crate::units::uu_body::game::Game::for_owner(self.action_session(), ()),
                 unit,
                 target,
             );
@@ -332,7 +332,7 @@ pub trait WorldHost: QueryHost {
         {
             let origin = self.location(unit);
             crate::combat::cg_world::firing_ring(
-                self.world_owner(),
+                self.action_session(),
                 [origin.x(), origin.y(), origin.z()],
                 unit,
                 target,
@@ -1290,10 +1290,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         let [x, y, x2, y2] = edge;
-        match self.world_owner() {
-            Some(owner) => crate::units::uu_ffi::is_corner_blocked_in(owner, [x, y], [x2, y2]),
-            None => crate::units::uu_ffi::ee_units_uu_is_corner_blocked(x, y, x2, y2) != 0,
-        }
+        crate::units::uu_ffi::is_corner_blocked_in(self.action_session(), [x, y], [x2, y2])
     }
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {

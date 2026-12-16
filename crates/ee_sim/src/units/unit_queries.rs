@@ -149,7 +149,7 @@ impl UnitQueries {
     }
 
     #[cfg(not(test))]
-    fn inspect_bound<'a, R>(
+    pub(super) fn inspect_bound<'a, R>(
         &self,
         owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
         read: impl FnOnce(Target<'_>) -> R,

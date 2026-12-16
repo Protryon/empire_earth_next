@@ -410,9 +410,9 @@ pub(crate) fn has_gather_point(
 
 pub(super) struct Ops;
 
-impl super::uu_world::InteractionHost for Game {
+impl super::uu_world::InteractionHost for Session<'_> {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_in_gather_reach(distance, unit, target)
+        crate::combat::cg_query::cgq_in_gather_reach(self.0, distance, unit, target)
     }
 }
 

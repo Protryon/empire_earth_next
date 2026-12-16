@@ -98,9 +98,15 @@ pub(crate) fn dump_textures_and_models(file: P) {
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
 #[cfg(not(test))]
-pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player: P) {
+pub(crate) fn upgrade_hit_points(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    upgrade: P,
+    unit_type: i64,
+    factor: f32,
+    player: P,
+) {
     ee_sim::units::uu_body::upgrade_hit_points(
-        &mut ee_sim::units::uu_body::game::host(),
+        &mut ee_sim::units::uu_body::game::host(owner),
         upgrade as u64,
         unit_type as i32 as i64,
         factor,

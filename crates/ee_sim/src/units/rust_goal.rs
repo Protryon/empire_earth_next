@@ -1879,7 +1879,7 @@ impl LoadHost for OpHost<'_> {
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
         let tiles = crate::units::uu_direct::tiles_around(self.owner, unit, container, 1, 0, false);
-        crate::units::uu_direct::pick_tile_near(Some(self.owner), &tiles, unit, container, false, out)
+        crate::units::uu_direct::pick_tile_near(self.owner, &tiles, unit, container, false, out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
         let mut io = EeUnitsGoalIo { list: units.to_vec(), ..Default::default() };
@@ -2295,7 +2295,7 @@ impl GatherHost for OpHost<'_> {
         self.op_point(GoalOp::LastWaypoint, unit, 0, &[])
     }
     fn resource_reach(&mut self, unit: u64, resource: u64, point: [f32; 3]) -> bool {
-        crate::units::uu_direct::within_reach_of(point, unit, resource)
+        crate::units::uu_direct::within_reach_of(self.owner, point, unit, resource)
     }
     fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool {
         // IsStorageInReach: within the storage's inner radius times sqrt 2, squared
@@ -2323,7 +2323,7 @@ impl GatherHost for OpHost<'_> {
                 .is_some_and(|tile| tile.units().contains(&resource.handle()));
             (on_tile, farm)
         });
-        let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(unit, resource) };
+        let result = if farm { on_tile } else { crate::units::uu_direct::within_reach(self.owner, unit, resource) };
         let naval = read_unit_for(self.owner, unit, |world, u| u.class_in(world).map_or(0, |c| c.category()))
             == CATEGORY_NAVAL_CITIZEN;
         if result && !naval {

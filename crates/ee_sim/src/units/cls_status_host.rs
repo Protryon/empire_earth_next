@@ -125,7 +125,7 @@ impl StatusHost for ClsGame<'_> {
             .unwrap_or_default()
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(unit)
+        crate::units::uu_reads::cloaked_enemy(self.owner, unit)
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};

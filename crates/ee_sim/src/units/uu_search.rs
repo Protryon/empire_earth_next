@@ -525,24 +525,17 @@ pub mod game {
         }
     }
 
-    #[derive(Default)]
     struct Game<'a> {
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
         recording: Option<Arc<Recording>>,
         screen: Option<TargetScreen>,
-    }
-
-    impl Game<'_> {
-        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-            self.owner.unwrap_or(&crate::astar::world_view::RegisteredWorld)
-        }
     }
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uc_is, uck_dispatch, uu_body};
     impl SrHost for Game<'_> {
         fn stats(&mut self, unit: u64) -> EeCombatSearchIn {
             let mut recording = None;
-            let stats = self.world_owner().inspect(|world| {
+            let stats = self.owner.inspect(|world| {
                 recording = Some(world.shared.recording.clone());
                 let Some((source, cls)) = rec::unit_and_class_in(world, unit) else {
                     return EeCombatSearchIn::default();
@@ -554,7 +547,7 @@ pub mod game {
         }
         fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
             use crate::units::player::PlayerQuery;
-            self.world_owner()
+            self.owner
                 .inspect(|w| {
                     let (target, class) = rec::unit_and_class_in(w, t)?;
                     let observer = rec::unit_in(w, unit)?;
@@ -577,19 +570,19 @@ pub mod game {
                 .unwrap_or_default()
         }
         fn neighbors(&mut self, unit: u64) -> [u64; 2] {
-            self.world_owner().inspect(|w| neighbors(w.units(), unit))
+            self.owner.inspect(|w| neighbors(w.units(), unit))
         }
         fn dummy_head(&mut self, unit: u64) -> bool {
             host_fwd::is_dummy_head(unit)
         }
         fn complex(&mut self, unit: u64) -> u64 {
-            self.world_owner().inspect(|w| rec::complex_handle_in(w, unit))
+            self.owner.inspect(|w| rec::complex_handle_in(w, unit))
         }
         fn id(&mut self, unit: u64) -> i32 {
-            self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID as i32))
+            self.owner.inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID as i32))
         }
         fn class(&mut self, unit: u64) -> u64 {
-            self.world_owner().inspect(|w| rec::unit_class_handle_in(w, unit))
+            self.owner.inspect(|w| rec::unit_class_handle_in(w, unit))
         }
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
             crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
@@ -597,49 +590,44 @@ pub mod game {
             })
         }
         fn foundation(&mut self, t: u64) -> bool {
-            self.world_owner().inspect(|w| cu_fwd_view::is_foundation_in(w, t))
+            self.owner.inspect(|w| cu_fwd_view::is_foundation_in(w, t))
         }
         fn seen(&mut self, unit: u64, t: u64) -> bool {
             let player = self
-                .world_owner()
+                .owner
                 .inspect(|world| rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer)));
             crate::combat::cg_query::is_seen_by_for(self.owner, t, player, true)
         }
         fn other_continent(&mut self, unit: u64, t: u64) -> bool {
-            cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.world_owner()), unit, t)
+            cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
         }
         fn part_left_out(&mut self, t: u64, complex: u64) -> bool {
-            let class = self.world_owner().inspect(|w| rec::unit_class_handle_in(w, t));
-            uck_dispatch::game::part_left_out(self.world_owner(), class, complex)
+            let class = self.owner.inspect(|w| rec::unit_class_handle_in(w, t));
+            uck_dispatch::game::part_left_out(self.owner, class, complex)
         }
         fn priest(&mut self, class: u64) -> bool {
             uc_is::is_priest(class)
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
-            uu_body::game::can_priest_convert(self.world_owner(), unit, t)
+            uu_body::game::can_priest_convert(self.owner, unit, t)
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
             host_fwd::can_attack_class(unit, class)
         }
         fn has_ignored(&mut self, unit: u64) -> bool {
-            self.world_owner().inspect(|w| rec::unit_in(w, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty()))
+            self.owner.inspect(|w| rec::unit_in(w, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty()))
         }
         fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool {
-            cu_small::is_target_ignored(
-                &mut cu_body::game::Game::for_owner(self.world_owner()),
-                unit,
-                t,
-                check_location,
-            )
+            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, t, check_location)
         }
         fn ignore(&mut self, unit: u64, t: u64) {
-            cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.world_owner()), unit, t)
+            cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
         }
         fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
             host_fwd::pursuing(t, unit, include_gather)
         }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
-            uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.world_owner(), ()), unit, goal, t)
+            uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner, ()), unit, goal, t)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32) -> f32 {
             crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, (x, y))
@@ -649,7 +637,7 @@ pub mod game {
         }
         fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine) -> bool {
             let (blocked, blocker, x, y) =
-                crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target);
+                crate::units::uu_line::game::line_blocked_with_blocker(Some(self.owner), unit, target);
             if let Some(blocker) = blocker {
                 line.blocker = blocker;
             }
@@ -662,8 +650,7 @@ pub mod game {
             crate::combat::cg_query::is_attack_reachable_for(self.owner, unit, target, (tx, ty))
         }
         fn footprint_tile(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) {
-            let (_, x, y) =
-                self.world_owner().inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, target)));
+            let (_, x, y) = self.owner.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, target)));
             tile[0] = x as i32;
             tile[1] = y as i32;
         }
@@ -675,15 +662,14 @@ pub mod game {
                 Some(TargetScreen::Melee { unit, range }) => {
                     // The walk only runs when this session supplied a map.
                     let Some(owner) = &self.recording else { return false };
-                    let hp =
-                        self.world_owner().inspect(|w| rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints));
+                    let hp = self.owner.inspect(|w| rec::unit_in(w, candidate).map_or(0, |u| u.unit.mHitPoints));
                     crate::combat::screen::ee_units_melee_screen(self.owner, owner, unit, candidate, hp, range)
                 }
                 None => false,
             }
         }
         fn can_target(&mut self, unit: u64, target: u64) -> bool {
-            let input = self.world_owner().inspect(|w| {
+            let input = self.owner.inspect(|w| {
                 let (_, class) = rec::unit_and_class_in(w, target)?;
                 Some(crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class?)))
             });
@@ -729,7 +715,7 @@ pub mod game {
             (source, stats)
         });
         let regions = rec::published_map(&source.publication).and_then(|m| m.unit_regions_ref());
-        let mut game = Game { owner: Some(owner), screen: None, recording: Some(source.recording) };
+        let mut game = Game { owner, screen: None, recording: Some(source.recording) };
         search_target(&mut game, unit, area, [x, y], regions, stats, scale, &mut |i, table, calls| {
             let Some(table) = table else { return EeCombatSearchOut::default() };
             crate::combat::search::search_target(i, &mut SearchWorld { unit_regions: Some(table), calls })
@@ -742,14 +728,14 @@ pub mod game {
         [x, y]: [i32; 2],
         scale: f32,
     ) -> u64 {
-        let mut game = Game { owner: Some(owner), ..Default::default() };
+        let mut game = Game { owner, screen: None, recording: None };
         search_along_list(&mut game, unit, x, y, scale, &mut |i, _r, calls| {
             crate::combat::search::search_along_list(i, unit, &mut SearchWorld { unit_regions: None, calls })
         })
     }
 
     pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-        let mut game = Game { owner: Some(owner), ..Default::default() };
+        let mut game = Game { owner, screen: None, recording: None };
         pursuer_of(&mut game, unit, &mut |u, x, y, calls| {
             crate::combat::pursuer::pursuer_of(u, x, y, &mut SearchWorld { unit_regions: None, calls })
         })
@@ -759,7 +745,7 @@ pub mod game {
     /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn find_new_target_screened(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         source: Option<SearchSource>,
         screen: &TargetScreen,
         goal: u64,
