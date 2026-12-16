@@ -40,29 +40,44 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
     }
 }
 
-/// The replay only edits placement, so the roster cannot change between
-/// units. Keep its order and publish mActive after the last PLCE record.
-pub(super) struct Activation<'a> {
-    pub player: u64,
-    pub active: bool,
-    pub recording: &'a Arc<Recording>,
+/// Resolve only through the next adoption. A centre callback may replace
+/// or reclassify a later unit in the original swap list.
+pub(super) fn next_drop_site(
+    world: &crate::World,
+    pairs: &[(u64, u64)],
+    remaining: &mut std::ops::Range<usize>,
+) -> Option<u64> {
+    remaining.find_map(|i| {
+        let new = pairs[i].1;
+        super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
+            .unwrap_or(false)
+            .then_some(new)
+    })
 }
 
-impl crate::units::player::PlayerMutation for Activation<'_> {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        let owner = world.player_by_handle(self.player).expect("registered player");
-        if self.active && !owner.computer().expect("computer player").fields.mActive {
-            let units: Vec<_> = crate::world::PlayerView::from_player(owner)
-                .units_in(world)
-                .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
-                .collect();
-            for unit in units {
-                unit_added(world, self.player, unit, self.recording);
-            }
+/// The replay only edits placement, so the roster cannot change between
+/// units. Keep its order and publish mActive after the last PLCE record.
+pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
+    let owner = world.player_by_handle(player).expect("registered player");
+    let recording = &owner.ai_session().shared.recording;
+    let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
+    if let Some(note) = scope.as_mut() {
+        note.word(u32::from(active));
+    }
+    if active && !owner.computer().expect("computer player").fields.mActive {
+        let recording = recording.clone();
+        let units: Vec<_> = crate::world::PlayerView::from_player(owner)
+            .units_in(world)
+            .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
+            .collect();
+        for unit in units {
+            unit_added(world, player, unit, &recording);
         }
-        let player = world.player_by_handle_mut(self.player).expect("registered player");
-        player.computer_mut().expect("computer player").fields.mActive = self.active;
+    }
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    p.computer_mut().expect("computer player").fields.mActive = active;
+    if let Some(scope) = scope {
+        scope.finish_event(world);
     }
 }
 
@@ -897,8 +912,27 @@ mod tests {
     }
 
     #[test]
+    fn swap_adoptions_resume_with_live_classes_and_keep_duplicate_pairs() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(2);
+        let mut site = crate::world::UnitClass::new();
+        site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
+        w.unit_classes_mut().insert(class, site);
+        let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+        let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
+        let mut remaining = 0..pairs.len();
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(a));
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+        w.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(class);
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), None);
+    }
+
+    #[test]
     fn activation_records_each_complex_once_in_roster_order_until_cleared() {
-        use crate::units::player::PlayerMutation;
         let mut world = crate::World::new();
         let insert_complex = |w: &mut crate::World| {
             let mut u = Box::new(crate::world::Unit::new(true));
@@ -926,17 +960,16 @@ mod tests {
                 Ok(())
             }
         }
-        let recording = Arc::new(Recording::default());
+        let recording = world.player_by_handle(player).unwrap().ai_session().shared.recording.clone();
         let sink = Sink::default();
         recording.attach(sink.clone(), &[]).unwrap();
         world.units_mut().get_mut(first).unwrap().rts.mUnitID = 42;
         world.units_mut().get_mut(second).unwrap().rts.mUnitID = 39;
-        let activate = |active| Activation { player, active, recording: &recording };
         assert!(!active(&world));
-        activate(true).apply_in(&mut world);
+        set_active_in(&mut world, player, true);
         assert!(active(&world));
-        activate(true).apply_in(&mut world);
-        activate(false).apply_in(&mut world);
+        set_active_in(&mut world, player, true);
+        set_active_in(&mut world, player, false);
         assert!(!active(&world));
         recording.flush().unwrap();
         let bytes = sink.0.lock().unwrap();

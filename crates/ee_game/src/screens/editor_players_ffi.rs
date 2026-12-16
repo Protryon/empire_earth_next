@@ -143,24 +143,20 @@ impl SeplHost for Host {
             );
             return 0;
         }
-        // Only the Players tab writes these values. Finish the owner's read before
-        // activating a computer player, then read back via the usual editor path.
+        // Resolve the editor slot and edit its computer state together,
+        // then read back through the usual editor path.
         let op = if op == EE_SCREENS_SEPL_OP_PLAYER_SET
             && (i[1] == EE_SCREENS_SEPL_PV_CITIZENS || (i[1] == EE_SCREENS_SEPL_PV_AI && i[2] == 0))
         {
-            let computer = |world: &ee_sim::World| {
+            self.0.update(std::panic::Location::caller(), |world| {
                 let id = ee_sim::ids::PlayerId::from_index(i[0] as usize).expect("editor player slot");
-                world.player(id).expect("editor computer player").objects.mComputerPlayer.raw() as u64
-            };
-            if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
-                self.0.update(std::panic::Location::caller(), |world| {
-                    let cp = computer(world);
+                let cp = world.player(id).expect("editor computer player").objects.mComputerPlayer.raw() as u64;
+                if i[1] == EE_SCREENS_SEPL_PV_CITIZENS {
                     ee_sim::cp::player_game::set_citizen_percentage_in(world, cp, i[3] as f32 * 0.01);
-                });
-            } else {
-                let cp = self.0.inspect(std::panic::Location::caller(), computer);
-                ee_sim::cp::player_game::set_active_in(self.0, cp, i[3] != 0);
-            }
+                } else {
+                    ee_sim::cp::player_ops::set_active_in(world, cp, i[3] != 0);
+                }
+            });
             EE_SCREENS_SEPL_OP_PLAYER_GET
         } else {
             op
