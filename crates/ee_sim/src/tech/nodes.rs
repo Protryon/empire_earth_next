@@ -1840,11 +1840,6 @@ pub(crate) fn load_player_tree_in(
     tree_load(&mut Archive { owner: Some(owner), tree, file }, tree, major, minor)
 }
 
-#[cfg(not(test))]
-pub(crate) fn load_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx, version: (u32, u32)) -> i32 {
-    load_player_tree_in(&crate::astar::world_view::RegisteredWorld, id, file, version)
-}
-
 #[cfg(test)]
 pub(crate) fn load_player_tree(
     id: TechTreeId,
@@ -1862,11 +1857,6 @@ pub(crate) fn save_player_tree_in(
 ) -> i32 {
     let tree = Tree(id);
     tree_save(&mut Archive { owner: Some(owner), tree, file }, tree)
-}
-
-#[cfg(not(test))]
-pub(crate) fn save_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
-    save_player_tree_in(&crate::astar::world_view::RegisteredWorld, id, file)
 }
 
 #[cfg(test)]
