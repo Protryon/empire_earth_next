@@ -121,6 +121,42 @@ impl Change {
     }
 }
 
+enum Walk {
+    Start(Change),
+    Sight(Enemies),
+    Finished,
+}
+
+enum Callback {
+    Health(crate::units::uu_body::WonderHealth),
+    Sight(u64),
+}
+
+impl Walk {
+    /// Keep the zero count visible throughout callbacks. Recheck enemies
+    /// after sharing and finish health changes before removing the count.
+    fn next(&mut self, world: &mut crate::World, player: u64, cleanup: &mut Option<i32>) -> Option<Callback> {
+        if let Self::Start(change) = self {
+            let (power, kind) = change.apply(world, player)?;
+            *cleanup = (!power.add).then_some(kind);
+            if power.kind == 2 {
+                *self = Self::Finished;
+                return Some(Callback::Health(crate::units::uu_body::WonderHealth { set: power.set, next: 0 }));
+            }
+            *self = Self::Sight(Enemies::default());
+        }
+        if let Self::Sight(scan) = self {
+            if let Some(other) = scan.read(world, player) {
+                return Some(Callback::Sight(other));
+            }
+        }
+        if let Some(kind) = cleanup.take() {
+            world.player_by_handle_mut(player).expect("wonder owner").fields.mWonderState.counts.remove(&kind);
+        }
+        None
+    }
+}
+
 #[derive(Default)]
 struct Enemies {
     own_id: Option<u32>,
@@ -167,26 +203,26 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 }
                 #[cfg(test)]
                 assert!(loading, "live reference changes require a game host");
-                let Some((power, kind)) = owner.update(|world| change.apply(world, *player)) else { return };
-                if power.kind == 2 {
-                    let scan = crate::units::uu_body::WonderHealth { set: power.set, next: 0 };
-                    #[cfg(not(test))]
-                    scan.apply(owner, *player, add);
-                    #[cfg(test)]
-                    {
-                        let mut scan = scan;
-                        while let Some((_, _, amount)) = self.h.live().read(&mut scan) {
-                            self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
+                let mut walk = Walk::Start(change);
+                let mut cleanup = None;
+                while let Some(call) = owner.update(|world| walk.next(world, *player, &mut cleanup)) {
+                    match call {
+                        Callback::Health(scan) => {
+                            #[cfg(not(test))]
+                            scan.apply(owner, *player, add);
+                            #[cfg(test)]
+                            {
+                                let mut scan = scan;
+                                while let Some((_, _, amount)) = self.h.live().read(&mut scan) {
+                                    self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
+                                }
+                            }
+                            if cleanup.is_none() {
+                                break;
+                            }
                         }
+                        Callback::Sight(other) => self.h.request_sharing(owner, other, add),
                     }
-                } else {
-                    let mut scan = Enemies::default();
-                    while let Some(other) = self.h.live().read(&mut scan) {
-                        self.h.request_sharing(owner, other, add);
-                    }
-                }
-                if !add {
-                    self.wonders(|w| w.counts.remove(&kind));
                 }
             }
             #[cfg(test)]
@@ -288,6 +324,22 @@ mod tests {
             assert_eq!(p.saved.mHealTimer, 3.0);
             assert!(p.fields.mWonderState.powers.is_empty());
         });
+    }
+
+    #[test]
+    fn sight_walk_removes_only_the_finished_wonders_count() {
+        let mut world = crate::World::new();
+        let mut p = Box::new(Player::new());
+        p.fields.mWonderState.counts.insert(77, 0);
+        p.fields.mWonderState.counts.insert(78, 2);
+        let player = world.register_unplaced_player(p);
+        let mut walk = Walk::Sight(Enemies::default());
+        let mut cleanup = Some(77);
+        assert!(walk.next(&mut world, player, &mut cleanup).is_none());
+        assert_eq!(cleanup, None);
+        let counts = &world.player_by_handle(player).unwrap().fields.mWonderState.counts;
+        assert!(!counts.contains_key(&77));
+        assert_eq!(counts[&78], 2);
     }
 
     #[test]
