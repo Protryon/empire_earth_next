@@ -523,10 +523,7 @@ pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> i32 {
     h.center_clear_units(c);
     let mut added: Vec<u64> = Vec::new();
     for id in ids {
-        if !h.has_player0() {
-            continue;
-        }
-        let u = h.world_unit(id as i32 as u32);
+        let u = h.restored_member(id);
         if u != 0 && !added.contains(&u) {
             h.center_add_unit(c, u);
             added.push(u);

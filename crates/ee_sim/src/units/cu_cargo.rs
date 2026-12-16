@@ -471,6 +471,58 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     }
 }
 
+/// Map removal can run selection and effect callbacks. Resolve the current
+/// carrier class and the passenger's latest off-map entry only afterwards.
+#[derive(Clone, Copy)]
+enum Stow {
+    Load,
+    Garrison,
+}
+
+impl Stow {
+    fn reason(self, carrier: impl FnOnce() -> (bool, i64)) -> Option<i32> {
+        match self {
+            Self::Garrison => Some(7),
+            Self::Load => match carrier() {
+                (true, UNIT_TYPE_FORTRESS) => Some(6),
+                (true, _) => Some(1),
+                (false, UNIT_TYPE_AIRPORT) => Some(5),
+                _ => None,
+            },
+        }
+    }
+    fn apply(self, world: &mut crate::World, unit: u64, cargo: u64) {
+        let reason = self.reason(|| {
+            let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
+            (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
+        });
+        if let Some(reason) = reason {
+            super::player_lists::set_reason_in(world, cargo, reason);
+        }
+    }
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
+        #[cfg(not(test))]
+        h.world_owner().update(|world| self.apply(world, unit, cargo));
+        #[cfg(test)]
+        {
+            use super::cu_records::Trace;
+            let info = h.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.; 4]) as u64;
+            if info == 0 {
+                return;
+            }
+            let reason = self.reason(|| {
+                (
+                    h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4]) != 0,
+                    h.read_record(unit, Query::Class(ClassField::UnitType)),
+                )
+            });
+            if let Some(reason) = reason {
+                h.record(Trace::SetOffMapReason, 0, info, i64::from(reason), 0, &mut [0.; 4]);
+            }
+        }
+    }
+}
+
 /// `LoadCargo(cargo, ignore_room, arg3)`: 0 when the living cargo fits (or the room is ignored): its weight
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_room: bool, arg3: bool) -> i64 {
@@ -483,16 +535,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         h.reference_unit(unit);
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo);
-    if info != 0 {
-        if h.is_transport(unit) {
-            let reason =
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FORTRESS { 1 } else { 6 };
-            h.set_off_map_reason(info, reason);
-        } else if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_AIRPORT {
-            h.set_off_map_reason(info, 5);
-        }
-    }
+    Stow::Load.finish(h, unit, cargo);
     h.cargo_added(unit, cargo, arg3);
     h.notice_if_selected(unit, cargo);
     0
@@ -505,10 +548,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
         return false;
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo);
-    if info != 0 {
-        h.set_off_map_reason(info, 7);
-    }
+    Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);
     let series = h.unit_dead_statistic(unit, cargo);
     if series != 0 {
@@ -863,22 +903,93 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
     }
 }
 
-/// `theTransportClass`: the transport kind of the class, for a transport (`IsTransport()` first)
-fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    h.is_transport(unit) && h.transport_class(unit) != 0
+/// Transport eligibility stays fixed over a search. Room checks and placement
+/// can change both units before the next passenger is considered.
+#[derive(Clone, Copy)]
+struct UnloadStart;
+impl super::cu_records::RecordQuery for UnloadStart {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| c.fields.is_transport() && transport_handle(c) != 0)
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> bool {
+        use super::cu_records::Trace;
+        read(Trace::IsTransport, 0, 0) != 0 && read(Trace::TransportClass, 0, 0) != 0
+    }
 }
 
-/// The rings of an unload search: the transport class's unload range, else the stats' range (`UMFloatToLong`).
-fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i32 {
-    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, FloatField::Range) };
-    ee_base::math::um::lrintf(range)
+/// Recheck life after the room callback. A live passenger's search parameters
+/// all come from the same carrier generation before the placement callback.
+#[derive(Clone, Copy)]
+struct UnloadSearch {
+    cargo: u64,
+    transport: bool,
+    at: Option<(i64, i64, bool)>,
+}
+
+impl UnloadSearch {
+    fn placement(self, range: f32, linked: bool, mut read: impl FnMut(Query) -> i64) -> Placement {
+        let (x, y, size, corners) = match self.at {
+            Some((x, y, corners)) => (x, y, 1, corners),
+            None => (
+                read(Query::TileX),
+                read(Query::TileY),
+                read(Query::Class(ClassField::TileSize)) as i32,
+                read(Query::InUnitSet(99)) != 0,
+            ),
+        };
+        Placement {
+            unit: self.cargo,
+            x: x as u32,
+            y: y as u32,
+            size,
+            rings: ee_base::math::um::lrintf(range),
+            corners,
+            include_center: true,
+            face_point: false,
+            linked,
+        }
+    }
+}
+impl super::cu_records::RecordQuery for UnloadSearch {
+    type Value = Option<Placement>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if long(Query::HitPoints.get(world, self.cargo)) <= 0 {
+            return None;
+        }
+        let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
+        let range = if self.transport {
+            class.map_or(0., |c| c.fields.mUnloadRange)
+        } else {
+            FloatField::Range.resolve(world, unit)
+        };
+        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.mDomains & 4 != 0);
+        Some(self.placement(range, linked, |q| q.get(world, unit)))
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        use super::cu_records::Trace;
+        if long(Query::HitPoints.recorded(Some(self.cargo), &mut read)) <= 0 {
+            return None;
+        }
+        let range = if self.transport {
+            f32::from_bits(read(Trace::TransportUnloadRange, 0, 0) as u32)
+        } else {
+            FloatField::Range.recorded(None, &mut read)
+        };
+        let linked = self.at.is_none() && self.transport && read(Trace::TransportDomains, 0, 0) & 4 != 0;
+        Some(self.placement(range, linked, |q| q.recorded(None, &mut read)))
+    }
 }
 
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
     let mut m = identity();
-    let transport = transport_class(h, unit);
+    let transport = h.read_record(unit, UnloadStart);
     let mut i = h.read_record(unit, Query::CargoCount) - 1;
     while i >= 0 {
         let Some(passenger) = h.read_record(unit, UnloadSlot::At(i as usize)) else { break };
@@ -887,19 +998,8 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
             i -= 1;
             continue;
         }
-        if long(h.read_peer(unit, cargo, Query::HitPoints)) >= 1 {
-            let rings = unload_rings(h, unit, transport);
-            let p = Placement {
-                unit: cargo,
-                x: x as u32,
-                y: y as u32,
-                size: 1,
-                rings,
-                corners,
-                include_center: true,
-                face_point: false,
-                linked: false,
-            };
+        let search = UnloadSearch { cargo, transport, at: Some((x, y, corners)) };
+        if let Some(p) = h.read_record(unit, search) {
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
                 h.show_teleport_arrival(unit, cargo);
@@ -918,28 +1018,15 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
 /// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.
 pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
     let mut m = identity();
-    let transport = transport_class(h, unit);
+    let transport = h.read_record(unit, UnloadStart);
     let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
     let index = passenger.index;
     if !passenger.can_unload(h, unit, transport) {
         return false;
     }
-    if long(h.read_peer(unit, cargo, Query::HitPoints)) <= 0 {
+    let Some(p) = h.read_record(unit, UnloadSearch { cargo, transport, at: None }) else {
         h.release_cargo(unit, cargo);
         return true;
-    }
-    let rings = unload_rings(h, unit, transport);
-    let linked = transport && (h.transport_domains(unit) >> 2) & 1 != 0;
-    let p = Placement {
-        unit: cargo,
-        x: h.read_record(unit, Query::TileX) as u32,
-        y: h.read_record(unit, Query::TileY) as u32,
-        size: h.read_record(unit, Query::Class(ClassField::TileSize)) as i32,
-        rings,
-        corners: h.read_record(unit, Query::InUnitSet(99)) != 0,
-        include_center: true,
-        face_point: false,
-        linked,
     };
     if h.find_placement(&p, &mut m) {
         h.unload_cargo_at(unit, index, &m);
@@ -1004,7 +1091,17 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
+pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
+    if Query::ContactMissing(other).get(world, unit) != 0 {
+        super::step::UnitStep::for_tick(world, other).retain();
+        Change::Field(Field::AddContact(other)).apply(world, unit);
+    }
+}
+
 pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+    #[cfg(not(test))]
+    h.world_owner().update(|world| add_contact_in(world, unit, other));
+    #[cfg(test)]
     if h.read_record(unit, Query::ContactMissing(other)) != 0 {
         h.reference_other(unit, other);
         h.write_record(unit, Change::Field(Field::AddContact(other)));

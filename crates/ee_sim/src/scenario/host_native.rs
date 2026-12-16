@@ -1,19 +1,13 @@
 //! Scenario queries and unit changes backed by the live simulation.
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::scenario::entry::{ee_scenario_en_object_pick_unit_type, EeScenarioHostContext};
+use crate::scenario::entry::{pick_object_type, EeScenarioHostContext};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
+use crate::scenario::world_views::unit_id_in;
 use crate::units::goal_calls as gc;
 use crate::units::player_kind::unit_taken;
-use std::ffi::c_void;
-
-fn p(h: u64) -> *mut c_void {
-    core::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-use crate::scenario::world_views::unit_id_in;
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
     unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
@@ -27,12 +21,9 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     op: ScenarioRead,
 ) -> i64 {
     use crate::scenario::entry::current_element;
-    use crate::scenario::entry::{ee_scenario_en_area_contains_tile, ee_scenario_en_object_evaluate};
+    use crate::scenario::entry::{area_contains_tile, ee_scenario_en_object_evaluate};
     use crate::scenario::host::*;
 
-    // `gWorld.mScenarioManager->Get*((unsigned long)a)` (NULL past the end)
-    let entry =
-        |list: ScenarioElementKind, a: i32| current_element(scene, list, a as u32 as usize).map_or(0, |id| id.to_raw());
     match op {
         ScenarioRead::Difficulty => ctx.difficulty as i64,
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
@@ -55,31 +46,25 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = scene.owner().inspect(|world| {
-                let mid = crate::scenario::entry::current_manager_in(world);
-                let s = world.scenario();
+            let (needle, haystack) = scene.current_lists(|lists| {
                 let needle = cond
-                    .and_then(|id| s.element(id)?.as_condition())
+                    .and_then(|id| lists.by_id(id)?.as_condition())
                     .map(|c| c.mChatText.bytes_vec())
                     .unwrap_or_default();
-                let haystack =
-                    mid.and_then(|id| s.manager(id)).map(|m| m.data.mLastChatText.bytes_vec()).unwrap_or_default();
+                let haystack = lists.manager().map(|m| m.data.mLastChatText.bytes_vec()).unwrap_or_default();
                 (needle, haystack)
             });
             i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
         }
-        ScenarioRead::ObjectPick(a) => {
-            ee_scenario_en_object_pick_unit_type::<G>(scene, p(entry(ScenarioElementKind::Objects, a))) as i64
-        }
+        ScenarioRead::ObjectPick(a) => pick_object_type::<G>(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
-            ee_scenario_en_object_evaluate::<G>(scene, p(entry(ScenarioElementKind::Objects, a)), b != 0) as i64
+            let object = current_element(scene, ScenarioElementKind::Objects, a as u32 as usize)
+                .map_or(std::ptr::null_mut(), super::entry::elem_ptr);
+            i64::from(ee_scenario_en_object_evaluate::<G>(scene, object, b != 0))
         }
         ScenarioRead::UnitAttribute(a, b, c) => scene
             .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),
-        ScenarioRead::AreaContainsTile(a, b, c) => {
-            ee_scenario_en_area_contains_tile::<G>(scene, p(entry(ScenarioElementKind::Areas, a)), b as i32, c as i32)
-                as i64
-        }
+        ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile::<G>(scene, a as u32, b, c) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {
             i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
         }

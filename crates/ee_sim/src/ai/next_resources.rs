@@ -35,17 +35,23 @@ impl CpHandle {
             .zones
     }
 
-    pub(super) fn in_danger_range(self, world: &World, x: i32, y: i32, range: i32) -> bool {
-        self.lists(world).zones.iter().any(|d| {
-            let (dx, dy) = (d.x.wrapping_sub(x), d.y.wrapping_sub(y));
-            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
-        })
+    pub(super) fn in_danger_range(self, world: &World, tile: [i32; 2], range: i32) -> bool {
+        self.lists(world).in_danger_range(tile, range)
     }
 
     pub(super) fn expire_zones(self, world: &mut World, now: u32, lifetime: u32) -> usize {
         let zones = self.zones_mut(world);
         zones.retain(|d| now.wrapping_sub(d.time) <= lifetime);
         zones.len()
+    }
+}
+
+impl EeCpLists {
+    pub(super) fn in_danger_range(&self, [x, y]: [i32; 2], range: i32) -> bool {
+        self.zones.iter().any(|d| {
+            let (dx, dy) = (d.x.wrapping_sub(x), d.y.wrapping_sub(y));
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
+        })
     }
 }
 
@@ -87,9 +93,9 @@ mod tests {
         for (x, age) in [(3, 30), (40, 31), (70, 32), (90, 2)] {
             a.zones_mut(&mut first).push(EeCpDangerZone { x, y: 4, time: now.wrapping_sub(age) });
         }
-        assert!(a.in_danger_range(&first, 0, 0, 5));
-        assert!(!a.in_danger_range(&first, 0, 0, 4));
-        assert!(!b.in_danger_range(&second, 0, 0, 5));
+        assert!(a.in_danger_range(&first, [0, 0], 5));
+        assert!(!a.in_danger_range(&first, [0, 0], 4));
+        assert!(!b.in_danger_range(&second, [0, 0], 5));
         assert_eq!(a.expire_zones(&mut first, now, 30), 2);
         assert_eq!(a.lists(&first).zones.iter().map(|z| z.x).collect::<Vec<_>>(), [3, 90]);
     }

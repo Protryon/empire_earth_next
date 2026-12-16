@@ -8,8 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::screens::uit_globals::sound_manager;
-use ee_audio::sound::managerobj as sound;
+use crate::gamecpp::globals::sound_manager;
 
 use crate::screens::main_form::*;
 use crate::screens::ui_objects;
@@ -47,13 +46,19 @@ pub(crate) fn main_form(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_MF_OP_SET_MUTED => {
-            sound::ee_sound_manager_set_muted(sound_manager(), a != 0);
+            if let Some(m) = sound_manager() {
+                m.set_muted(a != 0);
+            }
             0
         }
-        EE_SCREENS_MF_OP_MUTED => i64::from(sound::ee_sound_manager_muted(sound_manager())),
-        EE_SCREENS_MF_OP_PLAY_TIME => i64::from(sound::ee_sound_manager_total_play_time(sound_manager(), a as u32)),
+        EE_SCREENS_MF_OP_MUTED => i64::from(sound_manager().and_then(|m| m.muted()).unwrap_or(false)),
+        EE_SCREENS_MF_OP_PLAY_TIME => {
+            i64::from(sound_manager().and_then(|m| m.total_play_time(a as u32)).unwrap_or(-1))
+        }
         EE_SCREENS_MF_OP_LATENCY => {
-            sound::ee_sound_manager_set_latency(sound_manager(), a as u32 as u32);
+            if let Some(m) = sound_manager() {
+                let _ = m.set_latency(a as u32);
+            }
             0
         }
         _ => return None,

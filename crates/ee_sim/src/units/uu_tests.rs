@@ -139,6 +139,8 @@ struct MockUnit {
 
 #[derive(Default)]
 struct Mock {
+    reads: usize,
+    parts: Vec<u64>,
     tiles: BTreeMap<(i32, i32), (i32, f32, Vec<u64>)>,
     units: Vec<MockUnit>,
     lines: Vec<(i32, i32, i32, i32)>,
@@ -221,6 +223,7 @@ impl SearchHost for Mock {
 
 impl UuHost for Mock {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
+        self.reads += 1;
         read(self)
     }
     fn published_map(&mut self) -> PublishedMap {
@@ -366,8 +369,12 @@ impl UuHost for Mock {
             .map(|i| (i as u64 + 1) * 0x100)
             .collect()
     }
-    fn part(&mut self, _complex: u64, _next: bool) -> u64 {
-        0
+    fn part(&mut self, complex: u64, next: bool) -> u64 {
+        let Some(index) = self.parts.iter().position(|&piece| piece == complex) else {
+            return 0;
+        };
+        let neighbor = if next { index + 1 } else { index.wrapping_sub(1) };
+        self.parts.get(neighbor).copied().unwrap_or(0)
     }
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
@@ -386,11 +393,8 @@ impl UuHost for Mock {
     fn tile_visible_to(&mut self, _tile: u64, _player: u64) -> bool {
         true
     }
-    fn group_units(&mut self, _player: u64) -> i32 {
-        0
-    }
-    fn group_continent(&mut self, _player: u64) -> u16 {
-        1
+    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
+        None
     }
     fn citizen_passability(&mut self, _player: u64) -> i32 {
         1
@@ -585,7 +589,9 @@ fn units_stand_aside_or_block_as_their_owners_and_speeds_say() {
     assert_eq!(tile_unit_standing(&mut m, foe, 1, 40, false), 0);
     let mut out = Vec::new();
     let t = m.map_tile(MAP, 3, 3);
+    let before = m.reads;
     assert!(tile_units_standing(&mut m, 1, 40, t, false, 2, &mut out));
+    assert_eq!(m.reads - before, 1, "all occupants share one standing check");
     assert_eq!(out, vec![friend]);
     assert!(!tile_units_standing(&mut m, 1, 40, 0, false, 2, &mut out));
     assert!(out.is_empty());
@@ -831,8 +837,20 @@ fn the_attack_part_is_the_nearest_piece() {
     let mut m = Mock::with_tiles(16, 16);
     let me = m.add(1, 1, 99, 1, |_| {});
     let wall = m.add(5, 5, 100, 2, |_| {});
-    // no links in the mock: the piece itself
     assert_eq!(attack_part(&mut m, me, wall), wall);
+    assert_eq!(m.reads, 1);
+    let near = m.add(3, 3, 100, 2, |_| {});
+    let far = m.add(7, 7, 100, 2, |_| {});
+    m.parts = vec![wall, near, far];
+    assert_eq!(attack_part(&mut m, me, far), near);
+    assert_eq!(m.reads, 2);
+}
+
+#[test]
+fn placement_without_a_continent_manager_has_no_path_area() {
+    let world = crate::World::new();
+    let mut reader = crate::units::uu_cases::View(&world);
+    assert_eq!(reader.path_area([1, 2]), 0);
 }
 
 #[test]
@@ -847,7 +865,8 @@ fn a_resource_spot_prefers_the_units_path_area() {
     // the mine's own tile first (a small target), then its ring nearest the unit; the path area (x >= 8) first
     assert_eq!(at[0].floor(), 8.0);
     let mut at2 = [0.0; 3];
-    assert!(find_next_free_tile(&mut m, me, mine, &mut at2));
+    let target = crate::units::uu_spots::FreeTileTarget::read(&mut m, me, mine);
+    assert!(find_next_free_tile(&mut m, me, target, &mut at2));
     let mut at3 = [0.0; 3];
     assert!(wall_spot(&mut m, me, mine, resource, &mut at3));
     assert_eq!(at2, at3);

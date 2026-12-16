@@ -53,7 +53,9 @@ pub(crate) fn manager_swap(form: u32) {
 
 /// `gUIManager->SetMusicVolume(volume)`.
 pub(crate) fn rc_ui_music_volume(volume: f32) {
-    ee_audio::sound::menu_music::set_volume(crate::gamecpp::globals::get!(gSoundManager) as usize, volume);
+    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        ee_audio::sound::menu_music::set_volume(m, volume);
+    }
 }
 
 // ---- the game manager's record

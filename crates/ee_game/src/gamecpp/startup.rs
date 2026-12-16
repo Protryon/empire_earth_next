@@ -543,7 +543,9 @@ fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 pub fn ee_gamecpp_startup_set_data_paths() {
     super::app_direct::managers_set_path();
-    ee_audio::sound::managerobj::ee_sound_manager_set_path(super::globals::get!(gSoundManager) as usize, sound_path());
+    if let Some(sm) = super::globals::sound_manager() {
+        sm.set_path(sound_path());
+    }
 }
 
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
@@ -692,7 +694,9 @@ pub fn ee_gamecpp_startup_stop_sounds() {
     super::music_io::request_stop();
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
-    ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots(super::globals::get!(gSoundManager) as usize);
+    if let Some(sm) = super::globals::sound_manager() {
+        sm.stop_all_one_shots();
+    }
 }
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
@@ -1054,20 +1058,18 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     path.extend_from_slice(b"Data\\Music\\");
     // (`SetMusicFolder` always succeeded; without a conductor the call was a no-op that answered OK)
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
-    let sm = ee_audio::sound::managerobj::ee_sound_manager_new(sound_path(), mixer, 50, 0);
-    super::globals::set!(gSoundManager, sm as *mut c_void);
+    let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
+    super::globals::set!(gSoundManager, sm.raw() as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
-    let channels = ee_audio::sound::managerobj::ee_sound_manager_mixer_value(sm, 0) as f32
-        * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
+    let channels =
+        sm.highest_timer_delay().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
     let maximum = ee_base::math::um::lrintf(channels) as u32;
-    ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(sm, maximum.max(8));
-    ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
-        sm,
-        super::global_objects::with_settings(|p| p.mSoundVolume),
-    );
-    ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(sm, 0x31, 0);
-    ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
-    ee_audio::sound::managerobj::ee_sound_manager_set_latency(sm, 200);
+    // (the C++ ignored these results)
+    let _ = sm.set_max_channels(maximum.max(8));
+    let _ = sm.set_master_volume(super::global_objects::with_settings(|p| p.mSoundVolume));
+    let _ = sm.set_category_priority(0x31, 0);
+    sm.set_category_percentage(0x31, 1.0);
+    let _ = sm.set_latency(200);
     let voices = cell.voices.clone();
     register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
     true
@@ -1077,7 +1079,9 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
 fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices) {
     voices.clear();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
-    ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
+    if let Some(sm) = ee_audio::sound::managerobj::SoundManagerId::from_raw(sm as usize) {
+        sm.destroy();
+    }
     ee_audio::sound::objects::pool_cleanup();
 }
 
@@ -1559,36 +1563,34 @@ fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)
 
 /// Load one candidate. Playback failure must release this exact sample
 /// before the next extension is tried.
-fn start_sample(sample: u32, play: impl FnOnce(u32) -> u32, unload: impl FnOnce(u32)) -> Option<(u32, u32)> {
-    if sample == u32::MAX {
-        return None;
-    }
-    let instance = play(sample);
-    if instance == u32::MAX {
+fn start_sample(
+    sample: Option<u32>,
+    play: impl FnOnce(u32) -> Option<u32>,
+    unload: impl FnOnce(u32),
+) -> Option<(u32, u32)> {
+    let sample = sample?;
+    let Some(instance) = play(sample) else {
         unload(sample);
         return None;
-    }
+    };
     Some((sample, instance))
 }
 
 /// UI, session and scenario effects share sound category 0x31.
 pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
-    use ee_audio::sound::managerobj::{
-        ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_register_one_shot, ee_sound_manager_unload,
-    };
-    let sm = super::globals::get!(gSoundManager) as usize;
+    let Some(sm) = super::globals::sound_manager() else { return (u32::MAX, u32::MAX) };
     let played = try_sound_names(name, |path| {
         start_sample(
-            ee_sound_manager_load(sm, path, 0x31, 1),
-            |sample| ee_sound_manager_play(sm, sample, 1.0, 0.0, 1.0, false),
+            sm.load(path, 0x31, 1),
+            |sample| sm.play(sample, 1.0, 0.0, 1.0, false),
             |sample| {
-                ee_sound_manager_unload(sm, sample);
+                let _ = sm.unload(sample);
             },
         )
     });
     let Some((sample, instance)) = played else { return (u32::MAX, u32::MAX) };
     if one_shot {
-        ee_sound_manager_register_one_shot(sm, sample, instance);
+        sm.register_one_shot(sample, instance);
     }
     (sample, instance)
 }
@@ -1671,11 +1673,11 @@ mod tests {
                 assert_eq!(unloaded, [17]);
                 23
             };
-            start_sample(sample, |s| if s == 17 { u32::MAX } else { 42 }, |s| unloaded.push(s))
+            start_sample(Some(sample), |s| (s != 17).then_some(42), |s| unloaded.push(s))
         });
         assert_eq!(played, Some((23, 42)));
         assert_eq!(unloaded, [17]);
-        assert_eq!(start_sample(u32::MAX, |_| unreachable!(), |_| unreachable!()), None);
+        assert_eq!(start_sample(None, |_| unreachable!(), |_| unreachable!()), None);
     }
 
     #[test]

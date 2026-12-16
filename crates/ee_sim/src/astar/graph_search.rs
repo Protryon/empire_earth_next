@@ -630,19 +630,28 @@ fn with_search<T: SearchSession, R>(host: &mut T, h: u64, f: impl FnOnce(&mut Gr
     Some(r)
 }
 
+#[cfg(test)]
 pub fn graph_search_info(owner: &dyn GameWorld, search: u64) -> EeAStarGraphSearchInfo {
-    inspect(owner, search, |_, s| {
-        let g = s.goal();
-        EeAStarGraphSearchInfo {
-            machine_type: s.machine_type,
-            revs: s.m.revs,
-            steps: s.m.steps,
-            found: s.m.found,
-            max_revs: g.max_revs,
-            rev_limit: g.rev_limit,
-        }
-    })
-    .unwrap_or_default()
+    owner.inspect(|world| graph_info_in(world, search))
+}
+
+pub(super) fn graph_info_in(world: &crate::World, search: u64) -> EeAStarGraphSearchInfo {
+    world
+        .graph_searches
+        .machines
+        .get(&search)
+        .map(|s| {
+            let g = s.goal();
+            EeAStarGraphSearchInfo {
+                machine_type: s.machine_type,
+                revs: s.m.revs,
+                steps: s.m.steps,
+                found: s.m.found,
+                max_revs: g.max_revs,
+                rev_limit: g.rev_limit,
+            }
+        })
+        .unwrap_or_default()
 }
 
 type Tile = (i32, i32);

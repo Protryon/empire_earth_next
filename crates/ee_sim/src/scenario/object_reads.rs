@@ -30,11 +30,8 @@ fn dry_tile(terrain: Option<i32>) -> bool {
     terrain.is_some_and(|t| !matches!(i64::from(t), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
 }
 
-fn area_contains_unit(
-    area: Option<crate::ids::ScenarioElementId>,
-    test: impl FnOnce(crate::ids::ScenarioElementId) -> bool,
-) -> i64 {
-    area.map_or(-1, |id| i64::from(test(id)))
+fn area_result(result: Option<bool>) -> i64 {
+    result.map_or(-1, i64::from)
 }
 
 #[cfg(not(test))]
@@ -42,22 +39,14 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
     op: ScenarioRead,
 ) -> Option<i64> {
-    use super::{entry, lists::ScenarioElementKind};
+    use super::entry;
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
             i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
-            let area = entry::current_element(scene, ScenarioElementKind::Areas, index as u32 as usize);
-            area_contains_unit(area, |id| {
-                let handle = scene.saved_unit(unit as i32, |_, unit| unit);
-                entry::ee_scenario_en_area_contains_unit::<G>(
-                    scene,
-                    entry::elem_ptr(id),
-                    core::ptr::with_exposed_provenance_mut(handle as usize),
-                )
-            })
+            area_result(entry::area_contains_unit::<G>(scene, index as u32, unit))
         }
         ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
         _ => return None,
@@ -162,10 +151,9 @@ mod tests {
 
     #[test]
     fn missing_area_and_water_tiles_are_distinct() {
-        let area = crate::ids::ScenarioElementId::from_parts(42, 3);
-        assert_eq!(area_contains_unit(None, |_| unreachable!()), -1);
-        assert_eq!(area_contains_unit(Some(area), |id| id == area), 1);
-        assert_eq!(area_contains_unit(Some(area), |_| false), 0);
+        assert_eq!(area_result(None), -1);
+        assert_eq!(area_result(Some(true)), 1);
+        assert_eq!(area_result(Some(false)), 0);
         assert!(dry_tile(Some(4)));
         assert!(!dry_tile(Some(TERRAIN_DEEP_WATER as i32)));
         assert!(!dry_tile(Some(TERRAIN_SHALLOW_WATER as i32)));

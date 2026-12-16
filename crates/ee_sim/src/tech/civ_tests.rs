@@ -449,31 +449,20 @@ impl CivHost for World {
         assert_eq!(player, 1);
         self.log.push(Event::Sight(unit, enabled))
     }
-    fn conversion(&mut self, player: i32) -> f32 {
+    fn update_conversion(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
         assert_eq!(player, 1);
-        self.conversion
+        self.conversion = change(self.conversion);
     }
-    fn set_conversion(&mut self, player: i32, value: f32) {
+    fn update_high_ground(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
         assert_eq!(player, 1);
-        self.conversion = value
+        self.high_ground = change(self.high_ground);
     }
-    fn high_ground(&mut self, player: i32) -> f32 {
-        assert_eq!(player, 1);
-        self.high_ground
-    }
-    fn set_high_ground(&mut self, player: i32, value: f32) {
-        assert_eq!(player, 1);
-        self.high_ground = value
-    }
-    fn share_bonus(&mut self, player: i32) -> i32 {
+    fn update_share_bonus(&mut self, player: i32, change: impl FnOnce(i32) -> i32) {
         assert_eq!(player, 1);
         self.log.push(Event::ReadBonus);
-        self.share_bonus
-    }
-    fn set_share_bonus(&mut self, player: i32, value: i32) {
-        assert_eq!(player, 1);
+        let value = change(self.share_bonus);
         self.log.push(Event::SetBonus(value));
-        self.share_bonus = value
+        self.share_bonus = value;
     }
     fn population_limit(&mut self, player: i32) -> i32 {
         assert_eq!(player, 1);
@@ -488,14 +477,12 @@ impl CivHost for World {
         assert_eq!(player, 1);
         self.log.push(Event::Research(tech))
     }
-    fn researched(&mut self, player: i32, tech: i64) -> Option<bool> {
+    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32) {
         assert_eq!(player, 1);
-        self.log.push(Event::Check(tech));
-        Some(self.researched)
-    }
-    fn research_node(&mut self, player: i32, tech: i64) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Node(tech))
+        self.log.push(Event::Check(i64::from(prerequisite)));
+        if self.researched {
+            self.log.push(Event::Node(i64::from(tech)));
+        }
     }
     fn load_sound(&mut self, player: i32, id: i64) {
         assert_eq!(player, 1);

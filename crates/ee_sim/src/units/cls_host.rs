@@ -394,46 +394,6 @@ impl BuildingHost for ClsGame<'_> {
     fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
         self.queries.inspect_unit(obj, Some(crate::units::uu::Overlap::Set(crate::units::cls_building::GATE_SET)))
     }
-    fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        self.owner.inspect(|world| {
-            let map = rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-            rec::MapSource::Active(map)
-                .select(world)
-                .and_then(|m| m.tile(x.into(), y.into()))
-                .map_or(0, |t| t.as_handle())
-        })
-    }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        self.owner.inspect(|world| {
-            crate::world::view::TileView::from_world_handle(world, tile).map_or(0, |t| t.terrain_type() as i32)
-        })
-    }
-    fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
-        self.owner.inspect(|world| {
-            rec::MapSource::Published.select(world).map_or(0, |m| m.raised_corners(x as u32, y as u32))
-        })
-    }
-    fn mesh_z(&mut self, x: i32, y: i32) -> f32 {
-        self.owner.inspect(|world| {
-            rec::MapSource::Published.select(world).expect("terrain map").terrain.z(x as u32, y as u32)
-        })
-    }
-    fn is_space_map(&mut self) -> bool {
-        self.owner.inspect(|w| rec::MapSource::terrain(0).select(w).is_some_and(|m| m.terrain.is_space_map()))
-    }
-    fn map_size(&mut self) -> i32 {
-        self.owner.inspect(|w| rec::MapSource::Active(0).select(w).map_or(0, |m| m.rts.mSize as i32))
-    }
-    fn continent_at(&mut self, x: i32, y: i32) -> u64 {
-        self.queries.continent_at(x, y)
-    }
-    fn hull_center(&mut self, continent: u64) -> Tile {
-        let hc = self
-            .owner
-            .update(|w| crate::astar::objects::with_area_in(w, continent, |ar, _| ar.hull_center))
-            .unwrap_or_default();
-        [hc.x as i32, hc.y as i32]
-    }
     fn position(&mut self, unit: u64) -> [f32; 3] {
         self.queries.position(unit)
     }
@@ -444,8 +404,13 @@ impl BuildingHost for ClsGame<'_> {
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         self.queries.enemy(player, other_id)
     }
-    fn part(&mut self, complex: u64, next: bool) -> u64 {
-        self.queries.part(complex, next)
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
+        use super::uu::PlacementReader;
+        self.owner.inspect(|world| {
+            let mut view = super::uu_cases::View(world);
+            let next = view.linked_part(unit, true);
+            [unit, next, view.linked_part(next, true)]
+        })
     }
 }
 
@@ -650,22 +615,22 @@ pub fn ee_units_cls_take_off_from_runway(
 
 /// `EEGetFacingQuarter`.
 pub fn ee_units_cls_facing_quarter(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> i32 {
-    bld::facing_quarter(&mut ClsGame::new(owner), x, y)
+    owner.inspect(|world| bld::facing_quarter(world, x, y))
 }
 
 /// A navy yard's facing at a tile (`GetNavyYardFacing`).
 pub fn ee_units_cls_navy_yard_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: u32, y: u32) -> i32 {
-    bld::navy_yard_facing(&mut ClsGame::new(owner), x, y)
+    owner.inspect(|world| bld::navy_yard_facing(world, x, y))
 }
 
 /// `EEGetDockFacing`.
 pub fn ee_units_cls_dock_facing(owner: &dyn crate::world::game_hooks::GameWorld, x: u32, y: u32) -> i32 {
-    bld::dock_facing(&mut ClsGame::new(owner), x, y)
+    owner.inspect(|world| bld::dock_facing(world, x, y))
 }
 
 /// `EEAreTilesLevel`.
 pub fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[Tile]) -> bool {
-    bld::tiles_level(&mut ClsGame::new(owner), tiles)
+    owner.inspect(|world| bld::tiles_level(world, tiles))
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.

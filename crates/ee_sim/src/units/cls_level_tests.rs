@@ -1,0 +1,146 @@
+use super::*;
+use crate::ids::ClassId;
+use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, UnitClass, WorldView};
+
+fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, u64, u64) {
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 32;
+    map.terrain.create_flat_mesh(16, 16);
+    map.reserve_tiles(25);
+    map.reset_grid(32 * 32);
+    for y in 14..19 {
+        for x in 14..19 {
+            map.terrain.set_z(x, y, 1.);
+            let (index, _) = map.take_next_tile(1.).unwrap();
+            map.set_grid_slot(x as usize, y as usize, Some(index));
+        }
+    }
+    let mesh = world.install_map(map);
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = mesh as *mut _;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let mut class = UnitClass::new();
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    class.fields.mUnitType = unit_type as u32;
+    class.fields.mTileSize = size;
+    let class = world.unit_classes_mut().insert(ClassId::new(1), class);
+    world.shared.camera.set_following(true);
+    (header, world, class, mesh)
+}
+
+#[test]
+fn a_granary_takes_the_average_and_a_large_building_the_lowest_corner() {
+    let (_header, mut world, class, mesh) = fixture(T_GRANARY, 1);
+    world.map_mut().unwrap().terrain.set_z(16, 16, 3.);
+    let mut z = 9.;
+    level_ground(&mut world, class, mesh, 16, 16, &mut z);
+    assert_eq!(z, 6. / 4. + 0.01);
+    assert!(world.shared.camera.following());
+    let (_header, mut world, class, mesh) = fixture(0x40, 2);
+    let map = world.map_mut().unwrap();
+    map.terrain.set_z(17, 17, 0.25);
+    map.terrain.set_z(18, 18, -1.);
+    map.tile_mut(16, 17).unwrap().set_height(-2.);
+    level_ground(&mut world, class, mesh, 16, 16, &mut z);
+    assert_eq!(z, 0.01 + 0.25);
+    let map = world.map().unwrap();
+    assert_eq!(map.terrain.z(16, 16), 0.25);
+    assert_eq!(map.terrain.z(18, 18), -1.);
+    assert_eq!(map.tile(17, 17).unwrap().height(), 0.25);
+    assert_eq!(map.tile(16, 17).unwrap().height(), -2.);
+    assert_eq!(map.tile(18, 18).unwrap().height(), 1.);
+    assert!(!world.shared.camera.following());
+}
+
+#[test]
+fn small_buildings_and_space_heights() {
+    let (_header, mut world, class, mesh) = fixture(0x40, 1);
+    world.map_mut().unwrap().terrain.set_z(16, 16, 0.5);
+    let mut z = 9.;
+    level_ground(&mut world, class, mesh, 16, 16, &mut z);
+    assert_eq!(z, 0.5);
+    let (_header, mut world, class, mesh) = fixture(T_SPACE_TURRET, 1);
+    world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mCategory = 0;
+    z = 1.;
+    level_ground(&mut world, class, mesh, 16, 16, &mut z);
+    assert_eq!(z, 1.7);
+    z = 1.;
+    level_ground(&mut world, class, mesh, 30, 16, &mut z);
+    assert_eq!(z, 1.);
+}
+
+#[test]
+fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
+    let (_header, mut world, class, mesh) = fixture(0x40, 2);
+    world.map_mut().unwrap().terrain.set_z(17, 17, 0.25);
+    world.install_map(Box::new(Map::new(1.)));
+    let mut z = 0.;
+    level_ground(&mut world, class, mesh, 16, 16, &mut z);
+    let editor = world.map_by_handle(mesh).unwrap();
+    assert_eq!(editor.terrain.z(16, 16), 0.25);
+    assert_eq!(editor.tile(16, 16).unwrap().height(), 1.);
+}
+
+struct Construction<'a> {
+    world: &'a World,
+    runway: u64,
+    log: Vec<String>,
+}
+
+impl RunwayHost for Construction<'_> {
+    fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
+        assert_eq!(class, self.runway);
+        assert_eq!(player, 3);
+        assert!(!foundation);
+        assert!(self.world.shared.camera.following());
+        self.log.push(format!("create {x} {y} after {creator}"));
+        100 + self.log.len() as u64
+    }
+    fn link_part(&mut self, unit: u64, other: u64) {
+        self.log.push(format!("link {unit} {other}"));
+    }
+    fn set_facing(&mut self, unit: u64, facing: u64) {
+        assert!(self.world.shared.camera.following());
+        self.log.push(format!("facing {unit} {facing}"));
+    }
+}
+
+#[test]
+fn runway_uses_the_airport_footprint_then_builds_with_the_dispatch_spacing() {
+    let (_header, mut world, class, _) = fixture(0x42, 2);
+    let mut airport = UnitClass::new();
+    airport.fields.mTileSize = 1;
+    world.unit_classes_mut().insert(ClassId::new(2), airport);
+    let runway = world.unit_classes_mut().insert(ClassId::new(T_AIRPORT_RUNWAY as u16), UnitClass::new());
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(ClassId::new(2));
+    unit.complex.mFacing = 1;
+    unit.rts.mTileX = 16;
+    unit.rts.mTileY = 17;
+    let (_, unit) = world.units_mut().insert(unit, true);
+    world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
+    let plan = prepare_runways(&mut world, class, unit);
+    let map = world.map().unwrap();
+    assert_eq!(map.terrain.z(16, 14), 0.75);
+    assert_eq!(map.terrain.z(17, 18), 0.75);
+    assert_eq!(map.tile(16, 14).unwrap().height(), 0.75);
+    assert_eq!(map.tile(17, 14).unwrap().height(), 1.);
+    let mut host = Construction { world: &world, runway, log: vec![] };
+    plan.create(&mut host, 3, false);
+    assert_eq!(
+        host.log,
+        [
+            format!("create 16 15 after {unit}").as_str(),
+            "create 16 13 after 101",
+            "create 16 11 after 102",
+            "link 103 102",
+            "link 102 101",
+            format!("link 101 {unit}").as_str(),
+            "facing 101 1",
+            "facing 102 1",
+            "facing 103 1"
+        ]
+    );
+    assert!(!world.shared.camera.following());
+}

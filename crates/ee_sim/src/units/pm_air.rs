@@ -93,14 +93,10 @@ pub(crate) fn heli_compute_roll(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) ->
 pub(crate) fn air_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
-    let tile = c.h.tile(x, y);
-    if tile != 0 && tile != c.h.tile_of(u.obj) {
-        let info = c.h.tile_info(tile);
-        if !c.h.can_move_on_terrain(u.obj, info.terrain_type) || c.h.is_edge_tile(x, y) {
-            io.x = io.x - mv.x;
-            io.y = io.y - mv.y;
-            return false;
-        }
+    if c.h.step_tile(u.obj, [x, y]) == StepTile::Blocked {
+        io.x = io.x - mv.x;
+        io.y = io.y - mv.y;
+        return false;
     }
     clip_step_base(c, mv, io)
 }
@@ -110,15 +106,7 @@ pub(crate) fn air_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mu
 pub(crate) fn airplane_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
-    let tile = c.h.tile(x, y);
-    let mut free = tile != 0;
-    if tile != 0 && tile != c.h.tile_of(u.obj) {
-        let info = c.h.tile_info(tile);
-        if !c.h.can_move_on_terrain(u.obj, info.terrain_type) || c.h.is_edge_tile(x, y) {
-            free = false;
-        }
-    }
-    if free {
+    if matches!(c.h.step_tile(u.obj, [x, y]), StepTile::Current | StepTile::Open(_)) {
         return clip_step_base(c, mv, io);
     }
     io.x = io.x - mv.x;
@@ -362,11 +350,7 @@ pub(crate) fn heli_collide(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let (min_x, max_x, min_y, max_y, _) = crate::units::pm_ground::sphere_tiles(c, u);
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
-            let tile = c.h.tile(i, j);
-            if tile == 0 {
-                continue;
-            }
-            for unit in c.h.tile_units(tile) {
+            for unit in c.h.occupants(i, j) {
                 let other = if unit == u.obj { 0 } else { c.h.unit_complex(unit) };
                 if other != 0 && c.h.flies_over(unit) {
                     let o = c.h.view(other);
@@ -498,11 +482,8 @@ pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
     let t = home.location;
     let next = c.h.path_start(u.obj);
     // the original reads point 2 of any list it has (an empty one is not met: every carrier model has its points)
-    let deck = if c.h.carrier_tag_count(carrier) >= 0 {
-        c.h.carrier_tag(carrier, 2)
-    } else {
-        Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 }
-    };
+    let deck =
+        if let Some(tags) = c.h.carrier_deck(carrier) { tags.deck } else { Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 } };
     // GE3DPoint's operator!=
     next.x != deck.x || next.y != deck.y || next.z != deck.z
 }
@@ -513,14 +494,10 @@ pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit) {
     let home = c.h.home_base(u.obj);
     let carrier = home.carrier;
     let carrier_t = home.location;
-    if c.h.carrier_tag_count(carrier) <= 0 {
-        return;
-    }
+    let Some(CarrierDeck { deck, start: Some(start) }) = c.h.carrier_deck(carrier) else { return };
     let next = c.h.path_start(u.obj);
     let here = position(&c.h.location(u.obj));
     let walked = here.distance_to(next);
-    let deck = c.h.carrier_tag(carrier, 2);
-    let start = c.h.carrier_tag(carrier, 0);
     let distance = start.distance_to(deck) - walked;
     orient_on_carrier(c, u, &carrier_t, start, distance);
 }

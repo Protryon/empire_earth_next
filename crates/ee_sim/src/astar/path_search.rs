@@ -90,8 +90,14 @@ impl EeAStarPathGoalRec {
 
 /// World data used by tile searches. The machine owns its view until its map changes.
 pub trait TileWorld: SearchSession {
-    fn map(&self) -> u64;
-    fn map_size(&self, map: u64) -> i32;
+    fn map_info(&self) -> (u64, i32);
+    fn map_size(&self, map: u64) -> i32 {
+        if map == 0 {
+            0
+        } else {
+            self.map_info().1
+        }
+    }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
     fn reference(&mut self, unit: u64, add: bool);
@@ -588,7 +594,7 @@ impl PathSearch {
         self.m.check_corners = s.check_corners;
         self.m.found = s.found;
         // as Run does at a search's start
-        let world_map = world.map();
+        let world_map = world.map_info().0;
         self.attach(world, world_map);
         self.set_unit(world, unit);
         self.blocked = lists.blocked.iter().map(|p| EePoint { x: p[0], y: p[1] }).collect();
@@ -637,12 +643,12 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     next: u64,
-    bounded: u64,
+    pub(super) bounded: u64,
     machines: BTreeMap<u64, PathSearch>,
 }
 
 impl Searches {
-    fn insert(&mut self, machine: PathSearch) -> u64 {
+    pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         self.next = self.next.wrapping_add(1).max(1);
         if machine.bounded {
             self.bounded = self.next;
@@ -993,8 +999,8 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-pub fn path_search_info(owner: &dyn GameWorld, search: u64, storage: bool) -> EeAStarPathSearchInfo {
-    owner.inspect(|world| world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default())
+pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> EeAStarPathSearchInfo {
+    world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -1018,8 +1024,8 @@ mod tests {
         }
     }
     impl TileWorld for Fake {
-        fn map(&self) -> u64 {
-            0x5000
+        fn map_info(&self) -> (u64, i32) {
+            (0x5000, self.map_size as i32)
         }
         fn map_size(&self, _: u64) -> i32 {
             self.map_size as i32

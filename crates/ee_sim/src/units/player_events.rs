@@ -744,6 +744,7 @@ fn edit_list<R>(session: &dyn GameWorld, player: u64, edit: impl FnOnce(&mut cra
 }
 
 /// Read or edit the list outside the World so alerts can call back into it.
+#[cfg(not(test))]
 fn with_list_out(session: &dyn GameWorld, p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
     let access = edit_list(session, p, |pl| ListAccess::take(pl, None))??;
     access.run(session, body);
@@ -756,8 +757,23 @@ fn add_event(session: &dyn GameWorld, p: u64, add: DeferredAdd) -> Option<()> {
     Some(())
 }
 
+/// Detach during the player edit, then release the borrow before clearing alerts.
+pub(super) struct PendingClear(ListAccess);
+
+impl PendingClear {
+    pub(super) fn take(player: &mut crate::world::Player) -> Option<Self> {
+        ListAccess::take(player, None).map(Self)
+    }
+
+    pub(super) fn run(self, session: &dyn GameWorld, player: u64) {
+        self.0.run(session, |list| list.process(session, player, |events, h| events.clear(h)));
+    }
+}
+
 pub(crate) fn clear(owner: &dyn GameWorld, p: u64, owned: bool) -> Option<()> {
-    with_list_out(owner, p, |list| list.process(owner, if owned { p } else { 0 }, |events, h| events.clear(h)))
+    let pending = edit_list(owner, p, PendingClear::take)??;
+    pending.run(owner, if owned { p } else { 0 });
+    Some(())
 }
 
 #[cfg(not(test))]

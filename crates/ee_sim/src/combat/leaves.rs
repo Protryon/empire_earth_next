@@ -243,39 +243,53 @@ pub fn host_attack_position(
     *point = [out.x, out.y, out.z];
 }
 
-/// `EEIsSeenBy(unit, player, explored)`: true without a map or for a player that keeps no visibility; never a cloaked
-/// enemy; else any tile of a large unit's or a gate's footprint, or the unit's
-/// tile, seen (`explored`: explored is enough) by the player.
-pub fn is_seen_by<H: WorldHost>(
-    h: &mut H,
-    unit: EeCombatHandle,
-    viewer: Option<EeCombatHandle>,
-    explored: bool,
-) -> bool {
-    let Some(player) = h.tracked_viewer(viewer) else { return true };
-    let mut result = true;
-    if unit != 0 {
-        let complex = h.complex_unit(unit);
-        if complex == 0
-            || (h.cloakable(complex) && h.cloaked(complex) && {
-                let owner = h.unit_player(unit);
-                owner != player && {
-                    let id = h.player_id(owner);
-                    h.is_enemy(player, id)
-                }
-            })
-        {
-            result = complex == 0;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sight {
+    Visible(bool),
+    Footprint(u64),
+}
+
+/// Resolve the viewer, cloak diplomacy and single-tile visibility together.
+/// Only a large unit or gate needs the separately recorded footprint call.
+fn sight_in(world: &crate::World, unit: u64, viewer: Option<u64>, explored: bool) -> Sight {
+    use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+    let tracked = || {
+        world.map()?;
+        let viewer = match viewer {
+            Some(player) => player,
+            None => crate::world::WorldView::from_world(world)?.current_player()?.handle(),
+        };
+        world.player(world.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
+    };
+    let Some(player) = tracked() else { return Sight::Visible(true) };
+    let record = unit_of_in(world, unit).unwrap_or_default();
+    if record.complex == EE_COMBAT_STORED_COMPLEX_SELF
+        && record.cloakable != 0
+        && record.cloaked != 0
+        && record.player != player
+    {
+        let id = player_of_in(world, record.player).map_or(0, |p| p.id) as usize;
+        if player_of_in(world, player).is_some_and(|p| p.enemies.get(id).is_some_and(|&v| v != 0)) {
+            return Sight::Visible(false);
         }
     }
-    if !result {
-        return result;
+    let large = crate::world::UnitView::from_world_handle(world, unit)
+        .filter(|u| u.is_unit())
+        .and_then(|u| u.class_in(world))
+        .is_some_and(|c| c.tile_size() > 1);
+    if large || record.category == CATEGORY_GATE {
+        return Sight::Footprint(player);
     }
-    if h.tile_size(unit) > 1 || h.category(unit) == CATEGORY_GATE {
-        return h.footprint(unit).into_iter().any(|tile| h.sees_tile(player, tile, explored));
-    }
-    let xy = [h.tile_x(unit), h.tile_y(unit)];
-    h.sees_tile(player, xy, explored)
+    Sight::Visible(crate::units::tile_sight::sees_tile_in(world, player, [record.tile_x, record.tile_y], explored))
+}
+
+fn footprint_seen(
+    world: &crate::World,
+    player: u64,
+    tiles: impl IntoIterator<Item = [i32; 2]>,
+    explored: bool,
+) -> bool {
+    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player, at, explored))
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
@@ -287,7 +301,13 @@ pub fn host_is_seen_by(
 ) -> bool {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
-    is_seen_by(h, unit, player, explored)
+    match h.read_records(|w| sight_in(w, unit, player, explored)) {
+        Sight::Visible(seen) => seen,
+        Sight::Footprint(viewer) => {
+            let tiles = crate::units::uu_direct::footprint_tiles(h.action_session(), unit);
+            h.read_records(|w| footprint_seen(w, viewer, tiles, explored))
+        }
+    }
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)
@@ -382,21 +402,38 @@ pub fn find_drop_location<H: WorldHost>(
     (target, location)
 }
 
-/// `EEGetHitDistanceSquared(unit, target, x, y)`: the ground distance squared from the unit's position (or (x, y)
-/// when x is not -10000) to where it hits the target: its drop location, a melee unit's the target's position.
-pub fn hit_distance_squared<H: WorldHost>(
+fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
+    let [x, y, z] = crate::world::UnitView::from_world_handle(w, target)
+        .map(|u| {
+            if u.is_complex() {
+                return u.location_in(w);
+            }
+            let (x, y) = u.tile_xy();
+            crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height()))
+        })
+        .unwrap_or_default();
+    Ge3DPoint { x, y, z }
+}
+
+/// A melee hit needs only the two positions. Ranged hits run the drop
+/// calculation after releasing the borrow, preserving CBDP before CBHD.
+fn hit_positions(world: &crate::World, unit: u64, target: u64) -> (Ge3DPoint, Option<Ge3DPoint>) {
+    let [x, y, z] =
+        crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
+    let melee =
+        super::store::unit_of_in(world, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
+    (Ge3DPoint { x, y, z }, melee.then(|| hit_position(world, target)))
+}
+
+fn hit_distance_squared<H: WorldHost>(
     h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
+    unit: u64,
+    target: u64,
     x: f32,
     y: f32,
+    (from, melee): (Ge3DPoint, Option<Ge3DPoint>),
 ) -> f32 {
-    let from = translation(&h.location(unit));
-    let to = if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE == 0 {
-        find_drop_location(h, unit, target).1
-    } else {
-        h.hit_position(target)
-    };
+    let to = melee.unwrap_or_else(|| find_drop_location(h, unit, target).1);
     let input = EeCombatHitDistanceIn { from: [from.x, from.y, from.z], to: [to.x, to.y, to.z], x, y };
     let distance = screen_hit_distance(&input);
     capture(h, TAG_HIT_DISTANCE, &input, &distance);
@@ -427,7 +464,8 @@ pub fn host_hit_distance_squared(
 ) -> f32 {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
-    hit_distance_squared(h, unit, target, x, y)
+    let positions = h.read_records(|w| hit_positions(w, unit, target));
+    hit_distance_squared(h, unit, target, x, y, positions)
 }
 
 /// Class and attacker facts resolved from a single world snapshot.

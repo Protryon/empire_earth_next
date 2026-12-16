@@ -294,6 +294,33 @@ impl<'w> Terrain<'w> {
         Self { world, classes: world.unit_classes(), map: world.map() }
     }
 
+    /// Published slots may differ from the installed arena during a load.
+    /// Use the same roster and map for the entire adjacency request.
+    pub(super) fn adjacent_footprints(self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        let Some(roster) = crate::world::WorldView::from_world(self.world) else { return Vec::new() };
+        ids.iter()
+            .filter_map(|&id| {
+                let handle = crate::units::uu_cases::world_unit_in_view(self.world, roster, id as u32);
+                let u = crate::world::UnitView::from_world_handle(self.world, handle)?;
+                if !u.valid() || u.tile_in(self.world).is_none() {
+                    return None;
+                }
+                let (x, y) = u.tile_xy();
+                let size = u.class_in(self.world).map_or(0, |c| c.unit_class().fields.mTileSize);
+                Some(([x as i32, y as i32], size))
+            })
+            .collect()
+    }
+
+    /// Preserve the ring order of PathAreaAt captures even for repeated tiles.
+    pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
+        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(self.world).record() else { return 0 };
+        super::events::dominant_region(tiles.iter().map(|&[x, y]| {
+            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, EePoint { x, y });
+            objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
+        }))
+    }
+
     /// Herd targets retain the original reverse region order and duplicate
     /// occupants, unlike placement searches which deduplicate large buildings.
     pub fn visit_units(
@@ -353,31 +380,32 @@ mod game {
     /// Read the ordered list while the unit is live. Recounting can call
     /// back into the simulation, so return just the matching typed handle.
     pub(crate) fn morale_effect(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: crate::world::UnitView<'_>,
         records: &crate::tech::area_records::AreaRecords,
     ) -> Option<crate::ids::AreaEffectHandle> {
-        owner
-            .inspect(|world| {
-                crate::cp::read_unit_in(world, unit, |_, u| {
-                    if !u.is_complex() {
-                        return None;
-                    }
-                    u.complex_fields()
-                        .mAreaEffects
-                        .items()
-                        .iter()
-                        .copied()
-                        .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
-                })
-            })
-            .flatten()
+        if !unit.is_complex() {
+            return None;
+        }
+        unit.complex_fields()
+            .mAreaEffects
+            .items()
+            .iter()
+            .copied()
+            .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_placement_world_has_no_roster_or_path_regions() {
+        let world = crate::World::new();
+        let grid = Terrain::from_world(&world);
+        assert_eq!(grid.path_region(&[[0, 1], [3, 2]]), 0);
+        assert!(grid.adjacent_footprints(&[2, 3, 2]).is_empty());
+    }
 
     #[test]
     fn shore_distinguishes_missing_towns_disconnected_and_adjacent_coasts() {

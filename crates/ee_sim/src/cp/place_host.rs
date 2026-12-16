@@ -251,8 +251,8 @@ pub trait PlaceHost {
     fn passability(&mut self) -> i32;
     /// `mUnitClassUpgrades[class]->mRange`
     fn range(&mut self, class: i32) -> f32;
-    /// `GetTechTree()->Get(id)`'s `mData->mKind` (None: no node)
-    fn tech_kind(&mut self, id: i32) -> Option<i32>;
+    /// Own wonders, in player-list order.
+    fn wonders(&mut self) -> Vec<u64>;
     /// `gCivPowersManager.HasPower(player, kCivPowerPathfinding)`
     fn has_pathfinding(&mut self) -> bool;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
@@ -323,8 +323,10 @@ pub trait PlaceHost {
     fn resolve(&mut self, id: u32) -> u64;
     /// `gWorld.mPlayers[0] != NULL`
     fn has_player0(&mut self) -> bool;
-    /// `gWorld.GetUnit(id)`
-    fn world_unit(&mut self, id: u32) -> u64;
+    /// Restore a centre member from its published bucket only when Gaia is installed.
+    fn restored_member(&mut self, id: u32) -> u64;
+    /// Valid on-map footprints in request order, including repeated IDs.
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)>;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
@@ -335,8 +337,8 @@ pub trait PlaceHost {
     fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
-    /// `gUnitClassTable[class]->GetTechnology()`
-    fn class_technology(&mut self, class: i32) -> i32;
+    /// Footprint size and the owning player's technology kind for the class.
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)>;
 
     // ---- the map
     /// `gWorld.mMap != NULL`, its `mMapCharacteristics`

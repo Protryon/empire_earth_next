@@ -41,7 +41,6 @@ pub(crate) fn goal_view_in(
         let i0 = io.i[0];
         Some(match op {
             GoalOp::FindAction => Query::FindAction(i0 as i32).live_in(owner, a).unwrap_or(0),
-            GoalOp::InteriorTile => Query::InteriorTile(i0 as i32, io.i[1] as i32).live_in(owner, a).unwrap_or(0),
             GoalOp::SetWorkTimer => {
                 EditTarget::Direct(a)
                     .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::WorkTimer(i0 as i32))?;
@@ -52,15 +51,9 @@ pub(crate) fn goal_view_in(
                     .edit(&mut super::eu_more::Game::for_owner(owner), UnitEdit::FireEffect(b as u32))?;
                 0
             }
-            GoalOp::CanMoveOnTerrain => Query::CanMoveOnTerrain(i0 as i32).live_in(owner, a).unwrap_or(0),
-            GoalOp::UnitPlayerId => Query::PlayerId.live_in(owner, a)?,
-            GoalOp::ClassDomains => Query::Domains.live_in(owner, a)?,
-            GoalOp::ClassUnitType => Query::UnitType.live_in(owner, a)?,
-            GoalOp::ClassTable => Query::ClassAt(i0 as i32 as usize).live_in(owner, a)?,
             GoalOp::UnitPlayer => Query::Player.live_in(owner, a)?,
             GoalOp::CurrentPlayer => Query::CurrentPlayer.live_in(owner, a)?,
             GoalOp::NextPart => Query::NextPart.live_in(owner, a)?,
-            GoalOp::ComputerPlayer => Query::ComputerPlayer.live_in(owner, a)?,
             GoalOp::HasCargo => Query::HasCargo(b).live_in(owner, a)?,
             GoalOp::FireCargo => {
                 let class = Query::Class.live_in(owner, a)? as u64;
@@ -179,16 +172,9 @@ pub(super) fn class_has_action(owner: &dyn crate::world::game_hooks::GameWorld, 
 pub(super) enum Query {
     ClassAction(u64, i32),
     FindAction(i32),
-    InteriorTile(i32, i32),
-    CanMoveOnTerrain(i32),
-    PlayerId,
-    Domains,
-    UnitType,
-    ClassAt(usize),
     Player,
     CurrentPlayer,
     NextPart,
-    ComputerPlayer,
     HasCargo(u64),
     Class,
     MaxHitPoints,
@@ -205,35 +191,9 @@ impl RecordQuery for Query {
             Self::FindAction(id) => {
                 crate::units::script::class_action(world, u()?.class_in(world)?.unit_class(), id) as i64
             }
-            Self::InteriorTile(x, y) => {
-                let tile = WorldView::from_world(world)?.map()?.tile(i64::from(x), i64::from(y))?;
-                if world.map().is_some_and(|map| {
-                    let m = &map.rts;
-                    let h = m.mL195610;
-                    x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
-                }) {
-                    0
-                } else {
-                    tile.handle() as i64
-                }
-            }
-            Self::CanMoveOnTerrain(terrain) => {
-                let u = u()?;
-                let class = u.class_in(world)?;
-                i64::from(crate::units::cls_answers::can_move_on_terrain(
-                    &class.unit_class().fields,
-                    u.stats().map(|s| &s.upgrade().fields),
-                    terrain,
-                ))
-            }
-            Self::PlayerId => i64::from(u()?.player_in(world)?.id()),
-            Self::Domains => i64::from(u()?.class_in(world)?.domains()),
-            Self::UnitType => u()?.class_in(world)?.unit_type() as i64,
-            Self::ClassAt(index) => world.unit_classes().handle_at(index).unwrap_or(0) as i64,
             Self::Player => u()?.player_in(world).map_or(0, |q| q.handle() as i64),
             Self::CurrentPlayer => WorldView::from_world(world)?.current_player().map_or(0, |q| q.handle() as i64),
             Self::NextPart => world.units().handle_of_opt(u()?.next_part_id()) as i64,
-            Self::ComputerPlayer => u()?.player_in(world)?.computer_player_handle() as i64,
             Self::HasCargo(handle) => {
                 let u = u()?;
                 i64::from((0..u.cargo_len()).any(|i| world.units().handle_of_opt(u.cargo_id(i)) == handle))

@@ -1,16 +1,15 @@
 //! Direct calls on the RTSUnit hierarchy. The live kind is checked at each
 //! virtual boundary because destruction changes it before calling base methods.
 
-#![cfg(not(test))]
-
 use crate::game_ids::EEResourceType;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+#[cfg(not(test))]
 use crate::units::rec;
 
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
-fn unit_is_passable_by(
+pub(super) fn unit_is_passable_by(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
@@ -29,6 +28,7 @@ fn unit_is_passable_by(
                 .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
 }
 
+#[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::{

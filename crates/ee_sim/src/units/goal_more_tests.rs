@@ -25,7 +25,7 @@ impl Mock {
 
 impl GoalSplitHost for Mock {
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32 {
-        let at = self.position(resource);
+        let at = [resource as f32, 2.0, 3.0];
         self.beams.push((unit, at, self.log.len()));
         0
     }
@@ -46,8 +46,8 @@ impl GoalSplitHost for Mock {
     fn read(&mut self, _unit: u64, _what: UnitRead) -> i64 {
         0
     }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        [unit as f32, 2.0, 3.0]
+    fn contact_positions(&mut self, _: u64, _: u64) -> [[f32; 3]; 2] {
+        unreachable!()
     }
     fn deposit_load(&mut self, _unit: u64, _container: u64) {}
     fn deposit(&mut self, _unit: u64, _container: u64) -> Option<crate::units::goal_split::Deposit> {

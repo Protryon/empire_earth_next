@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use ee_base::fs::CppFile;
 use ee_base::ustring::startup_path;
 
+#[cfg(not(test))]
 use super::globals::get;
 use super::wstr;
 use super::P;
@@ -264,18 +265,19 @@ fn sound_name(out_of_synch: bool) -> &'static [u8] {
 
 /// `sSample = gSoundManager->Load(the sound, 0x31, 1)`.
 pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
-    let sm = get!(gSoundManager) as usize;
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
-    let s = ee_audio::sound::managerobj::ee_sound_manager_load(sm, name, 0x31, 1);
+    // (none: u32::MAX, as the C++ kept it)
+    let s = super::globals::sound_manager().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
     SAMPLE.store(s, Ordering::Relaxed);
     s
 }
 
 /// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
 pub(crate) fn server_sound_play() {
-    let sm = get!(gSoundManager) as usize;
-    ee_audio::sound::managerobj::ee_sound_manager_play(sm, SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
+    if let Some(sm) = super::globals::sound_manager() {
+        sm.play(SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
+    }
 }
 
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.

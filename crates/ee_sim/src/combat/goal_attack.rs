@@ -7,13 +7,13 @@
 //! Units are handles (the `EEUnit*`'s address, 0 for none). Between `Load` and `RepairPointers` the target and attacker
 //! hold the saved ids (`USavedID`: the id in the pointer's place), as the original's members did.
 
-use super::goal_objects::{load_point, save_point};
+use super::goal_objects::{load_point, save_point, AttackActivity};
 use crate::combat::goal_objects::{goal_drop, set_goal_kind_for, GoalHost};
 use crate::units::goal_obj::GoalFile;
 use crate::world::goal::GoalKind;
 
 /// `kUnitFamilyAnimal` (0x11), `kUnitCategoryGate` (0x19; ee/EEUnitClassIDs.h), the off-map tile.
-const FAMILY_ANIMAL: u32 = 0x11;
+pub(super) const FAMILY_ANIMAL: u32 = 0x11;
 const CATEGORY_GATE: u32 = 0x19;
 const OFF_MAP: i32 = -10000;
 const NO_ID: u32 = 0xffff_ffff;
@@ -35,10 +35,7 @@ pub struct EeCombatAttackGoal {
 }
 
 pub fn attack_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatAttackGoal {
-    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| match k {
-        Some(GoalKind::AttackUnit(a)) => *a,
-        _ => EeCombatAttackGoal::default(),
-    })
+    super::goal_objects::read_goal(owner, goal, |r| r.attack())
 }
 
 pub(crate) fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, a: EeCombatAttackGoal) {
@@ -73,8 +70,8 @@ pub fn create<H: GoalHost>(h: &mut H, goal: u64, attacker: u64, target: u64, con
     }
     let t = h.tile(target);
     a.location = [(t[0] as f32 + 0.5).to_bits(), (t[1] as f32 + 0.5).to_bits(), 0.0f32.to_bits()];
-    if attacker != 0 && chosen != 0 && h.family(chosen) != FAMILY_ANIMAL {
-        h.begin_attack(attacker, false);
+    if attacker != 0 && chosen != 0 {
+        h.attack_activity(attacker, chosen, AttackActivity::Start);
     }
     a.sidestep = 0;
     crate::combat::goal_objects::set_goal_kind_for(h.session(), goal, GoalKind::AttackUnit(a));
@@ -89,8 +86,8 @@ pub fn create_empty(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) 
 /// record goes.
 pub fn destroy<H: GoalHost>(h: &mut H, goal: u64) {
     let a = attack_of_for(h.session(), goal);
-    if a.attacker != 0 && a.target != 0 && h.family(a.target) != FAMILY_ANIMAL {
-        h.end_attack(a.attacker);
+    if a.attacker != 0 && a.target != 0 {
+        h.attack_activity(a.attacker, a.target, AttackActivity::End);
     }
     if a.target != 0 {
         if a.attacker != 0 {
@@ -312,9 +309,7 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
             if attacker_id != NO_ID {
                 a.attacker = h.find_unit(attacker_id, true);
                 if a.attacker != 0 {
-                    if !live || h.family(target) != FAMILY_ANIMAL {
-                        h.begin_attack(a.attacker, live);
-                    }
+                    h.attack_activity(a.attacker, target, AttackActivity::Restore { live });
                     result = 0;
                 }
             } else {
@@ -332,9 +327,11 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
 }
 
 pub fn set_attacker(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, attacker: u64) {
-    let mut r = attack_of_for(owner, goal);
-    r.attacker = attacker;
-    put(owner, goal, r);
+    super::goal_objects::replace_goal(owner, goal, goal, |record| {
+        let mut r = record.attack();
+        r.attacker = attacker;
+        Some(GoalKind::AttackUnit(r))
+    });
 }
 
 /// A completed detour also charges eight attempts to the path goal.
