@@ -651,7 +651,7 @@ pub fn units_swapped_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
             pg::centers_adopt_in(owner, &cp.ctx, new);
         }
     }
-    pk::own_units_swapped(player, swaps);
+    pk::own_units_swapped(owner, player, swaps);
 }
 
 pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
@@ -976,7 +976,7 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     if goals() <= 1 {
         if let Some(group) = owner.update(|world| (IdleUnit { player: cp.cp_handle(), unit, uid }).apply_in(world)) {
             crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups,
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
                 ptr_mut(group.to_raw()),
                 unit,
             );

@@ -150,14 +150,14 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_len(ptr::<_>(c.h as usize)) as i64
+                sys::ee_units_group_len(owner, ptr::<_>(c.h as usize)) as i64
             }
         }
         Op::FxGroupUnit => {
             if c.h == 0 {
                 0
             } else {
-                sys::ee_units_group_unit(ptr::<_>(c.h as usize), i[0] as i32) as usize as i64
+                sys::ee_units_group_unit(owner, ptr::<_>(c.h as usize), i[0] as i32) as usize as i64
             }
         }
         Op::FxNearestTown => {

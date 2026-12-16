@@ -625,7 +625,7 @@ pub mod game {
             uu_body::game::can_priest_convert(self.owner, unit, t)
         }
         fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
-            host_fwd::can_attack_class(unit, class)
+            self.owner.inspect(|world| crate::units::ag_host::attack_class(world, unit, class))
         }
         fn has_ignored(&mut self, unit: u64) -> bool {
             self.owner.inspect(|w| rec::unit_in(w, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty()))

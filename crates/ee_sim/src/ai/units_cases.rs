@@ -91,19 +91,22 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         commands.execute(owner, m, BORROWED_SLOT, &shared);
     }
     if let Some(group) = owner.update(|w| restore.restore_in(w)) {
-        clear_group(group);
+        clear_group(owner, group);
     }
 }
 
 /// Snapshot just the current group before dispatch. Group updates may re-enter the game.
-pub(super) fn clear_selection(player: &PlayerView<'_>) -> bool {
-    clear_group(player.player().objects.mActiveGroup)
+pub(super) fn clear_selection(owner: &dyn crate::world::game_hooks::GameWorld, player: &PlayerView<'_>) -> bool {
+    clear_group(owner, player.player().objects.mActiveGroup)
 }
 
-fn clear_group(group: crate::units::player_objects::SelectedGroupHandle) -> bool {
+fn clear_group(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: crate::units::player_objects::SelectedGroupHandle,
+) -> bool {
     if group.is_null() {
         return false;
     }
-    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, group.cast());
+    crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), group.cast());
     true
 }

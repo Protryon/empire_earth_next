@@ -830,7 +830,9 @@ pub trait UcHost {
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(target))
+            self.map_records(|world| {
+                crate::units::ag_host::attack_class(world, unit, crate::units::rec::unit_class_handle_in(world, target))
+            })
         }
         #[cfg(test)]
         {

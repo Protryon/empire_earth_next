@@ -188,13 +188,13 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
             // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
-            let flags = ee_sim::units::group_host::ee_units_group_flags(selection() as *mut _);
+            let flags = ee_sim::units::group_host::ee_units_group_flags(screen.owner?, selection() as *mut _);
             (flags[4] != 0) as i64
         }
         _ if key == EE_SCREENS_GAH_G_BOUNDS => {
             let g = selection() as *mut ee_sim::units::group_obj::EeUnitsGroup;
             let mut bounds = [0.0f32; 4];
-            ee_sim::units::group_host::ee_units_group_bounds(g, &mut bounds);
+            ee_sim::units::group_host::ee_units_group_bounds(screen.owner?, g, &mut bounds);
             f[..4].copy_from_slice(&bounds);
             0
         }

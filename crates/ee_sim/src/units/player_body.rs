@@ -1658,12 +1658,15 @@ pub mod game {
         };
     }
 
-    impl_player_body_host!(GameGroups);
     impl_player_body_host!(OwnedGroups<'_>);
 
     /// `UnitsSwapped(swaps)`.
-    pub(crate) fn ee_units_player_units_swapped(player: u64, swaps: &[(u64, u64)]) {
-        units_swapped(&mut GameGroups, player, swaps)
+    pub(crate) fn ee_units_player_units_swapped(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        swaps: &[(u64, u64)],
+    ) {
+        units_swapped(&mut GameGroups::for_owner(owner), player, swaps)
     }
 }
 

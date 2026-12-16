@@ -966,6 +966,7 @@ mod imp {
     pub(crate) fn group_tell(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_units_group_tell(
+            crate::sim_world::cell(),
             v(p).cast(),
             core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
             *at::<[f32; 3]>(a[1]),

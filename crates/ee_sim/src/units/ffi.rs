@@ -198,20 +198,12 @@ impl Selection {
     }
 }
 
-pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
+#[cfg(test)]
+pub(super) fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let selection = Selection::Fill { player: None, slot };
-    #[cfg(test)]
-    {
-        selection.collect(ids)
-    }
-    #[cfg(not(test))]
-    {
-        use crate::units::{group_host::GameGroups, group_obj::GroupHost};
-        GameGroups.inspect(|world, _| selection.read(world, ids)).finish()
-    }
+    Selection::Fill { player: None, slot }.collect(ids)
 }
 
 /// Dispatch one message on one host. The returned point reflects any path

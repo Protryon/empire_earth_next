@@ -182,8 +182,10 @@ impl PlaceHost for Game<'_> {
         self.town_slot(Some(t));
     }
     fn passability(&mut self) -> i32 {
-        crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, self.ctx.player)
-            as i32
+        crate::units::player_body::citizen_passability(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            self.ctx.player,
+        ) as i32
     }
     fn range(&mut self, class: i32) -> f32 {
         Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mRange)

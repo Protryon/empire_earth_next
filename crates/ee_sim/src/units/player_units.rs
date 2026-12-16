@@ -177,7 +177,13 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     }
     fn pulse(&mut self, unit: u64) {
         let (amount, id) = self.read(ExplorationPulse(unit));
-        super::player_body::pulse_sight(&mut super::group_host::GameGroups, self.player as u64, true, amount, id);
+        super::player_body::pulse_sight(
+            &mut super::group_host::GameGroups::for_owner(self.owner),
+            self.player as u64,
+            true,
+            amount,
+            id,
+        );
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
@@ -190,7 +196,11 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         crate::astar::cm_passes::remove_player_forest_tile(owner, unit);
     }
     fn camouflage(&mut self, on: bool) {
-        super::player_body::camouflage(&mut super::group_host::GameGroups, self.player as u64, on);
+        super::player_body::camouflage(
+            &mut super::group_host::GameGroups::for_owner(self.owner),
+            self.player as u64,
+            on,
+        );
     }
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let player = owner.inspect(|world| Roster::OwnerOf(unit).resolve(world));

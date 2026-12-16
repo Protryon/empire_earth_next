@@ -899,7 +899,12 @@ impl PatrolGroupHost for Ffi<'_> {
         game_dereference(owner, group);
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
-        crate::units::selection::try_select_unit(&mut crate::units::group_host::GameGroups, player, unit, flag)
+        crate::units::selection::try_select_unit(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            player,
+            unit,
+            flag,
+        )
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         crate::units::player_units::UnitQuery::WorldComplex(id).read_for(self.owner, |_, h| h).unwrap_or_default()

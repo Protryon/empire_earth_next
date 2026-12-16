@@ -95,11 +95,9 @@ pub trait WorldHost: QueryHost {
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            let class = self
-                .action_session()
-                .inspect(|w| crate::world::UnitView::from_world_handle(w, target)?.class_in(w).map(|c| c.handle()))
-                .unwrap_or(0);
-            crate::units::ag_host::can_attack_class(unit, class)
+            self.action_session().inspect(|world| {
+                crate::units::ag_host::attack_class(world, unit, crate::units::rec::unit_class_handle_in(world, target))
+            })
         }
         #[cfg(test)]
         {

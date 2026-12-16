@@ -390,13 +390,25 @@ impl PlayerTickHost for LivePlayer<'_> {
         self.observe(ViewedUnits::AfterUnview).1
     }
     fn unview(&mut self) {
-        crate::units::selection::update_selection(&mut crate::units::group_host::GameGroups, self.player, 0, true);
+        crate::units::selection::update_selection(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            self.player,
+            0,
+            true,
+        );
     }
     fn unselect_viewed(&mut self) {
-        crate::units::player_body::set_selected_viewed_unit(&mut crate::units::group_host::GameGroups, self.player, 0);
+        crate::units::player_body::set_selected_viewed_unit(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            self.player,
+            0,
+        );
     }
     fn validate_groups(&mut self) {
-        crate::units::group_obj::validate_player(&mut crate::units::group_host::GameGroups, self.player);
+        crate::units::group_obj::validate_player(
+            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
+            self.player,
+        );
     }
     fn herd_count(&self) -> i32 {
         let mut count = 0;
