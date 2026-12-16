@@ -437,16 +437,16 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The result is stored after any announcement. Keep an owned name across
+/// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
 struct GameResult {
     player: u64,
     state: u32,
-    announcement: Option<Vec<u8>>,
+    announcement: Vec<u8>,
 }
 
 impl GameResult {
-    fn prepare(world: &crate::World, player: u64, state: i32) -> Option<Self> {
+    fn prepare(world: &mut crate::World, player: u64, state: i32) -> Option<Self> {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
         let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl))).read();
@@ -456,7 +456,11 @@ impl GameResult {
         }
         let state = state as u32;
         let announce = !local && matches!(state, 1 | 2) && pl.saved.mGameResult != state;
-        let announcement = announce.then(|| {
+        if !announce {
+            world.player_by_handle_mut(player).expect("game result player").saved.mGameResult = state;
+            return None;
+        }
+        let announcement = {
             // Like the original name lookup, only installed slots supply names.
             let installed = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
             let name = installed.map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
@@ -466,7 +470,7 @@ impl GameResult {
                 let civ = installed.map(|p| p.civilization.mName.bytes_vec()).unwrap_or_default();
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
-        });
+        };
         Some(Self { player, state, announcement })
     }
 
@@ -480,11 +484,12 @@ impl GameResult {
 #[cfg(not(test))]
 pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
     let Some((change, shared)) =
-        game.0.inspect(|world| GameResult::prepare(world, player, state).map(|change| (change, world.shared.clone())))
+        game.0.update(|world| GameResult::prepare(world, player, state).map(|change| (change, world.shared.clone())))
     else {
         return;
     };
-    if let Some(name) = &change.announcement {
+    {
+        let name = &change.announcement;
         let id = if change.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
         let resource = |id: i64| {
             let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
@@ -735,21 +740,6 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u6
         unit.complex.mCamouflageTimer = timer.unwrap_or(0);
         if timer.is_none() {
             unit.complex.mU32C = 0;
-        }
-    }
-}
-
-/// Resolve each controller again after callbacks from the previous one.
-pub fn update_air_traffic(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    for index in 0..4 {
-        let id = owner.inspect(|world| {
-            crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-                pl.objects.mAirTraffic[index]
-            })
-            .flatten()
-        });
-        if let Some(id) = id {
-            crate::units::atc::host_update(owner, id);
         }
     }
 }

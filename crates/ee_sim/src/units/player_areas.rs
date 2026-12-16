@@ -58,13 +58,13 @@ pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::
 
 /// Candidates are collected back to front. Search in roster order for the
 /// holder's herd, drawing only if no herd contains the holder.
-pub(super) fn select_herd(
-    candidates: &[u64],
-    holder: u64,
-    mut contains: impl FnMut(u64, u64) -> bool,
-    draw: impl FnOnce(i32) -> i32,
-) -> u64 {
-    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder)).unwrap_or_else(|| {
+pub(super) fn holders_herd(candidates: &[u64], holder: u64, mut contains: impl FnMut(u64, u64) -> bool) -> Option<u64> {
+    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder))
+}
+
+/// Drawing may invoke a trace observer. Leave the membership scan first.
+pub(super) fn choose_herd(candidates: &[u64], preferred: Option<u64>, draw: impl FnOnce(i32) -> i32) -> u64 {
+    preferred.unwrap_or_else(|| {
         let i = draw(candidates.len() as i32 - 1);
         candidates.get(i as usize).copied().unwrap_or(0)
     })

@@ -662,3 +662,63 @@ fn borrowed_departures_resume_in_their_own_world_after_release() {
     assert_eq!(second.item(0, true, 0), Some(live));
     assert!(second.world.units().get_by_handle(live as u64).unwrap().complex.mIsClearanceGranted);
 }
+
+#[test]
+fn player_traffic_keeps_the_current_controller_and_follows_rebound_slots() {
+    struct Pause(bool);
+    impl Phase for Pause {
+        type Output = ();
+        fn advance(&mut self, _: &mut Traffic<'_, impl PlaneRecords>) -> ControlFlow<Action> {
+            if self.0 {
+                return Continue(());
+            }
+            self.0 = true;
+            Break(Action::Release(std::ptr::null_mut()))
+        }
+    }
+
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let mut traffic = PlayerTraffic { player: player.into(), index: 0, active: None };
+    assert!(traffic.advance(&mut world, || Pause(false)).is_break());
+    assert_eq!(traffic.active.as_ref().map(|(control, _)| control.id()), controls[0]);
+    let next = world.atcs_mut().insert(EeUnitsAtc::default());
+    world.player_by_handle_mut(player).unwrap().objects.mAirTraffic = [None, None, Some(next), None];
+    assert!(traffic.advance(&mut world, || Pause(false)).is_break());
+    assert_eq!(traffic.active.as_ref().map(|(control, _)| control.id()), Some(next));
+    assert!(traffic.advance(&mut world, || Pause(false)).is_continue());
+}
+
+#[test]
+fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controller() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), player);
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let owner = TestOwner(std::sync::Mutex::new(world));
+    let session: &dyn GameWorld = &owner;
+    update_player(session, player);
+    replace_player_units(session, player, &[]);
+    let mut retire = RetireTraffic::new(player);
+    let (unit, release) = session.update(|world| {
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().add_holder(id);
+        let mut slot = Slot::new(std::ptr::null_mut());
+        slot.airport = UnitPtrHandle::from_raw(handle as usize);
+        world.atcs_mut().get_mut(controls[2].unwrap()).unwrap().slots.push(slot);
+        let release = retire.advance(world).unwrap();
+        assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic, [None, None, controls[2], controls[3]]);
+        (id, release)
+    });
+    release.release(session);
+    session.update(|world| {
+        assert_eq!(world.units().holders(unit), Some(1));
+        assert!(retire.advance(world).is_none());
+        assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic, [None; 4]);
+        assert!(controls.into_iter().flatten().all(|id| world.atcs().get(id).is_none()));
+    });
+}

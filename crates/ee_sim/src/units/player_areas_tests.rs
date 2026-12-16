@@ -94,15 +94,11 @@ impl Areas for World {
         }
     }
     fn choose_herd(&mut self, _: u64, candidates: &[u64]) -> u64 {
-        select_herd(
-            candidates,
-            self.holder,
-            |herd, unit| self.holds.contains(&(herd, unit)),
-            |hi| {
-                self.log.push(format!("random 0 {hi}"));
-                self.random
-            },
-        )
+        let preferred = holders_herd(candidates, self.holder, |herd, unit| self.holds.contains(&(herd, unit)));
+        choose_herd(candidates, preferred, |hi| {
+            self.log.push(format!("random 0 {hi}"));
+            self.random
+        })
     }
     fn tiles(&self, area: u64) -> i32 {
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)

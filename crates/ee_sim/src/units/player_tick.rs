@@ -398,7 +398,7 @@ impl PlayerTickHost for LivePlayer<'_> {
         );
     }
     fn update_air_traffic(&mut self) {
-        crate::units::player_rest::update_air_traffic(self.owner, self.player);
+        crate::units::atc::update_player(self.owner, self.player);
     }
     fn tick_events(&mut self) {
         crate::units::player_events::tick(self.owner, self.player, self.tick.elapsed);
