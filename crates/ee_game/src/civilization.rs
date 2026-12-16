@@ -11,7 +11,8 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::teams_ffi;
-use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX};
+use ee_sim::tech::civ_session::Upgrade;
+use ee_sim::tech::civilization::{apply_all, reapply, UpgradeBudget, EE_TECH_CIV_DEFERRED_INDEX};
 
 use crate::gamecpp::persistent::Pf;
 
@@ -26,14 +27,16 @@ pub use ee_sim::units::player_civ::EeGameCivFields;
 use ee_sim::units::player_objects::{with_player_civ, with_player_civ_mut};
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
-fn apply(upgrade: u32, player: i32) -> bool {
+fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, upgrade: u32, player: i32) -> bool {
+    apply_upgrade(Upgrade::replay(owner, upgrade, player))
+}
+
+fn apply_upgrade(pending: Upgrade<'_>) -> bool {
     #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player);
-    #[cfg(test)]
-    {
-        let _ = (upgrade, player);
-        false
+    if let Some(files) = pending.capture() {
+        crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, files);
     }
+    pending.apply()
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
@@ -50,8 +53,8 @@ pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
 }
 
 /// `AddPoints`: to both the available and the maximum points.
-pub fn ee_gamecpp_civ_add_points(player: u64, amount: i32) {
-    with_player_civ_mut(player, |_, civ| {
+pub fn ee_gamecpp_civ_add_points(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, amount: i32) {
+    with_player_civ_mut(owner, player, |_, civ| {
         civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
         civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
         civ.mNoPointsAdded = false;
@@ -63,129 +66,99 @@ pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
-/// Prices read the technology tables, which acquire the World themselves.
-/// Take both pricing inputs together, then release the player before looking
-/// up costs. The purchase also checks that the quoted inputs still match.
-struct UpgradeBudget {
-    available: u32,
-    purchased: Vec<u32>,
-}
-
-impl UpgradeBudget {
-    fn snapshot(player: u64) -> Option<Self> {
-        with_player_civ(player, |_, civ| Self {
-            available: civ.mAvailablePoints,
-            purchased: civ.mPurchasedUpgrades.as_slice().to_vec(),
-        })
-    }
-
-    fn quote(&self, upgrade: u32, allow: bool) -> (bool, u32) {
-        let mut cost = 0;
-        let affordable = ee_sim::tech::civilization::ee_tech_civ_can_afford(
-            upgrade,
-            &self.purchased,
-            self.available,
-            allow,
-            Some(&mut cost),
-        );
-        (affordable, cost)
-    }
-
-    fn commit(&self, civ: &mut EeGameCivFields, upgrade: u32, cost: u32) -> bool {
-        if civ.mAvailablePoints != self.available || civ.mPurchasedUpgrades.as_slice() != self.purchased {
-            return false;
-        }
-        civ.mAvailablePoints = self.available.wrapping_sub(cost);
-        civ.mPurchasedUpgrades.push(upgrade);
-        true
-    }
-}
-
-pub fn ee_gamecpp_civ_can_afford_all(player: u64, items: &[u32]) -> bool {
-    let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
-    ee_sim::tech::civilization::ee_tech_civ_can_afford_all(&budget.purchased, items, budget.available, allow_custom())
+pub fn ee_gamecpp_civ_can_afford_all(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    items: &[u32],
+) -> bool {
+    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return false };
+    budget.affords_all(items, allow_custom())
 }
 
 /// The cost is needed even for a refused purchase.
-pub(crate) fn price(player: u64, upgrade: u32) -> (bool, u32) {
-    let Some(budget) = UpgradeBudget::snapshot(player) else { return (false, 0) };
+#[cfg(not(test))]
+pub(crate) fn price(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) -> (bool, u32) {
+    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return (false, 0) };
     budget.quote(upgrade, allow_custom())
 }
 
-fn buy(player: u64, upgrade: u32, target: Option<i32>, purchase_rules: Option<bool>) -> bool {
-    let owner = if let Some(allow) = purchase_rules {
-        let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
-        let (affordable, cost) = budget.quote(upgrade, allow);
-        if !affordable {
-            return false;
-        }
-        with_player_civ_mut(player, |id, civ| budget.commit(civ, upgrade, cost).then_some(id)).flatten()
-    } else {
-        with_player_civ(player, |id, _| id)
-    };
-    let Some(id) = owner else { return false };
-    apply(upgrade, target.unwrap_or(id as i32));
-    with_player_civ_mut(player, |_, civ| civ.mUnchanged = false);
+fn buy(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    upgrade: u32,
+    target: Option<i32>,
+    purchase_rules: Option<bool>,
+) -> bool {
+    let Some(pending) = Upgrade::purchase(owner, player, upgrade, target, purchase_rules) else { return false };
+    apply_upgrade(pending);
     true
 }
 
-pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
-    buy(player, upgrade, None, Some(allow_custom()));
+#[cfg(not(test))]
+pub(crate) fn buy_for_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) {
+    buy(owner, player, upgrade, None, Some(allow_custom()));
 }
 
 /// Refresh the editor player's purchased upgrades after the class reset.
 /// Snapshot before applying effects, which can access the player again.
 #[cfg(not(test))]
-pub(crate) fn refresh_purchased(player: u64) {
+pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     if let Some((target, items)) =
-        with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     {
-        ee_gamecpp_civ_add_upgrades(player, &items, target, false);
+        ee_gamecpp_civ_add_upgrades(owner, player, &items, target, false);
     }
 }
 
 /// The caller snapshots upgrades before this loop, including for staged players.
-pub fn ee_gamecpp_civ_add_upgrades(player: u64, items: &[u32], target: i32, charge: bool) {
+pub fn ee_gamecpp_civ_add_upgrades(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    items: &[u32],
+    target: i32,
+    charge: bool,
+) {
     for &upgrade in items {
-        if !buy(player, upgrade, Some(target), charge.then(allow_custom)) {
+        if !buy(owner, player, upgrade, Some(target), charge.then(allow_custom)) {
             break;
         }
     }
 }
 
-pub fn ee_gamecpp_civ_apply_level21(player: u64) {
-    let items = with_player_civ(player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
+pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
+    let items = with_player_civ(owner, player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
     for u in items {
         if u & CIV_LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
-            apply(u, 0);
+            apply(owner, u, 0);
         }
     }
 }
 
 /// Reapply purchased upgrades after a load. Defer level 21 until every player exists.
-pub(crate) fn reapply_purchased(player: u64) {
-    let Some((id, items)) = with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
+    let Some((id, items)) =
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     else {
         return;
     };
-    let (_, deferred) = reapply(&items, |u| apply(u, id));
-    with_player_civ_mut(player, |_, civ| {
+    let (_, deferred) = reapply(&items, |u| apply(owner, u, id));
+    with_player_civ_mut(owner, player, |_, civ| {
         for u in deferred {
             civ.mDeferredUpgrades.push(u);
         }
     });
 }
 
-pub fn ee_gamecpp_civ_apply_deferred(player: u64) -> i32 {
+pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> i32 {
     let Some((id, deferred)) =
-        with_player_civ(player, |id, civ| (id as i32, civ.mDeferredUpgrades.as_slice().to_vec()))
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mDeferredUpgrades.as_slice().to_vec()))
     else {
         return CIV_FAILED;
     };
-    if !apply_all(&deferred, |u| apply(u, id)) {
+    if !apply_all(&deferred, |u| apply(owner, u, id)) {
         return CIV_FAILED;
     }
-    with_player_civ_mut(player, |_, civ| civ.mDeferredUpgrades.clear());
+    with_player_civ_mut(owner, player, |_, civ| civ.mDeferredUpgrades.clear());
     0
 }
 
@@ -211,12 +184,13 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 
 /// Ordered HUD rows. The caller sorts equal remaining times stably by team.
 #[cfg(not(test))]
-pub(crate) fn wonder_countdowns() -> Vec<(i64, u32)> {
+pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell) -> Vec<(i64, u32)> {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }
-    teams_ffi::snapshot_with_wonders(needed)
+    owner
+        .inspect(std::panic::Location::caller(), |world| teams_ffi::snapshot_with_wonders(world, needed))
         .standings
         .into_iter()
         .filter_map(|team| {
@@ -244,13 +218,14 @@ fn countdown(entries: Vec<(u32, u32)>, needed: u32) -> (usize, u32) {
 }
 
 /// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
-pub(crate) fn wonder_standings() -> Vec<(i64, Vec<u64>)> {
+pub(crate) fn wonder_standings(owner: &crate::sim_world::WorldCell) -> Vec<(i64, Vec<u64>)> {
     let fields = crate::gamecpp::records::g_fields();
     let needed = if fields.mInCinematic { 0 } else { fields.mNumberOfWondersToWin };
     if needed == 0 {
         return Vec::new();
     }
-    let snapshot = teams_ffi::snapshot_with_wonders(needed);
+    let snapshot =
+        owner.inspect(std::panic::Location::caller(), |world| teams_ffi::snapshot_with_wonders(world, needed));
     snapshot
         .standings
         .into_iter()
@@ -283,24 +258,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn technology_price_lookup_releases_the_player_before_reading_world_tables() {
+    fn staged_player_prices_use_the_captured_tables_and_reject_stale_purchases() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
         let mut staged = Box::new(ee_sim::world::player::Player::default());
         staged.civilization.mAvailablePoints = 50;
         staged.civilization.mUnchanged = true;
-        let player = crate::sim_world::with_world_mut(|world| world.register_unplaced_player(staged));
-        let budget = UpgradeBudget::snapshot(player).unwrap();
-        // The fallback World enforces non-reentrant access, just like the game.
-        assert_eq!(budget.quote(1, true), (true, 0));
-        assert!(buy(player, 1, None, Some(true)));
-        with_player_civ_mut(player, |_, civ| {
+        let player = owner.update(|world| world.register_unplaced_player(staged));
+        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
+        // A second World lookup while the player is borrowed would panic.
+        with_player_civ_mut(owner, player, |_, _| {
+            assert_eq!(budget.quote(1, true), (true, 0));
+            assert!(budget.affords_all(&[1, 2], true));
+        })
+        .unwrap();
+        assert!(buy(owner, player, 1, None, Some(true)));
+        with_player_civ_mut(owner, player, |_, civ| {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
             assert!(!civ.mUnchanged);
             assert!(!budget.commit(civ, 2, 7), "stale purchase list");
             assert_eq!(civ.mAvailablePoints, 50);
         })
         .unwrap();
-        let budget = UpgradeBudget::snapshot(player).unwrap();
-        let mut player = crate::sim_world::with_world_mut(|world| world.take_player_by_addr(player as usize)).unwrap();
+        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
+        let mut player = owner.update(|world| world.take_player_by_addr(player as usize)).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);

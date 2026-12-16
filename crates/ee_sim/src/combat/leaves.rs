@@ -2,7 +2,6 @@
 //! Keep captures at the point of each decision and preserve the original order of
 //! float operations, including double-precision square roots.
 
-use crate::combat::damage_table::ee_combat_damage_factor;
 use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
@@ -36,7 +35,7 @@ const TYPE_FLARE2: u32 = 0x1dd;
 const TYPE_BALLOON_HOT_AIR: u32 = 0x1ff;
 const TYPE_ANTI_MATTER_STORM: u32 = 0x294;
 /// the anti-air ammunition (`mAmmoType` 0x3c): its targets by the damage table
-const AMMO_ANTI_AIR: i32 = 0x3c;
+pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 
 /// The capture record of a formula (the input's and the output's bytes), as `EECombatCapture` wrote it.
 fn capture<H: WorldHost, I: crate::combat::captured::CaptureBytes, O: crate::combat::captured::CaptureBytes>(
@@ -230,11 +229,14 @@ pub fn host_attack_position(
 /// `EEIsSeenBy(unit, player, explored)`: true without a map or for a player that keeps no visibility; never a cloaked
 /// enemy; else any tile of a large unit's or a gate's footprint, or the unit's
 /// tile, seen (`explored`: explored is enough) by the player.
-pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeCombatHandle, explored: bool) -> bool {
+pub fn is_seen_by<H: WorldHost>(
+    h: &mut H,
+    unit: EeCombatHandle,
+    viewer: Option<EeCombatHandle>,
+    explored: bool,
+) -> bool {
+    let Some(player) = h.tracked_viewer(viewer) else { return true };
     let mut result = true;
-    if !h.tracks_visibility(player) {
-        return result;
-    }
     if unit != 0 {
         let complex = h.complex_unit(unit);
         if complex == 0
@@ -260,7 +262,12 @@ pub fn is_seen_by<H: WorldHost>(h: &mut H, unit: EeCombatHandle, player: EeComba
 }
 
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
-pub fn host_is_seen_by(unit: u64, player: u64, explored: bool, host: &crate::combat::world::EeCombatWorldHost) -> bool {
+pub fn host_is_seen_by(
+    unit: u64,
+    player: Option<u64>,
+    explored: bool,
+    host: &crate::combat::world::EeCombatWorldHost,
+) -> bool {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
     is_seen_by(h, unit, player, explored)
@@ -386,9 +393,8 @@ pub fn host_hit_distance_squared(
     hit_distance_squared(h, unit, target, x, y)
 }
 
-/// A class's fields the targetable tests read (`EEUUGetIsUnitClassTargetable`, `EECanTargetClass`), filled by the
-/// C++ from the attacker and the class.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Class and attacker facts resolved from a single world snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTargetableIn {
     /// an attacker is given; its class's `mAmmoType`, `IsLandBuilding()`, its player's `mComputerPlayer != NULL`
     pub attacker: i32,
@@ -398,7 +404,7 @@ pub struct EeCombatTargetableIn {
     /// the class's `mCategory`, `mUnitType`, `mFamily`, `CanBeAttacked()`
     pub category: i32,
     pub unit_type: u32,
-    pub family: u32,
+    pub anti_air_damage: f32,
     pub can_be_attacked: i32,
 }
 
@@ -406,7 +412,7 @@ pub struct EeCombatTargetableIn {
 /// no shot; never the storms, waypoints, tank obstacles, volcanoes, flares.
 pub fn targetable(i: &EeCombatTargetableIn) -> bool {
     if i.attacker != 0 && i.ammo_type == AMMO_ANTI_AIR {
-        if i.can_be_attacked == 0 || ee_combat_damage_factor(i.family as i32, AMMO_ANTI_AIR) <= 0.0 {
+        if i.can_be_attacked == 0 || i.anti_air_damage <= 0.0 {
             return false;
         }
     } else if matches!(i.category, CATEGORY_PROJECTILE | CATEGORY_BOMB | CATEGORY_MISSILE | CATEGORY_TORPEDO) {

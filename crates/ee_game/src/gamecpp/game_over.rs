@@ -4,7 +4,8 @@ use ee_sim::units::game_over::{check_game_over, GameOverHost, RecoverUnit};
 use ee_sim::world::{PlayerView, WorldRead, WorldView};
 
 struct Game<'t> {
-    token: &'t WorldRead,
+    owner: &'t crate::sim_world::WorldCell,
+    token: &'t WorldRead<'t>,
     world: WorldView<'t>,
 }
 
@@ -21,18 +22,21 @@ impl GameOverHost for Game<'_> {
         self.world.num_players()
     }
     fn scenario(&mut self) -> bool {
-        ee_sim::world::view::world_options(false).mIsScenarioGame
+        self.world.game_options().get().mIsScenarioGame
     }
     fn defeat_without_recovery(&mut self) -> bool {
         ee_data::ffi::game_rules().game_options.defeat_without_recovery
     }
     fn standings(&mut self) -> Vec<(i64, Vec<u64>)> {
-        crate::civilization::wonder_standings()
+        crate::civilization::wonder_standings(self.owner)
     }
     fn sole_team(&mut self) -> Option<Vec<u64>> {
-        ee_sim::app::teams_ffi::snapshot_with_wonders(0)
-            .sole_team()
-            .map(|members| members.iter().copied().map(u64::from).collect())
+        self.owner.inspect(std::panic::Location::caller(), |world| {
+            match ee_sim::app::teams_ffi::all_in(world).as_slice() {
+                [members] => Some(members.iter().copied().map(u64::from).collect()),
+                _ => None,
+            }
+        })
     }
     fn exists(&mut self, player: u64) -> bool {
         self.player(player).is_some()
@@ -52,6 +56,7 @@ impl GameOverHost for Game<'_> {
     }
     fn remove(&mut self, won: bool, player: u64) {
         crate::gamecpp::world::ee_gamecpp_world_remove_player(
+            self.owner,
             crate::gamecpp::records::g_world() as *mut _,
             won,
             player as u32,
@@ -60,7 +65,7 @@ impl GameOverHost for Game<'_> {
     fn set_result(&mut self, player: u64, result: i64) {
         if let Some(p) = self.player(player) {
             ee_sim::units::player_rest::set_game_result(
-                &mut ee_sim::units::player_rest::game::Game,
+                &mut ee_sim::units::player_rest::game::Game(self.owner),
                 p.handle(),
                 result as i32,
             );
@@ -70,28 +75,35 @@ impl GameOverHost for Game<'_> {
         use ee_sim::units::player;
         let Some(p) = self.player(player) else { return false };
         let Some(citizen) = p.player().objects.mTechnologies.and_then(|tree| {
-            ee_sim::tech::tree_objects::tree_get(
+            ee_sim::tech::tree_objects::tree_get_in(
+                self.owner,
                 tree.to_raw() as usize,
                 ee_sim::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32,
             )
         }) else {
             return true;
         };
-        let Some(refs) = player::refs_of(p.handle()) else { return false };
-        refs.base_can_afford(citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
+        let Some(refs) = player::refs_of(self.owner, p.handle()) else { return false };
+        refs.base_can_afford(self.owner, citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {
         // `GetNextComplexUnit`'s walk: each unit's complex unit, in list order
-        ee_sim::units::player_units::Roster::Slot(player as usize).handles(true)
+        self.owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player_units::Roster::Slot(player as usize).handles_in(w, true)
+        })
     }
     fn unit(&mut self, unit: u64) -> RecoverUnit {
         RecoverUnit::read(self.token, unit)
     }
 }
 
-pub(crate) fn result<'t>(token: &'t WorldRead, world: WorldView<'t>) -> i64 {
+pub(crate) fn result<'t>(
+    owner: &'t crate::sim_world::WorldCell,
+    token: &'t WorldRead<'t>,
+    world: WorldView<'t>,
+) -> i64 {
     if world.in_cinematic() {
         return 0;
     }
-    check_game_over(&mut Game { token, world })
+    check_game_over(&mut Game { owner, token, world })
 }

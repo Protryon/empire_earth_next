@@ -1,0 +1,185 @@
+//! Exercise the production contagion steps with independent owners and no renderer.
+use ee_sim::ids::ClassId;
+use ee_sim::tech::calamity_class::{
+    EE_CALAMITY_FUNCTOR_AREA, EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE, EE_CALAMITY_FUNCTOR_FIRE, EE_CALAMITY_FUNCTOR_PLAGUE,
+};
+use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
+use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::outputs::Output;
+use ee_sim::world::{Map, Unit, UnitClass};
+use ee_sim::World;
+
+fn functor(kind: u32) -> ContagionFunctor {
+    ContagionFunctor {
+        fields: EeContagionFunctorFields { mKind: kind, mDamage: 10, ..Default::default() },
+        effects: [11, 22, 33],
+    }
+}
+
+fn setup() -> (WorldStore, u64) {
+    let mut world = World::new();
+    let class_id = ClassId::new(3);
+    let mut class = UnitClass::new();
+    class.fields.mIsDeletable = true;
+    world.unit_classes_mut().insert(class_id, class);
+    let mut victim = Box::new(Unit::new(true));
+    victim.unit.mUnitClass = Some(class_id);
+    victim.unit.mHitPoints = 100;
+    victim.complex.mIsDeletable = true;
+    victim.complex.mNegativeMorale = 0;
+    let (key, handle) = world.units_mut().insert(victim, false);
+    world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+    (WorldStore::new(world), handle)
+}
+
+#[test]
+fn plague_and_morale_steps_stay_with_their_own_arena() {
+    let (first, unit) = setup();
+    let (second, other) = setup();
+    let flags = |world: &World, handle| {
+        let cx = &world.units().get_by_handle(handle).unwrap().complex;
+        (cx.mIsDeletable, cx.mNegativeMorale)
+    };
+    let plague = functor(EE_CALAMITY_FUNCTOR_PLAGUE);
+    let morale = functor(EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE);
+    plague.infect(&first, unit, Cast::default());
+    morale.infect(&first, unit, Cast::default());
+    assert_eq!(first.inspect(|w| flags(w, unit)), (false, 1));
+    assert_eq!(second.inspect(|w| flags(w, other)), (true, 0));
+    plague.cure(&first, unit);
+    morale.cure(&first, unit);
+    assert_eq!(first.inspect(|w| flags(w, unit)), (true, 0));
+    plague.apply(&first, unit, Cast::default());
+    assert_eq!(first.inspect(|w| flags(w, unit)), (false, 0));
+}
+
+#[test]
+fn transported_fire_preserves_health_and_finishes_one_effect() {
+    let (owner, unit) = setup();
+    owner.update(|w| {
+        let (carrier, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        let cx = &mut w.units_mut().get_by_handle_mut(unit).unwrap().complex;
+        cx.mPreviousPart = Some(carrier);
+        cx.mFireEffect.mValue = 23;
+    });
+    let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
+    fire.fields.mUpdates = 1;
+    fire.infect(&owner, unit, Cast::default());
+    fire.apply(&owner, unit, Cast::default());
+    owner.inspect(|w| {
+        let victim = w.units().get_by_handle(unit).unwrap();
+        assert_eq!(victim.unit.mHitPoints, 100);
+        assert!(!victim.complex.mIsDeletable);
+    });
+    fire.cure(&owner, unit);
+    fire.cure(&owner, unit);
+    assert_eq!(owner.update(World::take_outputs).unwrap(), [Output::FinishFire(EffectHandle(23))]);
+    owner.inspect(|w| {
+        let cx = &w.units().get_by_handle(unit).unwrap().complex;
+        assert_eq!(cx.mFireEffect.mValue, 0);
+        assert!(cx.mIsDeletable);
+    });
+}
+
+#[test]
+fn area_effect_uses_water_level_and_the_cast_target() {
+    let (owner, unit) = setup();
+    owner.update(|w| {
+        let mut map = Box::new(Map::new(1.0));
+        map.rts.mSize = 1;
+        map.rts.mU19561C = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        map.tile_mut(0, 0).unwrap().set_terrain_type(10);
+        w.install_map(map);
+    });
+    let mut cast = Cast::default();
+    cast.target.x = 0.25;
+    cast.target.y = 0.75;
+    cast.target.z = 17.;
+    functor(EE_CALAMITY_FUNCTOR_AREA).infect(&owner, unit, cast);
+    cast.target.z = 0.;
+    assert_eq!(
+        owner.update(World::take_outputs).unwrap(),
+        [Output::Effect {
+            request: EffectRequest {
+                graphic_effect: 22,
+                place: EffectPlace::UnitToPoint { unit, at: cast.target, goal_index: 0 },
+            },
+            reply: None,
+        }]
+    );
+}
+
+#[test]
+fn a_fire_receipt_changes_presentation_but_not_the_carried_units_gameplay_state() {
+    use ee_sim::world::effects::EffectCreated;
+    use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    struct Session {
+        store: WorldStore,
+        teams: AtomicBool,
+        unit: u64,
+        events: Mutex<Vec<EffectHandle>>,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                match output {
+                    Output::Effect { request, reply: Some(reply) } => {
+                        assert_eq!(request.graphic_effect, 11);
+                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit));
+                        assert_eq!(state(&self.store, self.unit), (100, false, 0));
+                        self.events.lock().unwrap().push(EffectHandle::NONE);
+                        reply.set(EffectCreated { result: 0, handle: EffectHandle(23) }).unwrap();
+                    }
+                    Output::FinishFire(handle) => self.events.lock().unwrap().push(handle),
+                    _ => panic!("unexpected fire output"),
+                }
+            }
+        }
+    }
+    fn carried() -> (WorldStore, u64) {
+        let (store, unit) = setup();
+        store.update(|world| {
+            let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPreviousPart = Some(carrier);
+        });
+        (store, unit)
+    }
+    fn state(store: &WorldStore, unit: u64) -> (i32, bool, u32) {
+        store.inspect(|world| {
+            let u = world.units().get_by_handle(unit).unwrap();
+            (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+        })
+    }
+
+    let (store, unit) = carried();
+    let live = Session { store, unit, teams: AtomicBool::default(), events: Mutex::default() };
+    let (headless, other) = carried();
+    let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
+    fire.fields.mUpdates = 1;
+    for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
+        fire.infect(owner, handle, Cast::default());
+        fire.apply(owner, handle, Cast::default());
+    }
+    assert_eq!(state(&live.store, unit), (100, false, 23));
+    assert_eq!(state(&headless, other), (100, false, 0));
+    fire.cure(&headless, other);
+    fire.cure(&live, unit);
+    assert_eq!(state(&live.store, unit), (100, true, 0));
+    assert_eq!(state(&live.store, unit), state(&headless, other));
+    assert_eq!(*live.events.lock().unwrap(), [EffectHandle::NONE, EffectHandle(23)]);
+    let pending = headless.update(World::take_outputs).unwrap();
+    assert!(matches!(pending.as_slice(), [Output::Effect { reply: Some(reply), .. }] if reply.get().is_none()));
+}

@@ -5,13 +5,28 @@ use crate::screens::game_cpp::Fake;
 
 fn run(f: &mut Fake, op: u32, a: i64, b: i64) -> (Option<i64>, EeScreensMainFormIo) {
     let mut io = EeScreensMainFormIo { f: [1.0, 2.0, 3.0, 4.0], n: [7, 8] };
-    let r = call(f, &mut FormCallHead::new(&crate::sim_world::WorldScope::read()), op, a, b, &mut io);
+    let scope = crate::sim_world::WorldScope::read();
+    let mut live = FormCallHead::new(&scope);
+    live.session = Some(Default::default());
+    let r = call(f, &mut live, op, a, b, &mut io);
     (r, io)
 }
 
 #[test]
 fn not_here() {
     assert_eq!(run(&mut Fake::default(), 0xffff_fff0, 0, 0).0, None);
+}
+
+#[test]
+fn stale_mouse_modes_cannot_release_another_forms_targets() {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut stale = FormCallHead::new(&scope);
+    let mut fake = Fake::default();
+    let mut io = EeScreensMainFormIo::default();
+    for mode in [0, 1] {
+        assert_eq!(call(&mut fake, &mut stale, EE_SCREENS_MF_OP_MD_CAMERA, mode, 0, &mut io), Some(0));
+    }
+    assert!(fake.log.is_empty());
 }
 
 #[test]
@@ -56,7 +71,7 @@ fn the_mouse_modes() {
         f.out("gate_preview", 3);
         run(&mut f, EE_SCREENS_MF_OP_MD_GATE_PREVIEW, 0, 0)
     };
-    assert_eq!(f.calls(), "mf_gate_create_ghost(form)\ngate_preview(1.0, 2.0, out)");
+    assert_eq!(f.calls(), "mf_gate_create_ghost(form)\ngate_preview(form, 1.0, 2.0, out)");
     assert_eq!(io.n[0], 3);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]).answer("mf_mouse_mode", &[4]);

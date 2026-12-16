@@ -30,9 +30,9 @@ pub fn is_keyed(bytes: &[u8]) -> bool {
 }
 
 /// A civilization file's bytes: `file` its name (`<name>.civ`, the keyed text's messages' place).
-pub fn read_file(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile {
+pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     if is_keyed(bytes) {
-        return read_keyed(tables, bytes, file);
+        return read_keyed(tables, rules, bytes, file);
     }
     let mut out = CivFile::default();
     let mut r = civ::Reader::new(bytes);
@@ -74,13 +74,13 @@ pub fn read_file(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile 
 }
 
 /// A keyed text (`EEReadKeyedCivilization`): the name, then each key as an upgrade until one is not.
-fn read_keyed(tables: &civ::CivTables, bytes: &[u8], file: &[u8]) -> CivFile {
+fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     let mut out = CivFile::default();
     match ee_data::ffi::civ_read(bytes, file) {
         Ok((name, keys)) => {
             out.name = Some(name.split(|&b| b == 0).next().unwrap_or(&[]).to_vec());
             for (key, line) in keys {
-                match tables.find_upgrade_key(&civ::rules(), &key) {
+                match tables.find_upgrade_key(rules, &key) {
                     Some(u) => out.upgrades.push(u),
                     None => {
                         let mut e = file.to_vec();
@@ -133,14 +133,13 @@ pub trait UpgradeRequest {
 /// `EEApplyCivilizationFile`: the civilization of a file (`file`: its name, as the premade civilizations name their
 /// files), from the game's directory, else the user's, given to the player with its upgrades bought at no cost; a
 /// game file's premade civilization keeps its localized name. The load's result.
-pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8]) -> i32 {
+pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8], tables: &civ::CivTables) -> i32 {
     let mut result = h.load(false);
     if result != 0 {
         result = h.load(true);
     } else {
         let state = h.state();
-        let mut name_id = 0;
-        civ::ee_tech_civ_matches_premade(file, &state.text, state.characters, &state.upgrades, &mut name_id);
+        let (_, name_id) = tables.match_file(file, &state.text, state.characters, &state.upgrades);
         if name_id != 0 {
             h.localize_name(name_id);
         }
@@ -155,16 +154,16 @@ pub fn apply_file<H: CivFileHost>(h: &mut H, file: &[u8]) -> i32 {
     result
 }
 
-/// `EECBRequestUpgrades`: a player's request granted when allowed (one purchase when the options limit it), valid
-/// (a premade civilization unless custom ones are allowed, a scenario or the editor) and affordable; otherwise
-/// refused. The host's name is the requested civilization's (the premade test reads it as the file's too).
-pub fn request_upgrades(h: &mut impl UpgradeRequest) -> bool {
+/// `EECBRequestUpgrades` validated against the supplied civilization catalog.
+pub fn request_upgrades_in(h: &mut impl UpgradeRequest, tables: &civ::CivTables) -> bool {
     let allowed = !h.can_buy() || !h.purchased();
     let mut name_id = 0;
     let valid = h.accepts_custom() || {
         let (text, characters, upgrades) = h.details();
         let file = text.split(|&b| b == 0).next().unwrap_or_default();
-        civ::ee_tech_civ_matches_premade(file, text, characters, upgrades, &mut name_id)
+        let (matches, id) = tables.match_file(file, text, characters, upgrades);
+        name_id = id;
+        matches
     };
     if allowed && valid && h.can_afford_all() {
         h.grant(name_id);
@@ -173,4 +172,19 @@ pub fn request_upgrades(h: &mut impl UpgradeRequest) -> bool {
         h.refuse();
         false
     }
+}
+
+/// `EECBRequestUpgrades` validated against `owner`'s civilization catalog after releasing its borrow.
+pub fn request_upgrades_for(owner: &dyn crate::world::game_hooks::GameWorld, h: &mut impl UpgradeRequest) -> bool {
+    let tables = civ::catalog_in(owner);
+    request_upgrades_in(h, &tables)
+}
+
+/// `EECBRequestUpgrades`: a player's request granted when allowed (one purchase when the options limit it), valid
+/// (a premade civilization unless custom ones are allowed, a scenario or the editor) and affordable; otherwise
+/// refused. The host's name is the requested civilization's (the premade test reads it as the file's too).
+#[cfg(test)]
+pub fn request_upgrades(h: &mut impl UpgradeRequest) -> bool {
+    let tables = civ::catalog();
+    request_upgrades_in(h, &tables)
 }

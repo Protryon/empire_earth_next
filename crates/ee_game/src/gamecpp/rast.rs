@@ -409,8 +409,8 @@ fn viewport_ref<'a>(viewport: *const GeViewport) -> &'a GeViewport {
 
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
-pub(crate) fn publish_projection(viewport: &GeViewport) {
-    crate::sim_world::shared().camera.set_projection(*viewport, super::orthographic());
+pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
+    camera.set_projection(*viewport, super::orthographic());
 }
 
 /// `&gViewport` as a shared reference.
@@ -440,31 +440,51 @@ pub(crate) fn tex_reference(texture: usize) {
     super::reference_counted(texture);
 }
 
-// ---- the terrain's render state (GETerrainMesh's drawing half: the map's render slot)
+/// The active and staged maps can coexist. Their drawing resources belong
+/// to the game session, keyed by the map's stable handle until map deletion.
+#[derive(Default)]
+pub(crate) struct TerrainViews(parking_lot::RwLock<std::collections::BTreeMap<usize, TerrainRender>>);
 
-/// A new map's terrain render state, into its render slot (GE counts the textures' references).
-pub(crate) fn attach_render_terrain(map: &mut ee_sim::world::Map) {
-    map.render.set(TerrainRender::new());
+impl TerrainViews {
+    pub(crate) fn attach(&self, map: usize, render: TerrainRender) {
+        use std::collections::btree_map::Entry;
+        match self.0.write().entry(map) {
+            Entry::Vacant(entry) => {
+                entry.insert(render);
+            }
+            Entry::Occupied(_) => panic!("map already has terrain resources"),
+        }
+    }
+
+    /// Detach before releasing textures. Media callbacks may use other maps.
+    pub(crate) fn take(&self, map: usize) -> TerrainRender {
+        self.0.write().remove(&map).expect("map terrain resources")
+    }
+
+    pub(crate) fn read(&self, map: usize) -> parking_lot::MappedRwLockReadGuard<'_, TerrainRender> {
+        parking_lot::RwLockReadGuard::map(self.0.read_recursive(), |views| &views[&map])
+    }
+
+    pub(crate) fn write(&self, map: usize) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
+        parking_lot::RwLockWriteGuard::map(self.0.write(), |views| views.get_mut(&map).expect("map terrain resources"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contains(&self, map: usize) -> bool {
+        self.0.read().contains_key(&map)
+    }
 }
 
-/// A map's terrain render state (`map->mTerrainMesh`'s drawing half).
-pub(crate) fn render_terrain_of<'a>(map: usize) -> &'a TerrainRender {
-    crate::rts::map::map(map).render.get().expect("a map's terrain render state")
+pub(crate) fn world_render_terrain(
+    owner: &crate::sim_world::WorldCell,
+) -> parking_lot::MappedRwLockReadGuard<'_, TerrainRender> {
+    owner.terrain_views.read(super::map::world_map())
 }
 
-/// A map's terrain render state, to change (the map's set-up, the graphics thread's frame).
-pub(crate) fn render_terrain_of_mut<'a>(map: usize) -> &'a mut TerrainRender {
-    crate::rts::map::map_mut(map).render.get_mut().expect("a map's terrain render state")
-}
-
-/// The world's map's terrain render state.
-pub(crate) fn world_render_terrain() -> &'static TerrainRender {
-    render_terrain_of(super::map::world_map())
-}
-
-/// The world's map's terrain render state, to change.
-pub(crate) fn world_render_terrain_mut<'a>() -> &'a mut TerrainRender {
-    render_terrain_of_mut(super::map::world_map())
+pub(crate) fn world_render_terrain_mut(
+    owner: &crate::sim_world::WorldCell,
+) -> parking_lot::MappedRwLockWriteGuard<'_, TerrainRender> {
+    owner.terrain_views.write(super::map::world_map())
 }
 
 /// A map's terrain (`map->mTerrainMesh`'s height field: the map's own).

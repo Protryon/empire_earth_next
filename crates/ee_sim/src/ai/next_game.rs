@@ -24,33 +24,51 @@ use crate::ai::lua_value::{self, OwnedKey, Value};
 use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
-use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View, ViewEvent};
-use crate::world::{ClassView, NodeView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
+use crate::ai::next_value::ViewEvent;
+use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
+use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
 /// Script inputs supplied by the game at the start of a physics tick.
 /// Saved games persist the AI id and script, and resolve capabilities again on open.
 #[derive(Clone, Copy)]
 pub struct ScriptInputs<'a> {
+    pub(crate) owner: &'static dyn crate::world::game_hooks::GameWorld,
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
-    open: lua_host::OpenFn,
+    world: &'a WorldRead<'a>,
 }
 
 impl<'a> ScriptInputs<'a> {
-    /// Specialize the Lua bindings when the script opens. No input reference
-    /// survives in the persistent interpreter or its command closures.
-    pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
+    /// Gameplay interpreters retain the cell and a publication identity.
+    /// Neither a temporary read token nor a borrowed record may escape.
+    pub fn new(
+        owner: &'static dyn crate::world::game_hooks::GameWorld,
+        token: &'a WorldRead<'a>,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E> }
+        Self { owner, game_seed, catalog, world: token }
     }
 }
 
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
-pub fn next_state_get(me: *mut c_void) -> *mut c_void {
-    LiveNext::ensure(CpHandle::from_ptr(me)).0.cast()
+pub(crate) fn ensure_next_state(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) {
+    LiveNext::ensure(owner, me);
+}
+
+pub fn select_next_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) {
+    owner.update(|world| {
+        let player = world.player_by_handle_mut(me.0).expect("registered player");
+        player.computer_mut().expect("computer player").objects.mEngine = ENGINE_NEXT;
+    });
+}
+
+pub fn engine_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> u8 {
+    owner.inspect(|world| {
+        let player = world.player_by_handle(me.0).expect("registered player");
+        player.computer().expect("computer player").objects.mEngine
+    })
 }
 
 /// A state already resolved for the immediate next operation. No call into
@@ -58,8 +76,11 @@ pub fn next_state_get(me: *mut c_void) -> *mut c_void {
 struct LiveNext(crate::cp::objects::CpNextStateHandle);
 
 impl LiveNext {
-    fn ensure(me: CpHandle) -> Self {
-        crate::cp::objects::with_objects(me.0, Self::ensure_in)
+    fn ensure(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Self {
+        owner.update(|world| {
+            let player = world.player_by_handle_mut(me.0).expect("registered player");
+            Self::ensure_in(&mut player.computer_mut().expect("computer player").objects)
+        })
     }
 
     fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> Self {
@@ -78,11 +99,13 @@ impl LiveNext {
         (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
     }
 
-    fn active(me: CpHandle) -> Option<Self> {
+    fn active_for(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Self> {
         if me.is_null() {
             return None;
         }
-        crate::cp::Owner::Player(me.0).read(|_, player| Self::active_in(player)).expect("registered computer player")
+        owner
+            .inspect(|world| crate::cp::Owner::Player(me.0).select_in(world).map(Self::active_in))
+            .expect("registered computer player")
     }
 
     fn apply<R>(self, f: impl FnOnce(&mut NextState) -> R) -> R {
@@ -91,20 +114,17 @@ impl LiveNext {
     }
 }
 
-/// `EECPEngineAI`: computer player `me`'s AI id (empty: not the next engine, or no state).
-pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
-    let me = CpHandle::from_ptr(me);
-    LiveNext::active(me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+pub fn engine_ai_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
+    LiveNext::active_for(owner, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
 /// The persisted id selects capabilities even when a script override is active.
-pub(super) fn capabilities(me: CpHandle) -> Option<Capabilities> {
-    LiveNext::active(me)?.apply(|s| s.capabilities)
+pub(super) fn capabilities_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Capabilities> {
+    LiveNext::active_for(owner, me)?.apply(|s| s.capabilities)
 }
 
-/// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
-pub fn engine_name(me: *mut c_void) -> Vec<u8> {
-    let ai = engine_ai(me);
+pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
+    let ai = engine_ai_in(owner, me);
     if ai.is_empty() {
         b"none".to_vec()
     } else {
@@ -115,9 +135,13 @@ pub fn engine_name(me: *mut c_void) -> Vec<u8> {
 use crate::ai::units_state::{Retirement, ENGINE_NEXT};
 
 /// Computer player `me`'s next state (`mNextState`, null: none), read in place.
-fn next_state_of(me: CpHandle) -> Option<LiveNext> {
-    crate::cp::Owner::Player(me.0)
-        .read(|_, player| LiveNext::existing(&player.computer().expect("computer player").objects))
+fn next_state_of_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<LiveNext> {
+    owner
+        .inspect(|world| {
+            crate::cp::Owner::Player(me.0)
+                .select_in(world)
+                .map(|player| LiveNext::existing(&player.computer().expect("computer player").objects))
+        })
         .expect("registered computer player")
 }
 
@@ -148,42 +172,46 @@ const NEXT: Option<&'static str> = Some("next");
 
 use super::trace_line::scope;
 
-fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    crate::ai::ai_world_read(f)
+fn with_next_mut<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    f: impl FnOnce(&mut NextState) -> R,
+) -> R {
+    LiveNext::ensure(owner, me).apply(f)
 }
 
-fn with_next_mut<R>(me: CpHandle, f: impl FnOnce(&mut NextState) -> R) -> R {
-    LiveNext::ensure(me).apply(f)
+fn with_state_g<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    f: impl FnOnce(&G<'_>, &NextState) -> R,
+) -> Option<R> {
+    me.read_world(owner, |t| with_next_mut(owner, me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
 }
 
-fn with_state_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
-    world_read(|t| with_next_mut(me, |s| G::new(t, me).map(|g| f(&g, s))))
-}
-
-fn player_id(me: CpHandle) -> u32 {
-    world_read(|t| crate::ai::player_view(t, me).map_or(0, |p| p.id()))
+fn player_id(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> u32 {
+    owner.inspect(|world| PlayerView::from_world_handle(world, me.0).map_or(0, |p| p.id()))
 }
 
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
 
-fn experiment(me: CpHandle, name: &CStr) -> bool {
-    crate::ai::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
+fn experiment(session: &Session, player: u32, name: &CStr) -> bool {
+    session.switches().experiment(u64::from(player), name.to_str().unwrap_or(""))
 }
 
-fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
-    reflex::in_danger(me, x, y)
+fn in_danger(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> bool {
+    reflex::in_danger(owner, me, x, y)
 }
 
 /// The placement's town centre tile (None: no placement; x -10000: no town centre)
-fn town(me: CpHandle) -> Option<(i32, i32)> {
-    next_host::town_tile_raw(me)
+fn town(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
+    next_host::town_tile_raw(owner, me)
 }
 
 /// The town centre tile when there is one
-fn town_tile(me: CpHandle) -> Option<(i32, i32)> {
-    town(me).filter(|t| t.0 != NO_TILE)
+fn town_tile(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
+    town(owner, me).filter(|t| t.0 != NO_TILE)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -302,11 +330,11 @@ fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
 /// Visit living complex units in list order. The visitor must only read the
 /// supplied world and local data. Walks that invoke the host run separately.
 fn visit_living(
-    token: &WorldRead,
+    g: &Game<'_>,
     player: &PlayerView<'_>,
     mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>),
 ) {
-    Scan::new(token, player).next_matching(|world, u| {
+    Scan::new(g.t, player).next_matching(g.world_owner(), |world, u| {
         if hp(&u) > 0 {
             if let Some(c) = u.complex_unit_in(world) {
                 visit(world, u, c);
@@ -364,7 +392,7 @@ impl<'t> Game<'t> {
     }
 
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
-        self.unit(crate::world::game_hooks::world_unit(id as u32))
+        UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))
     }
     fn mining_limit(&self) -> i32 {
         let m: i32 = self.me.player().fields.mMiningLimit;
@@ -377,8 +405,8 @@ impl<'t> Game<'t> {
 }
 
 impl<'t> G<'t> {
-    fn new(t: &'t WorldRead, me_ptr: CpHandle) -> Option<Self> {
-        let game = BindingWorld::new(t, me_ptr).game()?;
+    fn new(owner: &'t dyn crate::world::game_hooks::GameWorld, t: &'t WorldRead<'t>, me_ptr: CpHandle) -> Option<Self> {
+        let game = BindingWorld::new(owner, t, me_ptr).game()?;
         Some(Self { session: game.me.player().ai_session().clone(), game })
     }
 
@@ -417,8 +445,8 @@ impl<'t> G<'t> {
         let o = self.player(p)?;
         (!self.is_ally(&o) && !o.observer()).then_some(o)
     }
-    fn tree(&self) -> Option<TechTreeView<'t>> {
-        self.me.tech_tree()
+    fn tree(&self) -> Option<crate::ids::TechTreeId> {
+        self.me.tech_tree_id()
     }
     /// The active goal's (`GetLoadGoal`) kind and its target (`which`: 0 the gathered resource, 1 the attacked unit,
     /// 2 the built one) when the kind is `kind`
@@ -427,7 +455,7 @@ impl<'t> G<'t> {
         if k != kind {
             return None;
         }
-        self.unit(next_host::goal_unit(c.active_goal_handle(), target))
+        self.unit(next_host::goal_unit(self.world_owner(), c.active_goal_handle(), target))
     }
     fn tile_seen_or_none(&self, x: i32, y: i32) -> bool {
         match self.world.map().and_then(|m| m.tile(x as i64, y as i64)) {
@@ -437,14 +465,14 @@ impl<'t> G<'t> {
     }
 }
 
-fn rc_count(me: CpHandle) -> usize {
-    next_host::rc_count(me)
+fn rc_count(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> usize {
+    next_host::rc_count(owner, me)
 }
 
 /// The centre `k`: its unit (handle), whether it is active, its resource units (handles)
-fn rc(me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
-    let v = next_host::rc_info(me, k);
-    let units = (0..v[2].max(0) as usize).map(|u| next_host::rc_unit(me, k, u)).collect();
+fn rc(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
+    let v = next_host::rc_info(owner, me, k);
+    let units = (0..v[2].max(0) as usize).map(|u| next_host::rc_unit(owner, me, k, u)).collect();
     (v[0] as u64, v[1] != 0, units)
 }
 
@@ -457,21 +485,21 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 }
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
-pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
+pub(crate) fn retire_scripts_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, reason: Retirement) {
     use crate::units::player_native::PlayerMutation;
     let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
-    let (s, released) = crate::ai::units_state::DetachInterpreter(&retire).apply();
+    let (s, released) = owner.update(|world| crate::ai::units_state::DetachInterpreter(&retire).apply_in(world));
     if !s.is_null() {
         // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
         unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
-        drop(retire.apply());
+        drop(owner.update(|world| retire.apply_in(world)));
     }
     drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).
-pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
-    with_next_mut(me, |s| {
+pub fn next_state_set_ai(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, ai: &[u8]) {
+    with_next_mut(owner, me, |s| {
         if s.ai != ai {
             s.capabilities = None;
             s.ai = ai.to_vec();
@@ -480,16 +508,16 @@ pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
-pub(crate) fn next_income(me: CpHandle, index: i32, amount: i32) {
-    if let Some(state) = next_state_of(me) {
+pub(crate) fn next_income_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, index: i32, amount: i32) {
+    if let Some(state) = next_state_of_in(owner, me) {
         state.apply(|s| s.income(index, amount));
     }
 }
 
 /// `EECPNextEventAdd`.
-pub(crate) fn next_event_add(me: CpHandle, ev_kind: i32, unit_type: i32, count: i32) {
-    if let Some(state) = next_state_of(me) {
-        state.apply(|s| s.event_add(ev_kind, unit_type, count));
+pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, event: ViewEvent) {
+    if let Some(state) = next_state_of_in(owner, me) {
+        state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
     }
 }
 
@@ -523,7 +551,7 @@ fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.towers.is_empty() && s.seen.is_empty() {
         return 0;
     }
-    let Some((tx, ty)) = town_tile(g.me_ptr) else { return 0 };
+    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else { return 0 };
     let length = isqrt(d2(x, y, tx, ty));
     let mut d = ROUTE_STEP;
     while d < length {
@@ -543,7 +571,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g)) != 0 || route_tower(g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
-    if let Some((tx, ty)) = town_tile(g.me_ptr) {
+    if let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) {
         if d2(x, y, tx, ty) <= (BUILD_HOME * BUILD_HOME) as i64 {
             return BLOCKED_NONE;
         }
@@ -552,7 +580,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if unit != 0 {
         return kind;
     }
-    if in_danger(g.me_ptr, x, y) {
+    if in_danger(g.world_owner(), g.me_ptr, x, y) {
         return BLOCKED_DANGER;
     }
     BLOCKED_NONE
@@ -576,7 +604,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
     if cause != 0 {
         return (BLOCKED_TOWER, cause);
     }
-    if in_danger(g.me_ptr, x, y) {
+    if in_danger(g.world_owner(), g.me_ptr, x, y) {
         return (BLOCKED_DANGER, 0);
     }
     for j in 0..g.players() {
@@ -584,7 +612,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
         }
-        let Some((px, py)) = next_host::area_hull(o.handle(), [x, y]) else {
+        let Some((px, py)) = next_host::area_hull(g.world_owner(), o.handle(), [x, y]) else {
             continue;
         };
         let dx = px.wrapping_sub(x) as i64;
@@ -599,7 +627,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
 pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
     let mut n = 0;
-    visit_living(g.t, &g.me, |world, u, c| {
+    visit_living(g, &g.me, |world, u, c| {
         if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
             return;
         }
@@ -616,7 +644,7 @@ pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let (users, kind) = crate::units::gather_world::workers_and_type(resource.handle());
+    let (users, kind) = crate::units::gather_world::workers_and_type(g.world_owner(), resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }
@@ -626,8 +654,8 @@ pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     // the resource centre holding it
     let me = g.me_ptr;
     let mut centre = None;
-    for k in 0..rc_count(me) {
-        let (_, _, units) = rc(me, k);
+    for k in 0..rc_count(g.world_owner(), me) {
+        let (_, _, units) = rc(g.world_owner(), me, k);
         if units.contains(&resource.handle()) {
             centre = Some(units);
             break;
@@ -647,7 +675,7 @@ pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
 /// the size
 fn ready_drops(g: &G<'_>, food: bool) -> Vec<i32> {
     let mut out = Vec::new();
-    visit_living(g.t, &g.me, |world, u, complex| {
+    visit_living(g, &g.me, |world, u, complex| {
         let Some(c) = u.class_in(world) else { return };
         let t = c.unit_type();
         if t != TYPE_TOWN_CENTER && t != TYPE_CAPITOL && t != TYPE_SETTLEMENT && !(food && t == TYPE_GRANARY) {
@@ -682,14 +710,14 @@ fn unit_drop_ready(g: &G<'_>, u: &UnitView<'_>) -> bool {
 
 /// `EECPNextUpdateHome`
 fn update_home(g: &G<'_>, s: &mut NextState) {
-    let Some((tx, ty)) = town_tile(g.me_ptr) else {
+    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else {
         s.home.clear();
         return;
     };
     const WANTED: [bool; 5] = [true, false, true, true, true];
     let mut found: [Vec<(i64, i32)>; 5] = Default::default();
-    for k in 0..rc_count(g.me_ptr) {
-        for h in rc(g.me_ptr, k).2 {
+    for k in 0..rc_count(g.world_owner(), g.me_ptr) {
+        for h in rc(g.world_owner(), g.me_ptr, k).2 {
             let Some(u) = g.unit(h) else { continue };
             let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if !(0..5).contains(&r) || !WANTED[r as usize] || !resource_left(&u) {
@@ -711,13 +739,13 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
 // ---------------------------------------------------------------------------------------------------------------
 // The forests by the town
 
-fn forest_point(i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
-    next_host::forest_point(i as usize, [x, y], hull)
+fn forest_point(owner: &dyn crate::world::game_hooks::GameWorld, i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
+    next_host::forest_point(owner, i as usize, [x, y], hull)
 }
 
 /// `EECPNextSortForests`
 fn sort_forests(g: &G<'_>, s: &mut NextState) {
-    let Some(town) = town(g.me_ptr) else { return };
+    let Some(town) = town(g.world_owner(), g.me_ptr) else { return };
     let now = g.world.game_time() as u32;
     if !s.forests.is_empty()
         && s.forests_x == town.0
@@ -731,16 +759,16 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
     s.forests_x = town.0;
     s.forests_y = town.1;
     s.forests_time = now;
-    let n = next_host::forests_len();
+    let n = next_host::forests_len(g.world_owner());
     let mut order: Vec<(i64, u16)> = Vec::new();
     for i in 0..n {
-        let id = next_host::forest_id(i);
+        let id = next_host::forest_id(g.world_owner(), i);
         if id < 0 {
             continue;
         }
         let mut key = 0i64;
         if town.0 != NO_TILE {
-            let (px, py) = forest_point(i as u16, town.0, town.1, true);
+            let (px, py) = forest_point(g.world_owner(), i as u16, town.0, town.1, true);
             key = d2(px, py, town.0, town.1);
         }
         order.push((key, id as u16));
@@ -752,7 +780,7 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
 /// `EECPNextTreeAt`
 fn tree_at<'t>(g: &G<'t>, x: i32, y: i32, with_wood: bool) -> Option<UnitView<'t>> {
     let tile = g.world.map()?.tile(x as i64, y as i64)?;
-    Scan::on_tile(g.t, tile).next_matching(|world, u| {
+    Scan::on_tile(g.t, tile).next_matching(g.world_owner(), |world, u| {
         (class_resource(&u.class_in(world)?) == RESOURCE_WOOD && (!with_wood || u.resource_amount() > 0)).then_some(u)
     })
 }
@@ -763,16 +791,16 @@ fn has_map(g: &G<'_>) -> bool {
 
 /// `EECPNextForestTarget`
 fn forest_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
-    let center = town_tile(g.me_ptr)?;
+    let center = town_tile(g.world_owner(), g.me_ptr)?;
     if !has_map(g) {
         return None;
     }
     sort_forests(g, s);
     for &id in &s.forests {
-        if next_host::forest_id(id as usize) < 0 {
+        if next_host::forest_id(g.world_owner(), id as usize) < 0 {
             continue;
         }
-        let (px, py) = forest_point(id, center.0, center.1, false);
+        let (px, py) = forest_point(g.world_owner(), id, center.0, center.1, false);
         if let Some(t) = tree_at(g, px, py, false) {
             return Some(t);
         }
@@ -788,7 +816,7 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
             return Some(t);
         }
     }
-    let town = town_tile(g.me_ptr)?;
+    let town = town_tile(g.world_owner(), g.me_ptr)?;
     if !has_map(g) {
         return None;
     }
@@ -802,10 +830,10 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
         let mut best: Option<UnitView<'t>> = None;
         let mut best_d = 0i64;
         for &id in &s.forests {
-            if next_host::forest_id(id as usize) < 0 {
+            if next_host::forest_id(g.world_owner(), id as usize) < 0 {
                 continue;
             }
-            let (px, py) = forest_point(id, dx, dy, false);
+            let (px, py) = forest_point(g.world_owner(), id, dx, dy, false);
             let dist = d2(px, py, dx, dy);
             if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
                 continue;
@@ -832,7 +860,7 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
         let mut cursor = Scan::new(g.t, &o);
-        while let Some((u, k)) = cursor.next_matching(|world, u| {
+        while let Some((u, k)) = cursor.next_matching(g.world_owner(), |world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0
                 || !g.seen(&u.tile_in(world)?)
@@ -875,7 +903,11 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
                 hit_points: hp(&u),
                 strength: if matches!(kind, SEEN_SOLDIER | SEEN_TOWER | SEEN_SHIP) { strength(&u) } else { 0 },
                 continent: if matches!(kind, SEEN_SOLDIER | SEEN_CITIZEN) {
-                    crate::astar::world_view::cm().map_or(0, |cm| cm.unit_region_id(u.handle(), 2))
+                    g.world_owner().inspect(|w| {
+                        crate::astar::world_view::RegisteredManager::in_world(w)
+                            .record()
+                            .map_or(0, |cm| cm.unit_region_id_in(w, u.handle(), 2))
+                    })
                 } else {
                     0
                 },
@@ -902,7 +934,7 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
     let key = g.me.player().computer().and_then(|cp| cp.objects.mUnitsState);
     v.free_soldiers = 0;
     v.free_strength = 0;
-    visit_living(g.t, &g.me, |world, u, _| {
+    visit_living(g, &g.me, |world, u, _| {
         if !u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) {
             return;
         }
@@ -939,40 +971,39 @@ struct Place {
     strength: i32,
 }
 
-fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
-    crate::world::game_hooks::is_installed()
-        && if obsolete {
-            crate::tech::tree_objects::is_obsolete(node.node_id())
-        } else {
-            crate::ai::units_bind::tech_ops::available(node.node_id())
-        }
-}
-
-fn build_view(g: &G<'_>, s: &mut NextState) -> View {
+fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mut NextState) -> View {
     let me = g.me_ptr;
     let tree = g.tree();
     let now = g.world.game_time() as u32;
     s.update_threats(now as i32);
     update_home(g, s);
     let mut v = View::default();
-    let current = tree.as_ref().map_or(0, |t| t.current_epoch() as i32);
-    let epochs = if crate::world::game_hooks::is_installed() { crate::tech::tech_ids::epoch_count() as i32 } else { 0 };
-    let epoch_end = crate::world::view::world_options(false).mEpochEnd;
+    let (current, epochs) = owner
+        .inspect(|world| {
+            crate::cp::Owner::Player(me.0).select_in(world).map(|player| {
+                let store = world.tech();
+                let current =
+                    player.objects.mTechnologies.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
+                (current, store.epoch_count())
+            })
+        })
+        .expect("registered computer player");
+    let epoch_end = g.world.game_options().get().mEpochEnd;
     v.player = g.id() as i32;
     v.time = now as i32;
     v.epoch = current;
     v.epoch_start = s.epoch_start as i32;
     v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-    v.advancing = (i64::from(crate::cp::player_game::ee_cp_pl_pending_epoch(me.0)) != TECH_NONE) as i32;
+    v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
     let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
     for i in 0..5 {
         v.stock[i] = caps[RESOURCE_FOOD as usize + i];
         v.income[i] = s.income_last(i);
         v.income_total[i] = s.income_total[i];
     }
-    v.population = next_host::population(me, next_host::PopQuery::TotalNoPending) as i32;
-    v.population_cap = next_host::population(me, next_host::PopQuery::Limit) as i32;
-    let town = town_tile(me);
+    v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
+    v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
+    let town = town_tile(g.world_owner(), me);
     let (town_x, town_y) = town.unwrap_or((-1, -1));
     v.town_x = town_x;
     v.town_y = town_y;
@@ -985,11 +1016,28 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut built: BTreeMap<i32, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
     let mut cursor = Scan::new(g.t, &g.me);
-    while let Some((u, c, k)) = cursor.next_matching(|world, u| {
+    while let Some((u, c, k)) = cursor.next_matching(g.world_owner(), |world, u| {
         if hp(&u) <= 0 {
             return None;
         }
-        Some((u, u.complex_unit_in(world)?, u.class_in(world)?))
+        let c = u.complex_unit_in(world)?;
+        let k = u.class_in(world)?;
+        // Resolve the queue against the same store as the building. Epoch
+        // advances occupy a queue slot but never count toward unit totals.
+        if let Some(tree) = tree.filter(|_| is_building(&k) && c.is_built()) {
+            let store = world.tech();
+            for entry in &c.complex_fields().mBuildQueue {
+                let id = entry.mTechnology;
+                if crate::tech::tree::is_epoch_id(id, epochs) {
+                    continue;
+                }
+                let data = store.tree_get(tree, id).and_then(|node| store.node_data(node));
+                if let Some(data) = data.filter(|data| data.fields.mMakesUnit) {
+                    *in_production.entry(data.fields.mUnitClass).or_default() += 1;
+                }
+            }
+        }
+        Some((u, c, k))
     }) {
         let t = k.unit_type() as i32;
         let category = k.category();
@@ -1027,16 +1075,6 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                     e.busy += 1;
                 }
                 e.queue += queue;
-                for q in 0..queue as usize {
-                    let id = c.build_queue_technology(q).unwrap_or(0);
-                    let made =
-                        if id >= 0 && id < epochs as i64 { None } else { tree.as_ref().and_then(|tr| tr.node(id)) };
-                    if let Some(d) = made.as_ref().and_then(NodeView::data) {
-                        if d.mMakesUnit {
-                            *in_production.entry(d.mUnitClass).or_default() += 1;
-                        }
-                    }
-                }
             } else {
                 e.unfinished += 1;
             }
@@ -1073,7 +1111,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         let Some(o) = g.enemy(p) else { continue };
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
-        visit_living(g.t, &o, |world, u, _| {
+        visit_living(g, &o, |world, u, _| {
             if !u.tile_in(world).is_some_and(|tile| g.seen(&tile)) {
                 return;
             }
@@ -1119,7 +1157,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         }
         v.enemies.push(Enemy {
             player: p as i32,
-            epoch: o.tech_tree().map_or(0, |t| t.current_epoch() as i32),
+            epoch: o.epoch_for(g.world_owner()).unwrap_or(0),
             seen_army: s.seen_army[p as usize],
             seen_strength: s.seen_strength[p as usize],
             last_seen: s.last_seen[p as usize] as i32,
@@ -1137,8 +1175,8 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let limit = g.mining_limit();
     let ready = ready_drops(g, false);
     let ready_food = ready_drops(g, true);
-    for k in 0..rc_count(me) {
-        let (unit, active, units) = rc(me, k);
+    for k in 0..rc_count(g.world_owner(), me) {
+        let (unit, active, units) = rc(g.world_owner(), me, k);
         let units: Vec<UnitView<'_>> = units.iter().filter_map(|&h| g.unit(h)).collect();
         let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
         site.id = if let Some(u) = units.first() {
@@ -1186,7 +1224,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             }
             site.room = (site.capacity - site.workers).max(0);
         } else {
-            let t = next_host::rc_center(me, k);
+            let t = next_host::rc_center(g.world_owner(), me, k);
             site.x = t[0];
             site.y = t[1];
         }
@@ -1236,7 +1274,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                 site.danger = site.danger.wrapping_add(e.strength);
             }
         }
-        if in_danger(me, site.x, site.y) {
+        if in_danger(g.world_owner(), me, site.x, site.y) {
             site.danger += 1;
         }
         v.sites.push(site);
@@ -1247,64 +1285,66 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         use crate::ai::units_bind::tech_ops::Price;
         // Prepare the next two epochs and discover candidate producers
         // together. Keep the availability walks and captures outside this read.
-        let (first, second, missing, candidates) = crate::cp::Owner::Player(me.0)
-            .read(|world, player| {
-                let store = world.tech();
-                let tree = store.tree_fields(tr.tree_id());
-                let next = current + 1;
-                let count = tree.epochs().len() as i64;
-                let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
-                    let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
-                        tree.epoch(i64::from(next) + 1)
+        let (first, second, missing, candidates) = owner
+            .inspect(|world| {
+                crate::cp::Owner::Player(me.0).select_in(world).map(|player| {
+                    let store = world.tech();
+                    let tree = store.tree_fields(*tr);
+                    let next = current + 1;
+                    let count = tree.epochs().len() as i64;
+                    let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
+                        let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
+                            tree.epoch(i64::from(next) + 1)
+                        } else {
+                            None
+                        };
+                        (tree.epoch(i64::from(next)), second)
                     } else {
-                        None
+                        (None, None)
                     };
-                    (tree.epoch(i64::from(next)), second)
-                } else {
-                    (None, None)
-                };
-                let price = |id| {
-                    let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
-                    let node = store.tree_get(tr.tree_id(), tech)?;
-                    Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
-                };
-                let missing = first.map(|id| {
-                    let f = store.fields(id);
-                    ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
-                });
-                let first = first.and_then(price);
-                let second = second.and_then(price);
-                let mut candidates = Vec::new();
-                for (id, class) in world.classes() {
-                    let c = id.index() as i32;
-                    let class = ClassView::from_class(class);
-                    let Some(node) = store.tree_get(tr.tree_id(), class.technology() as i32) else { continue };
-                    let Some(data) = store.node_data(node) else {
-                        continue;
+                    let price = |id| {
+                        let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
+                        let node = store.tree_get(*tr, tech)?;
+                        Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
                     };
-                    if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
-                        continue;
+                    let missing = first.map(|id| {
+                        let f = store.fields(id);
+                        ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
+                    });
+                    let first = first.and_then(price);
+                    let second = second.and_then(price);
+                    let mut candidates = Vec::new();
+                    for (id, class) in world.classes() {
+                        let c = id.index() as i32;
+                        let class = ClassView::from_class(class);
+                        let Some(node) = store.tree_get(*tr, class.technology() as i32) else { continue };
+                        let Some(data) = store.node_data(node) else {
+                            continue;
+                        };
+                        if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
+                            continue;
+                        }
+                        let cf = &class.unit_class().fields;
+                        let producers = data.unit_classes();
+                        let cost = ClassCost {
+                            unit_type: c,
+                            building: is_building(&class) as i32,
+                            military: crate::ai::military::military_class(
+                                class.category(),
+                                class.unit_type(),
+                                cf.mMaxVelocity,
+                                cf.mIsProjectile,
+                            ) as i32,
+                            producer: producers.first().map_or(-1, |&p| p as i32),
+                            producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
+                            in_production: in_production.get(&c).copied().unwrap_or(0),
+                            counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
+                            ..Default::default()
+                        };
+                        candidates.push((node, cost));
                     }
-                    let cf = &class.unit_class().fields;
-                    let producers = data.unit_classes();
-                    let cost = ClassCost {
-                        unit_type: c,
-                        building: is_building(&class) as i32,
-                        military: crate::ai::military::military_class(
-                            class.category(),
-                            class.unit_type(),
-                            cf.mMaxVelocity,
-                            cf.mIsProjectile,
-                        ) as i32,
-                        producer: producers.first().map_or(-1, |&p| p as i32),
-                        producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
-                        in_production: in_production.get(&c).copied().unwrap_or(0),
-                        counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
-                        ..Default::default()
-                    };
-                    candidates.push((node, cost));
-                }
-                (first, second, missing, candidates)
+                    (first, second, missing, candidates)
+                })
             })
             .expect("registered computer player");
         if let Some(p) = first {
@@ -1317,11 +1357,19 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             v.epoch2_cost = p.paid();
         }
         for (id, mut cost) in candidates {
-            let node = NodeView::of_id(g.t, id);
-            if !node_test(&node, false) || node_test(&node, true) {
-                continue;
-            }
-            cost.cost = Price::for_player(me, id, cost.unit_type).paid();
+            // Check each producer after the previous price callbacks. Capture
+            // the next price from the same owner, then release it before paying.
+            let price = owner
+                .inspect(|world| {
+                    crate::cp::Owner::Player(me.0).select_in(world).map(|player| {
+                        let store = world.tech();
+                        (store.is_available(id) && !store.is_obsolete(id))
+                            .then(|| Price::prepare(world, player, id, cost.unit_type))
+                    })
+                })
+                .expect("registered computer player");
+            let Some(price) = price else { continue };
+            cost.cost = price.paid();
             v.costs.push(cost);
         }
     }
@@ -1334,7 +1382,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         if let Some(gaia) = g.world.player(0) {
             let mut cursor = Scan::new(g.t, &gaia);
             while v.hunt < HUNT_MAX {
-                let Some(a) = cursor.next_matching(|world, a| {
+                let Some(a) = cursor.next_matching(g.world_owner(), |world, a| {
                     if a.class_in(world)?.family() != FAMILY_ANIMAL
                         || a.resource_type() as i32 != RESOURCE_FOOD
                         || a.resource_amount() <= 0
@@ -1372,7 +1420,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
 
     v.events = s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
     army_view(g, s, &mut v);
-    if trace_on(&g.session) && now % 60000 < 1000 && experiment(me, c"sitetrace") {
+    if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
         trace_sites(g, &v);
     }
     v
@@ -1519,7 +1567,7 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
         if !is_own && p > 0 && g.is_ally(&o) {
             continue;
         }
-        visit_living(g.t, &o, |world, u, c| {
+        visit_living(g, &o, |world, u, c| {
             if u.stats().is_none()
                 || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
                 || xy(&u).0 == NO_TILE
@@ -1567,23 +1615,26 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
     (foes, st, animals, own, tower, drop)
 }
 
-fn town_distance(me: CpHandle, x: i32, y: i32) -> i32 {
-    match town_tile(me) {
+fn town_distance(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
+    match town_tile(owner, me) {
         Some((tx, ty)) => isqrt(d2(x, y, tx, ty)),
         None => -1,
     }
 }
 
-fn has_state(me: CpHandle) -> bool {
-    next_state_of(me).is_some()
+fn has_state_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> bool {
+    next_state_of_in(owner, me).is_some()
 }
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
-pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
-    world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
+pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, attacker: i32, unit: u64) {
+    if !has_state_in(owner, me) {
+        return;
+    }
+    me.read_world(owner, |t| {
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
-        if !trace_on(&g.session) || !has_state(me) || id >= 64 {
+        if !trace_on(&g.session) || id >= 64 {
             return;
         }
         let Some(u) = g.unit(unit) else { return };
@@ -1598,7 +1649,7 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
         trace::with_losses(&g.session, id as usize, now, |_| ());
         let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
         let what = doing(&g, &c);
-        let distance = town_distance(me, x, y);
+        let distance = town_distance(g.world_owner(), me, x, y);
         trace::with_losses(&g.session, id as usize, now, |l| {
             let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
                 Some(k) => k,
@@ -1638,11 +1689,14 @@ pub(crate) fn ee_ai_next_trace_hit(me: CpHandle, attacker: i32, unit: u64) {
 }
 
 /// `EECPNextTraceDeath`: a citizen or fishing boat lost.
-pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
-    world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
+pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
+    if !has_state_in(owner, me) {
+        return;
+    }
+    me.read_world(owner, |t| {
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
-        if !trace_on(&g.session) || !has_state(me) || id >= 64 {
+        if !trace_on(&g.session) || id >= 64 {
             return;
         }
         let Some(u) = g.unit(unit) else { return };
@@ -1684,8 +1738,8 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
         }
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
-        let distance = town_distance(me, x, y);
-        let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
+        let distance = town_distance(g.world_owner(), me, x, y);
+        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
@@ -1769,40 +1823,6 @@ fn trace_incidents(session: &Session, me: CpHandle, id: u32, now: i32) {
 const STATUS_NO_FILE: u32 = 3;
 const STATUS_BAD_VALUE: u32 = 8;
 
-/// TEST ONLY: EE_AI_SCRIPTS=<dir> is read before Data\ai (dir stands for Data\ai)
-fn scripts_override() -> &'static Option<String> {
-    static DIR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    DIR.get_or_init(|| match std::env::var("EE_AI_SCRIPTS") {
-        Ok(mut d) if !d.is_empty() => {
-            if !d.ends_with('\\') && !d.ends_with('/') {
-                d.push('\\');
-            }
-            Some(d)
-        }
-        _ => None,
-    })
-}
-
-fn read_file(path: &str) -> Option<Vec<u8>> {
-    let p = cstr(path.as_bytes());
-    next_host::read_file(&p)
-}
-
-/// `EECPNextReadScript`: `path` is "ai\<module path>.lua"
-fn read_script(path: &str) -> Option<Vec<u8>> {
-    if let (Some(dir), Some(rest)) = (scripts_override(), path.strip_prefix("ai\\")) {
-        let mut p = format!("{dir}{rest}");
-        if cfg!(not(windows)) {
-            p = p.replace('\\', "/");
-        }
-        let c = cstr(p.as_bytes());
-        if next_host::file_exists(&c) {
-            return read_file(&p);
-        }
-    }
-    read_file(&format!("Data\\{path}"))
-}
-
 /// print(...) from a script: a next.print trace line
 fn print(me: CpHandle, text: &CStr) {
     trace_line(me, None, "next.print", &next_value::one_line(text.to_bytes()));
@@ -1828,10 +1848,10 @@ fn error(session: &Session, me: CpHandle, s: Option<&mut NextState>, what: &str,
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        session.game_log.line(c.to_bytes());
+        session.shared.log.line(c.to_bytes());
     }
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-        next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
+    if let Some(stream) = session.shared.log.diagnostics() {
+        stream.write(&[format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n").as_bytes()]);
     }
 }
 
@@ -1845,33 +1865,12 @@ fn truncate(s: &mut String, n: usize) {
 }
 
 fn engine_log(session: &Session, text: &str) {
-    crate::ai::manifest::write_engine_log(text.as_bytes(), |line| {
-        ee_base::error::debug_out(line);
-        session.game_log.line(line);
-    });
-}
-
-/// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)
-fn script_override(id: u32) -> Vec<u8> {
-    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let list = LIST.get_or_init(|| {
-        let v = std::env::var("EE_AI_NEXT_SCRIPT").unwrap_or_default();
-        if v.is_empty() {
-            Vec::new()
-        } else {
-            v.split([',', '/']).map(str::to_string).collect()
-        }
-    });
-    if list.is_empty() {
-        return Vec::new();
-    }
-    let k = (if id > 0 { id - 1 } else { 0 }) as usize % list.len();
-    list[k].as_bytes().to_vec()
+    crate::ai::manifest::write_engine_log(&session.shared.log, text.as_bytes(), ee_base::error::debug_out);
 }
 
 /// `EECPNextChooseScript`
-fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
-    let mut script = script_override(id);
+fn choose_script(session: &Session, id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
+    let mut script = session.inputs().script_override(id);
     if script.is_empty() {
         if s.ai.is_empty() {
             s.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
@@ -1884,17 +1883,19 @@ fn choose_script(id: u32, s: &mut NextState, entries: &[crate::ai::manifest::Ent
     script
 }
 
-fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, open: Option<lua_host::OpenFn>) -> LuaHost {
-    let play = open.is_some();
+fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
+    let play = scripts.is_some();
+    let source = session.clone();
     let config = Config {
         session: session.clone(),
         seed,
         memory_limit: 32 << 20,
         budget: 2_000_000,
-        read: Some(Box::new(|path: &str| read_script(path))),
+        read: Some(Box::new(move |path: &str| source.module(path))),
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
-        open,
+        world: scripts.map(|s| (s.world.publication(), s.owner)),
+        open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
     LuaHost::new(config)
@@ -1910,18 +1911,19 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 /// which reach the state again (the gather safety's tests).
 fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
-    with_next_mut(me, |s| s.bind_manifest(scripts.catalog));
-    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts.open));
-    let (module, name) = with_next_mut(me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
+    with_next_mut(scripts.owner, me, |s| s.bind_manifest(scripts.catalog));
+    let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
+    let (module, name) =
+        with_next_mut(scripts.owner, me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
-        with_next_mut(me, |s| {
+        with_next_mut(scripts.owner, me, |s| {
             s.lua = Some(lua);
             error(session, me, Some(s), "load", st, &e);
         });
         return false;
     }
-    let restore = with_next_mut(me, |s| {
+    let restore = with_next_mut(scripts.owner, me, |s| {
         if s.restore {
             s.restore = false;
             Some(std::mem::take(&mut s.restore_bytes))
@@ -1932,19 +1934,19 @@ fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>
     if let Some(bytes) = restore {
         if !lua.restore_memory(&bytes) {
             let (st, e) = last_error(&lua);
-            with_next_mut(me, |s| {
+            with_next_mut(scripts.owner, me, |s| {
                 s.lua = Some(lua);
                 error(session, me, Some(s), "restore", st, &e);
             });
             return false;
         }
-        with_next_mut(me, |s| {
+        with_next_mut(scripts.owner, me, |s| {
             s.lua = Some(lua);
             s.started = true;
         });
         trace(me, NEXT, "next.script", &format!("name={name} restored=1"));
     } else {
-        with_next_mut(me, |s| s.lua = Some(lua));
+        with_next_mut(scripts.owner, me, |s| s.lua = Some(lua));
         trace(me, NEXT, "next.script", &format!("name={name}"));
     }
     true
@@ -1959,10 +1961,10 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 }
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
-    let id = player_id(me);
-    let (need_open, ok_early) = with_next_mut(me, |s| {
+    let id = player_id(scripts.owner, me);
+    let (need_open, ok_early) = with_next_mut(scripts.owner, me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s, scripts.catalog);
+            s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
                 engine_log(
                     session,
@@ -1984,7 +1986,7 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
         return ok_early;
     }
     if !open(session, me, id, scripts) {
-        with_next_mut(me, |s| {
+        with_next_mut(scripts.owner, me, |s| {
             engine_log(
                 session,
                 &format!(
@@ -2029,9 +2031,9 @@ fn run_orders(session: &Session, me: CpHandle, s: &mut NextState, orders: &Value
 
 /// `EECPNextStrategyStep`
 fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scripts: ScriptInputs<'_>) {
-    let (failed, need_open) = with_next_mut(me, |s| {
+    let (failed, need_open) = with_next_mut(scripts.owner, me, |s| {
         if s.script.is_empty() {
-            s.script = choose_script(id, s, scripts.catalog);
+            s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
                 s.failed = true;
                 let m = format!("the AI '{}' is not in Data/ai/ais.json", String::from_utf8_lossy(&s.ai));
@@ -2045,10 +2047,10 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
         return;
     }
     if need_open && !open(session, me, id, scripts) {
-        with_next_mut(me, |s| s.failed = true);
+        with_next_mut(scripts.owner, me, |s| s.failed = true);
         return;
     }
-    let Some((value, mut lua, started)) = with_next_mut(me, |s| {
+    let Some((value, mut lua, started)) = with_next_mut(scripts.owner, me, |s| {
         let session = s.lua.as_ref()?.session();
         let value = next_value::to_value(view, &s.results, &mut |t| class_name(&session, t));
         s.results.clear();
@@ -2065,43 +2067,41 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
     if !started {
         if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
-            with_next_mut(me, |s| error(session, me, Some(s), "init", st, &e));
+            with_next_mut(scripts.owner, me, |s| error(session, me, Some(s), "init", st, &e));
         } else {
             trace_step(session, id, "init", &value, &orders);
-            with_next_mut(me, |s| run_orders(session, me, s, &orders, "init"));
+            with_next_mut(scripts.owner, me, |s| run_orders(session, me, s, &orders, "init"));
         }
     }
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        with_next_mut(me, |s| {
+        with_next_mut(scripts.owner, me, |s| {
             s.lua = Some(lua);
             error(session, me, Some(s), "step", st, &e);
         });
         return;
     }
-    let has_shadow = with_next_mut(me, |s| {
+    let has_shadow = with_next_mut(scripts.owner, me, |s| {
         s.lua = Some(lua);
         s.shadow.is_some()
     });
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {
-        shadow_step(me, &value, &orders);
+        shadow_step(scripts.owner, me, &value, &orders);
     }
-    with_next_mut(me, |s| run_orders(session, me, s, &orders, "step"));
+    with_next_mut(scripts.owner, me, |s| run_orders(session, me, s, &orders, "step"));
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
+fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, view: &Value, orders: &Value) {
     // Inspect both states under the same player borrow. Only take the shadow
     // once that borrow ends, since even dropping an interpreter can run Lua.
-    let Some((state, used)) = crate::cp::Owner::Player(me.0)
-        .read(|world, player| {
-            let objects = &player.computer()?.objects;
-            Some((LiveNext::existing(objects)?, objects.units_state(world).is_some_and(|s| s.used)))
-        })
-        .flatten()
-    else {
+    let Some((state, used)) = owner.inspect(|world| {
+        let player = crate::cp::Owner::Player(me.0).select_in(world)?;
+        let objects = &player.computer()?.objects;
+        Some((LiveNext::existing(objects)?, objects.units_state(world).is_some_and(|s| s.used)))
+    }) else {
         return;
     };
     let Some(mut shadow) = state.apply(|s| s.shadow.take()) else { return };
@@ -2114,7 +2114,7 @@ fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
     let (mut live, mut restored) = (Vec::new(), Vec::new());
     let ok = shadow.entry(c"step", false, view, 0, &mut theirs, &mut found)
         && shadow.save_memory(&mut restored)
-        && with_next_mut(me, |s| s.lua.as_mut().is_some_and(|l| l.save_memory(&mut live)));
+        && with_next_mut(owner, me, |s| s.lua.as_mut().is_some_and(|l| l.save_memory(&mut live)));
     let same = |b: bool| if b { "same" } else { "DIFFERENT" };
     trace(
         me,
@@ -2136,26 +2136,24 @@ fn shadow_step(me: CpHandle, view: &Value, orders: &Value) {
 /// `EECPNextUpdate`'s body after the classic tick's bookkeeping (EEComputerPlayer's, in EECPNext.cpp): the epoch,
 /// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
 pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32, scripts: ScriptInputs<'_>) {
-    let Some((saved, id, view)) = world_read(|t| {
-        let g = G::new(t, me)?;
+    let (saved, id, view) = {
+        let Some(g) = G::new(scripts.owner, scripts.world, me) else { return };
         let id = g.id();
-        with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
+        with_next_mut(scripts.owner, me, |s| s.note_epoch(g.me.epoch_for(g.world_owner()).unwrap_or(0), time));
         let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
         if can_gather {
             reflex::flee_raids(&g);
         }
         let saved = scope(session, "next");
-        let view = with_next_mut(me, |s| {
+        let view = with_next_mut(scripts.owner, me, |s| {
             // the army's step: the scouting memory, the losses' incidents (under "next")
             let now = g.world.game_time() as i32;
             scan(&g, s, now);
             trace_incidents(session, me, id, now);
             // one strategy step on a fresh view
-            build_view(&g, s)
+            build_view(scripts.owner, &g, s)
         });
-        Some((saved, id, view))
-    }) else {
-        return;
+        (saved, id, view)
     };
     if trace_on(session) {
         for e in &view.events {
@@ -2173,7 +2171,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
             );
         }
     }
-    with_next_mut(me, |s| {
+    with_next_mut(scripts.owner, me, |s| {
         s.events.clear();
         s.ring_step();
     });
@@ -2235,21 +2233,16 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
     strategy_step(session, me, id, &view, scripts);
-    trace::stats(session, me, time);
+    trace::stats(scripts.owner, session, me, time);
     scope(session, saved);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The save (EEPPlayerHelper, from version 0.252; the block's format is next_save.rs's)
 
-fn save_check_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1')))
-}
-
 /// TEST ONLY (EE_AI_SAVE_CHECK=1): what a load of these bytes would resume with; the shadow the next step runs
 fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[u8]) {
-    if !save_check_on() {
+    if !session.inputs().save_check {
         return;
     }
     let decoded = next_save::decode(bytes, next_value::MAX_ORDERS);
@@ -2283,11 +2276,13 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
-pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
-    let Some((state, session)) = crate::units::player::with_player(me.0, |p| {
-        Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone()))
-    })
-    .flatten() else {
+pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
+    let snapshot = owner.inspect(|world| {
+        world
+            .player_by_handle(me.0)
+            .and_then(|p| Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone())))
+    });
+    let Some((state, session)) = snapshot else {
         return true;
     };
     state.apply(|s| {
@@ -2322,12 +2317,12 @@ pub fn next_save(me: CpHandle, out: &mut Vec<u8>) -> bool {
 }
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
-pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
+pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
     }
     let Some(d) = next_save::decode(bytes, next_value::MAX_ORDERS) else { return false };
-    with_next_mut(me, |s| {
+    LiveNext::ensure(owner, me).apply(|s| {
         s.lua = None;
         s.from_save(d);
         trace(
@@ -2352,26 +2347,33 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHost) -> Option<MicroDeadline> {
+fn micro_script(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    session: &Arc<Session>,
+    time: u32,
+    cp: CpHandle,
+    mut lua: LuaHost,
+) -> Option<MicroDeadline> {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
     let err = if ok { None } else { Some(last_error(&lua)) };
-    with_next_mut(cp, |s| s.lua = Some(lua));
+    with_next_mut(owner, cp, |s| s.lua = Some(lua));
     if let Some((st, e)) = err {
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
-        let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        let sim = session.shared.log.diagnostics();
         let trace = trace_on(session);
-        if trace || sim {
+        if trace || sim.is_some() {
             let sample = super::trace_line::TraceSample::capture(cp);
             let (time, id) = (sample.time, sample.id);
             if trace {
                 sample.write(NEXT, b"next.error", format!("in=micro status={status} msg={msg}").as_bytes());
             }
-            if sim {
-                next_host::stderr_write(&format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n"));
+            if let Some(stream) = sim {
+                stream
+                    .write(&[format!("SIM next.error p{id} t={time} in=micro status={status} msg={msg}\n").as_bytes()]);
             }
         }
     }
@@ -2382,35 +2384,45 @@ fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHos
 // The gather safety's C ABI (the placement and the bindings' host call these)
 
 /// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind.
-pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32, i32) {
-    with_state_g(CpHandle::from_ptr(me), |g, s| site_threat(g, s, x, y, now_only)).unwrap_or((0, 0))
+pub fn next_site_threat(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: *mut c_void,
+    x: i32,
+    y: i32,
+    now_only: bool,
+) -> (i32, i32) {
+    with_state_g(owner, CpHandle::from_ptr(me), |g, s| site_threat(g, s, x, y, now_only)).unwrap_or((0, 0))
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
-    world_read(|token| {
-        let Some(unit) = UnitView::of(token, unit).filter(|u| u.valid() && u.tile_pos().is_some()) else {
+pub(super) fn next_site_blocked(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, id: i32) -> (i32, i32) {
+    if id <= 0 {
+        return (BLOCKED_UNEXPLORED, 0);
+    }
+    me.read_world(owner, |token| {
+        let Some(unit) = UnitView::of(token, crate::world::unit::UnitKey::PlayerBucket(id as u32))
+            .filter(|u| u.valid() && u.tile_pos().is_some())
+        else {
             return (BLOCKED_UNEXPLORED, 0);
         };
-        with_next_mut(me, |s| G::new(token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
+        with_next_mut(owner, me, |s| G::new(owner, token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
     })
 }
 
 /// `EECPNextBuildUnsafe`.
-pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
-    with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
+pub(super) fn next_build_unsafe(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
+    with_state_g(owner, me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
 pub(super) fn enemy_near(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> bool {
     // The all-visible branch only reads region values, unit fields and
     // diplomacy. The ordinary threat lookup can enter the game again.
-    let visible = crate::cp::Owner::Player(g.me_ptr.0)
-        .read(|world, player| {
-            let sees_all = LiveNext::active_in(player)?.apply(|s| s.capabilities.is_some_and(|c| c.sees_all));
-            sees_all.then(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, map, x, y) > 0)
-        })
-        .flatten();
-    visible.unwrap_or_else(|| with_next_mut(g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0))
+    let visible = g.world_owner().inspect(|world| {
+        let player = crate::cp::Owner::Player(g.me_ptr.0).select_in(world)?;
+        let sees_all = LiveNext::active_in(player)?.apply(|s| s.capabilities.is_some_and(|c| c.sees_all));
+        sees_all.then(|| crate::ai::units_bind::world_ops::enemy_near_all(world, g, map, x, y) > 0)
+    });
+    visible.unwrap_or_else(|| with_next_mut(g.world_owner(), g.me_ptr, |s| site_threat(g, s, x, y, false).0 != 0))
 }
 
 // the reflexes (EECPReflexes.cpp before)

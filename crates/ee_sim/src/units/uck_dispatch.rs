@@ -139,7 +139,7 @@ fn creation(k: u64) -> Creation {
     }
 }
 
-const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
+pub(super) const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
 
 /// Apply the ground rules to a resolved class. Both the renderer and simulation
 /// provide a terrain sampler, used only for submerged objects.
@@ -206,51 +206,58 @@ fn sound_kind(k: u64) -> SoundKind {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        uc_body::UcHost,
-        uc_rest::{self, SoundOuts},
-    };
+    use crate::units::uc_rest::{self, SoundOuts};
     use std::os::raw::c_void;
 
-    pub(crate) fn kinds(class: u64) -> u64 {
-        crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
+    pub(crate) fn kinds_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> u64 {
+        owner.inspect(|world| {
+            crate::units::rec::ClassRef::Handle(class)
+                .resolve(world)
+                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        })
     }
 
-    pub(crate) fn tile_membership(class: u64, unit: u64, add: bool) {
+    pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
-        match tile_placement(kinds(class), add) {
-            TilePlacement::Footprint => uu_ffi::footprint_link(unit, add),
-            TilePlacement::OwnTile => ucx_transports::space_tile(&mut Game::default(), class, unit, add),
-            TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
-            TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
-            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
-            TilePlacement::Base => uc_rest::base_tile(&mut Game::default(), unit, add),
+        let kinds = owner.inspect(|world| {
+            crate::units::rec::ClassRef::Handle(class)
+                .resolve(world)
+                .map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        });
+        let h = &mut Game::for_owner(owner);
+        match tile_placement(kinds, add) {
+            TilePlacement::Footprint => uu_ffi::footprint_link_in(owner, unit, add),
+            TilePlacement::OwnTile => ucx_transports::space_tile(h, class, unit, add),
+            TilePlacement::Ambient => ucg_ground::ambient_tiles(h, class, unit, add),
+            TilePlacement::Resource => ucg_ground::resource_add(h, class, unit),
+            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(h, class, unit),
+            TilePlacement::Base => uc_rest::base_tile(h, unit, add),
         }
     }
-    pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
+    pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         use crate::units::kinds::*;
-        let kinds = kinds(class);
+        let kinds = kinds_in(owner, class);
         if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
-            crate::units::uu_ffi::building_region(unit, add);
+            crate::units::uu_ffi::building_region_in(owner, unit, add);
         } else if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::default(), class, unit, add);
+            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, add);
         }
     }
-    pub(crate) fn unload_at(class: u64, unit: u64, x: i64, y: i64) {
+    pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {
         use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
-        let kinds = kinds(class);
+        let kinds = kinds_in(owner, class);
         if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            ucx_transports::fortress_unload_at(&mut Game::default(), class, unit, x, y);
+            ucx_transports::fortress_unload_at(&mut Game::for_owner(owner), class, unit, x, y);
         } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
+            ucx_transports::unload_at(&mut Game::for_owner(owner), class, unit, x, y);
         }
     }
-    pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
+    pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
+        if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
             return;
         }
-        let Some(start) = (UnitQueries { unit, class }).inspect_link(|world, u| {
+        let Some(start) = (UnitQueries { unit, class }).inspect_link_for(owner, |world, u| {
             let rts = &u?.rts;
             Some(ucg_ground::approach_tile([rts.mTileX, rts.mTileY], |i, j| {
                 world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
@@ -258,12 +265,12 @@ pub mod game {
         }) else {
             return;
         };
-        ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::default(), class, unit, start);
+        ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, start);
     }
-    pub(crate) fn cargo_population(unit: u64, cargo: u64, add: bool) {
+    pub(crate) fn cargo_population(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, add: bool) {
         use crate::units::{kinds::*, rec, unit_queries::UnitQueries};
         // Only fortress cargo leaves the player's population total while aboard.
-        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link(|world, u| {
+        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link_for(owner, |world, u| {
             let unit = u?;
             let category = world.class(unit.unit.mUnitClass?)?.fields.mCategory;
             if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
@@ -275,136 +282,222 @@ pub mod game {
         }) else {
             return;
         };
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            if add {
-                p.saved.mPopulationCount += cost;
-            } else {
-                p.saved.mPopulationCount -= cost;
-            }
+        owner.update(|w| {
+            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
+                if add {
+                    p.saved.mPopulationCount += cost;
+                } else {
+                    p.saved.mPopulationCount -= cost;
+                }
+            })
         });
     }
 
-    pub(crate) fn part_left_out(class: u64, unit: u64) -> bool {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
-            || crate::combat::cg_context::side_part(unit) == Some(true)
+    pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
+        if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
+            || crate::combat::cg_context::side_part_for(owner, unit) == Some(true)
         {
             return false;
         }
-        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), unit);
+        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::for_owner(owner), unit);
         const ACTION_CLOSED: u32 = 15001;
-        crate::units::unit_geom::with_unit(first, |u| u.command_type() != ACTION_CLOSED).unwrap_or(true)
+        owner.inspect(|w| {
+            crate::world::UnitView::from_world_handle(w, first).is_none_or(|u| u.command_type() != ACTION_CLOSED)
+        })
     }
 
-    pub(crate) fn has_sunk(class: u64, unit: u64) -> bool {
+    pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
-        let kinds = kinds(class);
+        let kinds = kinds_in(owner, class);
         if kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-            crate::units::cls_host::has_sunk(unit)
+            crate::units::cls_host::has_sunk(owner, unit)
         } else {
             kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
         }
     }
-    pub fn simple_unit_created(class: u64, unit: u64) {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
-            crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-        } else if let Some(max) = crate::units::rec::with_unit_stats(unit, |stats| i64::from(stats.mMaxHitPoints)) {
-            crate::units::eu_body::game::set_hit_points(unit, max);
+    pub(in crate::units) fn simple_unit_created(
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+        class: u64,
+        unit: u64,
+    ) {
+        let (resource, maximum) = host.records.owner.inspect(|world| {
+            let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
+            let resource = target.world.unit_classes().by_handle(class).is_some_and(|c| {
+                crate::units::kinds::class_kinds_of(c.fields.mCategory) & crate::units::kinds::EE_CLASS_KIND_RESOURCE
+                    != 0
+            });
+            (resource, target.stats().map(|stats| stats.mMaxHitPoints))
+        });
+        if resource {
+            crate::units::ucg_ground::resource_created(host, class, unit);
+        } else if let Some(max) = maximum {
+            crate::units::uc_body::UcHost::set_unit_hit_points(host, unit, max);
         }
     }
-    pub fn unit_created(class: u64, unit: u64) {
+    pub(in crate::units) fn unit_created(
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+        class: u64,
+        unit: u64,
+    ) {
         use crate::units::{
-            uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
-            ucs_shots, ucx_transports,
+            uc_create, uca_air, ucb_gate, ucb_gate::game::OwnedGate, ucb_release, ucg_ground, ucs_shots, ucx_transports,
         };
-        match initializer(kinds(class)) {
-            Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
-            Initializer::Fortress => ucx_transports::fortress_created(&mut Game::default(), class, unit),
-            Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
-            Initializer::Helicopter => {
-                uc_rest::helicopter_priest_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
-            }
-            Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut Game::default(), class, unit),
-            Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
-            Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
-            Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
-            Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
-            Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
-            Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
-            Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
-            Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
-            Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
-            Initializer::Base => {
-                uc_create::base_unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
-            }
+        let flags = host.records.owner.inspect(|world| {
+            world.unit_classes().by_handle(class).map_or(0, |c| crate::units::kinds::class_kinds_of(c.fields.mCategory))
+        });
+        match initializer(flags) {
+            Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit),
+            Initializer::Fortress => ucx_transports::fortress_created(host, class, unit),
+            Initializer::Gate => ucb_gate::gate_unit_created(&mut OwnedGate(host.records.owner), class, unit),
+            Initializer::Helicopter => uc_rest::helicopter_priest_created(host, class, unit),
+            Initializer::HelicopterTransport => ucx_transports::helicopter_created(host, class, unit),
+            Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut OwnedGate(host.records.owner), class, unit),
+            Initializer::SpaceTransport => ucx_transports::space_created(host, class, unit),
+            Initializer::Building => ucb_release::unit_created(host, class, unit),
+            Initializer::Land => ucg_ground::land_created(host, class, unit),
+            Initializer::Landable => uca_air::landable_created(host, class, unit),
+            Initializer::Missile => ucs_shots::missile_created(host, class, unit),
+            Initializer::Naval => ucg_ground::naval_created(host, class, unit),
+            Initializer::Projectile => ucs_shots::projectile_created(host, class, unit),
+            Initializer::Transport => ucx_transports::transport_created(host, class, unit),
+            Initializer::Base => uc_create::base_unit_created(host, class, unit),
         }
     }
 
-    fn slot_creation(id: crate::ids::ClassId) -> Option<(u64, Creation)> {
-        crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))
+    enum Site {
+        Tile([i32; 2]),
+        Matrix([[f32; 4]; 4]),
     }
-
-    /// Resolve the table slot and its inherited creation behavior together. Unit creation
-    /// may re-enter the class table and must start after the lookup releases the world.
-    pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
-        let (class, kind) = slot_creation(id)?;
-        Some(create_resolved(kind, class, 0, tile, player, false))
-    }
-
-    pub fn create_unit(class: u64, creator: u64, tile: [i32; 2], player: i32, foundation: bool) -> i64 {
-        create_resolved(creation(kinds(class)), class, creator, tile, player, foundation)
-    }
-
+    /// Resolve the placement and class in one session, then release the lookup before
+    /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
-        kind: Creation,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: crate::units::rec::ClassRef,
+        creator: u64,
+        site: Site,
+        player: i64,
+        found: i64,
+    ) -> Option<i64> {
+        use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
+        use ee_base::math::types::GeTransformation;
+
+        let (class, kind) = match class {
+            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds_in(owner, h))),
+            crate::units::rec::ClassRef::Slot(_) => {
+                let resolved = owner.inspect(|world| class.resolve(world).map(creation_for_class));
+                match site {
+                    Site::Tile(_) => resolved?,
+                    Site::Matrix(_) => resolved.unwrap_or((0, Creation::Base)),
+                }
+            }
+        };
+        let h = &mut Game::for_owner(owner);
+        let foundation = found != 0;
+        let unit = match site {
+            Site::Tile([x, y]) => {
+                match kind {
+                    Creation::Mining => ucb_release::mining_create_unit(
+                        h,
+                        class,
+                        i64::from(x),
+                        i64::from(y),
+                        player,
+                        foundation,
+                        creator,
+                    ),
+                    Creation::Naval => ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator),
+                    Creation::Space => {
+                        let mut t = ee_base::math::types::GeTransformation::IDENTITY;
+                        t.m[0][3] = x as f32;
+                        t.m[1][3] = y as f32;
+                        ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator)
+                    }
+                    Creation::Building => {
+                        ucb_release::create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
+                    }
+                    Creation::Submerged => {
+                        // Use the published terrain even during map generation.
+                        let z = owner
+                            .inspect(|w| {
+                                crate::units::rec::MapSource::Published
+                                    .select(w)
+                                    .map(|map| map.terrain.z(x as u32, y as u32))
+                            })
+                            .unwrap_or(0.);
+                        ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
+                    }
+                    Creation::Base => {
+                        uc_create::base_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
+                    }
+                }
+            }
+            Site::Matrix(m) => match kind {
+                Creation::Mining => ucb_release::mining_create_unit_at(h, class, m, player, foundation, creator),
+                Creation::Naval => ucg_sea::naval_priest_create_unit_at(h, class, &m, player, foundation, creator),
+                Creation::Space => {
+                    ucb_release::space_create_unit(h, class, &mut GeTransformation { m }, player, foundation, creator)
+                }
+                Creation::Building => ucb_release::create_unit_at(h, class, m, player, foundation, creator),
+                Creation::Submerged => ucg_sea::submerged_create_unit_at(h, class, &m, player, foundation, creator),
+                Creation::Base => {
+                    crate::units::uc_create::base_create_unit_at(h, class, m, player, found & 1 != 0, creator)
+                }
+            },
+        };
+        Some(unit as i64)
+    }
+
+    pub(crate) fn create_from_slot(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        id: crate::ids::ClassId,
+        tile: [i32; 2],
+        player: i32,
+    ) -> Option<i64> {
+        create_resolved(owner, crate::units::rec::ClassRef::Slot(id), 0, Site::Tile(tile), i64::from(player), 0)
+    }
+
+    pub fn create_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
         creator: u64,
-        [x, y]: [i32; 2],
+        tile: [i32; 2],
         player: i32,
         foundation: bool,
     ) -> i64 {
-        use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
-        let h = &mut Game::default();
-        let player = i64::from(player);
-        let unit = match kind {
-            Creation::Mining => {
-                ucb_release::mining_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-            Creation::Naval => ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator),
-            Creation::Space => {
-                let mut t = ee_base::math::types::GeTransformation::IDENTITY;
-                t.m[0][3] = x as f32;
-                t.m[1][3] = y as f32;
-                ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator)
-            }
-            Creation::Building => {
-                ucb_release::create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-            Creation::Submerged => {
-                // Use the published terrain even during map generation.
-                let map = h.world_map();
-                let z = if map == 0 { 0. } else { crate::units::uu_host::ee_units_uu_host_mesh_z(map, x, y) };
-                ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
-            }
-            Creation::Base => {
-                uc_create::base_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-        };
-        unit as i64
+        create_resolved(owner, class.into(), creator, Site::Tile(tile), i64::from(player), i64::from(foundation))
+            .expect("creation by handle")
     }
 
-    pub fn ground_location(class: u64, point: &mut [f32; 3]) {
-        if let Some((category, ty, cruise)) = crate::units::rec::with_class(class, |c| {
-            let f = &c.unit_class().fields;
-            (f.mCategory, f.mUnitType, f.mCruiseAltitude)
-        }) {
-            project_ground(category, ty, cruise, point, crate::terrain::ground::mesh_z);
+    pub fn create_unit_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: impl Into<crate::units::rec::ClassRef>,
+        creator: u64,
+        mat: Option<[[f32; 4]; 4]>,
+        player: i64,
+        found: i64,
+    ) -> i64 {
+        let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
+        create_resolved(owner, class.into(), creator, site, player, found)
+            .expect("matrix placement resolves missing classes as base units")
+    }
+    pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
+        if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
+            let f = &c.fields;
+            project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {
+                crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
+            });
         }
     }
 
-    pub fn launch_projectile(class: u64, unit: u64, location: [f32; 3]) -> bool {
+    pub fn launch_projectile(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        unit: u64,
+        location: [f32; 3],
+    ) -> bool {
         use crate::units::{uc_body::game::Game, ucs_shots};
-        let h = &mut Game::default();
-        let k = kinds(class);
+        let h = &mut Game::for_owner(owner);
+        let k = kinds_in(owner, class);
         if k & EE_CLASS_KIND_BOMB != 0 {
             ucs_shots::bomb_launch(h, class, unit)
         } else if k & EE_CLASS_KIND_MISSILE != 0 {
@@ -416,10 +509,10 @@ pub mod game {
         }
     }
 
-    pub fn check_impact(class: u64, unit: u64, water: bool) -> bool {
+    pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
         use crate::units::{uc_body::game::Game, ucs_impact};
-        let h = &mut Game::default();
-        let k = kinds(class);
+        let h = &mut Game::for_owner(owner);
+        let k = kinds_in(owner, class);
         if k & EE_CLASS_KIND_TORPEDO != 0 {
             !water && ucs_impact::torpedo_ground(h, class, unit)
         } else if k & EE_CLASS_KIND_MISSILE != 0 {
@@ -439,77 +532,14 @@ pub mod game {
         }
     }
 
-    /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
-    pub fn create_unit_at(
-        class: impl Into<crate::units::rec::ClassRef>,
-        creator: u64,
-        mat: Option<[[f32; 4]; 4]>,
-        player: i64,
-        found: i64,
-    ) -> i64 {
-        use crate::units::uc_body::game::Game;
-        use crate::units::ucb_release;
-        use crate::units::ucg_sea;
-        use ee_base::math::types::GeTransformation;
-        let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
-        let (class, kind) = match class.into() {
-            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds(h))),
-            crate::units::rec::ClassRef::Slot(id) => slot_creation(id).unwrap_or((0, Creation::Base)),
-        };
-        match kind {
-            Creation::Mining => {
-                ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
-            }
-            Creation::Naval => {
-                ucg_sea::naval_priest_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator)
-                    as i64
-            }
-            Creation::Space => ucb_release::space_create_unit(
-                &mut Game::default(),
-                class,
-                &mut GeTransformation { m },
-                player,
-                found != 0,
-                creator,
-            ) as i64,
-            Creation::Building => {
-                ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
-            }
-            Creation::Submerged => {
-                ucg_sea::submerged_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator) as i64
-            }
-            Creation::Base => crate::units::uc_create::base_create_unit_at(
-                &mut crate::units::uc_body::game::Game::default(),
-                class,
-                mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m),
-                player,
-                found & 1 != 0,
-                creator,
-            ) as i64,
-        }
-    }
-
-    /// Typed `LocationToTile` dispatch: passes `point` by value and writes `(x, y)` through typed references.
-    pub fn location_to_tile(class: u64, point: [f32; 3], x: &mut i32, y: &mut i32) {
-        use crate::units::{uc_body::game::Game, ucg_sea};
-        let out = ucg_sea::OutTile { x, y };
-        let h = &mut Game::default();
-        let k = kinds(class);
-        if k & (SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, false);
-        } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, true);
-        } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-            ucg_sea::ambient_location_to_tile(h, class, point, out);
-        } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-            ucg_sea::submerged_location_to_tile(h, class, point, out);
-        }
-    }
-
-    pub(crate) fn sound_params([class, unit, sound]: [u64; 3], outs: &mut SoundOuts<'_>) {
-        let h = &mut crate::units::uc_body::game::Game::default();
-        match sound_kind(kinds(class)) {
-            SoundKind::Air => crate::units::uc_host_fwd::air_sound(class, unit, sound, outs),
+    pub(crate) fn sound_params(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        [class, unit, sound]: [u64; 3],
+        outs: &mut SoundOuts<'_>,
+    ) {
+        let h = &mut crate::units::uc_body::game::Game::for_owner(owner);
+        match sound_kind(kinds_in(owner, class)) {
+            SoundKind::Air => crate::units::uc_host_fwd::air_sound(owner, class, unit, sound, outs),
             SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
             SoundKind::Moving => uc_rest::moving_sound(h, class, unit, sound, outs),
             SoundKind::LandPriest => uc_rest::land_priest_sound(h, class, unit, sound, outs),
@@ -519,6 +549,7 @@ pub mod game {
 
     /// `GetSoundParameters(unit, sound, outs)` of `class`.
     pub fn ee_units_uck_sound(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: *mut c_void,
         unit: *mut c_void,
         sound: *mut c_void,
@@ -527,7 +558,7 @@ pub mod game {
         pitch: &mut f32,
     ) {
         let mut outs = SoundOuts { volume, pan, pitch };
-        sound_params([class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
+        sound_params(owner, [class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
     }
 }
 

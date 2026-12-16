@@ -30,13 +30,17 @@ pub struct Hull {
     pub radius: f32,
 }
 
-pub trait UcgRust: PathToward {
-    fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
-    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
-    fn initialize_health(&mut self, unit: u64);
+pub trait ParatroopHost: UcHost + PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
+}
+pub trait TileHost: UcHost {
+    fn tile_status(&self, unit: u64) -> ([i32; 2], bool);
+    fn tile_membership(&mut self, tile: u64, unit: u64, add: bool);
+}
+pub trait UcgRust {
+    fn initialize_health(&mut self, unit: u64);
     fn hull(&self, unit: u64) -> Hull;
     fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
 }
@@ -46,7 +50,7 @@ pub trait PathToward {
 }
 
 /// Walk the footprint from its own tile, even for a size-zero class.
-fn footprint<H: UcHost + UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
+fn footprint<H: TileHost + ?Sized>(h: &mut H, unit: u64, add: bool, size: i32, [x, y]: [i32; 2]) {
     let (end_x, end_y) = (x.wrapping_add(size), y.wrapping_add(size));
     let tile = h.tile_at([x, y]);
     if tile != 0 {
@@ -67,7 +71,7 @@ fn footprint<H: UcHost + UcgRust + ?Sized>(h: &mut H, unit: u64, add: bool, size
 
 /// `AmbientAddToTile(unit)` (`add`) / `AmbientRemoveFromTile(unit)`: the unit on (off) every map tile of its
 /// footprint, its own tile first.
-pub fn ambient_tiles<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
+pub fn ambient_tiles<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
     let size = h.class_profile(class).tile_size;
     let (tile, _) = h.tile_status(unit);
     footprint(h, unit, add, size, tile);
@@ -75,7 +79,7 @@ pub fn ambient_tiles<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 
 /// `ResourceAddToTile(unit)`: the resource on every tile of its footprint (its own tile first), unless it is queued
 /// for deletion.
-pub fn resource_add<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn resource_add<H: TileHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let size = h.class_profile(class).tile_size;
     let (tile, queued) = h.tile_status(unit);
     if !queued {
@@ -90,7 +94,7 @@ pub fn resource_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, uni
 }
 
 /// `LandUnitCreated(unit)`: a new land unit with its class's resource; the radio man's power.
-pub fn land_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn land_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     base_unit_created(&mut *h, class, unit);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class));
     if h.unit_type_id(unit) == UNIT_TYPE_RADIO_MAN {
@@ -108,7 +112,7 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 
 /// `LandCallParatroopPlane(unit)`: a paratroop plane over the last map tile beyond the unit in +y, flying to the
 /// unit's goal location to unload its cargo.
-pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
+pub fn call_paratroop_plane<H: ParatroopHost + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
     let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
@@ -134,7 +138,7 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64
 }
 
 /// `NavalUnitCreated(unit)`: a new ship at sea level (z 0), with the class's resource type and amount.
-pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn naval_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
     h.read_transform(unit, &mut t.m);
     base_unit_created(&mut *h, class, unit);
@@ -156,7 +160,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit:
     if h.tile_coords(unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (h.queued_goal_at(unit, 0, 1).is_some() && {
+            || (h.queued_goal_at(unit, (0, 1)).is_some() && {
                 let goal = h.current_goal(unit);
                 goal != 0 && h.goal_type(goal) == GOAL_LOCATION
             }))
@@ -181,80 +185,93 @@ pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u6
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::uc_body::game::Game;
-    use crate::units::{rec, unit_geom::with_unit};
-    /// Refcount changes must run after releasing the mutable tile borrow.
-    pub(crate) fn tile_membership(tile: u64, unit: u64, add: bool) {
-        use crate::units::unit_calls::shims;
-        let changed = rec::with_tile_mut(tile, |t| {
-            if add {
-                t.add_unit_raw(unit);
-                true
-            } else {
-                t.remove_unit_raw(unit)
-            }
-        })
-        .unwrap_or(false);
-        if changed && unit != 0 {
-            if add {
-                shims::reference(unit as usize);
-            } else {
-                shims::dereference(unit as usize);
-            }
-        }
-    }
-    impl UcgRust for Game {
-        fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
-            with_unit(unit, |u| {
+    use crate::units::rec;
+    use crate::world::UnitView;
+
+    pub(crate) fn tile_status_in(w: &crate::World, unit: u64) -> ([i32; 2], bool) {
+        UnitView::from_world_handle(w, unit)
+            .map(|u| {
                 let (x, y) = u.tile_xy();
                 ([x as i32, y as i32], u.queued_for_delete())
             })
             .unwrap_or_default()
+    }
+
+    pub(crate) fn hull_in(w: &crate::World, unit: u64) -> Hull {
+        rec::unit_in(w, unit)
+            .map(|u| Hull { sinking: u.complex.mCollisionState == 8, radius: u.complex.mCollisionRadius })
+            .unwrap_or_default()
+    }
+
+    impl TileHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
+            self.records.owner.inspect(|w| tile_status_in(w, unit))
         }
         fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
-            tile_membership(tile, unit, add)
-        }
-        fn initialize_health(&mut self, unit: u64) {
-            if let Some(max) = with_unit(unit, |u| Some(u.stats()?.max_hit_points())).flatten() {
-                crate::units::eu_body::game::set_hit_points(unit, max);
+            let owner = self.records.owner;
+            let changed = owner.update(|world| {
+                rec::MapWrite::Plain(rec::MapSource::Active(0))
+                    .edit_in(world, |map| {
+                        let index = map.array_index_of_handle(tile)?;
+                        let t = map.tile_by_array_index_mut(index as usize)?;
+                        Some(if add {
+                            t.add_unit_raw(unit);
+                            true
+                        } else {
+                            t.remove_unit_raw(unit)
+                        })
+                    })
+                    .flatten()
+                    .unwrap_or(false)
+            });
+            // Refcount changes may call unit teardown. Release the tile borrow first.
+            if changed && unit != 0 {
+                if add {
+                    crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
+                } else {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+                }
             }
         }
+    }
+    impl ParatroopHost for crate::units::uc_body::game::SessionGame<'_> {
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
-            let unit = crate::units::uck_dispatch::game::create_unit_at(class, creator, Some(t.m), 0, 0);
-            rec::complex_handle(unit as u64)
+            let unit =
+                crate::units::uck_dispatch::game::create_unit_at(self.records.owner, class, creator, Some(t.m), 0, 0);
+            self.records.owner.inspect(|w| rec::complex_handle_in(w, unit as u64))
         }
         fn carrier_aircraft(&mut self, caller: u64, plane: u64) {
-            if let Some(id) = with_unit(caller, |u| u.player().map(|p| p.id() as i32)).flatten() {
-                crate::units::uca_air::carrier_aircraft(&mut crate::units::uc_body::game::Game::default(), plane, id);
+            if let Some(id) = self
+                .records
+                .owner
+                .inspect(|w| UnitView::from_world_handle(w, caller)?.player_in(w).map(|p| p.id() as i32))
+            {
+                crate::units::uca_air::carrier_aircraft(self, plane, id);
             }
         }
         fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(plane, tile)
-        }
-        fn hull(&self, unit: u64) -> Hull {
-            rec::with_unit(unit, |u| Hull {
-                sinking: u.complex.mCollisionState == 8,
-                radius: u.complex.mCollisionRadius,
-            })
-            .unwrap_or_default()
-        }
-        fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
-            crate::units::waypoints::with_list(unit, |l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
-                .unwrap_or_default()
+            crate::units::uc_host_fwd::new_unload(self.records.owner, plane, tile)
         }
     }
-    impl PathToward for Game {
-        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
-            crate::units::cls_move_host::ee_units_mv_path_toward(
-                unit,
-                from[0],
-                from[1],
-                from[2],
-                to[0],
-                to[1],
-                to[2],
-                u8::from(snap),
-            );
+    impl UcgRust for crate::units::uc_body::game::SessionGame<'_> {
+        fn initialize_health(&mut self, unit: u64) {
+            if let Some(max) = self
+                .records
+                .owner
+                .inspect(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.max_hit_points()))
+            {
+                crate::units::eu_body::game::set_hit_points_in(self.records.owner, unit, max);
+            }
+        }
+        fn hull(&self, unit: u64) -> Hull {
+            self.records.owner.inspect(|w| hull_in(w, unit))
+        }
+        fn waypoints(&self, unit: u64) -> (usize, [f32; 3]) {
+            rec::with_unit_in(self.records.owner, unit, |u| {
+                u.waypoints.as_deref().map(|l| (l.len(), l.path_start().map(|(p, _)| p).unwrap_or_default()))
+            })
+            .flatten()
+            .unwrap_or_default()
         }
     }
 }

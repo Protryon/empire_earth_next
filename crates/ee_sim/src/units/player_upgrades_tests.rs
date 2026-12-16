@@ -78,7 +78,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.rts.mPlayer = Some(id);
     u.unit.mUnitClass = Some(normal);
     u.complex.mLauncherClass = Some(launcher);
-    let token = crate::world::WorldRead::begin();
+    let token = crate::world::WorldRead::unpublished();
     assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
     assert_eq!(class_upgrade_in(&w, handle, 0), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
@@ -190,8 +190,23 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
 }
 
 #[test]
+fn research_skips_holes_but_visits_classes_without_an_upgrade() {
+    let mut world = crate::World::new();
+    let owner = world.register_unplaced_player(player(NEW_UPGRADE));
+    let first = world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
+    let second = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
+    assert_eq!(
+        NextResearch(0).read(&world, owner),
+        Some(ResearchClass { index: 2, class: first, upgrade: NEW_UPGRADE })
+    );
+    assert_eq!(NextResearch(3).read(&world, owner), Some(ResearchClass { index: 4, class: second, upgrade: 0 }));
+    assert_eq!(NextResearch(5).read(&world, owner), None);
+}
+
+#[test]
 fn table_bounds_and_class_presence_are_distinct_during_load() {
-    let owner = with_world_mut(|w| {
+    let mut w = crate::World::new();
+    let owner = {
         let mut class = UnitClass::new();
         class.fields.mUnitType = 42;
         class.fields.mIsComplex = 1;
@@ -199,18 +214,14 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         let mut pl = player(OLD_UPGRADE);
         pl.objects.upgrades.extend([0, NEW_UPGRADE]);
         w.register_unplaced_player(pl)
-    });
-    let hole = SlotAt(2).query(owner);
+    };
+    let hole = SlotAt(2).read(&w, owner);
     assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
-    let present = SlotAt(3).query(0);
+    let present = SlotAt(3).read(&w, 0);
     assert_ne!(present.handle, 0);
     assert_eq!(present.details, Some((42, 1)));
-    assert_eq!(SlotAt(4).query(owner).upgrade, 0);
-    assert_eq!(SlotAt(usize::MAX).query(0).details, None);
-    with_world_mut(|w| {
-        drop(w.take_player_by_addr(owner as usize));
-        w.clear_unit_classes();
-    });
+    assert_eq!(SlotAt(4).read(&w, owner).upgrade, 0);
+    assert_eq!(SlotAt(usize::MAX).read(&w, 0).details, None);
 }
 
 #[test]
@@ -287,11 +298,11 @@ fn next_upgrade_skips_stale_slots_and_rechecks_the_table_after_changes() {
     p.objects.upgrades.push(second);
     p.objects.upgrades.push(first);
     let owner = world.register_unplaced_player(p);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((2, first, None)));
-    assert_eq!(NextUpgrade(3).read(&world, owner), Some((3, second, Some(class))));
-    assert!(NextUpgrade(4).read(&world, owner).is_none());
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((2, first, None)));
+    assert_eq!(NextUpgrade(3).find(&world, owner), Some((3, second, Some(class))));
+    assert!(NextUpgrade(4).find(&world, owner).is_none());
     world.remove_upgrade(first);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((3, second, Some(class))));
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((3, second, Some(class))));
     world.clear_unit_classes();
-    assert!(NextUpgrade(0).read(&world, owner).is_none());
+    assert!(NextUpgrade(0).find(&world, owner).is_none());
 }

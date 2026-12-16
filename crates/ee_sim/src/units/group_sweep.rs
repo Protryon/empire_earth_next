@@ -9,8 +9,9 @@
 //! and the tech tree's views by [`GroupSweep`]) by [`player_cases`], in the C++ sweep's order and
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
+use crate::app::capture::Divergence;
 use crate::units::dry::DryHost;
-use crate::units::host::{Host, HostRef};
+use crate::units::host::HostRef;
 
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;
@@ -146,8 +147,8 @@ pub fn player_cases(
     p: &PlayerFacts,
     w: &WorldFacts,
     on_map: impl Fn(i64, i64) -> bool,
-    mut run: impl FnMut(&SweepCase, &[u32]),
-) {
+    mut run: impl FnMut(&SweepCase, &[u32]) -> Result<(), Divergence>,
+) -> Result<(), Divergence> {
     let own: Vec<u32> = p.own.iter().map(|u| u.id).collect();
     let tile_of = |id: u32| p.own.iter().find(|u| u.id == id).map(|u| u.tile);
     let path_point = p.own.iter().find(|u| u.class.is_some_and(|c| c.unit_type == UNIT_TYPE_PATH_POINT)).map(|u| u.id);
@@ -188,16 +189,16 @@ pub fn player_cases(
         };
         c.x = fx;
         c.y = fy;
-        run(&c, units);
+        run(&c, units)?;
         c.x = center;
         c.y = center;
-        run(&c, units);
+        run(&c, units)?;
         // Add Patrol Point at the same two points
         c.body = SWEEP_ADD_PATROL_POINT;
-        run(&c, units);
+        run(&c, units)?;
         c.x = fx;
         c.y = fy;
-        run(&c, units);
+        run(&c, units)?;
         // Path To at the same two points, with no flag and with all four (facing 0.75)
         c.body = SWEEP_PATH_TO;
         for f in 0..2 {
@@ -205,10 +206,10 @@ pub fn player_cases(
             c.facing = if f == 1 { 0.75 } else { 0.0 };
             c.x = fx;
             c.y = fy;
-            run(&c, units);
+            run(&c, units)?;
             c.x = center;
             c.y = center;
-            run(&c, units);
+            run(&c, units)?;
         }
         c.flags = 0;
         c.facing = 0.0;
@@ -217,7 +218,7 @@ pub fn player_cases(
         c.y = 0.0;
         for &t in &targets {
             c.target = t;
-            run(&c, units);
+            run(&c, units)?;
         }
         // Gather, Repair and Attack Unit, each plain and queued
         for q in 0..2 {
@@ -225,7 +226,7 @@ pub fn player_cases(
             c.body = SWEEP_GATHER;
             for &t in &gather_targets {
                 c.target = t;
-                run(&c, units);
+                run(&c, units)?;
             }
             c.body = SWEEP_REPAIR;
             for &t in &targets[1..] {
@@ -233,7 +234,7 @@ pub fn player_cases(
                     continue;
                 }
                 c.target = t;
-                run(&c, units);
+                run(&c, units)?;
             }
             c.body = SWEEP_ATTACK_UNIT;
             let mut attack: Vec<i32> = targets[1..].to_vec();
@@ -245,7 +246,7 @@ pub fn player_cases(
                 c.target = t;
                 for v in 0..(if k == 0 { 2 } else { 1 }) {
                     c.convert = v != 0;
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
             c.convert = false;
@@ -258,13 +259,13 @@ pub fn player_cases(
                 continue;
             }
             c.target = t;
-            run(&c, units);
+            run(&c, units)?;
         }
         // Dropoff Resource
         c.body = SWEEP_DROPOFF_RESOURCE;
         for &t in &targets[1..] {
             c.target = t;
-            run(&c, units);
+            run(&c, units)?;
         }
         // Build Wall from the first point eight tiles east, and a one-tile wall at the centre
         c.body = SWEEP_BUILD_WALL;
@@ -273,12 +274,12 @@ pub fn player_cases(
         c.y = fy;
         c.end_x = fx + 8.0;
         c.end_y = fy;
-        run(&c, units);
+        run(&c, units)?;
         c.x = center;
         c.y = center;
         c.end_x = center;
         c.end_y = center;
-        run(&c, units);
+        run(&c, units)?;
         c.end_x = 0.0;
         c.end_y = 0.0;
         // Unload Transport at the first point and at the centre
@@ -286,10 +287,10 @@ pub fn player_cases(
         c.target = 0;
         c.x = whole(fx);
         c.y = whole(fy);
-        run(&c, units);
+        run(&c, units)?;
         c.x = whole(center);
         c.y = whole(center);
-        run(&c, units);
+        run(&c, units)?;
         // Build Unit: a granary, a house and a capitol and a technology with no node, plain and queued
         c.body = SWEEP_BUILD_UNIT;
         let build = [p.build_techs[0], p.build_techs[1], p.build_techs[2], NO_TECHNOLOGY];
@@ -302,11 +303,11 @@ pub fn player_cases(
                 c.queued = q != 0;
                 c.x = whole(fx);
                 c.y = whole(fy);
-                run(&c, units);
+                run(&c, units)?;
                 if b == 0 {
                     c.x = whole(center);
                     c.y = whole(center);
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
         }
@@ -327,7 +328,7 @@ pub fn player_cases(
         );
         for &t in &farm {
             c.target = t;
-            run(&c, units);
+            run(&c, units)?;
         }
         // Cast Calamity: casters its first unit and its first unit with power; targets none and targets[2]
         c.body = SWEEP_CAST_CALAMITY;
@@ -342,7 +343,7 @@ pub fn player_cases(
                     c.caster = caster;
                     c.target = t;
                     c.technology = k;
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
         }
@@ -362,7 +363,7 @@ pub fn player_cases(
                     c.command = command;
                     c.target = t;
                     c.queued = q != 0;
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
         }
@@ -403,7 +404,7 @@ pub fn player_cases(
                     // the extra target: the building itself (the rally point cleared)
                     c.target = if t < rally.len() { rally[t] } else { b };
                     c.queued = q != 0;
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
         }
@@ -414,9 +415,9 @@ pub fn player_cases(
         c.x = 0.0;
         c.y = 0.0;
         c.body = SWEEP_CLEAR_AIRPORT_COMMANDS;
-        run(&c, units);
+        run(&c, units)?;
         c.body = SWEEP_STOP_ACTIVE_GROUP;
-        run(&c, units);
+        run(&c, units)?;
         // Load Garrison: into its first garrison, its first unit, targets[2] and an id no unit has
         let mut carriers: Vec<i32> = Vec::new();
         if found[3] != NONE {
@@ -428,7 +429,7 @@ pub fn player_cases(
         c.body = SWEEP_LOAD_GARRISON;
         for &t in &carriers {
             c.target = t;
-            run(&c, units);
+            run(&c, units)?;
         }
         // Load Transport: onto its first transport and the carriers above
         if let Some(t) = p.own.iter().find(|u| u.class.is_some_and(|c| c.transport)) {
@@ -440,7 +441,7 @@ pub fn player_cases(
             for &k in &passengers {
                 c.target = t;
                 c.caster = k;
-                run(&c, units);
+                run(&c, units)?;
             }
         }
         c.caster = 0;
@@ -458,7 +459,7 @@ pub fn player_cases(
                     c.target = b;
                     c.technology = k;
                     c.queued = q != 0;
-                    run(&c, units);
+                    run(&c, units)?;
                 }
             }
         }
@@ -488,10 +489,11 @@ pub fn player_cases(
                 c.technology = k;
                 c.x = x;
                 c.y = y;
-                run(&c, units);
+                run(&c, units)?;
             }
         }
     }
+    Ok(())
 }
 
 /// The USGC record of a case after its body ran: the case's fields its body reads, the selection, the dry log and
@@ -544,7 +546,7 @@ pub fn record(c: &SweepCase, player_index: u32, units: &[u32], log: &[u32], mism
 }
 
 /// Execute the same typed bodies as the live entry points, but require a case-owned dry host.
-fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl Host>) {
+fn run_body(c: &SweepCase, player: HostRef, host: &mut DryHost<impl crate::units::dry::SweepReads>) {
     use crate::units::{boarding, commands, group, hack, rally, research};
     let selection = host.selection();
     let (x, y) = (c.x, c.y);
@@ -776,7 +778,10 @@ impl GroupSweep {
     }
 
     /// Resolve the calamity database and issue cases only after the World borrow ends.
-    pub(crate) fn visit(self, mut issue: impl FnMut(u64, u32, &SweepCase, &[u32])) {
+    pub(crate) fn visit(
+        self,
+        mut issue: impl FnMut(u64, u32, &SweepCase, &[u32]) -> Result<(), Divergence>,
+    ) -> Result<(), Divergence> {
         for mut input in self.players {
             input.resolve(&self.calamities);
             let p = &input.facts;
@@ -786,17 +791,22 @@ impl GroupSweep {
                 &self.facts,
                 |x, y| input.tiles.contains(&Some((x, y))),
                 |c, units| issue(input.handle, p.index, c, units),
-            );
+            )?;
         }
+        Ok(())
     }
 
     #[cfg(not(test))]
-    pub(crate) fn run(self, owner: &crate::app::capture::Recording) {
+    pub(crate) fn run(
+        self,
+        arena: &dyn crate::world::game_hooks::GameWorld,
+        owner: &crate::app::capture::Recording,
+    ) -> Result<(), Divergence> {
         use crate::units::host::GameHost;
         use std::ffi::c_void;
         self.visit(|player, index, c, units| {
             let player = player as *mut c_void;
-            let mut host = DryHost::new(GameHost::for_sweep(), units);
+            let mut host = DryHost::new(GameHost::for_sweep(arena), units);
             run_body(c, HostRef(player), &mut host);
             let (log, mismatches) = host.finish();
             owner.commit(SWEEP_TAG, &record(c, index, units, &log, mismatches));
@@ -805,10 +815,10 @@ impl GroupSweep {
                     "EE-GROUP-COMMAND: body {} player {} selection {} target {}: {} dry host mismatches",
                     c.body, index, c.selection, c.target, mismatches
                 );
-                crate::app::capture::ee_app_capture_flush();
-                std::process::exit(3);
+                return Err(Divergence::GroupCommand);
             }
-        });
+            Ok(())
+        })
     }
 }
 
