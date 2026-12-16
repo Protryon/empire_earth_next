@@ -293,17 +293,6 @@ fn clock(w: &crate::World) -> u32 {
     WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
 }
 
-struct StartIslands(u64);
-
-impl PlayerMutation for StartIslands {
-    type Output = bool;
-    fn apply_in(self, world: &mut crate::World) -> bool {
-        let now = clock(world);
-        let player = world.player_by_handle_mut(self.0).expect("registered player");
-        player.computer_mut().expect("computer player").fields.begin_island_expansion(now)
-    }
-}
-
 pub fn set_next_attack_time_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, time: u32) {
     let (cp, (lo, hi)) =
         Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.attack_interval());
@@ -1236,26 +1225,6 @@ struct CivilizationChoice {
     file: Option<&'static [u8]>,
 }
 
-fn choose_civilization(cp: &Cp<'_>, owner: &'static dyn crate::world::game_hooks::GameWorld) -> CivilizationChoice {
-    let s = cp.scope_in(owner, cpev::CHOOSE_CIVILIZATION);
-    let (epoch, waterless, space) = cp
-        .select(super::Owner::Player(cp.me()), |world, player| {
-            let epoch = player.objects.mTechnologies.map_or(100000, |id| world.tech().tree_fields(id).mCurrentEpoch);
-            let map = WorldView::from_world(world).and_then(|header| header.map());
-            let (waterless, space) = map
-                .map(|view| {
-                    let map = view.as_map();
-                    let flags = i64::from(map.fields.mMapCharacteristics);
-                    (flags & ops::MAP_WATERLESS == ops::MAP_WATERLESS, map.terrain.is_space_map())
-                })
-                .unwrap_or_default();
-            (epoch, waterless, space)
-        })
-        .expect("registered player");
-    let file = pg::choose_civilization_in(cp, epoch, waterless, space);
-    CivilizationChoice { scope: s, file }
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The tick
 
@@ -1264,35 +1233,38 @@ fn trace_manager(cp: &Cp<'_>, name: &'static str) -> &'static str {
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
-fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, entries: &[crate::ai::manifest::Entry]) {
-    if !cp.trace_on() {
+fn trace_start(ctx: &EeCpPlaceCtx, player: &crate::world::Player, entries: &[crate::ai::manifest::Entry]) {
+    if !crate::ai::personality::trace_on(&ctx.session) {
         return;
     }
-    let id = cp.id();
-    let (difficulty, cheating, cost100, aggression, extra) = cp.read_fields(|f| {
+    let id = ctx.player_id as u64;
+    let (difficulty, cheating, cost100, aggression, extra) = {
+        let f = &player.computer().expect("computer player").fields;
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as i32, f.mExtraResources)
-    });
-    let cheats = cp.session().switches().cheats(id, cp.ctx.lobby_options().mDifficulty);
+    };
+    let cheats = ctx.session.switches().cheats(id, ctx.lobby_options().mDifficulty);
     let extra = if cheats & ops::CHEAT_EXTRA as i32 != 0 { extra } else { 0 };
-    let engine = crate::ai::next_game::engine_name_in(owner, cp.cp_handle());
+    let engine = crate::ai::next_game::engine_name_of(player);
     let entry = crate::ai::manifest::find_id(entries, &engine).map(|index| &entries[index]);
     let sees_all = entry.is_some_and(|e| e.sees_all);
     let fills = entry.is_some_and(|e| e.fills_garrison);
     let sees_all = if sees_all { " sees_all=1" } else { "" };
     let fills = if fills { " fills_garrison=1" } else { "" };
-    let exp = cp.session().switches().experiment_names(id);
+    let exp = ctx.session.switches().experiment_names(id);
     let mut text = format!(
         "difficulty={difficulty} personality={} cheats={} cheating={cheating} cost100={cost100} extra={extra} aggression={aggression} demand={} exp={} engine=",
-        String::from_utf8_lossy(&cp.session().switches().rule(id).id),
+        String::from_utf8_lossy(&ctx.session.switches().rule(id).id),
         crate::ai::switches::cheat_names(cheats),
-        i32::from(cp.session().switches().demand_split_on(id)),
+        i32::from(ctx.session.switches().demand_split_on(id)),
         exp.to_string_lossy(),
     )
     .into_bytes();
     text.extend_from_slice(&engine);
     text.extend_from_slice(sees_all.as_bytes());
     text.extend_from_slice(fills.as_bytes());
-    crate::ai::trace_line::trace_out(crate::ai::CpHandle(cp.me()), None, b"start", &text);
+    let view = Some(PlayerView::from_player(player));
+    let time = crate::world::view::WorldPublication::for_player(view).read().view().map_or(0, |v| v.game_time() as u32);
+    crate::ai::trace_line::TraceSample::from_player(time, view).write(None, b"start", &text);
 }
 
 /// Owned facts captured when the schedule selects an active seat.
@@ -1323,7 +1295,7 @@ pub(crate) struct Update<'t> {
     strategy: Option<crate::ai::next_game::Strategy<'t>>,
     cp: Cp<'static>,
     saved: &'static str,
-    starting: bool,
+    start: ops::Start,
     choice: Option<CivilizationChoice>,
     cursor: ops::TurnCursor,
     strategy_scope: Option<&'static str>,
@@ -1337,7 +1309,6 @@ impl<'t> Update<'t> {
         let cp = Cp { owner: scripts.owner, ctx };
         let saved = trace_manager(&cp, "cp");
         pc::ee_cp_capture_thread(&cp.ctx.session.shared.recording);
-        let mut choice = None;
         if starting {
             if !observer {
                 crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle(), scripts);
@@ -1345,26 +1316,22 @@ impl<'t> Update<'t> {
             if cp.cheat_on(ops::CHEAT_REVEAL) {
                 crate::units::tile_sight_host::explore_unseen_in(scripts.owner, player);
             }
-            trace_start(&cp, scripts.owner, scripts.catalog);
-            let regroup_islands = cp.notify(StartIslands(player));
-            if regroup_islands {
-                regroup(&cp);
-            }
-            if cp.ctx.lobby_options().mLoadType == 0 {
-                choice = Some(choose_civilization(&cp, scripts.owner));
-            }
         }
-        Self { cp, saved, starting, choice, cursor: Default::default(), strategy_scope: None, strategy: None }
-    }
-
-    pub(crate) fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
-        Some((self.cp.me(), self.choice.as_ref()?.file?))
+        Self {
+            cp,
+            saved,
+            start: ops::Start::new(starting),
+            choice: None,
+            cursor: Default::default(),
+            strategy_scope: None,
+            strategy: None,
+        }
     }
 
     /// Consult lobby switches outside the edit and only after the choice
     /// capture has closed.
     pub(crate) fn start_bonus(&mut self) -> Option<bool> {
-        (self.choice.is_none() && std::mem::take(&mut self.starting)).then(|| self.cp.cheat_on(ops::CHEAT_EXTRA))
+        self.start.take_bonus(self.choice.is_some()).then(|| self.cp.cheat_on(ops::CHEAT_EXTRA))
     }
 
     /// Commit the choice before closing its capture, then the bonus and
@@ -1377,6 +1344,20 @@ impl<'t> Update<'t> {
         scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
+        if self.start == ops::Start::Islands {
+            let p = world.player_by_handle(player).expect("registered player");
+            trace_start(&self.cp.ctx, p, scripts.catalog);
+            let now = clock(world);
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            if self.start.islands(&mut p.computer_mut().expect("computer player").fields, now) {
+                return Some(ops::TurnAction::InitialRegroup);
+            }
+        }
+        if self.start == ops::Start::Select {
+            self.start = ops::Start::Bonus;
+            let map = (self.cp.ctx.lobby_options().mLoadType == 0).then(|| ops::CivilizationMap::read(world, player));
+            return Some(ops::TurnAction::ChooseCivilization(map));
+        }
         if let Some(choice) = &self.choice {
             let p = world.player_by_handle_mut(player).expect("registered player");
             if let Some(name) = choice.file {
@@ -1417,9 +1398,17 @@ impl<'t> Update<'t> {
         action: ops::TurnAction,
         time: u32,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
-    ) {
+    ) -> Option<&'static [u8]> {
         let cp = &self.cp;
         match action {
+            ops::TurnAction::InitialRegroup => regroup(cp),
+            ops::TurnAction::ChooseCivilization(map) => {
+                let map = map?;
+                let scope = cp.scope_in(scripts.owner, cpev::CHOOSE_CIVILIZATION);
+                let file = pg::choose_civilization_in(cp, map.epoch, map.waterless, map.space);
+                self.choice = Some(CivilizationChoice { scope, file });
+                return file;
+            }
             ops::TurnAction::Civilization(hash) => {
                 let scope = self.choice.take().expect("pending civilization").scope;
                 scope.i(hash as i32 as i64);
@@ -1429,7 +1418,7 @@ impl<'t> Update<'t> {
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
                     if !strategy.issue(cp) {
-                        return;
+                        return None;
                     }
                     self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
                 }
@@ -1441,6 +1430,7 @@ impl<'t> Update<'t> {
             }
             ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
         }
+        None
     }
 
     pub(crate) fn finish(self) {
