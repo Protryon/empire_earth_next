@@ -1,146 +1,116 @@
 use super::*;
+use ReachDecision::{AssignPlanet, Done, Footprint};
 
-/// A fake world: continents and regions by tile, the calls asked in order.
-#[derive(Default)]
-struct Fake {
-    on_grid: bool,
-    unit_continent: u64,
-    target_continent: u64,
-    space_map: bool,
-    planet: u16,
-    complex_region: u16,
-    target_region: u16,
-    footprint: u16,
-    asked: Vec<&'static str>,
+/// The two tiles share one surface region across different continents.
+/// The water and space IDs differ so a wrong region kind is detectable.
+fn reach_world() -> crate::World {
+    use crate::astar::cm::EeAStarCmTable as Table;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(2);
+    map.reset_grid(4);
+    for y in 0..2 {
+        let (idx, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, y, Some(idx));
+    }
+    world.install_map(map);
+    let (id, area) = world.areas_mut().alloc(Table::PathAreas);
+    let rec = &mut world.areas_mut().path_area_mut(id).unwrap().rec;
+    rec.id = 1;
+    rec.surface_region = 3;
+    rec.water_body = 4;
+    rec.space_region = 5;
+    let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
+    let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
+    rec.path_area_id = 1;
+    rec.is_stale = false;
+    let (_, first) = world.areas_mut().alloc(Table::Continents);
+    let (_, second) = world.areas_mut().alloc(Table::Continents);
+    crate::astar::world_view::install_manager(&mut world, |mut r| {
+        r.width = 2;
+        r.height = 2;
+        r.continent_ids = Some(vec![1, 2, 1, 2].into());
+        r.sub_sector_ids = Some(vec![1, 1, 0, 0].into());
+        let tables = &mut r.tables_mut().tables;
+        tables[Table::Continents as usize] = vec![0, first, second];
+        tables[Table::PathSubSectors as usize] = vec![0, sub];
+        tables[Table::PathAreas as usize] = vec![0, area];
+        Box::into_raw(Box::new(r))
+    });
+    world
 }
 
-impl ReachWorld for Fake {
-    fn on_grid(&mut self, _from: (i32, i32), _to: (i32, i32)) -> bool {
-        self.asked.push("grid");
-        self.on_grid
+fn land() -> ReachInput {
+    ReachInput {
+        id: 41,
+        reach: Reach { domains: 2, can_space: false, complex: Some((1, 2, 1)) },
+        tile: (0, 0),
+        complex: 0x1234,
+        complex_tile: (0, 0),
+        planet: 0,
+        space_map: false,
     }
-    fn continent_of_unit(&mut self) -> u64 {
-        self.asked.push("from");
-        self.unit_continent
-    }
-    fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
-        self.asked.push("to");
-        self.target_continent
-    }
-    fn space_map(&mut self) -> bool {
-        self.asked.push("space");
-        self.space_map
-    }
-    fn planet(&mut self) -> u16 {
-        self.asked.push("planet");
-        self.planet
-    }
-    fn region_of_complex(&mut self, kind: i32) -> u16 {
-        assert_eq!(kind, PATH_NON_SPACE);
-        self.asked.push("complex region");
-        self.complex_region
-    }
-    fn region_at(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
-        self.asked.push("target region");
-        self.target_region
-    }
-    fn footprint_region(&mut self, _kind: i32) -> u16 {
-        self.asked.push("footprint");
-        self.footprint
-    }
-}
-
-fn land() -> Reach {
-    Reach { domains: 2, can_space: false, complex: Some((1, 2, 1)) }
 }
 
 #[test]
 fn off_the_grid_is_never_reachable() {
-    let mut w = Fake::default();
-    assert!(!can_get_to(&mut w, land(), (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid"]);
+    let w = reach_world();
+    let mut input = land();
+    assert_eq!(input.decide(&crate::World::new(), (0, 0)), Done(false));
+    assert_eq!(input.decide(&w, (-1, 0)), Done(false));
+    input.tile = (2, 0);
+    assert_eq!(input.decide(&w, (0, 0)), Done(false));
 }
 
 #[test]
 fn the_same_continent_is_reachable_unless_air_blocked() {
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 5, ..Default::default() };
-    assert!(can_get_to(&mut w, land(), (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid", "from", "to"]);
-    // an aircraft that cannot cross space is blocked even on one continent: its complex unit decides
-    let air = Reach { domains: MOVEMENT_AIR, can_space: false, complex: Some((3, MOVEMENT_AIR, 9)) };
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 5, space_map: false, ..Default::default() };
-    assert!(can_get_to(&mut w, air, (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid", "from", "to", "space"]);
-    // ... and without one it is not
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 5, ..Default::default() };
-    assert!(!can_get_to(&mut w, Reach { complex: None, ..air }, (0, 0), 1, 1));
-}
-
-#[test]
-fn a_land_unit_on_another_continent_cannot() {
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 6, ..Default::default() };
-    assert!(!can_get_to(&mut w, land(), (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid", "from", "to"]);
+    let w = reach_world();
+    let mut input = land();
+    assert_eq!(input.decide(&w, (1, 0)), Done(true));
+    assert_eq!(input.decide(&w, (0, 1)), Done(false));
+    input.reach = Reach { domains: MOVEMENT_AIR, can_space: false, complex: Some((3, MOVEMENT_AIR, 9)) };
+    assert_eq!(input.decide(&w, (0, 0)), Done(true));
+    input.reach.complex = None;
+    assert_eq!(input.decide(&w, (0, 0)), Done(false));
 }
 
 #[test]
 fn planet_ships_always_and_airports_by_planet() {
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 6, ..Default::default() };
-    assert!(can_get_to(&mut w, Reach { complex: Some((CATEGORY_PLANET_SPACESHIP, 8, 1)), ..land() }, (0, 0), 1, 1));
-    // an airport, not air-blocked: reachable
-    let airport = Reach { domains: 2, can_space: false, complex: Some((0x14, 2, TYPE_AIRPORT)) };
-    let mut w = Fake { on_grid: true, unit_continent: 5, target_continent: 6, space_map: true, ..Default::default() };
-    assert!(can_get_to(&mut w, airport, (0, 0), 1, 1));
-    // an air-blocked aircraft on a space map: its planet against the target's region
-    let air = Reach { domains: MOVEMENT_AIR, can_space: false, complex: Some((3, MOVEMENT_AIR, 9)) };
-    let mut w = Fake {
-        on_grid: true,
-        unit_continent: 5,
-        target_continent: 5,
-        space_map: true,
-        planet: 3,
-        target_region: 3,
-        ..Default::default()
-    };
-    assert!(can_get_to(&mut w, air, (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid", "from", "to", "space", "planet", "target region"]);
-    let mut w = Fake { on_grid: true, space_map: true, planet: 0, target_region: 0, ..Default::default() };
-    assert!(!can_get_to(&mut w, air, (0, 0), 1, 1), "no planet");
-    assert_eq!(w.asked, vec!["grid", "from", "to", "space", "planet"]);
+    let w = reach_world();
+    let mut input = land();
+    input.space_map = true;
+    input.reach.complex = Some((CATEGORY_PLANET_SPACESHIP, 8, 1));
+    assert_eq!(input.decide(&w, (0, 1)), Done(true));
+    input.reach.complex = Some((0x14, 2, TYPE_AIRPORT));
+    assert_eq!(input.decide(&w, (0, 1)), Done(true));
+    input.reach.domains = MOVEMENT_AIR;
+    assert_eq!(input.decide(&w, (0, 1)), Done(true));
+    input.complex_tile = (1, 0);
+    assert_eq!(input.decide(&w, (0, 1)), Done(false));
+    input.reach.complex = Some((3, MOVEMENT_AIR, 9));
+    assert_eq!(input.decide(&w, (0, 0)), AssignPlanet(input.complex));
+    input.planet = 3;
+    assert_eq!(input.decide(&w, (0, 1)), Done(true));
+    input.planet = 8;
+    assert_eq!(input.decide(&w, (0, 1)), Done(false));
+    input.reach.can_space = true;
+    assert_eq!(input.decide(&w, (0, 1)), Done(true));
 }
 
 #[test]
 fn ships_and_spaceships_by_their_footprints_region() {
-    let ship = Reach { domains: MOVEMENT_SEA, can_space: false, complex: Some((1, MOVEMENT_SEA, 2)) };
-    let mut w = Fake {
-        on_grid: true,
-        unit_continent: 5,
-        target_continent: 6,
-        footprint: 4,
-        target_region: 4,
-        ..Default::default()
-    };
-    assert!(can_get_to(&mut w, ship, (0, 0), 1, 1));
-    assert_eq!(w.asked, vec!["grid", "from", "to", "footprint", "target region"]);
-    let mut w = Fake {
-        on_grid: true,
-        unit_continent: 5,
-        target_continent: 6,
-        footprint: 4,
-        target_region: 7,
-        ..Default::default()
-    };
-    assert!(!can_get_to(&mut w, ship, (0, 0), 1, 1));
-    let mut w = Fake {
-        on_grid: true,
-        unit_continent: 5,
-        target_continent: 6,
-        footprint: 0,
-        target_region: 0,
-        ..Default::default()
-    };
-    assert!(!can_get_to(&mut w, ship, (0, 0), 1, 1), "no region");
-    assert_eq!(w.asked, vec!["grid", "from", "to", "footprint"]);
+    let w = reach_world();
+    let mut input = land();
+    input.reach.complex = Some((1, MOVEMENT_SEA, 2));
+    assert_eq!(input.decide(&w, (0, 0)), Done(true));
+    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: 1 });
+    assert!(region_matches(&w, 4, (0, 1), 1));
+    assert!(!region_matches(&w, 7, (0, 1), 1));
+    assert!(!region_matches(&w, 0, (1, 1), 1));
+    input.reach.complex = Some((1, 8, 2));
+    assert_eq!(input.decide(&w, (0, 1)), Footprint { unit: input.complex, kind: 3 });
+    assert!(region_matches(&w, 5, (0, 1), 3));
 }
 
 #[test]
