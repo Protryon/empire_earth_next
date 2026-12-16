@@ -12,7 +12,6 @@ pub struct AttackPath {
     pub limit: i32,
 }
 
-use crate::combat::damage::{apply_hit, HitClass};
 use crate::combat::reads::{EeCombatQueryHost, QueryHost, Stored};
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge3DPoint;
@@ -147,143 +146,6 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected goal_location")
         }
     }
-    fn damage_inputs(
-        &mut self,
-        unit: u64,
-        target: u64,
-        factors: Option<(i32, i32)>,
-        i: &mut crate::combat::EeCombatDamageIn,
-    ) {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::damage_inputs(self.action_session(), unit, target, factors, i)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, factors, i);
-            panic!("unexpected damage_inputs")
-        }
-    }
-    fn elevation_factor(&mut self, unit: u64, target: u64) -> f32 {
-        #[cfg(not(test))]
-        {
-            crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
-                self.combat_class(),
-                unit,
-                target,
-            )
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected elevation_factor")
-        }
-    }
-    fn hit_class(&mut self, unit: u64) -> HitClass {
-        #[cfg(not(test))]
-        {
-            let class = self.combat_class();
-            self.action_session().inspect(|w| crate::combat::damage::hit_class(w, class, unit))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected hit_class")
-        }
-    }
-    fn volcano_effect(&mut self, victim: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            let owner = self.action_session();
-            let Some(effect) = crate::units::cu_world::immunity_graphic(owner, victim) else {
-                return false;
-            };
-            if effect != 0 {
-                crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
-            }
-            true
-        }
-        #[cfg(test)]
-        {
-            let _ = (victim,);
-            panic!("unexpected volcano_effect")
-        }
-    }
-    fn take_hit(&mut self, victim: u64, source: u64, amount: i32) {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_view::take_hit(self.action_session(), victim, source, amount)
-        }
-        #[cfg(test)]
-        {
-            let _ = (victim, source, amount);
-            panic!("unexpected take_hit")
-        }
-    }
-    fn notify_damage(&mut self, victim: u64, source: u64, amount: i32) {
-        #[cfg(not(test))]
-        {
-            let _ = (source, amount);
-            crate::units::cls_status::notify_damage(self.action_session(), victim)
-        }
-        #[cfg(test)]
-        {
-            let _ = (victim, source, amount);
-            panic!("unexpected notify_damage")
-        }
-    }
-    fn set_food(&mut self, victim: u64, amount: i32) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::write_unit_for(self.action_session(), victim, |u| {
-                u.unit.mResourceAmount = amount
-            });
-        }
-        #[cfg(test)]
-        {
-            let _ = (victim, amount);
-            panic!("unexpected set_food")
-        }
-    }
-    fn gain_experience(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
-                u.complex.mExperience = u.complex.mExperience.wrapping_add(1)
-            });
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected gain_experience")
-        }
-    }
-    fn occupant_complex(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| {
-                crate::world::view::UnitView::from_world_handle(w, unit).map_or(0, |u| u.complex_unit_handle_in(w))
-            })
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected occupant_complex")
-        }
-    }
-    fn capture_hit(&mut self, unit: u64, target: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::capture_hit(self.action_session(), unit, target)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected capture_hit")
-        }
-    }
-
     fn combat_class(&self) -> u64 {
         0
     }
@@ -722,6 +584,7 @@ impl ShotEnd {
 }
 
 pub(crate) trait ShotHost: WorldHost {
+    fn apply_hit(&mut self, unit: u64, target: u64);
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
     fn launch_stored(&mut self, unit: u64);
     fn reload(&mut self, unit: u64, source: ReloadSource);
@@ -735,6 +598,9 @@ pub(crate) trait ShotHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
+    fn apply_hit(&mut self, unit: u64, target: u64) {
+        super::damage::apply_hit(self, unit, target);
+    }
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
         self.read_records(|w| super::retaliation::can_attack_in(w, unit, target))
     }
@@ -838,11 +704,11 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
                 if friendly {
                     h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
                 } else {
-                    apply_hit(h, unit, target);
+                    h.apply_hit(unit, target);
                 }
             }
             Some(terrain @ Obstruction::Terrain(_)) => h.show(unit, ShotVisual::Impact(terrain)),
-            None => apply_hit(h, unit, target),
+            None => h.apply_hit(unit, target),
         }
     } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret);
@@ -854,7 +720,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
                 h.set_weapon_tag(unit, last);
             }
             h.show(unit, ShotVisual::Special { target });
-            apply_hit(h, unit, target);
+            h.apply_hit(unit, target);
             if !h.can_attack_class(unit, target) {
                 h.idle(unit);
             }
@@ -863,7 +729,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         }
         done = true;
     } else {
-        apply_hit(h, unit, target);
+        h.apply_hit(unit, target);
     }
     if count != 0 {
         if class.muzzle_flash {
@@ -902,9 +768,11 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.query.complex_unit(object)
     }
+    #[cfg(test)]
     fn previous_part(&mut self, object: u64) -> u64 {
         self.query.previous_part(object)
     }
+    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.query.unit_owner(object)
     }

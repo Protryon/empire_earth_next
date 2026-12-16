@@ -498,8 +498,41 @@ fn attack_pair(
     Some((kind, class, [source.map_or(0, owner), owner(target)]))
 }
 
-/// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
-/// player kinds and difficulty rules together, then emit CBAF after release.
+/// The damage formula and target search read the same attack table.
+pub(super) fn attack_factor_in(
+    w: &crate::World,
+    source: u64,
+    target: u64,
+    ammo: Option<i32>,
+) -> Option<EeCombatAttackFactorIn> {
+    let (kind, class, players) = attack_pair(w, source, target, ammo)?;
+    let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
+    if input.attackable != 0 {
+        let view = crate::world::WorldView::from_world(w);
+        let [p, q] = players.map(|id| view.as_ref().and_then(|v| v.player(id as usize)).map_or(0, |p| p.handle()));
+        if p != 0 && q != 0 {
+            let human = |handle, id| {
+                id != 0
+                    && w.player_by_handle(handle)
+                        .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+            };
+            let difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
+            if let Some(rule) = w.data.rules.game_options.difficulties.get(difficulty) {
+                input.has_rule = 1;
+                input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
+                input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);
+            }
+            input.players_present = 1;
+            input.attacker_human = i32::from(human(p, players[0]));
+            input.target_human = i32::from(human(q, players[1]));
+            input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
+        }
+    }
+    Some(input)
+}
+
+/// Search records the factor immediately. Damage reads the factor alongside
+/// the remaining hit inputs and commits its records after releasing the arena.
 #[cfg(not(test))]
 pub(crate) fn attack_factor_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -508,29 +541,7 @@ pub(crate) fn attack_factor_for(
     ammo: Option<i32>,
 ) -> f32 {
     let Some((input, trace)) = owner.inspect(|w| {
-        let (kind, class, players) = attack_pair(w, source, target, ammo)?;
-        let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
-        if input.attackable != 0 {
-            let view = crate::world::WorldView::from_world(w);
-            let [p, q] = players.map(|id| view.as_ref().and_then(|v| v.player(id as usize)).map_or(0, |p| p.handle()));
-            if p != 0 && q != 0 {
-                let human = |handle, id| {
-                    id != 0
-                        && w.player_by_handle(handle)
-                            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-                };
-                let difficulty = view.map_or(0, |v| v.game_options().get().mDifficulty as usize);
-                if let Some(rule) = w.data.rules.game_options.difficulties.get(difficulty) {
-                    input.has_rule = 1;
-                    input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
-                    input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);
-                }
-                input.players_present = 1;
-                input.attacker_human = i32::from(human(p, players[0]));
-                input.target_human = i32::from(human(q, players[1]));
-                input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
-            }
-        }
+        let input = attack_factor_in(w, source, target, ammo)?;
         Some((input, FormulaTrace::for_session(&w.shared)))
     }) else {
         return 0.0;

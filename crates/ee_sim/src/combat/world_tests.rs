@@ -124,13 +124,6 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
-    fn hit_class(&mut self, _: u64) -> HitClass {
-        HitClass::default()
-    }
-    fn damage_inputs(&mut self, _: u64, _: u64, _: Option<(i32, i32)>, _: &mut crate::combat::EeCombatDamageIn) {}
-    fn capture_hit(&mut self, _: u64, target: u64) {
-        self.log.push(Hit(target));
-    }
     fn other_continent(&mut self, _: u64, _: u64) -> bool {
         self.separate
     }
@@ -427,6 +420,9 @@ const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
+    fn apply_hit(&mut self, _: u64, target: u64) {
+        self.log.push(Hit(target));
+    }
     fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
         self.log.push(CanAttack);
         self.can_attack.contains(&unit)

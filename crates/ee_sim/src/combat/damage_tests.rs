@@ -1,7 +1,8 @@
 use super::*;
-use crate::combat::query_views::{Field, FixtureReads};
+use crate::combat::query_views::{Field, FixtureReads, QueryReads};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
+use crate::combat::EeCombatDamageOut;
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::BTreeMap;
 
@@ -139,52 +140,6 @@ impl WorldHost for World {
         self.tiles.get(&(x, y)).cloned().unwrap_or_default()
     }
 
-    fn damage_inputs(&mut self, unit: u64, target: u64, factors: Option<(i32, i32)>, i: &mut EeCombatDamageIn) {
-        self.log.push((Event::Factors, unit, target, i32::from(factors.is_some())));
-        if factors.is_some() {
-            i.attack_factor = 1.;
-            i.weapon_factor = 1.;
-        }
-        i.minimum_damage = 1;
-        i.fanatic_factor = 2.;
-        i.elevation_step = 1.;
-        i.ally_factor = 0.5;
-        i.herd_ally_factor = 0.1;
-        i.trample_damage = 5;
-        i.trample_threshold = 1.;
-    }
-    fn elevation_factor(&mut self, unit: u64, target: u64) -> f32 {
-        self.log.push((Event::Elevation, unit, target, 0));
-        self.elevation
-    }
-    fn hit_class(&mut self, unit: u64) -> HitClass {
-        self.log.push((Event::Weapon, unit, 0, 0));
-        self.class
-    }
-    fn volcano_effect(&mut self, victim: u64) -> bool {
-        self.log.push((Event::Immunity, victim, 0, 0));
-        self.effect
-    }
-    fn take_hit(&mut self, victim: u64, source: u64, amount: i32) {
-        self.log.push((Event::Hit, victim, source, amount));
-        let hp = self.reads.entry((Field::HitPoints, victim)).or_default();
-        *hp = (*hp as i32 - amount).max(0) as u32;
-    }
-    fn notify_damage(&mut self, victim: u64, source: u64, amount: i32) {
-        self.log.push((Event::React, victim, source, amount));
-    }
-    fn occupant_complex(&mut self, unit: u64) -> u64 {
-        unit
-    }
-    fn capture_hit(&mut self, unit: u64, target: u64) {
-        self.log.push((Event::EndHit, unit, target, 0));
-    }
-    fn gain_experience(&mut self, unit: u64) {
-        self.log.push((Event::Experience, unit, 0, 0));
-    }
-    fn set_food(&mut self, victim: u64, amount: i32) {
-        self.log.push((Event::Food, victim, 0, amount));
-    }
     fn capture_damage(
         &mut self,
         unit: EeCombatHandle,
@@ -209,6 +164,85 @@ impl WorldHost for World {
     }
 }
 
+impl DamageHost for World {
+    fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
+        let factors = call.form != DAMAGE_DIRECT || call.attack > 0.;
+        self.log.push((Event::Factors, unit, target, i32::from(factors)));
+        let player = self.unit_player(unit);
+        let other = self.unit_player(target);
+        let id = self.player_id(other);
+        let mut input = EeCombatDamageIn {
+            form: call.form,
+            attack: call.attack,
+            attack_factor: if factors { 1. } else { 0. },
+            weapon_factor: if factors { 1. } else { 0. },
+            armor: self.armor,
+            elevation: 1.,
+            same_player: i32::from(player == other),
+            allied: i32::from(!self.is_enemy(player, id)),
+            herd: i32::from(self.has_herd(unit)),
+            friendly_factor: call.friendly_factor,
+            minimum_damage: 1,
+            fanatic_factor: 2.,
+            elevation_step: 1.,
+            ally_factor: 0.5,
+            herd_ally_factor: 0.1,
+            trample_damage: 5,
+            trample_threshold: 1.,
+            ..Default::default()
+        };
+        if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
+            let complex = self.complex_unit(target);
+            self.log.push((Event::Elevation, unit, complex, 0));
+            input.elevation = self.elevation;
+            let owner = self.unit_owner(unit);
+            input.fanatic =
+                i32::from(call.form == DAMAGE_DIRECT && self.cloak_timer(if owner == 0 { unit } else { owner }) != 0);
+        }
+        DamageSample { input, before: self.hit_points(target), ..Default::default() }
+    }
+    fn hit_class(&mut self, unit: u64) -> HitClass {
+        self.log.push((Event::Weapon, unit, 0, 0));
+        self.class
+    }
+    fn volcano_effect(&mut self, victim: u64) -> bool {
+        self.log.push((Event::Immunity, victim, 0, 0));
+        self.effect
+    }
+
+    fn deliver(&mut self, hit: Hit, react: bool) {
+        let Hit { source, target, amount, .. } = hit;
+        self.log.push((Event::Hit, target, source, amount));
+        let hp = self.reads.entry((Field::HitPoints, target)).or_default();
+        *hp = (*hp as i32 - amount).max(0) as u32;
+        if react {
+            self.log.push((Event::React, target, source, amount));
+        }
+    }
+    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
+        if self.hit_points(hit.target) <= 0 {
+            self.log.push((Event::Experience, hit.source, 0, 0));
+        }
+        if let Some(hunt) = hunt {
+            let v = hunt.victim;
+            if let Some(food) = hunt.remaining(
+                hit.before,
+                self.hit_points(v),
+                self.category(v),
+                self.resource_type(v),
+                self.resource_amount(v),
+            ) {
+                self.log.push((Event::Food, v, 0, food));
+            }
+        }
+    }
+    fn occupant_complex(&mut self, unit: u64) -> u64 {
+        unit
+    }
+    fn capture_hit(&mut self, unit: u64, target: u64) {
+        self.log.push((Event::EndHit, unit, target, 0));
+    }
+}
 fn direct(attack: f32) -> EeCombatDamageCall {
     EeCombatDamageCall { form: DAMAGE_DIRECT, attack, ammo: 3, weapon: 1, friendly_factor: 0.0, amount: 0 }
 }
@@ -378,4 +412,105 @@ fn direct_and_splash_classes_diverge_only_for_the_special_weapon() {
     assert_eq!(hit_sources(3, 40, None), (40, 40));
     assert_eq!(hit_sources(3, 0, Some(50)), (50, 3));
     assert_eq!(hit_sources(3, 40, Some(50)), (50, 40));
+}
+
+#[test]
+fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
+    use crate::combat::capture::{records, replay, tag};
+    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade, WorldView};
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    let mut w = crate::World::new();
+    let mut data = ee_data::tables::SimulationData::default();
+    data.hit_factors[2][1] = 0.5;
+    w.install_data(std::sync::Arc::new(data));
+    crate::combat::damage_table::DamageTables::build(&[[1; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.)
+        .apply_in(&mut w);
+    let class_id = ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mWeapon = 2;
+    class.fields.mFamily = 0;
+    let class = w.unit_classes_mut().insert(class_id, class);
+    let mut stats = UnitClassUpgrade::new(Some(class_id));
+    stats.fields.mArmor[1] = 2.5;
+    let stats = StatsHandle::from_u64(w.register_upgrade(stats));
+    let [source, target] = [1u8, 2].map(|n| {
+        let slot = PlayerId::new(n).unwrap();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = u32::from(n);
+        player.saved.mEnemies[2] = 1;
+        w.set_player(slot, player);
+        header.rts.mPlayers[slot.index()] = std::ptr::from_ref(w.player(slot).unwrap()).cast_mut().cast();
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mPlayer = Some(slot);
+        u.unit.mHitPoints = 12;
+        u.unit.mStats = stats;
+        u.unit.mUnitClass = Some(class_id);
+        let (id, h) = w.units_mut().insert(u, false);
+        w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        h
+    });
+    header.rts.mNumPlayers = 3;
+    crate::world::game_hooks::GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+    let (owner_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+    let owner = w.units_mut().get_mut(owner_id).unwrap();
+    owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.complex.mCloaked = 4;
+    w.units_mut().get_by_handle_mut(source).unwrap().complex.mOwner = Some(owner_id);
+    let sample = DamageSample::read(&w, class, [source, target], &direct(10.));
+    let i = sample.input;
+    assert_eq!((sample.before, sample.player, i.same_player, i.allied, i.fanatic), (12, 1, 0, 0, 1));
+    assert_eq!((i.attack_factor, i.weapon_factor, i.armor), (1., 0.5, 2.5));
+    let bytes = crate::app::capture::tests::recorded_as("combat-hit-phase", |recording| {
+        let trace = crate::combat::captured::FormulaTrace::for_session(
+            &crate::world::game_hooks::SharedWorld::with_recording(recording.clone()),
+        );
+        sample.record(&trace);
+        trace.record(b"CBDM", &i, &damage(&i));
+    });
+    let records = records(&bytes).unwrap();
+    assert_eq!(records.iter().map(|r| r.tag).collect::<Vec<_>>(), [tag(b"CBAF"), tag(b"CBEL"), tag(b"CBDM")]);
+    for record in &records {
+        assert_eq!(replay(record), Some(Ok(true)));
+    }
+    let empty = DamageSample::read(&w, class, [source, target], &direct(0.));
+    assert!(empty.factor.is_none() && empty.elevation.is_none());
+    let trample =
+        DamageSample::read(&w, class, [source, target], &EeCombatDamageCall { form: DAMAGE_TRAMPLE, ..direct(10.) });
+    assert!(trample.factor.is_some() && trample.elevation.is_none());
+    w.units_mut().remove(owner_id);
+    let renewed = DamageSample::read(&w, class, [source, target], &direct(10.));
+    assert_eq!(renewed.input.fanatic, 0);
+}
+
+#[test]
+fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(7);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = CATEGORY_LAND;
+    world.unit_classes_mut().insert(id, class);
+    let (_, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut animal = Box::new(Unit::new(true));
+    animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    animal.unit.mHitPoints = 7;
+    animal.unit.mResourceType = RESOURCE_FOOD;
+    animal.unit.mUnitClass = Some(id);
+    animal.unit.mResourceAmount = 149;
+    let (key, target) = world.units_mut().insert(animal, false);
+    let hit = Hit { source, target, player: 1, before: 7, amount: 8 };
+    assert_eq!(hit.player, 1);
+    let hunt = Hunt { victim: target, category: 0, share: 0.25, splash: false };
+    hit.settle_in(&mut world, Some(hunt));
+    assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 149);
+    assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 0);
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    hit.settle_in(&mut world, Some(hunt));
+    assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 37);
+    assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 1);
+    world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 149;
+    hit.settle_in(&mut world, Some(Hunt { splash: true, ..hunt }));
+    assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 38);
 }

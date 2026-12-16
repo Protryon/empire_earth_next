@@ -91,7 +91,7 @@ pub struct ElevationSite {
 }
 
 impl ElevationSite {
-    fn input(
+    pub(crate) fn input(
         self,
         has_target: bool,
         combat: &ee_data::generated::rules_gen::CombatRules,
@@ -121,7 +121,7 @@ impl ElevationSite {
         }
     }
 
-    fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
+    pub(crate) fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
         let category = |id| world.class(id).map_or(0, |c| c.fields.mCategory);
