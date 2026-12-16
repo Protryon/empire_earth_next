@@ -1021,7 +1021,7 @@ fn fill_live(
     };
     if info.ambient {
         if candidate.tree || complex == 0 {
-            super::ambient_io::game_count_tree(unit);
+            super::ambient_io::game_count_tree(owner, unit);
         } else {
             super::ambient_io::game_count_unit(complex);
         }
@@ -1178,7 +1178,7 @@ fn fill_doppelganger_object(
         }
     }
     if info.ambient {
-        super::ambient_io::game_count_tree(unit);
+        super::ambient_io::game_count_tree(owner, unit);
     }
     insert(true, 0, ee_render::gfx::effect_reads::Gobj(object).texture(0), out);
     picker_add(owner, camera, unit, &t, 1.0);

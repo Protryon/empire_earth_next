@@ -48,7 +48,12 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             value as i32 as i64
         }
-        ScenarioRead::Continent(a, b) => crate::astar::world_view::registered().continent_id_at(a, b) as i64,
+        ScenarioRead::Continent(a, b) => scene.owner().inspect(|world| {
+            let manager = crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("the continent manager's record is registered");
+            i64::from(manager.continent_id_at_in(world, ee_base::sparse::EePoint { x: a, y: b }))
+        }),
         ScenarioRead::TownContains(a, b, c, d) => {
             let pt = crate::astar::hull::EeHullPoint { x: c, y: d };
             let inside = scene.owner().inspect(|w| {

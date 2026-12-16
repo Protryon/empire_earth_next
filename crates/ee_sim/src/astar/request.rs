@@ -263,22 +263,18 @@ pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i
     let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(owner, class, unit) };
     let to64 = (i64::from(to.0), i64::from(to.1));
     let path = request_path(owner, player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
-    let mut reachable = false;
-    if let Some(last) = owner.inspect(|w| w.path_requests.get(id_of(path)?)?.path.last().copied()) {
-        let record = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record());
-        let first = sub_sector_at(record, i64::from(last[0]), i64::from(last[1]));
-        let second = sub_sector_at(record, to64.0, to64.1);
-        reachable = first == second;
-        let neighbor = first != 0
-            && second != 0
-            && owner.inspect(|world| {
-                crate::astar::objects::inspect_sub_in(world, first, |s, _| s.lists.neighbors.contains(&second))
-                    .unwrap_or(false)
-            });
-        if !reachable && neighbor {
-            reachable = crate::astar::modifier_obj::sub_sector_links_blocked(first, second, &flags.flags);
-        }
-    }
+    let reachable = owner.inspect(|w| {
+        let Some(last) = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()) else {
+            return false;
+        };
+        let first = sub_sector_at(w, (last[0], last[1]));
+        let second = sub_sector_at(w, to);
+        first == second
+            || (first != 0
+                && second != 0
+                && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
+                && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
+    });
     owner.update(|w| release_in(w, path));
     reachable
 }

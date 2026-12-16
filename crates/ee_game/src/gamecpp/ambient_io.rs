@@ -313,25 +313,22 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-fn count_tree(c: &mut EeAppAmbientCounts, u: P) {
-    let resource = crate::gamecpp::records::uc_mut(crate::gamecpp::records::unit_class(u)).mResourceType;
-    if resource == RESOURCE_WOOD {
-        add_tree(c, u);
-    }
-}
-
-/// `AddTree`: a visible tree counted and, while no forest type is known, the AI forest's at the unit.
-fn add_tree(c: &mut EeAppAmbientCounts, u: P) {
-    c.mNumTrees += 1;
-    if c.mForestType != 0 {
-        return;
-    }
-    // gContinentManager.GetForestAt(unit)
-    let forest =
-        ee_sim::astar::world_view::registered().unit_area_at(ee_sim::astar::cm_queries::CmArea::Forest, u as u64);
-    if forest != 0 {
-        c.mForestType = ee_sim::astar::cm_io::forest_resource_kind(forest) as i32;
-    }
+fn count_tree(owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u: P) {
+    super::records::read_unit_in(owner, super::records::UnitKey::Handle(u), |world, unit| {
+        let class = world.class(unit.unit.mUnitClass?)?;
+        if class.fields.mResourceType == RESOURCE_WOOD {
+            c.mNumTrees += 1;
+            if c.mForestType == 0 {
+                let point = ee_sim::astar::continent_grid::EePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
+                let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
+                if forest != 0 {
+                    c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
+                }
+            }
+        }
+        Some(())
+    })
+    .expect("a visible unit and its class");
 }
 
 // ---- the game's manager (gAmbientSoundManager) by its record (were the hosts' Ambient* cases)
@@ -373,8 +370,8 @@ pub fn game_count_unit(unit: P) {
     count_unit(&mut head(game_ptr()).mAnalyzer, unit);
 }
 
-pub fn game_count_tree(unit: P) {
-    count_tree(&mut head(game_ptr()).mAnalyzer, unit);
+pub fn game_count_tree(owner: &crate::sim_world::WorldCell, unit: P) {
+    count_tree(owner, &mut head(game_ptr()).mAnalyzer, unit);
 }
 
 /// `gAmbientSoundManager.ClearSounds()`.

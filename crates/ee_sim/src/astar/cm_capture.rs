@@ -86,17 +86,6 @@ impl Query {
         self.i(y);
     }
     /// An area as its serial and type, -1 -1 for none.
-    pub fn area(&self, h: u64) {
-        if !self.on() {
-            return;
-        }
-        if h == 0 {
-            self.i(-1);
-            self.i(-1);
-        } else {
-            crate::astar::world_view::read_world(|world| self.area_in(world, h));
-        }
-    }
     pub(super) fn area_in(&self, world: &crate::World, h: u64) {
         if !self.on() {
             return;
@@ -132,23 +121,9 @@ impl Query {
             self.area_in(world, h);
         }
     }
-    pub fn areas(&self, v: &[u64]) {
-        if !self.on() {
-            return;
-        }
-        crate::astar::world_view::read_world(|world| self.areas_in(world, v));
-    }
     pub(super) fn state_in(&self, world: &crate::World, r: &EeAStarCmRecord) {
         if self.on() {
             let d = cm_io::capture_digest_in(world, r);
-            self.i(d as i64);
-            self.i((d >> 32) as i64);
-        }
-    }
-    /// A change's end: the state's digest (CNTR's).
-    pub fn state(&self, r: &EeAStarCmRecord) {
-        if self.on() {
-            let d = cm_io::capture_digest(r);
             self.i(d as i64);
             self.i((d >> 32) as i64);
         }

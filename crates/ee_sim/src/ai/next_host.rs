@@ -38,18 +38,20 @@ pub(super) fn area_hull(
     player: u64,
     tile: [i32; 2],
 ) -> Option<(i32, i32)> {
-    let area = crate::units::player_rest::nearest_area(
-        &mut crate::units::player_rest::game::Game,
-        player,
-        tile[0],
-        tile[1],
-        true,
-    );
-    if area == 0 {
-        return None;
-    }
-    let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
-    owner.inspect(|w| crate::astar::area_ops::closest_in(w, area as u64, p)).map(|q| (q.x, q.y))
+    owner.inspect(|world| {
+        let area = crate::units::player_rest::nearest_area(
+            &mut crate::units::player_rest::game::Towns(world),
+            player,
+            tile[0],
+            tile[1],
+            true,
+        );
+        if area == 0 {
+            return None;
+        }
+        let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
+        crate::astar::area_ops::closest_in(world, area, p).map(|q| (q.x, q.y))
+    })
 }
 
 pub(super) fn forests_len(owner: &dyn crate::world::game_hooks::GameWorld) -> usize {
@@ -200,14 +202,18 @@ fn cm_table(owner: &dyn crate::world::game_hooks::GameWorld, t: crate::astar::cm
 
 /// EE-SIM's AREAS line: the continent manager's areas (serial/kind), its serial counter and its lists' sizes.
 pub(super) fn areas_line(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
-    let Some(r) = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) else {
+    owner.inspect(areas_line_in)
+}
+
+fn areas_line_in(w: &crate::World) -> Vec<u8> {
+    let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else {
         return b"\n".to_vec();
     };
     let n = |t: EeAStarCmTable| r.tables().tables[t as usize].len();
     let areas = &r.tables().areas;
     let mut l = format!(
         "AREAS digest={:08x} last={} continents={} hills={} pathareas={} sectors={} subsectors={} chokepoints={} forests={} areas={}:",
-        crate::astar::cm_io::regions_digest(r) as u32,
+        crate::astar::cm_io::regions_digest_in(w, r),
         r.last_serial as u32,
         n(EeAStarCmTable::Continents),
         n(EeAStarCmTable::Hills),
@@ -218,16 +224,14 @@ pub(super) fn areas_line(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec
         n(EeAStarCmTable::Forests),
         areas.len(),
     );
-    owner.update(|w| {
-        for a in areas.iter() {
-            let kind = if a.area != 0 {
-                crate::astar::objects::with_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1)
-            } else {
-                -1
-            };
-            l.push_str(&format!(" {}/{}", a.serial as u32, kind));
-        }
-    });
+    for a in areas.iter() {
+        let kind = if a.area != 0 {
+            crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1)
+        } else {
+            -1
+        };
+        l.push_str(&format!(" {}/{}", a.serial as u32, kind));
+    }
     l.push('\n');
     l.into_bytes()
 }

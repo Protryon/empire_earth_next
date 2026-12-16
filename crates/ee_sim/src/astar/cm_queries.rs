@@ -23,6 +23,14 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
     crate::astar::world_view::unit_id_in(w, unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
 }
 
+/// Resolve the manager and its forest from the same world as the tile.
+pub fn forest_at_in(world: &crate::World, pt: EePoint) -> u64 {
+    super::world_view::RegisteredManager::in_world(world)
+        .record()
+        .expect("the continent manager's record is registered")
+        .area_at_in(world, CmArea::Forest, pt)
+}
+
 /// Which area a tile or unit lookup asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmArea {

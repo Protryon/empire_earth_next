@@ -1,6 +1,6 @@
 //! The continent manager's regions block in a saved game's file (AI Thread cluster round 8; was EEAIContinentSave.cpp's
 //! EESaveContinentRegions, EELoadContinentRegions, EEContinentRegionsPending and the block it kept for
-//! EERestoreContinentRegions): a 32-bit size, then the bytes of `cm_io::write_regions`. A load keeps the block until
+//! EERestoreContinentRegions): a 32-bit size, then the bytes of `cm_io::write_regions_in`. A load keeps the block until
 //! the regions are put back at the game's start (`cm_restore.rs`); a failed read keeps none.
 
 use ee_base::fs::{FsFile, FsWrite};

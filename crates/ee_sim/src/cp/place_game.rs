@@ -494,7 +494,12 @@ impl PlaceHost for Game<'_> {
         Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom }
     }
     fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>) {
-        *tiles = crate::astar::cm_io::area_tile_points(choke).into_iter().map(|p| [p.x, p.y]).collect();
+        *tiles = self
+            .owner
+            .inspect(|world| crate::astar::cm_io::area_tile_points_in(world, choke))
+            .into_iter()
+            .map(|p| [p.x, p.y])
+            .collect();
     }
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         crate::units::uu_ffi::block_takes_in(self.owner, self.ctx().player, unit_type, [x, y], [w, h])

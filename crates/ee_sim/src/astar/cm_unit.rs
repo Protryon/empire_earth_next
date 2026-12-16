@@ -270,54 +270,37 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        let (q, id, wall_info) = owner.inspect(|world| {
+        use crate::astar::world_view::RegisteredManager;
+        let (q, id, queue_tiles) = owner.inspect(|world| {
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
-            let info = u.map(|u| {
-                let foundation = u.is_complex() && u.complex_fields().mIsFoundation;
-                let c = u.class_in(world);
-                (world.map().is_some(), foundation, c.is_some_and(|c| c.blocks_tile()), c.map_or(0, |c| c.category()))
+            let ready = world.map().is_some()
+                && RegisteredManager::in_world(world)
+                    .record()
+                    .is_some_and(|r| !r.clearing && !r.tables().areas.is_empty());
+            let blocks = u.is_some_and(|u| {
+                !(u.is_complex() && u.complex_fields().mIsFoundation)
+                    && u.class_in(world)
+                        .is_some_and(|c| c.blocks_tile() || c.category() == crate::astar::world_view::CATEGORY_GATE)
             });
-            (Query::in_world(world, Kind::UpdateWallUnit), id, info)
+            (Query::in_world(world, Kind::UpdateWallUnit), id, ready && blocks)
         });
         q.i(id);
         q.i(now as i64);
-        if let Some(info) = wall_info {
-            update_wall(owner, unit, info, now);
+        if queue_tiles {
+            let mut tiles = Vec::new();
+            crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
+            let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
+            crate::astar::cm_passes::queue_wall_tiles(owner, &points);
+            crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
         }
         if q.on() {
-            if let Some(r) = cm() {
-                q.state(r);
-            }
+            owner.inspect(|world| {
+                if let Some(r) = RegisteredManager::in_world(world).record() {
+                    q.state_in(world, r);
+                }
+            });
         }
-    }
-
-    fn update_wall(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        (has_map, foundation, blocks, category): (bool, bool, bool, u64),
-        now: bool,
-    ) {
-        let Some(r) = cm() else { return };
-        if r.tables().areas.is_empty() || r.clearing || !has_map {
-            return;
-        }
-        if foundation || (!blocks && category != crate::astar::world_view::CATEGORY_GATE) {
-            return;
-        }
-        let mut tiles = Vec::new();
-        crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
-        let points: Vec<crate::astar::hull::EeHullPoint> =
-            tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0] as i32, y: t[1] as i32 }).collect();
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        unsafe {
-            crate::world::unit_arrays::mut_at::<crate::records::EeAStarCmRecord>(
-                crate::astar::world_view::cm_ptr() as usize
-            )
-        }
-        .add_sector_tiles(&points);
-        // gPathManager.SetRegionUpdates(true, now)
-        crate::astar::pm::call(owner, crate::astar::pm::PathCall::SetRegionUpdates { on: true, now });
     }
 
     /// Safe internal entry for `AreConnectedForUnit(unit, first, second)`.

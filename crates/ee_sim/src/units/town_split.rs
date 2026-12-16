@@ -214,7 +214,7 @@ pub mod game {
             crate::cp::town_game::new_town_in(self.source, player, id)
         }
         fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool {
-            crate::astar::cm_io::read_area_bytes(town, bytes)
+            self.source.update(|world| crate::astar::cm_io::read_area_bytes_in(world, town, bytes))
         }
         fn delete(&mut self, town: u64) {
             crate::cp::town_game::delete_town_in(self.source, town);

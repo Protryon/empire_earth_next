@@ -560,14 +560,16 @@ pub(crate) fn from_saved(owner: &dyn GameWorld, s: &EePathSavedGraph) -> Option<
 /// `EEAIPathSubSector::AreLinksBlocked(other, flags)` (0x2c219's flags form): true unless `other` is a neighbour
 /// (not `this`) with links to `this` and none of them has an end of a kind `flags` passes.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]) -> bool {
-    world_view::read_world(|world| {
-        let areas = world.areas();
-        if other == 0 || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
-            return true;
-        }
-        areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))
-    })
+pub(crate) fn sub_sector_links_blocked(
+    areas: &super::objects::AreaTable,
+    this: u64,
+    other: u64,
+    flags: &[bool; 17],
+) -> bool {
+    if other == 0 || other == this || areas.sub(this).is_none_or(|s| !s.lists.neighbors.contains(&other)) {
+        return true;
+    }
+    areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))
 }
 
 // ---- the makers (one reference, the caller's)
