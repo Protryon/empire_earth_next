@@ -814,8 +814,8 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         frame
             .owner
-            .inspect(std::panic::Location::caller(), |world| world.contagions.clone())
-            .dump(&mut crate::gamecpp::calamity_io::contagion(frame.owner), file as u64);
+            .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;

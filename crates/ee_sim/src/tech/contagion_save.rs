@@ -31,12 +31,16 @@ pub trait ContagionFile {
     fn number(&mut self, number: ContagionNumber<'_>) -> i32;
 }
 
-/// The manager's file and lists for [`manager_load`] and [`manager_save`].
-pub trait ManagerIo: ContagionFile {
+/// The mutable helper list for [`manager_load`].
+pub trait ManagerLoad: ContagionFile {
     /// Every helper deleted and the calamity indexes cleared.
     fn clear(&mut self);
     /// A new helper loaded by its own `Load` (its result ignored) and kept with its calamity index.
     fn load_helper(&mut self, calamity_index: u32);
+}
+
+/// The ordered archive used by [`manager_save`].
+pub trait ManagerSave: ContagionFile {
     /// `mHelpers.size()`.
     fn helper_count(&mut self) -> u32;
     /// Helper `index`'s calamity index among the active calamities (None when it has none).
@@ -124,7 +128,7 @@ pub fn helper_checksum(f: &EeContagionHelperFields, unit_ids: i32, calamity: i32
 
 /// `EEContagionManager::Load`: the helpers deleted, then each helper's calamity index and the helper (read while
 /// every read succeeded), then the last helper id when `counter` (0.273 on; `next_id` 0 otherwise); the first error.
-pub fn manager_load<H: ManagerIo>(h: &mut H, next_id: &mut i32, counter: bool) -> i32 {
+pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool) -> i32 {
     let mut count: u32 = 0;
     h.clear();
     let mut result = read_ulong(h, &mut count);
@@ -148,7 +152,7 @@ pub fn manager_load<H: ManagerIo>(h: &mut H, next_id: &mut i32, counter: bool) -
 
 /// `EEContagionManager::Save`: the helper count, each helper's calamity index and the helper (9 for a helper whose
 /// calamity is not active; stopping at the first error), the last helper id when `counter`; the first error.
-pub fn manager_save<H: ManagerIo>(h: &mut H, next_id: i32, counter: bool) -> i32 {
+pub fn manager_save<H: ManagerSave>(h: &mut H, next_id: i32, counter: bool) -> i32 {
     let count = h.helper_count();
     let mut result = write_ulong(h, count);
     if result == 0 {

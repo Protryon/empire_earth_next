@@ -254,6 +254,49 @@ fn helper_callbacks_can_reenter_their_world_without_redirecting_other_sessions()
 }
 
 #[test]
+fn admission_publishes_immediately_only_when_no_infection_must_run() {
+    let (arena, u) = world();
+    let source = InfectionSource { functor: 50, calamity: 9 };
+    let pending = arena.update(|world| {
+        let (first, nothing) = Admission { origin: Origin::New(source, 0x20), target: 0 }.apply_in(world);
+        assert!(nothing.is_none());
+        assert!(world.contagions.helper(first).is_some());
+        let (second, pending) = Admission { origin: Origin::New(source, 0x20), target: u[0] }.apply_in(world);
+        assert!(world.contagions.helper(second).is_none());
+        assert_eq!(world.contagions.next_id, second);
+        pending.unwrap()
+    });
+    assert_eq!(held(&arena, u[0]), (2, 0x20));
+    let id = pending.commit(&arena);
+    arena.update(|world| {
+        let (_, nothing) = Admission { origin: Origin::Existing(id), target: u[0] }.apply_in(world);
+        assert!(nothing.is_none());
+        assert_eq!(world.contagions.helper(id).unwrap().units, [u[0]]);
+    });
+    assert_eq!(held(&arena, u[0]), (2, 0x20));
+}
+
+#[test]
+fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
+    let (arena, u) = world();
+    let archive = arena.update(|world| {
+        let mut helper = world.contagions.new_helper(InfectionSource { functor: 50, calamity: 9 }, 0);
+        helper.units = vec![u[1], 0, u[1], u[0]];
+        world.contagions.helpers.push(helper);
+        world.contagions.archive(world.units())
+    });
+    arena.update(|world| {
+        world.units_mut().get_by_handle_mut(u[1]).unwrap().rts.mUnitID = 1;
+        world.contagions.helpers.clear();
+    });
+    let mut io = Log::default();
+    assert_eq!(archive.save(&mut io, 0, true, &[3, 9]), 0);
+    let words: Vec<u32> = io.file.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    assert_eq!(words, [1, 1, 4, 0x22, 0, 0x22, 0x11, 1, 0, 0, 1]);
+    assert_eq!(archive.checksum(&mut io), 9000 + 0x22 * 2 + 0x11 + 2);
+}
+
+#[test]
 fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
@@ -262,8 +305,9 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false);
     m.helper_mut(1).unwrap().fields.mTimeSinceLastSpread = 1.5;
     let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
-    assert_eq!(m.helper_mut(1).unwrap().checksum(&mut w), expected);
-    assert_eq!(m.checksum(&mut w), expected + 1);
+    let archive = arena.inspect(|world| m.archive(world.units()));
+    assert_eq!(archive.helpers().next().unwrap().checksum(&mut w.io), expected);
+    assert_eq!(archive.checksum(&mut w.io), expected + 1);
 }
 
 #[test]
@@ -272,7 +316,7 @@ fn the_dump_writes_the_helpers_their_units_and_calamities() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 9, u[1]);
-    m.dump(&mut w, 0);
+    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, 0);
     assert_eq!(
         w.io.text,
         "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size 1\n\
@@ -291,7 +335,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false);
     m.helper_mut(1).unwrap().fields.mTimeSinceLastUpdate = 2.5;
     m.create(&mut w, 50, 30, 0);
-    assert_eq!(m.save(&mut w, 0, true, &[30, 40]), 0);
+    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, 0, true, &[30, 40]), 0);
     let words: Vec<u32> = w.io.file.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
     assert_eq!(words[..7], [2, 1, 2, 0x11, 0x22, 1, 0], "count, the calamity index, the unit ids, the id, ...");
 
@@ -327,7 +371,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     m.create(&mut w, 50, 40, 0);
-    assert_eq!(m.save(&mut w, 0, false, &[]), 9);
+    assert_eq!(arena.inspect(|world| m.archive(world.units())).save(&mut w.io, 0, false, &[]), 9);
 }
 
 #[test]
@@ -336,7 +380,7 @@ fn an_old_helper_has_no_update_timer() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut h = EeContagionHelper::new(50, 9);
     h.fields = EeContagionHelperFields { mHelperID: 5, mTimeSinceLastSpread: 1.0, mTimeSinceLastUpdate: 2.0 };
-    h.save(&mut w, 0);
+    arena.inspect(|world| h.archive(world.units())).save(&mut w.io, 0);
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
     assert_eq!(old.load(&mut w, 0, 0, 0xe6,), 0);
