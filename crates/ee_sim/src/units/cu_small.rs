@@ -7,7 +7,9 @@
 use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Link, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, Link, Query};
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
