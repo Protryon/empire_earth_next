@@ -1,8 +1,10 @@
-//! Safe handle-table API of `NESynchronousCommunications`' state (`comms.rs`).
+//! The handle of `NESynchronousCommunications`' state (`comms.rs`).
 
-use std::sync::{Arc, Mutex};
+use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use crate::net::comms::Comms;
+use crate::net::handles::Table;
 
 /// The base class's fields
 #[repr(u32)]
@@ -26,61 +28,68 @@ pub enum EeNetCommsField {
     IsMultiplayerSession = 7,
 }
 
-/// Opaque handle to `NESynchronousCommunications` state (1-based; 0 is null).
-pub type EeNetComms = usize;
+/// A handle to `NESynchronousCommunications`' state: never null, never reused (a freed one reads as zeros).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CommsId(NonZeroUsize);
 
-static COMMS_TABLE: Mutex<Vec<Option<Arc<Comms>>>> = Mutex::new(Vec::new());
+static COMMS: Table<Comms> = Table::new();
 
-fn alloc_comms(c: Arc<Comms>) -> EeNetComms {
-    let mut t = COMMS_TABLE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(i) = t.iter().position(Option::is_none) {
-        t[i] = Some(c);
-        i + 1
-    } else {
-        t.push(Some(c));
-        t.len()
+impl CommsId {
+    /// The base class's constructor: the CTs processed given, the rest as the original's.
+    pub fn new(cts_processed: u32) -> Self {
+        Self(COMMS.insert(Arc::new(Comms::new(cts_processed))))
     }
-}
 
-fn get_comms(c: EeNetComms) -> Option<Arc<Comms>> {
-    let idx = c.checked_sub(1)?;
-    COMMS_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|s| s.clone())
-}
+    /// The base class's destructor (the Rust server or client keeps the state while it lives).
+    pub fn free(self) {
+        COMMS.take(self.0);
+    }
 
-/// The base class's constructor: the CTs processed given, the rest as the original's.
-pub fn comms_new(cts_processed: u32) -> EeNetComms {
-    alloc_comms(Arc::new(Comms::new(cts_processed)))
-}
+    /// A field's value (the last tick received as its 32 bits, a flag 0 or 1).
+    pub fn get(self, f: EeNetCommsField) -> u32 {
+        COMMS.get(self.0).map_or(0, |comms| comms.get(f))
+    }
 
-/// The base class's destructor (the Rust server or client keeps the state while it lives).
-pub fn comms_free(c: EeNetComms) {
-    if let Some(idx) = c.checked_sub(1) {
-        if let Some(slot) = COMMS_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx) {
-            *slot = None;
+    /// A field set.
+    pub fn set(self, f: EeNetCommsField, value: u32) {
+        if let Some(comms) = COMMS.get(self.0) {
+            comms.set(f, value);
         }
     }
-}
 
-/// A field's value (the last tick received as its 32 bits, a flag 0 or 1).
-pub fn comms_get(c: EeNetComms, f: EeNetCommsField) -> u32 {
-    get_comms(c).map_or(0, |comms| comms.get(f))
-}
+    /// IncrementNumberOfCTsProcessedInPhysics.
+    pub fn increment_cts(self) {
+        if let Some(comms) = COMMS.get(self.0) {
+            comms.increment_cts_processed();
+        }
+    }
 
-/// A field set.
-pub fn comms_set(c: EeNetComms, f: EeNetCommsField, value: u32) {
-    if let Some(comms) = get_comms(c) {
-        comms.set(f, value);
+    /// The shared state (the Rust server's or client's reference).
+    pub(crate) fn state(self) -> Arc<Comms> {
+        COMMS.get(self.0).unwrap_or_else(|| Arc::new(Comms::new(0)))
     }
 }
 
-/// IncrementNumberOfCTsProcessedInPhysics.
-pub fn comms_increment_cts(c: EeNetComms) {
-    if let Some(comms) = get_comms(c) {
-        comms.increment_cts_processed();
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// The shared state of a base class (the Rust server's or client's reference).
-pub fn comms_of(c: EeNetComms) -> Arc<Comms> {
-    get_comms(c).unwrap_or_else(|| Arc::new(Comms::new(0)))
+    #[test]
+    fn a_freed_state_reads_as_zeros_and_keeps_its_handle_unused() {
+        let comms = CommsId::new(5);
+        assert_eq!(comms.get(EeNetCommsField::CtsProcessed), 5);
+        comms.increment_cts();
+        comms.set(EeNetCommsField::NumHumanPlayers, 3);
+        assert_eq!(comms.get(EeNetCommsField::CtsProcessed), 6);
+        assert_eq!(comms.get(EeNetCommsField::NumHumanPlayers), 3);
+        let shared = comms.state();
+        comms.free();
+        assert_eq!(comms.get(EeNetCommsField::CtsProcessed), 0);
+        comms.set(EeNetCommsField::NumHumanPlayers, 9);
+        assert_eq!(shared.get(EeNetCommsField::NumHumanPlayers), 3);
+        let next = CommsId::new(0);
+        assert_ne!(next, comms);
+        assert_eq!(comms.get(EeNetCommsField::NumHumanPlayers), 0);
+        next.free();
+    }
 }

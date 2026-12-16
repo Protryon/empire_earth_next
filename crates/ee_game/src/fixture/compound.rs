@@ -282,8 +282,8 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
                 3 => i64::from(net.get(N::IsMultiplayerSession) != 0),
                 // the local server's physics tick (the PT its latest communications tick lets the physics run
                 // to) and its PTs a communications tick; -1 without a local server (a client)
-                4 if net.server != 0 => i64::from(net.sv_get(S::CurrentPhysicsTick)),
-                _ if net.server != 0 => i64::from(net.sv_get(S::PTsPerCt)),
+                4 if net.is_server() => i64::from(net.sv_get(S::CurrentPhysicsTick)),
+                _ if net.is_server() => i64::from(net.sv_get(S::PTsPerCt)),
                 _ => -1,
             }
         }

@@ -625,40 +625,32 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_N_PAUSE | EE_SCREENS_GAH_E_PAUSE => {
-            let c = super::net::global();
-            if c.is_server() {
-                ee_net::net::ffi_server::sv_pause_game(c.server, true);
+            if let Some(s) = super::net::global().server {
+                s.pause_game(true);
             }
             0
         }
         EE_SCREENS_GAH_N_UNPAUSE | EE_SCREENS_GAH_E_UNPAUSE => {
-            let c = super::net::global();
-            if c.is_server() {
-                ee_net::net::ffi_server::sv_pause_game(c.server, false);
+            if let Some(s) = super::net::global().server {
+                s.pause_game(false);
             }
             0
         }
         EE_SCREENS_GAH_N_CLIENT_START => {
-            let c = super::net::global();
-            if c.is_client() {
-                ee_net::net::ffi_client::cl_start_threads(c.client);
+            if let Some(c) = super::net::global().client {
+                c.start_threads();
             }
             0
         }
         EE_SCREENS_GAH_N_SERVER_START => {
-            let c = super::net::global();
-            if c.is_server() {
-                ee_net::net::ffi_server::sv_start_threads(c.server);
+            if let Some(s) = super::net::global().server {
+                s.start_threads();
             }
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_PUBLISHED) => {
             let c = super::net::global();
-            i64::from(
-                c.is_server()
-                    && ee_net::net::ffi_server::sv_get(c.server, ee_net::net::ffi_server::EeNetSvGet::GameWasPublished)
-                        != 0,
-            )
+            i64::from(c.server.is_some_and(|s| s.get(ee_net::net::ffi_server::EeNetSvGet::GameWasPublished) != 0))
         }
         EE_SCREENS_GAH_N_FORMAT => {
             let s = crate::screens::hud_direct::resource_string(i[1]).unwrap_or(b"").to_vec();
@@ -702,10 +694,10 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_N_SEARCH_OFF => {
             let c = super::net::global();
-            if c.is_server() {
-                ee_net::net::ffi_server::sv_search_for_game(c.server, false);
-            } else if c.is_client() {
-                ee_net::net::ffi_client::cl_search_for_game(c.client, false);
+            if let Some(s) = c.server {
+                s.search_for_game(false);
+            } else if let Some(c) = c.client {
+                c.search_for_game(false);
             }
             0
         }
@@ -719,7 +711,7 @@ pub(crate) fn ga(
                     let end = b.addr.iter().position(|&x| x == 0).unwrap_or(b.addr.len());
                     &b.addr[..end]
                 };
-                ee_net::net::ffi_client::cl_connect_text(c.client, addr, b"EEService", b"") as i64
+                c.client.map_or(0, |c| c.connect_text(addr, b"EEService", b"")) as i64
             })
         }
         EE_SCREENS_GAH_N_NEW_REQUEST => {
@@ -731,17 +723,16 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_N_SEND_START => {
-            let c = super::net::global();
-            ee_net::net::ffi_client::cl_send_start_connect_message(c.client, p);
+            if let Some(c) = super::net::global().client {
+                c.send_start_connect_message(p);
+            }
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED_COUNT) => {
-            let c = super::net::global();
-            ee_net::net::ffi_client::cl_detected_game_count(c.client) as i64
+            super::net::global().client.map_or(0, |c| c.detected_game_count()) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED) => {
-            let c = super::net::global();
-            let (res, game) = ee_net::net::ffi_client::cl_detected_game(c.client, i[1] as u32);
+            let (res, game) = super::net::global().client.map_or((0, None), |c| c.detected_game(i[1] as u32));
             if let Some((name, host, address)) = game {
                 r.data.file_name = name;
                 r.data.description = host;
@@ -750,37 +741,34 @@ pub(crate) fn ga(
             res as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_CONNECT_DETECTED) => {
-            let c = super::net::global();
-            ee_net::net::ffi_client::cl_connect_text(
-                c.client,
-                r.data.file_name.as_slice(),
-                &r.data.description,
-                r.data.detected_name.as_slice(),
-            ) as i64
+            super::net::global().client.map_or(0, |c| {
+                c.connect_text(r.data.file_name.as_slice(), &r.data.description, r.data.detected_name.as_slice())
+            }) as i64
         }
         EE_SCREENS_GAH_N_SEND_TO_SERVER => {
-            let c = super::net::global();
-            ee_net::net::ffi_server::sv_set_send_to_slot_for_player(
-                c.server,
-                rec::g_fields().mCurrentPlayer as u8,
-                ee_net::msgid::NESlot::kSlotServer as u8,
-            );
+            if let Some(s) = super::net::global().server {
+                s.set_send_to_slot_for_player(
+                    rec::g_fields().mCurrentPlayer as u8,
+                    ee_net::msgid::NESlot::kSlotServer as u8,
+                );
+            }
             0
         }
         EE_SCREENS_GAH_N_WAIT_START => {
-            let c = super::net::global();
-            ee_net::net::ffi_server::sv_start_waiting_for_reconnects(c.server, i[1] as u32);
+            if let Some(s) = super::net::global().server {
+                s.start_waiting_for_reconnects(i[1] as u32);
+            }
             0
         }
         EE_SCREENS_GAH_N_MY_SLOT_NONE => {
-            let c = super::net::global();
-            ee_net::net::ffi_client::cl_set_my_send_to_slot(c.client, ee_net::msgid::NESlot::kSlotNone as u8);
+            if let Some(c) = super::net::global().client {
+                c.set_my_send_to_slot(ee_net::msgid::NESlot::kSlotNone as u8);
+            }
             0
         }
         EE_SCREENS_GAH_N_NEW_RECONNECT => {
             let c = super::net::global();
-            let cts = ee_net::net::ffi_comms::comms_get(c.comms, ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)
-                as i64;
+            let cts = c.get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as i64;
             let vals = [cts, rec::g_fields().mCurrentPlayer as i64];
             crate::lle::netrecord::new_filled(
                 ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8,

@@ -3,7 +3,7 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
-use ee_audio::sound::conductorobj;
+use ee_audio::sound::conductorobj::{result_code, ConductorId};
 use ee_audio::sound::managerobj;
 
 use crate::screens::game_view::{EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_WORLD};
@@ -32,13 +32,14 @@ impl ViewHost for Form {
     fn texts(&mut self, group: u32, arg: u32) -> Vec<u8> {
         crate::screens::game_view_calls::texts(&mut crate::screens::game_cpp::Ffi, group, arg)
     }
-    fn conductor(&mut self, c: usize, op: Sound, value: u32) -> u32 {
+    fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32 {
         match op {
-            Sound::SetVolume => conductorobj::ee_sound_conductor_set_volume(c, f32::from_bits(value)) as u32,
-            Sound::Volume => conductorobj::ee_sound_conductor_fields(c).volume.to_bits(),
-            Sound::SetReverb => conductorobj::ee_sound_conductor_set_reverb(c, value) as u32,
-            Sound::SetState => conductorobj::ee_sound_conductor_set_state(c, value) as u32,
-            Sound::State => conductorobj::ee_sound_conductor_fields(c).state,
+            // the engine's codes, as the C++ answered them (a destroyed conductor: `kErrorFailed`)
+            Sound::SetVolume => result_code(c.set_volume(f32::from_bits(value))) as u32,
+            Sound::Volume => c.fields().unwrap_or_default().volume.to_bits(),
+            Sound::SetReverb => result_code(c.set_reverb(value)) as u32,
+            Sound::SetState => result_code(c.set_state(value)) as u32,
+            Sound::State => c.fields().unwrap_or_default().state,
             _ => 0,
         }
     }

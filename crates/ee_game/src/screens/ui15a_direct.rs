@@ -21,7 +21,6 @@ use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::UString;
 use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
-use ee_net::net::ffi_server::{sv_protocol, sv_server, sv_xfer_file_to_client};
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::gamecpp::global_objects::{self as gobj, GameOptionsM};
@@ -221,18 +220,18 @@ pub(crate) fn delete_communications() {
 /// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
 pub(crate) fn server_reset_xfer() {
     let sv = net::global().server;
-    pr_reset(sv_protocol(sv), sv_server(sv), true, 0);
+    pr_reset(sv.map_or(0, |s| s.protocol()), sv.map_or(0, |s| s.server()), true, 0);
 }
 
 /// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
 pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
-    let sv = net::global().server;
+    let Some(sv) = net::global().server else { return };
     let file = es_direct::lobby_file();
     let header = es_direct::lobby_header();
     let checksum = persist_parts::hdr_mut(header).mChecksum as u32;
     let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
     let mut out_id = 0u32;
-    if sv_xfer_file_to_client(sv, file, checksum, send_to, &mut out_id) == 0 {
+    if sv.xfer_file_to_client(file, checksum, send_to, &mut out_id) == 0 {
         *id.0 = out_id;
     }
 }

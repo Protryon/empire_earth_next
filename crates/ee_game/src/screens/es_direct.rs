@@ -295,7 +295,7 @@ const SLOT_SERVER: u8 = 254;
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
-    net::global().server != 0
+    net::global().is_server()
 }
 
 /// `gCommunications->IsClient()`.
@@ -338,12 +338,7 @@ pub fn send_to_server(message: usize) {
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
 pub(crate) fn guaranteed_local(message: usize) {
-    let n = net::global();
-    if n.server == 0 {
-        ee_net::net::ffi_client::cl_process_user_input(n.client, message, SLOT_NONE, true);
-    } else {
-        ee_net::net::ffi_server::sv_process_local_user_input(n.server, message, SLOT_NONE);
-    }
+    net::global().guaranteed_local_input(message, SLOT_NONE);
 }
 
 /// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
@@ -362,16 +357,16 @@ pub fn send_full_options() {
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
-fn server() -> ee_net::net::ffi_server::EeNetServer {
+fn server() -> Option<ee_net::net::ffi_server::ServerId> {
     net::global().server
 }
 
 /// `dynamic_cast<EEServer*>(gCommunications)`: the object when it is a server, else NULL.
 pub fn server_dynamic() -> usize {
-    if server() == 0 {
-        0
-    } else {
+    if server().is_some() {
         get!(gCommunications) as usize
+    } else {
+        0
     }
 }
 
@@ -382,12 +377,16 @@ pub fn server_paused(server: usize) -> bool {
 
 /// `server->PauseGame()`.
 pub fn server_pause(server: usize) {
-    ee_net::net::ffi_server::sv_pause_game(net::net(server as *const c_void).server, true)
+    if let Some(s) = net::net(server as *const c_void).server {
+        s.pause_game(true);
+    }
 }
 
 /// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
 pub fn server_start_threads() {
-    ee_net::net::ffi_server::sv_start_threads(server())
+    if let Some(s) = server() {
+        s.start_threads();
+    }
 }
 
 /// `->StopPing()`.
@@ -397,7 +396,9 @@ pub fn server_stop_ping() {
 
 /// `->AllowNewPlayers(allow)`.
 pub fn server_allow_new_players(allow: bool) {
-    ee_net::net::ffi_server::sv_allow_new_players(server(), allow)
+    if let Some(s) = server() {
+        s.allow_new_players(allow);
+    }
 }
 
 /// `->SetGameState(state)` (an unsigned char).
@@ -407,7 +408,9 @@ pub fn server_set_game_state(state: u32) {
 
 /// `->AbortXfer(id)`.
 pub fn server_abort_xfer(id: u32) {
-    ee_net::net::ffi_server::sv_abort_xfer(server(), id)
+    if let Some(s) = server() {
+        s.abort_xfer(id);
+    }
 }
 
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
@@ -813,7 +816,7 @@ pub fn sc_units_first() -> usize {
 pub fn gv_conductor() -> usize {
     use ee_audio::sound::mixerobj::MixerId;
     let mixer = get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
@@ -1418,7 +1421,9 @@ fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::Owned
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
 pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
-    ee_net::net::ffi_server::enqueue_owned(net::global().server, message, 15000, 12);
+    if let Some(s) = net::global().server {
+        s.enqueue_owned(message, 15000, 12);
+    }
 }
 
 pub fn send_save_to_all(name: EeScreensShimText) {

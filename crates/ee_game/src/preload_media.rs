@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ee_audio::sound::conductorobj::{result_code, ConductorError, ConductorId};
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::ustring::UString;
@@ -130,35 +131,39 @@ impl EeGameMusicObject {
         self.score_id.load(Ordering::Acquire)
     }
 
-    fn load_with(&self, load: impl FnOnce(&[u8], &mut i32) -> i32) -> i32 {
+    /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
+    fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
+        let mut failure = None;
+        // the media table's use count reads only the code (0: loaded)
         ee_data::media::acquire(
             &self.usage,
             &rust_media_lock(),
-            || {
-                let mut id = 0;
-                let result = load(&self.filename, &mut id);
-                if result == 0 {
+            || match load(&self.filename) {
+                Ok(id) => {
                     self.score_id.store(id, Ordering::Release);
+                    0
                 }
-                result
+                Err(e) => {
+                    failure = Some(e);
+                    e.code()
+                }
             },
             || {},
             true,
-        )
+        );
+        failure.map_or(Ok(()), Err)
     }
 
-    pub(crate) fn load(&self) -> i32 {
-        self.load_with(|name, id| {
-            ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, id) as i32
-        })
+    pub(crate) fn load(&self) -> Result<(), ConductorError> {
+        self.load_with(|name| conductor().ok_or(ConductorError::Invalid)?.load_score(name))
     }
 
-    fn unload_with(&self, unload: impl FnOnce(i32) -> i32) -> i32 {
-        let mut result = 0;
+    /// The last use unloads the score; a busy conductor keeps that use for the retry.
+    fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
+        let mut result = Ok(());
         ee_data::media::release(&self.usage, &rust_media_lock(), || {
             result = unload(self.score_id());
-            if result == 5 {
-                // The conductor is busy. Keep the last use for the retry.
+            if result == Err(ConductorError::Busy) {
                 return false;
             }
             self.score_id.store(-1, Ordering::Release);
@@ -167,8 +172,8 @@ impl EeGameMusicObject {
         result
     }
 
-    pub(crate) fn unload(&self) -> i32 {
-        self.unload_with(|id| ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), id) as i32)
+    pub(crate) fn unload(&self) -> Result<(), ConductorError> {
+        self.unload_with(|id| conductor().ok_or(ConductorError::Invalid)?.unload_score(id))
     }
 }
 
@@ -286,14 +291,14 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
 }
 
 #[cfg(not(test))]
-fn conductor() -> usize {
+fn conductor() -> Option<ConductorId> {
     use ee_audio::sound::mixerobj::MixerId;
     let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor)
 }
 
 #[cfg(test)]
-fn conductor() -> usize {
+fn conductor() -> Option<ConductorId> {
     panic!("no conductor in the tests")
 }
 
@@ -648,7 +653,7 @@ impl Playing {
 
 impl Drop for Playing {
     fn drop(&mut self) {
-        ee_audio::sound::objects::ee_sound_node_dereference(self.0.get());
+        ee_audio::sound::objects::node_dereference(self.0.get());
     }
 }
 
@@ -1109,7 +1114,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     }
     let song = catalog().songs.get(&handle).cloned();
     if let Some(song) = song {
-        return if load { song.load() } else { song.unload() };
+        return result_code(if load { song.load() } else { song.unload() });
     }
     if load {
         effect_load(handle, false);
@@ -1289,27 +1294,28 @@ mod tests {
     #[test]
     fn score_load_failure_and_busy_unload_keep_the_expected_reference_counts() {
         let song = test_song(b"Theme");
-        assert_eq!(song.load_with(|_, _| 9), 9);
+        assert_eq!(song.load_with(|_| Err(ConductorError::Invalid)), Err(ConductorError::Invalid));
+        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+        assert_eq!(song.load_with(|_| Err(ConductorError::Music)), Err(ConductorError::Music));
         assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
         assert_eq!(
-            song.load_with(|name, id| {
+            song.load_with(|name| {
                 assert_eq!(name, b"Theme.sgt");
-                *id = 12;
-                0
+                Ok(12)
             }),
-            0
+            Ok(())
         );
-        assert_eq!(song.load_with(|_, _| unreachable!()), 0);
+        assert_eq!(song.load_with(|_| unreachable!()), Ok(()));
         assert_eq!((song.score_id(), song.usage.count()), (12, 2));
-        assert_eq!(song.unload_with(|_| unreachable!()), 0);
-        assert_eq!(song.unload_with(|_| 5), 5);
+        assert_eq!(song.unload_with(|_| unreachable!()), Ok(()));
+        assert_eq!(song.unload_with(|_| Err(ConductorError::Busy)), Err(ConductorError::Busy));
         assert_eq!((song.score_id(), song.usage.count()), (12, 1));
         assert_eq!(
             song.unload_with(|id| {
                 assert_eq!(id, 12);
-                0
+                Ok(())
             }),
-            0
+            Ok(())
         );
         assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
     }
