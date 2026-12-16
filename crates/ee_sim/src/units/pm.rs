@@ -99,26 +99,44 @@ pub struct EeUnitsPmTick {
     pub height_epsilon: f32,
 }
 
-/// The carrier and its physical state at one boarding or speed decision.
+/// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
-pub struct HomeBase {
+pub struct AirRoute {
     pub carrier: u64,
+    pub carrier_pose: GeTransformation,
+    pub carrier_speed: f32,
     pub location: GeTransformation,
-    pub velocity: f32,
+    pub traffic: i32,
+    pub command: u32,
+    pub clearance: bool,
+    pub waypoints: i32,
+    pub next: Ge3DPoint,
+    pub max_velocity: f32,
 }
 
-impl HomeBase {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
-        let carrier = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.complex.mHomeBase)
-            .and_then(|home| world.units().get(home));
-        carrier.map_or_else(Self::default, |u| Self {
-            carrier: u.as_handle(),
+impl AirRoute {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let Some(u) = target.unit() else { return Self::default() };
+        let world = target.world;
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        let carrier = u.complex.mHomeBase.and_then(|home| world.units().get(home));
+        let view = target.view();
+        let path = u.waypoints.as_deref();
+        Self {
+            carrier: carrier.map_or(0, |c| c.as_handle()),
+            carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
+            carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
             location: u.physical_model.location,
-            velocity: u.complex.mVelocity,
-        })
+            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
+            command: view.as_ref().map_or(0, |u| u.command_type()),
+            clearance: u.complex.mIsClearanceGranted,
+            waypoints: path.map_or(0, |p| p.len() as i32),
+            next: path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |wp| {
+                let [x, y, z] = wp.location;
+                Ge3DPoint { x, y, z }
+            }),
+            max_velocity: view.and_then(|u| u.stats()).map_or(0., |s| s.upgrade().fields.mMaxVelocity),
+        }
     }
 }
 
@@ -127,7 +145,6 @@ impl HomeBase {
 pub struct EeUnitsPmClass {
     pub category: u32,
     pub unit_type: u32,
-    pub air_traffic_type: i32,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
     pub rolls_with_terrain: u8,
@@ -507,8 +524,6 @@ pub trait PmHost {
     fn first_waypoint_z(&mut self, obj: u64) -> f32;
     /// `GetPathLength(io)`
     fn path_length(&mut self, obj: u64, io: &mut f32);
-    /// `GetPathStart(out, length)`'s point
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// `GetModel()->GetNumParts()`, `GetModel()->mFrameTimes[animation]`
@@ -626,7 +641,7 @@ pub trait PmHost {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
-    fn home_base(&mut self, obj: u64) -> HomeBase;
+    fn air_route(&mut self, obj: u64) -> AirRoute;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);

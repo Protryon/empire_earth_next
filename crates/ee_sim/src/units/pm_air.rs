@@ -468,38 +468,30 @@ impl crate::units::step::UnitStep<'_> {
 /// `EEPMAirplane::IsDocked` (0x5581a0): a carrier plane (air traffic 2 or 4) with a carrier, taxiing or braking with
 /// clearance, whose path does not start at the deck tag point (2) yet; without a tag list the deck point is the
 /// carrier's position at height 1.
-pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
-    let class = c.h.class(u.obj);
-    if class.air_traffic_type != 2 && class.air_traffic_type != 4 {
-        return false;
+pub(crate) fn docked(c: &mut Ctx, route: &AirRoute) -> Option<CarrierDeck> {
+    if !matches!(route.traffic, 2 | 4)
+        || route.carrier == 0
+        || !matches!(route.command, ACTION_TAXI | ACTION_BRAKE)
+        || !route.clearance
+    {
+        return None;
     }
-    let home = c.h.home_base(u.obj);
-    let carrier = home.carrier;
-    if carrier == 0 {
-        return false;
-    }
-    let command = c.h.command_type(u.obj);
-    if (command != ACTION_TAXI && command != ACTION_BRAKE) || !rb!(c, u, mIsClearanceGranted) {
-        return false;
-    }
-    let t = home.location;
-    let next = c.h.path_start(u.obj);
-    // the original reads point 2 of any list it has (an empty one is not met: every carrier model has its points)
-    let deck =
-        if let Some(tags) = c.h.carrier_deck(carrier) { tags.deck } else { Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 } };
-    // GE3DPoint's operator!=
-    next.x != deck.x || next.y != deck.y || next.z != deck.z
+    let t = route.carrier_pose;
+    let next = route.next;
+    let tags =
+        c.h.carrier_deck(route.carrier)
+            .unwrap_or_else(|| CarrierDeck { deck: Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 }, start: None });
+    let deck = tags.deck;
+    (next.x != deck.x || next.y != deck.y || next.z != deck.z).then_some(tags)
 }
 
 /// `EEPMAirplane::FollowCarrier` (0x557999): a docked plane kept on its carrier's deck between the tag points 0 and
 /// 2, at its path's distance from the deck point.
-pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let home = c.h.home_base(u.obj);
-    let carrier = home.carrier;
-    let carrier_t = home.location;
-    let Some(CarrierDeck { deck, start: Some(start) }) = c.h.carrier_deck(carrier) else { return };
-    let next = c.h.path_start(u.obj);
-    let here = position(&c.h.location(u.obj));
+pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit, route: &AirRoute, tags: CarrierDeck) {
+    let CarrierDeck { deck, start: Some(start) } = tags else { return };
+    let carrier_t = route.carrier_pose;
+    let next = route.next;
+    let here = position(&route.location);
     let walked = here.distance_to(next);
     let distance = start.distance_to(deck) - walked;
     orient_on_carrier(c, u, &carrier_t, start, distance);
@@ -513,7 +505,7 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     let at = t.apply_point(Ge3DPoint { x: 0.0, y: offset, z: 0.0 });
-    let mut t = c.h.home_base(u.obj).location;
+    let mut t = *carrier;
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
@@ -524,11 +516,12 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
 /// `EEPMAirplane::Step0` (`EEPMAirAnimal::Step0` with `animal`: no descent floor, no roll kept): toward its next
 /// waypoint at its height (straight on without one), following its carrier while docked; arrived when close.
 fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
-    let mut t = c.h.location(u.obj);
-    let command = c.h.command_type(u.obj);
+    let route = c.h.air_route(u.obj);
+    let mut t = route.location;
+    let command = route.command;
     let step = c.t.tick_seconds;
-    if docked(c, u) {
-        follow_carrier(c, u);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
         t = c.h.location(u.obj);
     }
     let mut l = position(&t);
@@ -627,13 +620,11 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// the base mode when taxiing (not carried), else cruising (3).
 pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let animal = k == Kind::AirAnimal;
-    let home_speed = c.h.home_base(u.obj).velocity;
-    let limit = c.h.stats(u.obj).max_velocity * 0.75 + home_speed;
-    let class = c.h.class(u.obj);
-    let carried =
-        if animal { class.air_traffic_type == 2 } else { class.air_traffic_type == 2 || class.air_traffic_type == 4 };
-    let waypoints = c.h.waypoint_count(u.obj);
-    let command = c.h.command_type(u.obj);
+    let route = c.h.air_route(u.obj);
+    let limit = route.max_velocity * 0.75 + route.carrier_speed;
+    let carried = route.traffic == 2 || (!animal && route.traffic == 4);
+    let waypoints = route.waypoints;
+    let command = route.command;
     let near_end = animal || (!carried && waypoints <= 6) || (carried && waypoints <= 3);
     if near_end
         && (command == ACTION_DESCEND
@@ -753,11 +744,12 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMAirplane::Step4` (the air animal's too): speed and turn slowed to a stop, moved and turned by what is left.
 pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
+    let route = c.h.air_route(u.obj);
+    let mut t = route.location;
     let step = c.t.tick_seconds;
     let mut yaw_rate = c.h.angular_velocity(u.obj).yaw;
-    if docked(c, u) {
-        follow_carrier(c, u);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
         t = c.h.location(u.obj);
     }
     let mut l = position(&t);
