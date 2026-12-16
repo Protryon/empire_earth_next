@@ -253,21 +253,19 @@ impl Shot<'_> {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
-        let Some(cue) = self.source().inspect_target_for(self.owner, |source| {
+        let Some((cue, sample)) = self.source().inspect_target_for(self.owner, |source| {
             let w = source.world;
             let sound = stats_in(w, &source.view()?)?.links().mDeathSound.raw() as u64;
-            (sound != 0).then(|| audio::Cue::new(w, sound))
+            (sound != 0).then(|| {
+                (
+                    audio::Cue::new(w, sound),
+                    crate::units::uck_dispatch::SpatialSound::read(w, self.unit, Some(self.class)),
+                )
+            })
         }) else {
             return;
         };
-        let sound = cue.handle;
-        let mut at = [0.; 3];
-        let [volume, pan, pitch] = &mut at;
-        crate::units::uck_dispatch::game::sound_params(
-            self.owner,
-            [self.class, self.unit, sound],
-            &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-        );
+        let at = sample.parameters(self.owner, cue.handle);
         cue.play(self.owner, Playback::Spatial(at));
     }
     pub(super) fn set_animation(&self, index: i32) {

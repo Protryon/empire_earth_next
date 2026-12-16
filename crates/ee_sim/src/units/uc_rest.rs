@@ -163,14 +163,6 @@ pub trait ContainerHost {
 }
 
 pub trait UcRestRust {
-    fn sound_height(&mut self, unit: u64) -> f32;
-    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
-    fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
-        catalog.volume(sound)
-    }
-    fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
-    fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
-
     fn volcano_site(&mut self, unit: u64) -> VolcanoSite;
     fn missing_volcano(&mut self);
     fn erupt_at(&mut self, unit: u64, point: [f32; 3]);
@@ -268,73 +260,6 @@ impl ResourceOrigin {
             }
         }
         search(unit, self.range)
-    }
-}
-
-/// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
-pub struct SoundOuts<'a> {
-    pub volume: &'a mut f32,
-    pub pan: &'a mut f32,
-    pub pitch: &'a mut f32,
-}
-
-/// Complex units use model coordinates. Simple units use the corner of their tile.
-pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    let (owner, catalog) = h.sound_source(unit);
-    let point = if owner != 0 {
-        position_of(&location(&mut UnitContext { h, class, unit: 0 }, owner))
-    } else {
-        let [x, y] = h.tile_coords(unit);
-        [x as f32, y as f32, h.sound_height(unit)]
-    };
-    let volume = if sound != 0 { h.sample_volume(&catalog, sound) } else { 1.0 };
-    [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
-}
-
-pub fn land_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    base_sound(h, class, unit, sound, outs);
-    let owner = h.complex_handle(unit);
-    if owner != 0 && !h.seen_by_current(owner) {
-        *outs.volume = 0.;
-    }
-}
-
-pub fn moving_sound<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    base_sound(h, class, unit, sound, outs);
-    h.doppler_pitch(unit, *outs.volume, outs.pitch);
-}
-
-pub fn helicopter_priest_sound<H: UnitActionHost + UcRestRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut SoundOuts<'_>,
-) {
-    moving_sound(h, class, unit, sound, outs);
-    if h.has_tile_node(unit) {
-        let owner = h.complex_handle(unit);
-        if !h.seen_by_current(owner) {
-            *outs.volume = 0.;
-        }
     }
 }
 
@@ -723,16 +648,6 @@ pub mod game {
         crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append, true);
     }
 
-    #[derive(Clone, Copy)]
-    struct SoundSource;
-    impl crate::units::cu_records::RecordQuery for SoundSource {
-        type Value = (u64, std::sync::Arc<crate::units::audio::Sounds>);
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            let owner = crate::units::rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle());
-            (owner, world.shared.sounds.clone())
-        }
-    }
-
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
         fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
             self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
@@ -835,22 +750,6 @@ pub mod game {
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn sound_height(&mut self, unit: u64) -> f32 {
-            self.records
-                .records(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.tile_in(world)?.height()))
-                .unwrap_or_default()
-        }
-        fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
-            use crate::units::cu_records::RecordQuery;
-            self.records.records(|world| SoundSource.resolve(world, unit))
-        }
-        fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::compute_sound_in(self.records.owner, volume, point)
-        }
-        fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
-            crate::units::uu_ffi::doppler_pitch_in(self.records.owner, unit, volume, pitch, true);
-        }
-
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",

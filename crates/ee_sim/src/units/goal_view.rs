@@ -14,32 +14,17 @@ const SOUND_WONDER_CLOCK: i64 = 0x3be;
 struct GoalSound(i64);
 
 impl RecordQuery for GoalSound {
-    type Value = (Cue, u64);
+    type Value = Option<(Cue, super::uck_dispatch::SpatialSound)>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let id = self.0;
-        let class = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.unit.mUnitClass)
-            .and_then(|id| world.class(id))
-            .map_or(0, |c| c.as_handle());
-        (Cue::new(world, world.shared.sounds.handle(id as u32) as u64), class)
+        let sound = world.shared.sounds.handle(self.0 as u32) as u64;
+        (sound != 0).then(|| (Cue::new(world, sound), super::uck_dispatch::SpatialSound::read(world, unit, None)))
     }
 }
 
 pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    let (cue, class) = GoalSound(id).live_in(owner, unit);
-    if cue.handle == 0 {
-        return;
+    if let Some((cue, sample)) = GoalSound(id).live_in(owner, unit) {
+        cue.one_shot(owner, sample.parameters(owner, cue.handle));
     }
-    let mut params = [0.; 3];
-    let [volume, pan, pitch] = &mut params;
-    super::uck_dispatch::game::sound_params(
-        owner,
-        [class, unit, cue.handle],
-        &mut super::uc_rest::SoundOuts { volume, pan, pitch },
-    );
-    cue.one_shot(owner, params);
 }
 
 pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64, u64), target_type: i32) {

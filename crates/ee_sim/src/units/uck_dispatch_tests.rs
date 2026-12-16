@@ -278,3 +278,40 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     assert_eq!(CreationPlayer::Producer.resolve(&world, 0), None);
     assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, 0), Some(-1));
 }
+
+#[test]
+fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
+    let mut w = crate::World::new();
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.rts.mTileX = 4;
+    part.rts.mTileY = 5;
+    let (id, unit) = w.units_mut().insert(part, false);
+    let simple = SpatialSound::read(&w, unit, None);
+    assert_eq!(simple.point, [4., 5., 0.]);
+    assert!(simple.motion.is_none());
+    assert!(simple.visibility.is_none());
+
+    let mut model = Box::new(crate::world::Unit::new(true));
+    model.physical_model.location.m[0][3] = 4.25;
+    model.physical_model.location.m[1][3] = 5.75;
+    model.physical_model.location.m[2][3] = 8.;
+    model.complex.mVelocity = 3.;
+    let (linked, handle) = w.units_mut().insert(model, true);
+    w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(linked);
+    assert!(SpatialSound::for_kind(&w, unit, SoundKind::HelicopterPriest).visibility.is_none());
+    assert_eq!(SpatialSound::for_kind(&w, unit, SoundKind::LandPriest).visibility, Some(handle));
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_raw(1);
+    let priest = SpatialSound::for_kind(&w, unit, SoundKind::HelicopterPriest);
+    let air = SpatialSound::for_kind(&w, unit, SoundKind::Air);
+    w.units_mut().remove(linked);
+    assert_eq!(priest.point, [4.25, 5.75, 8.]);
+    assert_eq!(priest.visibility, Some(handle));
+    // No listener is published. Noted moving samples skip Doppler, while
+    // air uses the origin without emitting a utility record.
+    assert!(priest.motion.is_none());
+    let motion = air.motion.as_ref().unwrap();
+    assert_eq!(motion.camera, [0.; 3]);
+    assert_eq!(motion.velocity, 3.);
+    assert!(motion.noted_id.is_none());
+    assert_eq!(air.render(0), [0., 0., 1.]);
+}
