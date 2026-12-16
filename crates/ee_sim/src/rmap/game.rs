@@ -13,7 +13,7 @@ use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
-use ee_base::util::EeUtilFractal;
+use ee_base::util::Fractal;
 
 /// `kRMMinimumPlayerDistance`: the least distance between two players' starts.
 const MINIMUM_PLAYER_DISTANCE: f32 = 6.0;
@@ -767,7 +767,7 @@ impl<'a> Game<'a> {
     /// (plus the cliff, Mars or band offset) selects by elevation, perhaps with that terrain's ambient unit.
     pub fn paint_tiles(&mut self, host: &mut impl GameHost) {
         let size = self.s.grid_size;
-        let mut fractal = EeUtilFractal::new(size);
+        let mut fractal = Fractal::new(size);
         fractal.compute(0.0, self.s.terrain_chaos, self.s.seed);
         let value_at = |x: u32, y: u32| lrintf(fractal.value(x, y) * 100.0).clamp(0, 99) as u32;
         let unit = self.s.tile_unit;
@@ -856,9 +856,9 @@ impl<'a> Game<'a> {
         let seed = self.s.seed;
         // two smooth noises, one value per 8 cells: the temperature and the moisture
         let dim = (((extent / 8) | 1).next_power_of_two()).max(4);
-        let mut temperature = EeUtilFractal::new(dim);
+        let mut temperature = Fractal::new(dim);
         temperature.compute(0.5, 1.0, seed ^ 0xA01F_0002);
-        let mut moisture = EeUtilFractal::new(dim);
+        let mut moisture = Fractal::new(dim);
         moisture.compute(0.5, 1.0, seed ^ 0xA01F_0003);
         let noise_scale = dim as f32 / e;
         let climate = match opts[3].clamp(0, 2) {

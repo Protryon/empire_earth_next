@@ -129,31 +129,31 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
 
 /// The keys the form reads or binds, by `EE_SCREENS_SEFM_KEY_*` (once `sSefmKeys`).
 const SEFM_KEYS: [u32; EE_SCREENS_SEFM_KEY_COUNT as usize] = {
-    use ee_base::lle_enums::ISKeyCode::*;
+    use ee_base::lle_enums::KeyCode as K;
     [
-        kKeySemicolon as u32,
-        kKeySlash as u32,
-        kKeyT as u32,
-        kKeyShift as u32,
-        kKeyAlt as u32,
-        kKey1 as u32,
-        kKey2 as u32,
-        kKey3 as u32,
-        kKey4 as u32,
-        kKey5 as u32,
-        kKey6 as u32,
-        kKey7 as u32,
-        kKey8 as u32,
-        kKeyRBracket as u32,
-        kKeyLBracket as u32,
-        kKeyGrave as u32,
-        kKeyHome as u32,
-        kKeyS as u32,
-        kKeyL as u32,
-        kKeyTab as u32,
-        kKeyD as u32,
-        kKeyControl as u32,
-        kKeyNone as u32,
+        K::Semicolon as u32,
+        K::Slash as u32,
+        K::T as u32,
+        K::Shift as u32,
+        K::Alt as u32,
+        K::Digit1 as u32,
+        K::Digit2 as u32,
+        K::Digit3 as u32,
+        K::Digit4 as u32,
+        K::Digit5 as u32,
+        K::Digit6 as u32,
+        K::Digit7 as u32,
+        K::Digit8 as u32,
+        K::RBracket as u32,
+        K::LBracket as u32,
+        K::Grave as u32,
+        K::Home as u32,
+        K::S as u32,
+        K::L as u32,
+        K::Tab as u32,
+        K::D as u32,
+        K::Control as u32,
+        K::NoKey as u32,
     ]
 };
 
@@ -238,7 +238,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         // ---- the keyboard's keys
         EE_SCREENS_SEFMX_KEY_FETCH => {
-            SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
+            let _ = SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
         }
         EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
             return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);
@@ -321,7 +321,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
         EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
         EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
-            let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
+            let write = ee_base::lle_enums::FileAccess::Write as u32;
             return Some(unsafe { ee_base::fs::CppFile::from_raw(file(p) as *mut c_void) }.open(write));
         }
         EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),

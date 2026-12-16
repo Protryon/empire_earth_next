@@ -7,8 +7,8 @@ use crate::app::capture::Recording;
 use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::{self, EeHullRect};
-use crate::astar::continent_grid::EePoint;
-use crate::astar::ffi::EeSparseArray;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::ffi::SparsePoints;
 use crate::astar::hull::{self, EeHullPoint};
 use crate::astar::sparse::{PointList, SparseArray};
 use std::sync::Arc;
@@ -110,7 +110,7 @@ pub(crate) fn closest_in(world: &crate::World, handle: u64, p: EeHullPoint) -> O
 }
 
 /// The fallback sector walk tests the hull before consulting its sparse tiles.
-pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: EePoint) -> bool {
+pub(super) fn area_contains_in(world: &crate::World, handle: u64, p: TilePoint) -> bool {
     let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), handle) else {
         return false;
     };
@@ -146,7 +146,7 @@ pub fn set_hull_points(recording: &Arc<Recording>, r: &mut EeAStarAreaRecord, in
 pub fn update_hull_captured(
     recording: &Arc<Recording>,
     r: &mut EeAStarAreaRecord,
-    tiles: &EeSparseArray,
+    tiles: &SparsePoints,
     region_size: i32,
 ) {
     let set = &tiles.set;
@@ -160,11 +160,11 @@ pub fn update_hull_captured(
 pub fn remove_tile_captured(
     recording: &Arc<Recording>,
     r: &mut EeAStarAreaRecord,
-    tiles: &mut EeSparseArray,
+    tiles: &mut SparsePoints,
     p: EeHullPoint,
 ) -> bool {
     let set = &mut tiles.set;
-    let removed = r.remove_tile(set, EePoint { x: p.x, y: p.y });
+    let removed = r.remove_tile(set, TilePoint { x: p.x, y: p.y });
     if !removed {
         return false;
     }
@@ -211,9 +211,9 @@ pub fn closest_hull_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: 
 /// other; false (both (0, 0)) when either area has no tiles (AREA 1).
 pub(super) fn closest_points(
     record: Option<&mut Record>,
-    tiles: &EeSparseArray,
+    tiles: &SparsePoints,
     other: &EeAStarAreaRecord,
-    other_tiles: &EeSparseArray,
+    other_tiles: &SparsePoints,
     out_this: &mut EeHullPoint,
     out_other: &mut EeHullPoint,
 ) -> bool {
@@ -276,9 +276,9 @@ mod tests {
         assert_eq!(&bytes[8..12], &6_i32.to_le_bytes());
     }
 
-    fn set_of(points: &[(i32, i32)]) -> EeSparseArray {
-        let mut a = EeSparseArray::default();
-        a.set.create(&points.iter().map(|&(x, y)| EePoint { x, y }).collect::<Vec<_>>());
+    fn set_of(points: &[(i32, i32)]) -> SparsePoints {
+        let mut a = SparsePoints::default();
+        a.set.create(&points.iter().map(|&(x, y)| TilePoint { x, y }).collect::<Vec<_>>());
         a
     }
 
@@ -321,7 +321,7 @@ mod tests {
             hull::closest_outline_point(r.hull_points(), outside)
         );
         assert_eq!(hull_distance_squared(&recording, &r, &r), 0.0);
-        let empty = EeSparseArray::default();
+        let empty = SparsePoints::default();
         let e = EeAStarAreaRecord::default();
         let (mut a, mut b) = (EeHullPoint::new(7, 7), EeHullPoint::new(7, 7));
         assert!(!closest_points(None, &tiles, &e, &empty, &mut a, &mut b));

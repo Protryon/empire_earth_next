@@ -184,7 +184,7 @@ impl Record {
         self.length = 0;
     }
 
-    /// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's
+    /// Copies `source` (the original's assignment): grows to the source's capacity if that is larger, then copies its
     /// whole buffer and measures.
     pub fn assign_from(&mut self, source: &Record) {
         let size = source.capacity;
@@ -210,7 +210,7 @@ impl Record {
         }
     }
 
-    /// `operator=(const char*)` from a byte slice (up to its first NUL).
+    /// Replaces the text with the bytes of `source` up to its first NUL.
     pub fn assign_bytes(&mut self, source: &[u8]) {
         let n = c_len(source);
         let n32 = n as u32;
@@ -225,7 +225,7 @@ impl Record {
         }
     }
 
-    /// `operator+=(const char*)` from a byte slice (truncates to remaining capacity).
+    /// Appends the bytes of `source`, truncated to the remaining capacity.
     pub fn append_bytes(&mut self, source: &[u8]) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
         if space != 0 {
@@ -238,7 +238,7 @@ impl Record {
         }
     }
 
-    /// `operator+=(const UString&)` (truncates to remaining capacity).
+    /// Appends `source`, truncated to the remaining capacity.
     pub fn append_from(&mut self, source: &Record) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
         if space != 0 && !source.string.is_empty() {
@@ -252,7 +252,7 @@ impl Record {
         }
     }
 
-    /// `operator[]`: the byte at `index`, 0 outside the length.
+    /// The byte at `index`, 0 outside the length (the original's `operator[]`).
     pub fn at(&self, index: i32) -> i8 {
         if index >= 0 && index < self.length as i32 {
             self.buf()[index as usize] as i8
@@ -399,7 +399,7 @@ impl Record {
         out
     }
 
-    /// `operator+(const UString&, const UString&)`.
+    /// A new string: this one followed by `right`.
     pub fn concat(&self, right: &Record) -> Self {
         let mut out = Self::with_capacity(self.length + right.length + 1);
         out.assign_from(self);
@@ -407,7 +407,7 @@ impl Record {
         out
     }
 
-    /// `operator+(const UString&, const char*)`.
+    /// A new string: this one followed by the bytes of `right`.
     pub fn concat_bytes(&self, right: &[u8]) -> Self {
         let mut out = Self::with_capacity(self.length + c_len(right) as u32 + 1);
         out.assign_from(self);

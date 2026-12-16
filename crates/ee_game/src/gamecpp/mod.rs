@@ -363,7 +363,7 @@ pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
 }
-pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
+pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
@@ -463,8 +463,8 @@ pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     }
 }
 
-/// Generates a uniform float in `[0, 1)` from a live `EeURandom`.
-pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
+/// Generates a uniform float in `[0, 1)` from a live `LcgRandom`.
+pub(crate) fn urandom_generate(rng: &mut ee_base::random::LcgRandom) -> f32 {
     rng.generate()
 }
 

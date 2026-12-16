@@ -321,11 +321,11 @@ pub fn find_path(
     from: (i32, i32),
     to: (i32, i32),
     bounds: [i32; 4],
-    out_path: &mut Vec<crate::astar::continent_grid::EePoint>,
+    out_path: &mut Vec<crate::astar::continent_grid::TilePoint>,
     kind: i64,
     revs: i64,
     modifier: u64,
-    out_visited: Option<&mut Vec<crate::astar::continent_grid::EePoint>>,
+    out_visited: Option<&mut Vec<crate::astar::continent_grid::TilePoint>>,
 ) {
     let (raw_from, _) = (from, to);
     let mut b = bounds;

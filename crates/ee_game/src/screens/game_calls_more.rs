@@ -108,14 +108,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
                 c.saved_game_extension(Out::of(&mut e));
                 e
             };
-            let ee_base::time::TimeOfDay {
-                mMonth: month,
-                mDay: day,
-                mYear: year,
-                mHour: hour,
-                mMinute: minute,
-                mSecond: second,
-            } = t;
+            let ee_base::time::TimeOfDay { month, day, year, hour, minute, second } = t;
             let mut name = format!(
                 "QuickSave {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s",
                 year,

@@ -82,7 +82,7 @@ const SLOT_NONE: u8 = 0xff;
 /// `PLAT_PRIORITY_ABOVE_NORMAL`
 const PRIORITY_ABOVE_NORMAL: i32 = 1;
 /// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32;
+const FP_PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 
 /// The pre-loader's state that was its `mQuit`, `mQueueing` and `mQueue`.
 struct State {

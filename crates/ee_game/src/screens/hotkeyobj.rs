@@ -7,33 +7,38 @@ use std::sync::{Arc, Mutex};
 
 use super::shortcut_table::{self as hotkey, CreateHost, EventCall, EventSlotHost, KeysHost, KEY_SLOT};
 use ee_base::input::{
-    bindings::EntityHandle,
-    devices, ffi,
+    devices,
+    entity::{self, Entity},
     hotkey::{self as keys, FireHost, HotKey, HotKeyEvent, ScanCode},
     system,
 };
 
-/// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery.
+/// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery. Entities are
+/// carried as integers ([`Entity::to_raw`], 0 for none) so the golden trace can supply its own.
 pub trait HotKeyHost: std::fmt::Debug + Sync {
     fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall);
     fn process(&self, key: HotKey, event: hotkey::Event);
+    /// `GetEntity`: the entity (0 for a code without a key) and the lookup's status (0, or the error's code).
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
-        ffi::binding(scan)
+        match Entity::key(scan) {
+            Ok(entity) => (entity.map_or(0, Entity::to_raw), 0),
+            Err(e) => (0, e.code()),
+        }
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
         devices::modifier_state(scan.0)
     }
     fn keyboard_state(&self) -> u32 {
-        ffi::ee_input_keyboard_modifiers(system::system_keyboard())
+        system::keyboard_modifiers()
     }
     fn key_index(&self, handle: usize) -> ScanCode {
-        ffi::key_index(handle)
+        Entity::from_raw(handle).map_or(ScanCode(0), Entity::index)
     }
     fn value(&self, handle: usize) -> i32 {
-        EntityHandle(handle).value()
+        Entity::from_raw(handle).map_or(0, Entity::value)
     }
     fn key_test(&self, handle: usize, event: HotKeyEvent) -> bool {
-        EntityHandle(handle).test(event)
+        Entity::from_raw(handle).is_some_and(|e| e.test(event))
     }
 }
 
@@ -56,7 +61,7 @@ pub fn display_name(handle: HotKey) -> Vec<u8> {
         let state = key.lock();
         (state.modifiers, state.key)
     };
-    ffi::shortcut_name(modifiers, key)
+    entity::shortcut_name(modifiers.map(Entity::from_raw), Entity::from_raw(key))
 }
 
 #[derive(Debug, Default)]

@@ -7,7 +7,7 @@
 //! (`goals`, `area_goals`) over the C++ view (`EEAIAStarView`), noted for the capture as the C++ machine's hooks did.
 
 use crate::astar::area_goals::{self, EeAStarPathAreaFill, EeAStarPathSectorFill};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{graph_view, CView, EeAStarNodeView, EeAStarViewCallbacks};
 use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarHillFill};
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
@@ -94,11 +94,11 @@ pub struct EeAStarFlood {
     /// the continent tiles' kinds, the hill tiles' continents
     extra: Vec<u16>,
     /// `mTiles`: the last collected fill
-    tiles: Vec<EePoint>,
+    tiles: Vec<TilePoint>,
     /// `EEAIAStarChokePointGoal::mAreaSerials`
     serials: Vec<u32>,
     /// `EEAIAStarPathSectorGoal::mStaleTiles`
-    stale: Vec<EePoint>,
+    stale: Vec<TilePoint>,
 }
 
 /// The goal and the machine's members as the machine sees them (`EEAIAStarHooks<S, G, M>`), with the C++'s notes.
@@ -109,7 +109,7 @@ struct FloodHost<'a> {
     goal: (i32, i32),
     state: &'a mut EeAStarFloodState,
     serials: &'a mut Vec<u32>,
-    stale: &'a mut Vec<EePoint>,
+    stale: &'a mut Vec<TilePoint>,
     view: CView<'a>,
 }
 
@@ -138,7 +138,7 @@ impl FloodHost<'_> {
                     self.m.check_corners = self.state.sector.check_corners != 0;
                 }
                 if self.state.sector.stale {
-                    self.stale.push(EePoint { x, y });
+                    self.stale.push(TilePoint { x, y });
                 }
                 result
             }
@@ -333,7 +333,7 @@ impl EeAStarFlood {
             if matches!(self.kind, EeAStarFloodKind::Continent | EeAStarFloodKind::Hill) {
                 self.extra[i] = extra;
             }
-            self.tiles.push(EePoint { x, y });
+            self.tiles.push(TilePoint { x, y });
         }
         self.tiles.len()
     }
@@ -410,11 +410,11 @@ impl EeAStarFlood {
         self.m.check_corners = on;
     }
 
-    pub fn tiles(&self) -> &[EePoint] {
+    pub fn tiles(&self) -> &[TilePoint] {
         &self.tiles
     }
 
-    pub fn stale(&self) -> &[EePoint] {
+    pub fn stale(&self) -> &[TilePoint] {
         &self.stale
     }
 }
@@ -449,7 +449,7 @@ pub trait ChainGraph {
     /// `SetCount(chain_kind, id)`
     fn set_chain_id(&mut self, object: Obj, chain_kind: ChainSlot, id: u16);
     /// `GetHullCenter()` (the graph location)
-    fn center(&self, object: Obj) -> EePoint;
+    fn center(&self, object: Obj) -> TilePoint;
     /// `GetNumNeighbors()`
     fn num_neighbors(&self, object: Obj) -> u32;
     /// `GetNeighbors()[i]`
@@ -809,7 +809,7 @@ pub(crate) mod test_view {
 mod tests {
     use super::*;
 
-    fn continents(cb: &EeAStarViewCallbacks) -> (EeAStarFlood, Vec<(u32, u8, Vec<EePoint>)>) {
+    fn continents(cb: &EeAStarViewCallbacks) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
         let owner = crate::world::game_hooks::TestOwner::default();
         let n = cb.view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
@@ -903,7 +903,7 @@ mod tests {
         f.state.sector.unit_id = 7;
         f.state.sector.tile_count = 3;
         f.state.sector.tile_bounds = AStarRect { bottom: 2, left: 1, right: 3, top: 0 };
-        f.tiles.push(EePoint { x: 1, y: 1 });
+        f.tiles.push(TilePoint { x: 1, y: 1 });
         f.finish(None);
         assert_eq!(f.state.sector.unit_id, -1);
         assert_eq!(f.state.sector.tile_count, 0);
@@ -944,8 +944,8 @@ mod tests {
         fn set_chain_id(&mut self, o: Obj, _chain_kind: ChainSlot, id: u16) {
             self.ids[o - 1] = id;
         }
-        fn center(&self, o: Obj) -> EePoint {
-            EePoint { x: (o - 1) as i32 * 10, y: 0 }
+        fn center(&self, o: Obj) -> TilePoint {
+            TilePoint { x: (o - 1) as i32 * 10, y: 0 }
         }
         fn num_neighbors(&self, o: Obj) -> u32 {
             self.neighbors[o - 1].len() as u32

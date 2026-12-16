@@ -8,7 +8,7 @@
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_capture::{self as cap, Query};
 use crate::astar::cm_query;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
@@ -24,7 +24,7 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
-pub fn forest_at_in(world: &crate::World, pt: EePoint) -> u64 {
+pub fn forest_at_in(world: &crate::World, pt: TilePoint) -> u64 {
     super::world_view::RegisteredManager::in_world(world)
         .record()
         .expect("the continent manager's record is registered")
@@ -72,8 +72,8 @@ pub fn in_same_continent(world: &crate::World, r: &EeAStarCmRecord, first: u64, 
     let ((a, ax, ay), (b, bx, by)) = (unit_facts_in(world, first), unit_facts_in(world, second));
     q.i(a);
     q.i(b);
-    let result =
-        r.continent_id_at_in(world, EePoint { x: ax, y: ay }) == r.continent_id_at_in(world, EePoint { x: bx, y: by });
+    let result = r.continent_id_at_in(world, TilePoint { x: ax, y: ay })
+        == r.continent_id_at_in(world, TilePoint { x: bx, y: by });
     q.i(result as i64);
     result
 }
@@ -117,7 +117,7 @@ pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: u64) -> u6
     let q = Query::new(r, cap::Kind::SubSectorAt);
 
     let (id, x, y) = unit_facts_in(world, unit);
-    let sid = r.sub_sector_id_at_in(world, EePoint { x, y });
+    let sid = r.sub_sector_id_at_in(world, TilePoint { x, y });
     let h = if sid == 0 {
         0
     } else {
@@ -138,7 +138,7 @@ pub fn tiles_next_to(
     x: i32,
     y: i32,
     id: u16,
-    out: &mut Vec<EePoint>,
+    out: &mut Vec<TilePoint>,
 ) -> bool {
     // the matrix's flags_width x flags_width entries
     let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
@@ -153,7 +153,7 @@ pub fn tiles_next_to(
         r.height as u32,
         flags,
         r.flags_width as i32,
-        &mut |tx, ty| r.continent_id_at_in(world, EePoint { x: tx as i32, y: ty as i32 }),
+        &mut |tx, ty| r.continent_id_at_in(world, TilePoint { x: tx as i32, y: ty as i32 }),
         out,
     );
     let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x as i32, p.y as i32)).collect();
@@ -217,7 +217,7 @@ pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecor
 impl EeAStarCmRecord {
     /// The area lookups by a tile in `world` (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`),
     /// with their CNTQ records: the area's handle, 0 for none.
-    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: EePoint) -> u64 {
+    pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> u64 {
         let q = Query::new(
             self,
             match area {
@@ -252,7 +252,7 @@ impl EeAStarCmRecord {
 
     /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
     /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
-    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
+    pub fn continent_tiles_in(&self, world: &crate::World, id: u16, before: &[EeHullPoint]) -> Option<Vec<TilePoint>> {
         let q = Query::new(self, cap::Kind::ContinentTiles);
         q.i(id as i64);
         q.i(before.len() as i64);
@@ -279,7 +279,7 @@ impl EeAStarCmRecord {
     }
 
     /// `GetContinent(tile, region)` in `world`: the region id of the tile's path area.
-    pub fn region_id_in(&self, world: &crate::World, pt: EePoint, region: i32) -> u16 {
+    pub fn region_id_in(&self, world: &crate::World, pt: TilePoint, region: i32) -> u16 {
         let q = Query::new(self, cap::Kind::Continent);
         q.tile(pt.x as i64, pt.y as i64);
         q.i(region as i64);

@@ -761,14 +761,14 @@ pub mod game {
                 crate::astar::world_view::RegisteredManager::in_world(world)
                     .record()
                     .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::EePoint { x, y })
+                    .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
             })
         }
         fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
             self.records.owner.inspect(|world| {
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
+                crate::astar::world_view::RegisteredManager::in_world(world).record().map_or(0, |manager| {
+                    manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
+                })
             })
         }
         fn land_continent(&mut self, continent: u64) -> bool {

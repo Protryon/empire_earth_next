@@ -1,8 +1,6 @@
 //! Input records shared by the platform queue, game and lobby.
 //! The event tag selects the interpretation of the fixed-size payload.
 
-use std::ffi::c_void;
-
 pub const PLAT_EVENT_NONE: u32 = 0;
 pub const PLAT_EVENT_QUIT: u32 = 1;
 pub const PLAT_EVENT_CLOSE: u32 = 2;
@@ -153,20 +151,18 @@ impl EventData {
     }
 }
 
-/// One input event. The window owner stamps the time and window on delivery.
-#[repr(C)]
+/// One input event. The window owner stamps the time on delivery.
 #[derive(Clone, Copy)]
 pub struct InputEvent {
     pub event_type: u32,
     pub time: u32,
-    pub window: *mut c_void,
     pub data: EventData,
 }
 
 impl InputEvent {
     /// An empty event with the entire payload initialized to zero.
     pub fn zeroed() -> Self {
-        Self { event_type: PLAT_EVENT_NONE, time: 0, window: std::ptr::null_mut(), data: EventData::default() }
+        Self { event_type: PLAT_EVENT_NONE, time: 0, data: EventData::default() }
     }
 }
 

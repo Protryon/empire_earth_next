@@ -15,15 +15,15 @@ use crate::astar::modifiers::TERRAIN_SHALLOW_WATER;
 use std::cmp::Ordering;
 
 /// A tile (`U2DPoint<long>`; ee_base::sparse's, the sparse point set's).
-pub use ee_base::sparse::EePoint;
+pub use ee_base::sparse::TilePoint;
 
 /// `U2DPoint<long>::operator<`: the lower y first, then the larger x.
-pub fn point_less(a: EePoint, b: EePoint) -> bool {
+pub fn point_less(a: TilePoint, b: TilePoint) -> bool {
     a.y < b.y || (a.y == b.y && a.x > b.x)
 }
 
 /// `operator<` as an ordering (for the sorts and the binary searches over the C++'s sorted vectors).
-pub fn point_cmp(a: EePoint, b: EePoint) -> Ordering {
+pub fn point_cmp(a: TilePoint, b: TilePoint) -> Ordering {
     if point_less(a, b) {
         Ordering::Less
     } else if point_less(b, a) {
@@ -34,12 +34,12 @@ pub fn point_cmp(a: EePoint, b: EePoint) -> Ordering {
 }
 
 /// `std::binary_search` of a point in a vector sorted by `operator<`.
-pub fn contains_point(sorted: &[EePoint], p: EePoint) -> bool {
+pub fn contains_point(sorted: &[TilePoint], p: TilePoint) -> bool {
     crate::order::search_by(sorted, |&q| point_cmp(q, p)).is_ok()
 }
 
 /// `std::sort` then `std::unique` + `erase`.
-pub fn sort_unique(points: &mut Vec<EePoint>) {
+pub fn sort_unique(points: &mut Vec<TilePoint>) {
     points.sort_by(|&a, &b| point_cmp(a, b));
     points.dedup();
 }
@@ -55,7 +55,7 @@ pub struct EeContinentNeighbor {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeContinentShore {
     pub id: u16,
-    pub tile: EePoint,
+    pub tile: TilePoint,
 }
 
 /// The fill's tile (`EEAIAStarContinentTile`): the continent id and the fill's kind (the continent's category).
@@ -75,9 +75,9 @@ pub struct ContinentGrid {
     /// the continents' `mNeighbors.push_back`s in order
     pub neighbors: Vec<EeContinentNeighbor>,
     /// `mShoreTiles`, sorted and unique
-    pub shore: Vec<EePoint>,
+    pub shore: Vec<TilePoint>,
     /// `mIceShoreTiles`, sorted (the manager's list was empty: `Reset` cleared it)
-    pub ice_shore: Vec<EePoint>,
+    pub ice_shore: Vec<TilePoint>,
     /// every continent's `mShoreTiles` after `SortTiles(true)`: sorted and unique, grouped by continent id
     pub continent_shore: Vec<EeContinentShore>,
 }
@@ -114,7 +114,7 @@ impl Map<'_> {
 /// 0x424fea `AddTileValue`: records water or space tile `(x, y)` as a shore tile when a neighbour is land (not
 /// water, space or ice), else as an ice-shore tile when a neighbour is ice. The neighbours in the C++'s order: the
 /// first land one ends the walk.
-fn add_tile_value(map: &Map, x: i32, y: i32, shore: &mut Vec<EePoint>, ice_shore: &mut Vec<EePoint>) {
+fn add_tile_value(map: &Map, x: i32, y: i32, shore: &mut Vec<TilePoint>, ice_shore: &mut Vec<TilePoint>) {
     let Some(terrain) = map.terrain(x, y) else {
         return;
     };
@@ -127,13 +127,13 @@ fn add_tile_value(map: &Map, x: i32, y: i32, shore: &mut Vec<EePoint>, ice_shore
             let land = is_land(other);
             ice = ice || (!land && other == TERRAIN_CLIFF);
             if land {
-                shore.push(EePoint { x, y });
+                shore.push(TilePoint { x, y });
                 return;
             }
         }
     }
     if ice {
-        ice_shore.push(EePoint { x, y });
+        ice_shore.push(TilePoint { x, y });
     }
 }
 
@@ -143,9 +143,9 @@ fn add_shore_tile(
     map: &Map,
     ids: &[u16],
     categories: &[u8],
-    tile: EePoint,
-    from: EePoint,
-    shore: &mut Vec<EePoint>,
+    tile: TilePoint,
+    from: TilePoint,
+    shore: &mut Vec<TilePoint>,
     continent_shore: &mut Vec<EeContinentShore>,
 ) -> bool {
     let mut result = false;
@@ -236,14 +236,14 @@ pub fn create_continent_grid(
             continue;
         }
         for (dx, dy) in [(-1, 0), (-1, 1), (-1, -1), (1, 0), (1, 1), (1, -1), (0, -1), (0, 1)] {
-            let point = EePoint { x: tile.x + dx, y: tile.y + dy };
+            let point = TilePoint { x: tile.x + dx, y: tile.y + dy };
             add_shore_tile(&map, &out.ids, categories, point, tile, &mut out.shore, &mut out.continent_shore);
         }
     }
     sort_unique(&mut out.shore);
     out.ice_shore.sort_by(|&a, &b| point_cmp(a, b));
     // `SortTiles(true)` of every continent: by continent, each list sorted and unique
-    let mut by_continent = vec![Vec::<EePoint>::new(); width];
+    let mut by_continent = vec![Vec::<TilePoint>::new(); width];
     for entry in &out.continent_shore {
         by_continent[entry.id as usize].push(entry.tile);
     }
@@ -261,8 +261,8 @@ pub fn create_continent_grid(
 mod tests {
     use super::*;
 
-    fn p(x: i32, y: i32) -> EePoint {
-        EePoint { x, y }
+    fn p(x: i32, y: i32) -> TilePoint {
+        TilePoint { x, y }
     }
 
     /// A map from rows of characters: 'L' land, 'W' deep water, 'S' shallow water, 'C' cliff, 'X' space, 'E' an edge
@@ -338,21 +338,21 @@ mod tests {
             ]
         );
         // the shore: the water column (next to land) and both land columns beside it, sorted: y first, larger x first
-        let mut want: Vec<EePoint> = (0..4).flat_map(|y| [p(3, y), p(2, y), p(1, y)]).collect();
+        let mut want: Vec<TilePoint> = (0..4).flat_map(|y| [p(3, y), p(2, y), p(1, y)]).collect();
         want.sort_by(|&a, &b| point_cmp(a, b));
         assert_eq!(g.shore, want);
         assert!(g.ice_shore.is_empty());
         // the water continent's shore tiles are its own tiles; the land ones' the land tiles next to the water, and
         // the water tiles they were reached from
         let shore_of =
-            |id: u16| -> Vec<EePoint> { g.continent_shore.iter().filter(|e| e.id == id).map(|e| e.tile).collect() };
-        let mut w2: Vec<EePoint> = (0..4).map(|y| p(2, y)).collect();
+            |id: u16| -> Vec<TilePoint> { g.continent_shore.iter().filter(|e| e.id == id).map(|e| e.tile).collect() };
+        let mut w2: Vec<TilePoint> = (0..4).map(|y| p(2, y)).collect();
         w2.sort_by(|&a, &b| point_cmp(a, b));
         assert_eq!(shore_of(2), w2);
-        let mut l1: Vec<EePoint> = (0..4).flat_map(|y| [p(1, y), p(2, y)]).collect();
+        let mut l1: Vec<TilePoint> = (0..4).flat_map(|y| [p(1, y), p(2, y)]).collect();
         l1.sort_by(|&a, &b| point_cmp(a, b));
         assert_eq!(shore_of(1), l1);
-        let mut l3: Vec<EePoint> = (0..4).flat_map(|y| [p(3, y), p(2, y)]).collect();
+        let mut l3: Vec<TilePoint> = (0..4).flat_map(|y| [p(3, y), p(2, y)]).collect();
         l3.sort_by(|&a, &b| point_cmp(a, b));
         assert_eq!(shore_of(3), l3);
         assert!(shore_of(0).is_empty());
@@ -391,7 +391,7 @@ mod tests {
         // (0, 2) is on the land continent: its own shore tile, so it is listed under 1; the water tile's continent 2
         // lists (0, 1)
         let shore_of =
-            |id: u16| -> Vec<EePoint> { g.continent_shore.iter().filter(|e| e.id == id).map(|e| e.tile).collect() };
+            |id: u16| -> Vec<TilePoint> { g.continent_shore.iter().filter(|e| e.id == id).map(|e| e.tile).collect() };
         assert_eq!(shore_of(2), vec![p(0, 1)]);
         assert_eq!(shore_of(1), vec![p(1, 1), p(0, 1), p(1, 2), p(0, 2)]);
     }

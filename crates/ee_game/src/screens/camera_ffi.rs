@@ -21,16 +21,16 @@ pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
 
 /// Route wheel and middle-button input for the active world view.
 pub(crate) fn pointer(view: super::camera::View) {
-    use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
-    use ee_base::lle_enums::ISMouseEntity as Axis;
-    let mouse = |axis: Axis| EntityHandle::mouse(axis as u32);
-    let middle = mouse(Axis::kMouseMiddleButton);
+    use ee_base::input::{entity::Entity, hotkey::HotKeyEvent};
+    use ee_base::lle_enums::MouseEntity as Axis;
+    let value = |axis: Axis| Entity::mouse(axis as u32).map_or(0, Entity::value);
+    let middle = |event| Entity::mouse(Axis::MiddleButton as u32).is_some_and(|e| e.test(event));
     let grabbing = GRABS.lock().unwrap()[view as usize].grabbing;
     let pointer = super::camera::CameraPointer {
-        moved: grabbing && (mouse(Axis::kMouseXAxis).value() != 0 || mouse(Axis::kMouseYAxis).value() != 0),
-        wheel: mouse(Axis::kMouseZAxis).value() != 0,
-        pressed: middle.test(HotKeyEvent::JustPressed),
-        released: middle.test(HotKeyEvent::JustUnpressed),
+        moved: grabbing && (value(Axis::XAxis) != 0 || value(Axis::YAxis) != 0),
+        wheel: value(Axis::ZAxis) != 0,
+        pressed: middle(HotKeyEvent::JustPressed),
+        released: middle(HotKeyEvent::JustUnpressed),
     };
     let mut host = Form::model();
     for event in pointer.events(view, grabbing) {

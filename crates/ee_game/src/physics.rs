@@ -110,7 +110,7 @@ pub(crate) fn new_physics(
     owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     graphics: usize,
-    timer: usize,
+    timer: Option<std::sync::Arc<ee_base::time::Timer>>,
 ) -> *mut EePhysicsObject {
     let p = Box::into_raw(Box::new(EePhysicsObject {
         owner,
@@ -688,12 +688,12 @@ fn auto_save(_p: P) {
         let name = format!(
             "{} {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s{}",
             "AutoSave",
-            t.mYear as i32,
-            (t.mMonth as i32).wrapping_add(1),
-            t.mDay as i32,
-            t.mHour as i32,
-            t.mMinute as i32,
-            t.mSecond as i32,
+            t.year as i32,
+            (t.month as i32).wrapping_add(1),
+            t.day as i32,
+            t.hour as i32,
+            t.minute as i32,
+            t.second as i32,
             String::from_utf8_lossy(&ext[..ext_len])
         );
         gc::wstr::assign(gc::global_objects::settings_addr() + gc::global_objects::SET_LAST_AUTO_SAVE, name.as_bytes());
@@ -744,12 +744,12 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     let t = time_of_day();
     let name = format!(
         "OOS {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s.log",
-        t.mYear as i32,
-        (t.mMonth as i32).wrapping_add(1),
-        t.mDay as i32,
-        t.mHour as i32,
-        t.mMinute as i32,
-        t.mSecond as i32
+        t.year as i32,
+        (t.month as i32).wrapping_add(1),
+        t.day as i32,
+        t.hour as i32,
+        t.minute as i32,
+        t.second as i32
     );
     // TempSpec starts with an empty directory, preserving the working-directory path.
     // Its destructor also closes the shared dump stream on early return.
@@ -1380,7 +1380,7 @@ fn report_statistics(frame: PhysicsFrame<'_>) {
                 let now = time();
                 report.last = Some(now);
                 // the first call also draws the period
-                let mut rng = ee_base::random::EeURandom {
+                let mut rng = ee_base::random::LcgRandom {
                     seed: time(),
                     multiplier: 0x343fd,
                     modulus: 0x8000_0000,
@@ -1590,7 +1590,7 @@ fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
     let second = crate::rts::physics::random(handle);
     let third = physics.shared.random.generate();
     physics.shared.random.set_trace(None);
-    let mut expected = ee_base::random::EeURandom::default();
+    let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(first.to_bits(), expected.generate().to_bits());
     let first_seed = expected.seed;
     assert_eq!(second.to_bits(), expected.generate().to_bits());
@@ -1608,7 +1608,7 @@ fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     a.members.mLists.load_save.push(17);
     assert!(b.members.mLists.load_save.is_empty());
     let mut expected =
-        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        ee_base::random::LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
     assert_eq!(a.shared.random.seed(), expected.seed);
     assert_eq!(a.shared.random.generate().to_bits(), expected.generate().to_bits());
     assert_eq!(a.shared.random.seed(), expected.seed);

@@ -212,16 +212,16 @@ impl CalamityHost for Cast<'_> {
             Op::CasterContinent | Op::TileContinent => {
                 out.value = self.session.inspect(|world| {
                     use crate::astar::{
-                        cm_queries::unit_facts_in, continent_grid::EePoint, world_view::RegisteredManager,
+                        cm_queries::unit_facts_in, continent_grid::TilePoint, world_view::RegisteredManager,
                     };
                     let manager = RegisteredManager::in_world(world)
                         .record()
                         .expect("the continent manager's record is registered");
                     let tile = if c.op == Op::CasterContinent {
                         let (_, x, y) = unit_facts_in(world, self.caster);
-                        EePoint { x, y }
+                        TilePoint { x, y }
                     } else {
-                        EePoint { x: c.index, y: c.index2 }
+                        TilePoint { x: c.index, y: c.index2 }
                     };
                     manager.region_id_in(world, tile, PATH_NON_SPACE).into()
                 })

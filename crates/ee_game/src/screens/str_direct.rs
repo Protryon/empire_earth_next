@@ -89,16 +89,16 @@ pub(crate) fn clear(w: *mut CppWide) {
 
 /// A missing resource leaves the destination unchanged and sets ERROR_RESOURCE_NAME_NOT_FOUND.
 fn get_string(id: i32, w: *mut CppWide) -> i32 {
-    use ee_base::lle_enums::ESError;
+    use ee_base::lle_enums::ErrorCode;
     if w.is_null() {
-        return ESError::kErrorNativeError as i32;
+        return ErrorCode::NativeError as i32;
     }
     let Some(text) = resource_string_for_get(id as u16) else {
         ee_base::error::record_native_error(1814);
-        return ESError::kErrorNativeError as i32;
+        return ErrorCode::NativeError as i32;
     };
     ref_mut(w).assign_bytes(&text);
-    ESError::kErrorOK as i32
+    ErrorCode::Ok as i32
 }
 
 /// A text handed in, NUL-terminated (`std::string(ptr, len).c_str()`: cut at its first NUL).
@@ -261,7 +261,7 @@ pub(crate) fn tp_pgs_error_clear() {
 /// `if (!reference || gResource->GetString(id, translated) != kErrorOK) translated = EEShimText(text)`.
 pub(crate) fn uh_translate(t: EeScreensShimText, id: u32, reference: bool) {
     let w = scratch(S::kScratchCampaignEditorTranslated);
-    if !reference || get_string(id as i32, w) != ee_base::lle_enums::ESError::kErrorOK as i32 {
+    if !reference || get_string(id as i32, w) != ee_base::lle_enums::ErrorCode::Ok as i32 {
         assign_shim_text(w, t);
     }
 }
@@ -728,9 +728,9 @@ mod print_tests {
     #[test]
     fn a_missing_resource_keeps_the_existing_text() {
         use super::{get_string, UWideString};
-        use ee_base::lle_enums::ESError;
+        use ee_base::lle_enums::ErrorCode;
         let mut string = UWideString::from_str_bytes("existing");
-        assert_eq!(get_string(-1, &mut string), ESError::kErrorNativeError as i32);
+        assert_eq!(get_string(-1, &mut string), ErrorCode::NativeError as i32);
         assert_eq!(string.bytes(), b"existing");
     }
 

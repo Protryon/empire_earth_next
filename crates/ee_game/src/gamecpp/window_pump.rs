@@ -95,14 +95,16 @@ pub fn pump() -> bool {
         // pointer's moves stay the game's)
         return true;
     }
-    ee_base::input::ffi::ee_input_handle_event(
+    if let Some(device_event) = ee_base::input::DeviceEvent::from_platform(
         event.event_type,
         key.scan_code,
         mouse.delta_x,
         mouse.delta_y,
         mouse.button,
         mouse.wheel,
-    );
+    ) {
+        ee_base::input::system::handle_event(device_event);
+    }
     crate::screens::ui_thread_ffi::ee_screens_ui_event(event.event_type);
     true
 }

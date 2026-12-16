@@ -1,28 +1,7 @@
-//! Thin math FFI wrappers still called by a handful of `ee_game` / `ee_render` sites.
-//! All other math callers use the safe Rust methods on `crate::math::types::*` and `crate::math::um::*` directly.
+//! The process-wide quantized direction table (`GEVector::GetQuantizedVersion`).
 
 use crate::math::types::GeVector;
-use crate::math::um;
 use crate::math::vector::{build_quantized_table, quantized_index, QUANT_COUNT};
-
-// ---- UMath ----
-
-/// `UMCos`.
-pub fn ee_ge_um_cos(angle: f32) -> f32 {
-    um::um_cos(angle)
-}
-
-/// `UMArcCos`.
-pub fn ee_ge_um_arccos(value: f32) -> f32 {
-    um::um_arccos(value)
-}
-
-/// `UMArcTan2`.
-pub fn ee_ge_um_arctan2(y: f32, x: f32) -> f32 {
-    um::um_arctan2(y, x)
-}
-
-// ---- GEVector ----
 
 /// The quantized direction table (`GEVector::sQuantizedVectorArray`, built on first use) and the shared zero vector.
 static QUANT_TABLE: std::sync::OnceLock<Box<[GeVector]>> = std::sync::OnceLock::new();

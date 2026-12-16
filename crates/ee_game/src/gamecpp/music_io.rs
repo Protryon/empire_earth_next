@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj;
 use ee_audio::sound::music::{self, Host, Song};
-use ee_base::random::EeURandom;
+use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 
 const PRECISION_53: u32 = 0x10000;
@@ -62,7 +62,7 @@ impl Signals {
 struct MusicHost {
     signals: Arc<Signals>,
     conductor: usize,
-    random: EeURandom,
+    random: LcgRandom,
     selected: Option<Song>,
     score_id: i32,
     state: i32,
@@ -78,7 +78,7 @@ impl MusicHost {
         Self {
             signals,
             conductor,
-            random: EeURandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
+            random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             selected: None,
             score_id: 0,
             state: 0,

@@ -12,12 +12,12 @@ use ee_base::ustring::startup_path;
 pub fn saved_games_log_start(t: &TimeOfDay) -> String {
     format!(
         "Saved game conversion started on {:02}/{:02}/{:02}, {:02}:{:02}.{:02}\n",
-        t.mMonth + 1,
-        t.mDay,
-        t.mYear,
-        t.mHour,
-        t.mMinute,
-        t.mSecond
+        t.month + 1,
+        t.day,
+        t.year,
+        t.hour,
+        t.minute,
+        t.second
     )
 }
 
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn the_log_line_counts_months_from_one_and_pads_to_two() {
-        let t = TimeOfDay { mMonth: 0, mDay: 5, mYear: 2026, mHour: 9, mMinute: 3, mSecond: 7 };
+        let t = TimeOfDay { month: 0, day: 5, year: 2026, hour: 9, minute: 3, second: 7 };
         assert_eq!(saved_games_log_start(&t), "Saved game conversion started on 01/05/2026, 09:03.07\n");
     }
 

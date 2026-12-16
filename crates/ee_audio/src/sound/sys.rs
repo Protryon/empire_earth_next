@@ -1,5 +1,5 @@
-//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`, behind integer
-//! handles), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
+//! What the Sound Engine's objects reach outside the crate: the Thread System (`ee_base::ts`'s sections, events
+//! and threads), the music engine (`crate::dmusic::seam`), the mixer plug-in (`crate::mixer::ffi`), the platform layer, and `ee_base` fs/error/util.
 //! Under `cfg(test)`, the Sound Engine objects' golden replay (`golden_objects.rs`) provides fakes.
 
 /// `DmResult_SUCCESS`, `DmLoader_DOWNLOAD`, `DmTiming_MEASURE`, `DmRender_FLOAT | DmRender_STEREO`.
@@ -8,9 +8,8 @@ pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
 pub(crate) const DM_TIMING_MEASURE: i32 = 4;
 pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
 
-/// `kTSWaitInfinite`, `kTSWaitTimeout` (`PLAT_WAIT_*`).
+/// `kTSWaitInfinite`.
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
-pub(crate) const WAIT_TIMEOUT: i32 = -1;
 
 #[cfg(not(test))]
 pub use ee_base::fs::spec::read_plat_file;
@@ -18,95 +17,73 @@ pub use ee_base::fs::spec::read_plat_file;
 #[cfg(not(test))]
 pub use ee_base::plat_core::time::sleep;
 
+/// The Thread System's objects as the sound objects hold them: std-backed sections, events and threads.
 #[cfg(not(test))]
-mod handles {
-    use ee_base::ts::{Event, HandleTable, MessageThread, ReentrantMutex, SCHEDULER};
+mod threads {
+    use super::WaitAny;
+    use ee_base::ts::{self, MessageThread, ReentrantMutex, SCHEDULER};
     use std::sync::Arc;
 
-    static SECTIONS: HandleTable<ReentrantMutex> = HandleTable::new();
-    static EVENTS: HandleTable<Event> = HandleTable::new();
-    static THREADS: HandleTable<MessageThread> = HandleTable::new();
+    /// A `TSCriticalSection`.
+    pub(crate) type Section = Arc<ReentrantMutex>;
+    /// A `TSEvent`.
+    pub(crate) type Event = Arc<ts::Event>;
+    /// A `TSThread` (registered with the scheduler).
+    pub(crate) type Thread = Arc<MessageThread>;
 
-    pub(crate) fn ts_section_new() -> usize {
-        SECTIONS.insert(Arc::new(ReentrantMutex::new()))
+    pub(crate) fn section_new() -> Section {
+        Arc::new(ReentrantMutex::new())
     }
-    pub(crate) fn ts_section_free(section: usize) {
-        SECTIONS.remove(section);
+    /// `DestroyCriticalSection`: the section goes with its last holder.
+    pub(crate) fn section_free(_section: &Section) {}
+    pub(crate) fn locked<R>(section: &Section, f: impl FnOnce() -> R) -> R {
+        let _guard = section.lock();
+        f()
     }
-    pub(crate) fn ts_section_enter(section: usize) {
-        if let Some(s) = SECTIONS.get(section) {
-            s.enter();
-        }
+    pub(crate) fn event_new(manual: bool) -> Event {
+        Arc::new(ts::Event::new(manual))
     }
-    pub(crate) fn ts_section_leave(section: usize) {
-        if let Some(s) = SECTIONS.get(section) {
-            s.leave();
-        }
+    /// `DestroyEvent`: the event goes with its last holder.
+    pub(crate) fn event_free(_event: &Event) {}
+    pub(crate) fn event_set(event: &Event) {
+        event.set();
     }
-    pub(crate) fn ts_event_new(out: &mut usize, manual: bool) -> i32 {
-        *out = EVENTS.insert(Arc::new(Event::new(manual)));
-        0
+    pub(crate) fn event_clear(event: &Event) {
+        event.reset();
     }
-    pub(crate) fn ts_event_free(event: usize) {
-        EVENTS.remove(event);
+    /// Whether it was set before `timeout` ms passed.
+    pub(crate) fn event_wait(event: &Event, timeout: u32) -> bool {
+        event.wait_timeout(timeout)
     }
-    pub(crate) fn ts_event_set(event: usize) -> i32 {
-        if let Some(e) = EVENTS.get(event) {
-            e.set();
-        }
-        0
+    pub(crate) fn event_wait_any(events: &[&Event], timeout: u32) -> WaitAny {
+        let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
+        ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
     }
-    pub(crate) fn ts_event_clear(event: usize) -> i32 {
-        if let Some(e) = EVENTS.get(event) {
-            e.reset();
-        }
-        0
+    /// A scheduler thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
+    pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
+        SCHEDULER.spawn(stack, f).ok()
     }
-    /// 0 when it was set, 0x11 on time-out, -2 for an unknown handle.
-    pub(crate) fn ts_event_wait(event: usize, timeout: u32) -> i32 {
-        match EVENTS.get(event) {
-            Some(e) if e.wait_timeout(timeout) => 0,
-            Some(_) => 0x11,
-            None => -2,
-        }
+    /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
+    pub(crate) fn thread_free(thread: &Thread) {
+        let _ = SCHEDULER.unregister(Arc::as_ptr(thread));
     }
-    /// The index of the event that was set, -1 on time-out, -2 for an unknown handle.
-    pub(crate) fn ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
-        let Some(events) = EVENTS.get_all(events) else { return -2 };
-        let refs: Vec<&Event> = events.iter().map(|e| &**e).collect();
-        Event::wait_any(&refs, timeout).map_or(-1, |i| i as i32)
-    }
-    pub(crate) fn ts_thread_spawn(
-        out: &mut usize,
-        f: Box<dyn Fn() + Send + 'static>,
-        stack: u32,
-        _suspended: bool,
-    ) -> i32 {
-        match SCHEDULER.spawn(stack, f) {
-            Ok(thread) => {
-                *out = THREADS.insert(thread);
-                0
-            }
-            Err(_) => {
-                *out = 0;
-                1
-            }
-        }
-    }
-    pub(crate) fn ts_thread_free(thread: usize) -> i32 {
-        match THREADS.remove(thread) {
-            Some(t) => SCHEDULER.unregister(Arc::as_ptr(&t)).map_or(3, |()| 0),
-            None => 0,
-        }
-    }
-    pub(crate) fn ts_thread_set_name(thread: usize, name: &str) {
-        if let Some(t) = THREADS.get(thread) {
-            t.set_name(name);
-        }
+    pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
+        thread.set_name(name);
     }
 }
 #[cfg(not(test))]
-pub(crate) use handles::*;
+pub(crate) use threads::*;
+
+/// What a wait on several events ended with (`TSEvent::WaitAny`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WaitAny {
+    /// The index of the (first) event that was set.
+    Set(usize),
+    TimedOut,
+    /// Only the golden's scripted waits fail: a std wait cannot.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Failed,
+}
 
 #[cfg(not(test))]
 pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
@@ -171,10 +148,10 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
     dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete, ee_soundcpp_find_file,
     ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
-    ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid,
-    module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free, ts_event_new, ts_event_set,
-    ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free, ts_section_leave, ts_section_new,
-    ts_thread_free, ts_thread_set_name, ts_thread_spawn,
+    ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
+    event_wait_any, first_module, general_midi_set, load_spim, locked, module_is_valid, module_unload, next_module,
+    read_plat_file, section_free, section_new, sleep, thread_free, thread_set_name, thread_spawn, Event, Section,
+    Thread,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).
@@ -183,12 +160,4 @@ pub(crate) fn verify(ok: bool, expression: &'static [u8], line: u32) {
         let s = std::str::from_utf8(expression.strip_suffix(b"\0").unwrap_or(expression)).unwrap_or("");
         ee_soundcpp_verify(s, line);
     }
-}
-
-/// The section's `Enter` ... `Leave` around `f` (a TSCriticalSection held as the C++ held it).
-pub(crate) fn locked<R>(section: usize, f: impl FnOnce() -> R) -> R {
-    ts_section_enter(section);
-    let r = f();
-    ts_section_leave(section);
-    r
 }

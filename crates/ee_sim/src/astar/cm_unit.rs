@@ -144,14 +144,15 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 mod game {
     use super::*;
     use crate::astar::cm_capture::{Kind, Query};
-    use crate::astar::continent_grid::EePoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::astar::world_view::RegisteredManager;
     use crate::world::{game_hooks::GameWorld, UnitView};
 
     /// Record every footprint tile in order, including those after the first match.
     pub(crate) fn footprint_region_in(world: &crate::World, tiles: &[[i32; 2]], kind: i32) -> u16 {
         let Some(manager) = RegisteredManager::in_world(world).record() else { return 0 };
-        let regions: Vec<_> = tiles.iter().map(|&[x, y]| manager.region_id_in(world, EePoint { x, y }, kind)).collect();
+        let regions: Vec<_> =
+            tiles.iter().map(|&[x, y]| manager.region_id_in(world, TilePoint { x, y }, kind)).collect();
         first_region(regions)
     }
 
@@ -172,7 +173,7 @@ mod game {
                 if !on(from) || !on(to) {
                     return None;
                 }
-                let at = |(x, y)| r.continent_at_in(world, EePoint { x, y });
+                let at = |(x, y)| r.continent_at_in(world, TilePoint { x, y });
                 Some((at(from), at(to)))
             }) else {
                 return false;
@@ -202,7 +203,9 @@ mod game {
         }
         fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
             self.owner.inspect(|world| {
-                RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, EePoint { x, y }, kind))
+                RegisteredManager::in_world(world)
+                    .record()
+                    .map_or(0, |r| r.region_id_in(world, TilePoint { x, y }, kind))
             })
         }
         fn footprint_region(&mut self, kind: i32) -> u16 {

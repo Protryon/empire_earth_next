@@ -10,7 +10,7 @@ const INCREMENT: u32 = 0x269ec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct URandom {
-    /// The current state, exposed for the plug-ins that carry the seed across the FFI seam.
+    /// The current state (saved games and the replay traces carry it).
     pub seed: u32,
 }
 
@@ -55,24 +55,24 @@ pub fn float_to_long(value: f32) -> i32 {
     value.round_ties_even() as i32
 }
 
-/// The C++ `URandom` (`include/lle/URandom.h`, sizeof 16): the seed and the generator's own constants, which its
-/// `Generate` uses (always the constants above in the game; `operator=` copies them).
+/// The original `URandom` record (sizeof 16): the seed and the generator's own constants, which `generate` uses
+/// (always the constants above in the game; a copy copies them).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeURandom {
+pub struct LcgRandom {
     pub seed: u32,
     pub multiplier: u32,
     pub modulus: u32,
     pub increment: u32,
 }
 
-impl Default for EeURandom {
+impl Default for LcgRandom {
     fn default() -> Self {
         Self { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT }
     }
 }
 
-impl EeURandom {
+impl LcgRandom {
     /// `NextInSeries`.
     pub fn next_in_series(&mut self) -> u32 {
         self.seed = self.multiplier.wrapping_mul(self.seed).wrapping_add(self.increment) % self.modulus;
@@ -115,7 +115,7 @@ type Observer = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
 
 #[derive(Default)]
 struct StreamState {
-    generator: EeURandom,
+    generator: LcgRandom,
     trace: Option<Arc<Mutex<DrawTrace>>>,
     #[cfg(any(test, feature = "test-rng"))]
     observer: Option<Observer>,
@@ -282,12 +282,12 @@ mod tests {
     #[test]
     fn random_record_keeps_the_four_saved_words_in_order() {
         use std::mem::{align_of, offset_of, size_of};
-        assert_eq!(size_of::<EeURandom>(), size_of::<[u32; 4]>());
-        assert_eq!(align_of::<EeURandom>(), align_of::<[u32; 4]>());
-        assert_eq!(offset_of!(EeURandom, seed), 0);
-        assert_eq!(offset_of!(EeURandom, multiplier), 4);
-        assert_eq!(offset_of!(EeURandom, modulus), 8);
-        assert_eq!(offset_of!(EeURandom, increment), 12);
+        assert_eq!(size_of::<LcgRandom>(), size_of::<[u32; 4]>());
+        assert_eq!(align_of::<LcgRandom>(), align_of::<[u32; 4]>());
+        assert_eq!(offset_of!(LcgRandom, seed), 0);
+        assert_eq!(offset_of!(LcgRandom, multiplier), 4);
+        assert_eq!(offset_of!(LcgRandom, modulus), 8);
+        assert_eq!(offset_of!(LcgRandom, increment), 12);
     }
 
     #[test]
@@ -311,7 +311,7 @@ mod tests {
     fn session_seed_restore_preserves_both_draw_forms_including_zero() {
         let stream = RandomStream::default();
         let other = RandomStream::default();
-        let mut expected = EeURandom { seed: 0, ..Default::default() };
+        let mut expected = LcgRandom { seed: 0, ..Default::default() };
         stream.set_seed(0);
         for _ in 0..200 {
             assert_eq!(stream.generate().to_bits(), expected.generate().to_bits());
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn the_cpp_record_draws_the_same_series() {
-        let mut r = EeURandom { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT };
+        let mut r = LcgRandom { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT };
         let mut u = URandom::new(1);
         for _ in 0..100 {
             assert_eq!(r.generate().to_bits(), u.generate().to_bits());

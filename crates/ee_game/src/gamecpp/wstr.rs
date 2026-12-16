@@ -91,11 +91,11 @@ pub(crate) fn resource(s: P, id: i64) -> i64 {
         Some(text) => {
             let bytes = text.strip_suffix(b"\0").unwrap_or(&text);
             assign(s, bytes);
-            ee_base::lle_enums::ESError::kErrorOK as i64
+            ee_base::lle_enums::ErrorCode::Ok as i64
         }
         None => {
             ee_base::error::record_native_error(1814);
-            ee_base::lle_enums::ESError::kErrorNativeError as i64
+            ee_base::lle_enums::ErrorCode::NativeError as i64
         }
     }
 }

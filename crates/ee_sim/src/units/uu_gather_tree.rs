@@ -118,7 +118,7 @@ pub(crate) mod game {
                 let forest = cm.area_at_in(
                     w,
                     crate::astar::cm_queries::CmArea::Forest,
-                    crate::astar::continent_grid::EePoint { x, y },
+                    crate::astar::continent_grid::TilePoint { x, y },
                 );
                 if forest == 0 {
                     return 0;

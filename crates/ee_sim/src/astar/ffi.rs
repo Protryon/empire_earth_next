@@ -12,7 +12,7 @@ use crate::astar::modifiers::{ModView, Skip, Unit};
 use crate::astar::path_goals::PathView;
 use crate::astar::storage::{Storage, NIL};
 use crate::astar::world_view::EeAStarWorldView;
-pub use ee_base::sparse::EeSparseArray;
+pub use ee_base::sparse::SparsePoints;
 use std::ffi::c_void;
 
 /// A node as the goals and the capture see it.

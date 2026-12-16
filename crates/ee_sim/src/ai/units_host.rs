@@ -75,7 +75,7 @@ pub(super) fn area_by_id(owner: &dyn crate::world::game_hooks::GameWorld, id: i6
 pub(super) fn area_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u64 {
     owner.inspect(|world| {
         let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else { return 0 };
-        let id = cm.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+        let id = cm.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
         crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), i64::from(id))
     })
 }
@@ -83,7 +83,7 @@ pub(super) fn area_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y
 pub(super) fn forest_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> bool {
     owner.inspect(|w| {
         crate::astar::world_view::RegisteredManager::in_world(w).record().is_some_and(|cm| {
-            cm.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, crate::astar::continent_grid::EePoint { x, y })
+            cm.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, crate::astar::continent_grid::TilePoint { x, y })
                 != 0
         })
     })
@@ -379,7 +379,7 @@ pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut
                 .rev()
                 .map(|&ch| {
                     let c = crate::astar::objects::inspect_area_in(w, ch, |_, tiles| {
-                        tiles.set.closest_point(crate::astar::continent_grid::EePoint { x, y })
+                        tiles.set.closest_point(crate::astar::continent_grid::TilePoint { x, y })
                     })
                     .unwrap_or_default();
                     (distance2(hull_point(c.x, c.y), x, y), ch)
@@ -401,7 +401,7 @@ pub(super) fn water_shore(owner: &dyn crate::world::game_hooks::GameWorld, t: &m
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
     let land_id = owner.inspect(|world| {
-        r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x: t.from[0], y: t.from[1] })
+        r.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x: t.from[0], y: t.from[1] })
     });
     let land = if land_id != 0 { continents[land_id as usize] } else { 0 };
     if water == 0 || land == 0 {

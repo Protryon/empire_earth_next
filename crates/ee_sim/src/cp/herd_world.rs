@@ -270,7 +270,7 @@ pub mod game {
 
     use super::super::{herd::*, EditUnit, Owner, UnitKey};
     use super::*;
-    use crate::astar::continent_grid::EePoint;
+    use crate::astar::continent_grid::TilePoint;
     use crate::astar::hull::EeHullPoint;
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
@@ -483,7 +483,7 @@ pub mod game {
                     moving,
                     continent,
                     &facts,
-                    || self.tick.inspect_world(|w| cm.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 })),
+                    || self.tick.inspect_world(|w| cm.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 })),
                     || waypoints,
                 ) {
                     units.push(unit);
@@ -561,7 +561,7 @@ pub mod game {
             self.tick.inspect_world(|w| {
                 let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
                 if (x as u32) < r.width && (y as u32) < r.height {
-                    r.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 })
+                    r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 })
                 } else {
                     0
                 }
@@ -571,7 +571,7 @@ pub mod game {
             self.tick.inspect_world(|w| {
                 crate::astar::world_view::RegisteredManager::in_world(w)
                     .record()
-                    .map_or(0, |r| r.continent_id_at_in(w, EePoint { x, y }))
+                    .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }))
             })
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
@@ -599,7 +599,7 @@ pub mod game {
             r.random_continent(self.tick.owner(), 5, &self.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) {
-            let points: Vec<_> = tiles.iter().map(|t| EePoint { x: t.mX, y: t.mY }).collect();
+            let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
             self.tick.update_world(|w| crate::astar::cm_host::area_create_in(w, self.herd, &points));
         }
         fn num_tiles(&mut self) -> i64 {

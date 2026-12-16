@@ -17,7 +17,7 @@ use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
-use ee_base::lle_enums::ISMouseEntity;
+use ee_base::lle_enums::MouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::UString;
 use ee_net::net::ffi_protocol::{pr_get, pr_reset, pr_send_single};
@@ -576,12 +576,8 @@ pub(crate) fn sc_unit_next(unit: usize) -> usize {
     r::unit_tile_next(unit)
 }
 
-const SCREENS_AXES: [u32; 4] = [
-    ISMouseEntity::kMouseXAxis as u32,
-    ISMouseEntity::kMouseYAxis as u32,
-    ISMouseEntity::kMouseMiddleButton as u32,
-    ISMouseEntity::kMouseZAxis as u32,
-];
+const SCREENS_AXES: [u32; 4] =
+    [MouseEntity::XAxis as u32, MouseEntity::YAxis as u32, MouseEntity::MiddleButton as u32, MouseEntity::ZAxis as u32];
 
 pub(super) static SCREEN_AXIS: CachedBinding = CachedBinding::empty();
 
@@ -797,15 +793,15 @@ pub(crate) fn sh_tr_to_unit(unit: usize) {
 }
 
 const SH_KEYS: [u32; 3] = [
-    ee_base::lle_enums::ISKeyCode::kKeyComma as u32,
-    ee_base::lle_enums::ISKeyCode::kKeyPeriod as u32,
-    ee_base::lle_enums::ISKeyCode::kKeySpace as u32,
+    ee_base::lle_enums::KeyCode::Comma as u32,
+    ee_base::lle_enums::KeyCode::Period as u32,
+    ee_base::lle_enums::KeyCode::Space as u32,
 ];
 
 static SH_KEY: CachedBinding = CachedBinding::empty();
 
 pub(crate) fn sh_key_load(which: u32) -> i64 {
-    i64::from(SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])))
+    SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])).map_or_else(|e| i64::from(e.code()), |()| 0)
 }
 
 pub(crate) fn sh_key_just_pressed() -> bool {
