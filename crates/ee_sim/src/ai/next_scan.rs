@@ -7,7 +7,6 @@ use crate::world::{PlayerView, RecordRead, UnitView};
 pub(super) enum Scan<'t> {
     Head(&'t RecordRead<'t>, u64),
     Next(Option<UnitView<'t>>),
-    Tile(&'t RecordRead<'t>, &'t [u64]),
 }
 
 /// A borrowed walk can be paired with a second list for an uninterrupted
@@ -32,29 +31,29 @@ impl<'t> Iterator for Walk<'_, '_, 't> {
         let unit = match *self.cursor {
             Scan::Head(token, handle) => UnitView::of_handle_in(token, self.world, handle),
             Scan::Next(next) => next,
-            Scan::Tile(token, ref mut handles) => {
-                while let Some((&handle, rest)) = handles.split_first() {
-                    *handles = rest;
-                    if let Some(unit) = UnitView::of_handle_in(token, self.world, handle) {
-                        return Some(unit);
-                    }
-                }
-                return None;
-            }
         };
         *self.cursor = Scan::Next(unit.and_then(|unit| unit.next_in(self.world)));
         unit
     }
 }
 
+/// Walk the published player's list under an uninterrupted arena borrow.
+/// Both records stay tied to the World and cannot escape into a callback.
+pub(super) fn living<'w>(
+    world: &'w crate::World,
+    player: PlayerView<'w>,
+) -> impl Iterator<Item = (UnitView<'w>, UnitView<'w>)> + 'w {
+    player.units_in(world).filter_map(move |unit| {
+        if unit.hit_points() <= 0 {
+            return None;
+        }
+        Some((unit, unit.complex_unit_in(world)?))
+    })
+}
+
 impl<'t> Scan<'t> {
     pub(super) fn new(token: &'t RecordRead<'t>, player: &PlayerView<'_>) -> Self {
         Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
-    }
-
-    /// Visit tile occupants in prepend order, skipping missing handles.
-    pub(super) fn on_tile(token: &'t RecordRead<'t>, tile: crate::world::TileView<'t>) -> Self {
-        Self::Tile(token, tile.as_tile().units())
     }
 
     /// Advance along player links: read the successor before processing
@@ -122,17 +121,14 @@ fn scan_world() -> (ScanOwner, u64, u64) {
 #[test]
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
     let (local, tree, soldier) = scan_world();
-    let owner = &local;
     let mut tile = crate::world::map::Tile::default();
     tile.add_unit_raw(tree);
     tile.add_unit_raw(0);
     tile.add_unit_raw(soldier);
-    RecordRead::scope(|token| {
-        let mut scan = Scan::on_tile(token, crate::world::TileView::from_tile(&tile));
-        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(soldier));
-        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(tree));
-        assert!(scan.next_matching(owner, |_, u| Some(u.handle())).is_none());
-    });
+    let world = local.0.lock().unwrap();
+    let handles: Vec<_> =
+        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();
+    assert_eq!(handles, [soldier, tree]);
 }
 
 #[test]
@@ -154,4 +150,34 @@ fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
         assert_eq!(pair, Some((Some(soldier), Some(tree))));
         assert_eq!(second.next_matching(owner, |_, u| Some(u.handle())), Some(soldier));
     });
+}
+
+#[test]
+fn living_walk_skips_dead_and_missing_complex_links_without_losing_the_next_unit() {
+    let mut world = crate::World::new();
+    let units = world.units_mut();
+    let (dead, head) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    let (missing, _) = units.insert(Box::new(crate::world::Unit::new(false)), false);
+    let (alive, handle) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    let (target, complex) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    for id in [dead, alive, target] {
+        units.get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    }
+    units.get_mut(missing).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    let u = units.get_mut(dead).unwrap();
+    u.rts.mNext = Some(missing);
+    u.unit.mHitPoints = 0;
+    u.unit.mComplexUnit = Some(dead);
+    let u = units.get_mut(missing).unwrap();
+    u.rts.mNext = Some(alive);
+    u.unit.mHitPoints = 100;
+    u.unit.mComplexUnit = None;
+    let u = units.get_mut(alive).unwrap();
+    u.unit.mHitPoints = 1;
+    u.unit.mComplexUnit = Some(target);
+    let mut player = crate::world::Player::new();
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+    let pairs: Vec<_> =
+        living(&world, PlayerView::from_player(&player)).map(|(u, c)| (u.handle(), c.handle())).collect();
+    assert_eq!(pairs, [(handle, complex)]);
 }

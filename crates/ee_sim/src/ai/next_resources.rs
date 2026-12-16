@@ -36,16 +36,22 @@ impl CpHandle {
     }
 
     pub(super) fn in_danger_range(self, world: &World, x: i32, y: i32, range: i32) -> bool {
-        self.lists(world).zones.iter().any(|d| {
-            let (dx, dy) = (d.x.wrapping_sub(x), d.y.wrapping_sub(y));
-            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
-        })
+        self.lists(world).in_danger_range(x, y, range)
     }
 
     pub(super) fn expire_zones(self, world: &mut World, now: u32, lifetime: u32) -> usize {
         let zones = self.zones_mut(world);
         zones.retain(|d| now.wrapping_sub(d.time) <= lifetime);
         zones.len()
+    }
+}
+
+impl EeCpLists {
+    pub(super) fn in_danger_range(&self, x: i32, y: i32, range: i32) -> bool {
+        self.zones.iter().any(|d| {
+            let (dx, dy) = (d.x.wrapping_sub(x), d.y.wrapping_sub(y));
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
+        })
     }
 }
 
