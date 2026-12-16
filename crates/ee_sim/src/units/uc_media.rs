@@ -89,6 +89,16 @@ pub(super) struct ResearchButtons {
 }
 
 impl ResearchButtons {
+    pub(super) fn new(
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
+        human: bool,
+        tree: Option<crate::ids::TechTreeId>,
+        research: Vec<i32>,
+        commands: [u32; 9],
+    ) -> Self {
+        Self { data, human, tree, research: research.into_iter(), commands }
+    }
+
     pub(super) fn next(&mut self, world: &crate::World) -> Option<ResearchAsset> {
         let store = world.tech();
         if let Some(tree) = self.tree {
@@ -224,13 +234,7 @@ impl ClassMedia {
             }
             Self::Base(base) => base_media(owner, shared, base, player, load),
             Self::Buttons { human, tree, research, commands } => {
-                return Some(ResearchButtons {
-                    data: shared.data(),
-                    human,
-                    tree,
-                    research: research.into_iter(),
-                    commands,
-                });
+                return Some(ResearchButtons::new(shared.data(), human, tree, research, commands));
             }
         }
         None

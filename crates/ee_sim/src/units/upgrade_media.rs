@@ -1097,6 +1097,20 @@ mod tests {
     }
 
     #[test]
+    fn human_research_delivers_commands_once_before_relocking_buttons() {
+        use super::super::uc_media::{ResearchAsset, ResearchButtons};
+        let (mut world, mut cursor) = fixture(Stage::Done);
+        let catalog = world.shared.data();
+        let buttons = ResearchButtons::new(catalog.clone(), true, None, vec![], [7; 9]);
+        cursor.stage = Stage::Research { buttons, load: true };
+        let Work::Research { asset, data, load } = cursor.advance(&mut world) else { panic!("commands") };
+        assert_eq!(asset, ResearchAsset::Commands([7; 9]));
+        assert!(Arc::ptr_eq(&catalog, &data));
+        assert!(load);
+        assert!(matches!(cursor.advance(&mut world), Work::Relock));
+    }
+
+    #[test]
     fn priest_reload_checks_class_replacement_before_relocking() {
         let (mut world, mut cursor) = fixture(Stage::Class { kind: LoadKind::Media, load: true });
         let id = crate::ids::ClassId::new(2);
