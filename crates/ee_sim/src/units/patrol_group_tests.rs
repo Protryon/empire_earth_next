@@ -692,3 +692,36 @@ fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
     assert_eq!(world.patrol_groups().get_raw(first).unwrap().refs, 1);
     assert_eq!(world.patrol_groups().get_raw(second).unwrap().refs, 2);
 }
+
+#[test]
+fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
+    use crate::astar::hull::EeHullPoint;
+    use crate::units::{player_lists::PlayerList, player_rest::town_needing_refresh};
+
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    let town = world.towns_mut().alloc_town(pl.as_handle()).1;
+    let other = world.towns_mut().alloc_town(pl.as_handle()).1;
+    world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 3;
+    u.rts.mTileY = 4;
+    let (_, point) = world.units_mut().insert(u, false);
+    let routes = [false, true, true, true].map(|is_town_patrol| {
+        world.patrol_groups_mut().alloc(EeUnitsPatrolGroup {
+            fields: GroupFields { is_town_patrol, ..Default::default() },
+            refs: 1,
+            points: vec![point],
+        })
+    });
+    world.towns_mut().get_mut(other).unwrap().town.mPatrolGroup = Some(routes[1]);
+    let lists = pl.lists.get_or_insert_with(Default::default);
+    lists[PlayerList::Towns].extend([town, other]);
+    lists[PlayerList::Patrols].extend(routes.map(|id| id.to_raw()));
+    let player = world.register_unplaced_player(pl);
+    assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town));
+    assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
+    assert_eq!(world.towns().get(town).unwrap().town.mPatrolGroup, Some(routes[2]));
+    assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
+    assert_eq!(routes.map(|id| world.patrol_groups().get(id).unwrap().refs), [1, 1, 2, 1]);
+}

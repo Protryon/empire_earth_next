@@ -685,11 +685,9 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
             used[c] = true;
             break;
         }
-        ee_sim::units::player_rest::set_all_resources(
-            &mut ee_sim::units::player_rest::game::Game(owner),
-            pl as u64,
-            999999,
-        );
+        owner.update(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_rest::set_all_resources(world, pl as u64, 999999)
+        });
         set_player(owner, w, i as i32, pl, pb::TreeBinding::Keep);
         if media_loaded(w) || i == 0 {
             i += 1;

@@ -1192,13 +1192,19 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
+    fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64> {
         let town = self.list_at(player, PlayerList::Towns, index);
         if town == 0 {
             return None;
         }
         self.log.push(format!("body town_patrol {:#x} 0 0", town));
-        (self.answer("town_patrol") == 0).then_some(town)
+        if self.answer("town_patrol") != 0 {
+            return None;
+        }
+        if adopt {
+            self.log.push(format!("adopt {town:#x}"));
+        }
+        Some(town)
     }
     fn line_of_sight(&mut self, unit: u64) -> f32 {
         self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
@@ -1380,10 +1386,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn patrol_repair(&mut self, group: u64) {
         self.log.push(format!("patrol repair {group:#x}"));
-    }
-    fn adopt_town_patrol(&mut self, _player: u64, town: u64) -> bool {
-        self.log.push(format!("adopt {town:#x}"));
-        false
     }
 }
 

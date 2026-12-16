@@ -61,7 +61,7 @@ mod rust {
     }
     struct Checksum(usize);
 
-    impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
+    impl Checksum {
         fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum {
             // SAFETY: RTSWorld supplies a live ESChecksum whose first member
             // points to the output. Each borrow ends before any game callback.
@@ -69,7 +69,6 @@ mod rust {
         }
     }
     pub fn checksum_add_world(checksum: usize, players: u32) {
-        use ee_sim::units::player_rest::ChecksumTarget;
         Checksum(checksum).target().add(b"RTSWorld", players);
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
@@ -86,12 +85,13 @@ mod rust {
     }
     /// `EEPlayer::GetChecksum` (player_rest.rs)
     pub fn player_checksum(player: usize, checksum: usize) {
-        // SAFETY: the live player and checksum
-        ee_sim::units::player_rest::checksum(
-            &mut ee_sim::units::player_rest::game::Game(crate::sim_world::cell()),
-            player as u64,
-            &mut Checksum(checksum),
-        );
+        let mut output = Checksum(checksum);
+        let pending = crate::sim_world::cell().inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_rest::checksum(world, player as u64, output.target())
+        });
+        for (label, value) in pending.verified() {
+            output.target().add(label, value);
+        }
     }
     /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
     pub fn player_unit(player: usize, id: u32) -> usize {

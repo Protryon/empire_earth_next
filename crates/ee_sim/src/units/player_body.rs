@@ -78,7 +78,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
     fn kill_unit(&mut self, player: u64, unit: u64);
-    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
+    fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64>;
     fn line_of_sight(&mut self, unit: u64) -> f32;
     fn complex_sight_off(&mut self, unit: u64);
     fn set_sight(&mut self, unit: u64, value: Option<f32>);
@@ -116,8 +116,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn patrol_repair(&mut self, group: u64);
     fn clear_off_map(&mut self, player: u64);
     fn repair_off_map(&mut self, player: u64, legacy: bool);
-    /// `AdoptTownPatrol(town)` (player_rest.rs): whether it took a patrol
-    fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool;
 }
 
 fn set_viewed<H: PlayerBodyHost>(h: &mut H, p: u64, unit: u64) {
@@ -560,8 +558,7 @@ impl PlayerRepair {
         h.apply_saved_towns(p);
         let live = h.has_live_state(version);
         for t in (0..h.list_len(p, PlayerList::Towns)).rev() {
-            let Some(town) = h.unpatrolled_town(p, t) else { continue };
-            if !(live && h.adopt_town_patrol(p, town)) {
+            if let Some(town) = h.town_needing_refresh(p, t, live) {
                 h.town_refresh(town);
             }
         }
@@ -1460,8 +1457,8 @@ pub mod game {
                         native::PlayerEdit::Kill { player: player.into(), unit, force: false }.apply_in(w)
                     });
                 }
-                fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
-                    self.world_owner().inspect(|w| player_rest::UnpatrolledTown(index).query_in(w, player))
+                fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64> {
+                    self.world_owner().update(|world| player_rest::town_needing_refresh(world, player, index, adopt))
                 }
                 fn line_of_sight(&mut self, unit: u64) -> f32 {
                     use crate::units::cu_records::{FloatField, RecordQuery};
@@ -1610,9 +1607,6 @@ pub mod game {
                 }
                 fn patrol_repair(&mut self, group: u64) {
                     crate::units::patrol_group::game_repair(self.world_owner(),group);
-                }
-                fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
-                    crate::units::player_rest::adopt_town_patrol(&mut crate::units::player_rest::game::Lists(self.world_owner()), player, town)
                 }
             }
         };
