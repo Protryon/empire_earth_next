@@ -2,7 +2,7 @@
 //! before the physics draws and publish the final statistics before archiving.
 
 use ee_sim::app::statistics::{record_statistics, ScoreData, Scoring, StatsPlayer, StatsRecord as Score, StatsWorld};
-use ee_sim::units::player::{with_player, with_player_mut};
+use ee_sim::units::player::{with_player_in, with_player_mut_in};
 use ee_sim::units::player_stats::{
     EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
 };
@@ -12,8 +12,11 @@ use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, P};
 
 /// A HUD or trigger read before the player has a statistics record yields zero.
-pub(crate) fn player_last(player: P, series: usize) -> u32 {
-    with_player(player as u64, |pl| pl.stats_store.last(series)).unwrap_or_default()
+pub(crate) fn player_last(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, series: usize) -> u32 {
+    if player == 0 {
+        return 0;
+    }
+    owner.inspect(|w| with_player_in(w, player as u64, |pl| pl.stats_store.last(series))).unwrap_or_default()
 }
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
@@ -23,10 +26,6 @@ pub fn world_stats_suffix(suffix: i32) -> String {
     } else {
         String::new()
     }
-}
-
-fn random(low: f32, high: f32) -> f32 {
-    crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[low, high]) as f32
 }
 
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
@@ -44,21 +43,24 @@ fn record_flags(w: P) -> u32 {
 }
 
 /// The record of the player in the world's slot `slot` (`mPlayers[slot]`), `o` its place's scores and flags.
-fn record_of(w: P, o: &Score, history_end_time: i32) -> StatsRecord {
+fn record_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, o: &Score, history_end_time: i32) -> StatsRecord {
     let pl = crate::gamecpp::records::world_player(w, o.slot);
-    let (saved, color, series, statistics_end_time, id, mut name, slot) = with_player(pl as u64, |pl| {
-        let c = pl.objects.mColor;
-        (
-            pl.saved,
-            [c.red, c.green, c.blue],
-            (*pl.stats_store).clone(),
-            pl.statistics.mEndTime,
-            pl.rts.mPlayerID,
-            pl.names.mName.bytes_vec(),
-            pl.rts.mSlot,
-        )
-    })
-    .expect("history player");
+    let (saved, color, series, statistics_end_time, id, mut name, slot) = owner
+        .inspect(|world| {
+            with_player_in(world, pl as u64, |pl| {
+                let c = pl.objects.mColor;
+                (
+                    pl.saved,
+                    [c.red, c.green, c.blue],
+                    (*pl.stats_store).clone(),
+                    pl.statistics.mEndTime,
+                    pl.rts.mPlayerID,
+                    pl.names.mName.bytes_vec(),
+                    pl.rts.mSlot,
+                )
+            })
+        })
+        .expect("history player");
     let options = super::records::world_options_ptr(w);
     name.extend_from_slice(world_stats_suffix(o.suffix.unwrap_or(0)).as_bytes());
     let mut resources = [0; 7];
@@ -90,7 +92,11 @@ fn record_of(w: P, o: &Score, history_end_time: i32) -> StatsRecord {
 }
 
 /// EEWorld::RecordStatistics on `world`.
-pub fn ee_gamecpp_world_record_statistics(world: P) {
+pub fn ee_gamecpp_world_record_statistics(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    world: P,
+    random: &ee_base::random::RandomStream,
+) {
     let w = world;
     let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
@@ -125,28 +131,35 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
         end_time,
         ..Default::default()
     };
-    let mut scoring =
-        Scoring { slots: Vec::with_capacity(count), time: end_time as u32, flags: record_flags(w), random };
+    let mut scoring = Scoring {
+        slots: Vec::with_capacity(count),
+        time: end_time as u32,
+        flags: record_flags(w),
+        random: |low: f32, high: f32| random.generate() * (high - low) + low,
+    };
     for i in 0..count {
         let handle = super::records::g_player(i) as u64;
-        let (player, data) = with_player(handle, |pl| {
-            let name = &pl.names.mName;
-            let default_name = match default_text.as_ref() {
-                Some(text) => !name.is_null() && name.bytes() == text.as_bytes(),
-                None => name.is_null(),
-            };
-            let player = StatsPlayer {
-                id: pl.rts.mPlayerID,
-                human: pl.kind.mKind == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
-                default_name,
-                observer: pl.rts.mObserverMode,
-                disconnected: pl.saved.mDisconnected,
-                result: pl.saved.mGameResult,
-            };
-            let data = ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.mResourceCaps };
-            (player, data)
-        })
-        .expect("score player");
+        let (player, data) = owner
+            .inspect(|world| {
+                with_player_in(world, handle, |pl| {
+                    let name = &pl.names.mName;
+                    let default_name = match default_text.as_ref() {
+                        Some(text) => !name.is_null() && name.bytes() == text.as_bytes(),
+                        None => name.is_null(),
+                    };
+                    let player = StatsPlayer {
+                        id: pl.rts.mPlayerID,
+                        human: pl.kind.mKind == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human,
+                        default_name,
+                        observer: pl.rts.mObserverMode,
+                        disconnected: pl.saved.mDisconnected,
+                        result: pl.saved.mGameResult,
+                    };
+                    let data = ScoreData { stats: (*pl.stats_store).clone(), caps: pl.saved.mResourceCaps };
+                    (player, data)
+                })
+            })
+            .expect("score player");
         stats_world.players.push(player);
         scoring.slots.push(data);
     }
@@ -160,14 +173,18 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     // Only the physics RNG runs during scoring. No player reference or
     // history lock spans it, and the play-time change below is archive-only.
     for (i, data) in scoring.slots.into_iter().enumerate() {
-        with_player_mut(super::records::g_player(i) as u64, |pl| {
-            *pl.stats_store = data.stats;
-            pl.saved.mResourceCaps = data.caps;
-        })
-        .expect("scored player");
+        let player = super::records::g_player(i) as u64;
+        owner
+            .update(|world| {
+                with_player_mut_in(world, player, |pl| {
+                    *pl.stats_store = data.stats;
+                    pl.saved.mResourceCaps = data.caps;
+                })
+            })
+            .expect("scored player");
     }
     let order = result.records;
-    let mut records: Vec<StatsRecord> = order.iter().map(|o| record_of(w, o, end_time)).collect();
+    let mut records: Vec<StatsRecord> = order.iter().map(|o| record_of(owner, w, o, end_time)).collect();
     let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as u32, record_flags(w));
     for (record, o) in records.iter_mut().zip(&order) {
         if let Some(time_played) = o.play_time {
@@ -189,7 +206,7 @@ mod tests {
 
     #[test]
     fn absent_players_have_no_statistics() {
-        assert_eq!(super::player_last(0, 5), 0);
+        assert_eq!(super::player_last(crate::sim_world::cell(), 0, 5), 0);
     }
 
     #[test]

@@ -1,13 +1,7 @@
-//! AI commands become ordinary game messages. Keep values on the stack so a Lua
+//! AI commands use game messages or an immediate stance update. Keep values on the stack so a Lua
 //! budget error never skips a destructor.
 
 use crate::message_ids::EEMessageID;
-
-/// Issue the same synchronous messages used by human players. Lua bindings
-/// use a fresh stateless executor per call, without keeping a game borrow.
-pub trait CommandExecutor {
-    fn execute(&self, message: &Message, slot: u8);
-}
 
 /// The slot id a computer player answers to while its order runs.
 pub(super) const BORROWED_SLOT: u8 = 0xfd;
@@ -76,22 +70,6 @@ impl RestoreSlot {
     }
 }
 
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for CommandSlot<'_> {
-    type Output = (RestoreSlot, bool);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.borrow_in(world)
-    }
-}
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for RestoreSlot {
-    type Output = Option<crate::units::player_objects::SelectedGroupHandle>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.restore_in(world)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     I(i64),
@@ -102,11 +80,27 @@ pub enum Value {
 #[derive(Clone, Copy, Debug)]
 pub struct Message {
     pub(super) mode: Execution,
-    pub kind: u8,
+    pub(super) kind: EEMessageID,
     count: usize,
     values: [Value; 8],
 }
 impl Message {
+    /// Match network member widths and conversions without allocating a game record.
+    pub(super) fn fields(&self) -> [u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES] {
+        use crate::netmsg::records::{record_member, NumericValue, EE_NETMSG_RECORD_BYTES};
+        let mut bytes = [0; EE_NETMSG_RECORD_BYTES];
+        for (i, argument) in self.values().iter().enumerate() {
+            let value = match *argument {
+                Value::I(i) => NumericValue::Integer(i),
+                Value::F(x) => NumericValue::Floats([x, 0., 0.]),
+                Value::P(x, y) => NumericValue::Floats([x, y, 0.]),
+            };
+            let field = record_member(self.kind as u8, i as u32 + 1);
+            value.write(field, &mut bytes);
+        }
+        bytes
+    }
+
     pub fn values(&self) -> &[Value] {
         &self.values[..self.count]
     }
@@ -115,7 +109,7 @@ impl Message {
 pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Message {
     let mut args = [Value::I(0); 8];
     args[..values.len()].copy_from_slice(values);
-    let kind = id as u8;
+    let kind = id;
     Message { kind, mode, count: values.len(), values: args }
 }
 
@@ -177,7 +171,7 @@ mod tests {
             EEMessageID::kMessageExchangeResources,
         ];
         assert_eq!(
-            kinds.map(|kind| message(kind, Execution::Selection, &[]).kind),
+            kinds.map(|kind| message(kind, Execution::Selection, &[]).kind as u8),
             [
                 0x4d, 0x4c, 0x9f, 0x51, 0x56, 0x57, 0x7b, 0x67, 0x68, 0x52, 0x9e, 0x8a, 0x79, 0x5c, 0x92, 0x66, 0x53,
                 0x78, 0xab, 0x61, 0x81, 0x8f, 0x75, 0x72, 0x8c, 0x59, 0x77, 0x6b, 0x86, 0xae
@@ -199,9 +193,33 @@ mod tests {
         for mode in [Execution::AsIs, Execution::Borrowed, Execution::BorrowedChecked, Execution::Selection] {
             let order = message(EEMessageID::kMessageExchangeResources, mode, &args);
             assert_eq!(order.mode, mode);
-            assert_eq!(order.kind, 0xae);
+            assert_eq!(order.kind as u8, 0xae);
             assert_eq!(order.values(), args);
         }
+    }
+
+    #[test]
+    fn local_orders_decode_with_network_widths_and_defaults() {
+        use crate::netmsg::bodies::{decode_order, Order, Record};
+        let cmd = message(
+            EEMessageID::kMessageBuildUnit,
+            Execution::Selection,
+            &[Value::P(3.75, -1.5), Value::I(0x1_0000_0023), Value::I(1)],
+        );
+        let kind = cmd.kind as u8;
+        let mut bytes = cmd.fields();
+        let record = Record::new(kind, &mut bytes);
+        assert!(matches!(
+            decode_order(&record, kind),
+            Some(Order::BuildUnit { technology: 35, x: 3, y: -1, queued: true })
+        ));
+        let cmd = message(EEMessageID::kMessageAttackUnit, Execution::Selection, &[Value::I(-1), Value::I(1)]);
+        let kind = cmd.kind as u8;
+        let mut bytes = cmd.fields();
+        assert!(matches!(
+            decode_order(&Record::new(kind, &mut bytes), kind),
+            Some(Order::AttackUnit { target: u32::MAX, queued: true, convert: false })
+        ));
     }
 
     #[test]
@@ -209,10 +227,10 @@ mod tests {
         let args = [Value::P(1.5, -2.0), Value::I(-1), Value::F(0.25)];
         let cmd = message(EEMessageID::kMessageAttackGround, Execution::Borrowed, &args);
         assert_eq!(cmd.mode, Execution::Borrowed);
-        assert_eq!(cmd.kind, 0x9f);
+        assert_eq!(cmd.kind as u8, 0x9f);
         assert_eq!(cmd.values(), &args);
         let empty = message(EEMessageID::kMessageStopActiveGroup, Execution::Selection, &[]);
         assert!(empty.values().is_empty());
-        assert_eq!(empty.kind, 0x8a);
+        assert_eq!(empty.kind as u8, 0x8a);
     }
 }

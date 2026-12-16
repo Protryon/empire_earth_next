@@ -77,9 +77,11 @@ struct TraceOutput {
 #[cfg(not(test))]
 impl TraceSample {
     pub(super) fn capture(player: CpHandle) -> Self {
-        crate::ai::ai_world_read(|t| {
-            let input = super::units_bind::BindingWorld::new(t, player);
-            Self::from_player(input.time() as u32, input.player_view())
+        crate::world::RecordRead::scope(|records| {
+            let player = crate::units::rec::player_view(records, player.0);
+            let publication = crate::world::view::WorldPublication::for_player(player);
+            let time = publication.read().view().map_or(0, |w| w.game_time() as u32);
+            Self::from_player(time, player)
         })
     }
 
@@ -92,7 +94,7 @@ impl TraceSample {
             }
             let all = p.player().saved.mResourceCaps;
             let caps = [all[2], all[3], all[4], all[5], all[6]];
-            Some(TraceOutput { caps, current: session.traces.manager(), log: session.game_log.clone() })
+            Some(TraceOutput { caps, current: session.traces.manager(), log: session.shared.log.clone() })
         });
         Self { time, id, output }
     }

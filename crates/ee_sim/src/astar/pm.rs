@@ -22,7 +22,6 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
-use crate::astar::world_view::{read_world, write_world};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -57,8 +56,14 @@ pub struct Endpoints {
     pub tiles: [(i32, i32); 2],
 }
 
+/// Identity of the world that owns a host's search machines and requests.
+/// Implementations retain the same owner across reentrant callbacks.
+pub trait SearchSession {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld;
+}
 pub trait PathHost:
-    crate::astar::path_search::TileMachines
+    SearchSession
+    + crate::astar::path_search::TileMachines
     + crate::astar::graph_search::GraphMachines
     + crate::astar::path_search::Bounded
     + crate::astar::pm_host::PathUnits
@@ -66,7 +71,7 @@ pub trait PathHost:
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
-    fn unit_stranded(&mut self, unit: u64);
+    fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
 }
 /// `EEPathManagerNode`: a search in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,19 +204,19 @@ impl PathManager {
         }
     }
 
-    fn release_request(&mut self, n: u32) {
+    fn release_request(&mut self, host: &dyn PathHost, n: u32) {
         let r = self.node(n).request;
         if r != 0 {
-            request::dereference(r);
+            request::dereference(host.session(), r);
             self.node_mut(n).request = 0;
         }
     }
 
-    fn set_request(&mut self, n: u32, request: u64) {
-        self.release_request(n);
+    fn set_request(&mut self, host: &dyn PathHost, n: u32, request: u64) {
+        self.release_request(host, n);
         if request != 0 {
             self.node_mut(n).request = request;
-            request::reference(request);
+            request::reference(host.session(), request);
         }
     }
 
@@ -235,7 +240,7 @@ impl PathManager {
             }
         };
         self.release_unit(host, n);
-        self.release_request(n);
+        self.release_request(host, n);
         let node = self.node_mut(n);
         node.l20 = 0;
         node.l28 = 0;
@@ -258,7 +263,7 @@ impl PathManager {
     fn free_nodes(&mut self, host: &mut dyn PathHost) {
         for n in (0..self.nodes.len() as u32).rev() {
             self.release_unit(host, n);
-            self.release_request(n);
+            self.release_request(host, n);
         }
         self.nodes.clear();
         self.free.clear();
@@ -535,7 +540,8 @@ impl PathManager {
         modifier: u64,
         unlimited: bool,
     ) -> u64 {
-        let request = request::new(self.next_request_id, player as i32, from.into(), to.into(), &flags.flags);
+        let request =
+            request::new(host.session(), self.next_request_id, player as i32, from.into(), to.into(), &flags.flags);
         self.next_request_id = self.next_request_id.wrapping_add(1);
         self.start_graph_path(host, 0, from, to, player, request, kind, revs, modifier, unlimited);
         request
@@ -580,7 +586,7 @@ impl PathManager {
         let started = self.during_callback(|| host.run_graph(machine));
         if started {
             let n = self.new_node(host);
-            self.set_request(n, request);
+            self.set_request(host, n, request);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.graph_machine = machine;
@@ -709,15 +715,15 @@ impl PathManager {
     // ---- the updates
 
     /// `Update`
-    pub fn update(&mut self, host: &mut dyn PathHost) {
+    pub fn update(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         if !self.auto_paths.is_empty() {
             self.update_auto_paths(host);
         }
         if !self.paths.is_empty() {
-            self.update_paths(host);
+            self.update_paths(host, owner);
         }
         if self.updating_regions {
-            self.update_regions(host);
+            self.update_regions(host, owner);
         }
     }
 
@@ -806,7 +812,7 @@ impl PathManager {
     }
 
     /// `UpdatePaths`: the tile searches in turn until 32 steps are spent, then the record's prunes.
-    fn update_paths(&mut self, host: &mut dyn PathHost) {
+    fn update_paths(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         let time = host.clock().time;
         self.update_queue(host, Queue::Tile);
         let (history, regions) = self.record.due(time);
@@ -822,19 +828,19 @@ impl PathManager {
                 let unit = host.world_unit(id as u32);
                 if unit != 0 {
                     self.cancel_paths(host, unit, true);
-                    self.during_callback(|| host.unit_stranded(unit));
+                    self.during_callback(|| host.unit_stranded(owner, unit));
                 }
             }
         }
     }
 
     /// `UpdateRegions`: when due and no graph search is queued, the regions rebuilt (again in 0.1 s until done).
-    fn update_regions(&mut self, host: &mut dyn PathHost) {
+    fn update_regions(&mut self, host: &mut dyn PathHost, owner: &dyn crate::world::game_hooks::GameWorld) {
         let time = host.clock().time;
         if self.next_region_time > time || !self.auto_paths.is_empty() {
             return;
         }
-        if !self.during_callback(|| host.rebuild_regions()) {
+        if !self.during_callback(|| host.rebuild_regions(owner)) {
             self.next_region_time = time.wrapping_add(100);
             return;
         }
@@ -1557,7 +1563,7 @@ impl PathManager {
             let unit = self.unit_of(host, n);
             s.unit = if unit != 0 { node.unit as i32 } else { -1 };
             if node.request != 0 {
-                s.request = Some(request::record(node.request));
+                s.request = Some(request::record(host.session(), node.request));
             }
             s.node =
                 [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
@@ -1570,7 +1576,7 @@ impl PathManager {
     }
 
     /// `LoadGraphSearches`: read now (each request made), resolved at the first tick ([`Self::resolve_graphs`]).
-    pub fn load_graph_searches(&mut self, r: &mut dyn FileIn) -> i32 {
+    pub fn load_graph_searches(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, r: &mut dyn FileIn) -> i32 {
         let mut searches: Vec<SavedGraph> = Vec::new();
         let mut result = 0;
         match r.u32() {
@@ -1579,7 +1585,7 @@ impl PathManager {
                     match SavedGraph::read(r) {
                         Ok(mut s) => {
                             if let Some(rr) = &s.request {
-                                s.request_object = request::from_record(rr);
+                                s.request_object = request::from_record(owner, rr);
                             }
                             searches.push(s);
                         }
@@ -1595,7 +1601,7 @@ impl PathManager {
         if result != 0 {
             for s in &searches {
                 if s.request_object != 0 {
-                    request::dereference(s.request_object);
+                    request::dereference(owner, s.request_object);
                 }
             }
             return result;
@@ -1606,26 +1612,26 @@ impl PathManager {
         for s in &self.loaded_graphs {
             // (a load that never reached its first tick)
             if s.request_object != 0 {
-                request::dereference(s.request_object);
+                request::dereference(owner, s.request_object);
             }
         }
         self.loaded_graphs = searches;
-        self.during_callback(|| request::queue_resolve(None));
+        self.during_callback(|| request::queue_resolve(owner, None));
         0
     }
 
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
-    pub fn resolve_graphs(&mut self, host: &mut dyn PathHost) {
+    pub fn resolve_graphs(&mut self, session: &dyn crate::world::game_hooks::GameWorld, host: &mut dyn PathHost) {
         let searches = std::mem::take(&mut self.loaded_graphs);
-        self.during_callback(request::begin_resolve);
+        self.during_callback(|| request::begin_resolve(session));
         let mut restored = Vec::new();
         for s in &searches {
             let subsectors = host.sub_sectors();
             let request = s.request_object;
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let owner = request != 0 && self.during_callback(|| request::is_awaited(request_id));
+            let owner = request != 0 && self.during_callback(|| request::is_awaited(session, request_id));
             let resolve = |host: &mut dyn PathHost, id: i32| -> u64 {
                 if id == -1 {
                     0
@@ -1643,7 +1649,7 @@ impl PathManager {
                 && sector_ok(host, s.g.goal[16]);
             let mut modifier = None;
             if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
-                modifier = crate::astar::modifier_obj::from_saved(&s.g);
+                modifier = crate::astar::modifier_obj::from_saved(session, &s.g);
                 ok = modifier.is_some();
             }
             let mut machine = 0;
@@ -1653,7 +1659,7 @@ impl PathManager {
             }
             if ok {
                 let n = self.new_node(host);
-                self.set_request(n, request);
+                self.set_request(host, n, request);
                 self.set_unit(host, n, unit);
                 let node = self.node_mut(n);
                 node.graph_machine = machine;
@@ -1679,32 +1685,46 @@ impl PathManager {
             if request != 0 {
                 if ok && owner {
                     // the owner takes the load's reference
-                    self.during_callback(|| request::attach_request(request_id, request));
+                    self.during_callback(|| request::attach_request(session, request_id, request));
                 } else {
-                    request::dereference(request);
+                    session.update(|w| request::release_in(w, request));
                 }
             }
         }
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        self.during_callback(request::finish_resolve);
+        self.during_callback(|| request::finish_resolve(session));
     }
 }
 
 // ---- the game's manager
 
 /// Only alternate terrain maps need a game callback.
-#[derive(Clone, Copy, Debug)]
-pub struct PathServices {
-    pub closest_tile: fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
+pub type ClosestTile = fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32);
+
+/// Borrow the active session only while processing this operation.
+pub struct PathServices<'a> {
+    pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
+    pub closest_tile: ClosestTile,
+    pub(super) recording: Arc<crate::app::capture::Recording>,
 }
 
-impl PathHost for PathServices {
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        // Both current-map lookups are pure. The alternate-map callback may
-        // re-enter the simulation, so call it after releasing the borrow.
-        read_world(|world| {
+impl SearchSession for PathServices<'_> {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.owner
+    }
+}
+fn endpoints_with(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    map: u64,
+    tiles: [(i32, i32); 2],
+    closest_tile: impl Fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
+) -> Endpoints {
+    // Both current-map lookups are pure. The alternate-map callback may
+    // re-enter the simulation, so call it after releasing the borrow.
+    owner
+        .inspect(|world| {
             let current = world.map();
             let handle = current.map_or(0, |m| m.as_handle());
             if map != 0 && map != handle {
@@ -1717,12 +1737,17 @@ impl PathHost for PathServices {
         })
         .unwrap_or_else(|| Endpoints {
             map,
-            tiles: tiles.map(|tile| (self.closest_tile)(map, crate::astar::pm_apply::tile_center(tile))),
+            tiles: tiles.map(|tile| closest_tile(map, crate::astar::pm_apply::tile_center(tile))),
         })
+}
+
+impl PathHost for PathServices<'_> {
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+        endpoints_with(self.owner, map, tiles, self.closest_tile)
     }
 
     fn clock(&self) -> PathClock {
-        read_world(|world| {
+        self.owner.inspect(|world| {
             crate::world::WorldView::from_world(world).map_or_else(PathClock::default, |w| PathClock {
                 time: w.game_time() as u32,
                 speed: w.game_speed(),
@@ -1732,24 +1757,24 @@ impl PathHost for PathServices {
     }
 
     fn world_unit(&self, id: u32) -> u64 {
-        read_world(|w| {
+        self.owner.inspect(|w| {
             let handle = crate::units::uu_cases::world_unit_in(w, id);
             crate::world::UnitView::from_world_handle(w, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
         })
     }
 
-    fn unit_stranded(&mut self, unit: u64) {
+    fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         #[cfg(not(test))]
         {
-            let player = read_world(|w| {
+            let player = owner.inspect(|w| {
                 crate::world::UnitView::from_world_handle(w, unit)
                     .and_then(|u| u.player_in(w))
                     .map_or(0, |p| p.handle())
             });
-            crate::units::player_kind::unit_stranded(player, unit);
+            crate::units::player_kind::unit_stranded(owner, player, unit);
         }
         #[cfg(test)]
-        let _ = unit;
+        let _ = (owner, unit);
     }
 }
 /// The simulation owns the queues. A running call takes them out of this
@@ -1759,18 +1784,16 @@ type ManagerSlot = Mutex<Option<PathManager>>;
 #[derive(Clone, Debug)]
 pub(crate) struct Installed {
     slot: Arc<ManagerSlot>,
-    services: PathServices,
+    recording: Arc<crate::app::capture::Recording>,
+    closest_tile: ClosestTile,
 }
 
 /// Keep the first host registered for this world.
-pub fn install(services: PathServices) {
-    write_world(|world| {
-        world.path_manager.get_or_insert_with(|| Installed {
-            services,
-            slot: Arc::new_cyclic(|owner| {
-                Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))
-            }),
-        });
+pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
+    world.path_manager.get_or_insert_with(|| Installed {
+        closest_tile,
+        recording: world.shared.recording.clone(),
+        slot: Arc::new_cyclic(|owner| Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))),
     });
 }
 
@@ -1809,31 +1832,52 @@ impl PathManager {
 }
 
 /// Run a manager operation without holding a world borrow across host calls.
-pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
-    let mut installed = read_world(|world| world.path_manager.clone())?;
+pub(crate) fn with_manager<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
+) -> Option<R> {
+    let installed = owner.inspect(|world| world.path_manager.clone())?;
+    run_installed(owner, installed, body)
+}
+
+/// The physics tick supplies its own world. Take only the manager and
+/// services, releasing the borrow before running nested path callbacks.
+pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
+    let Some(installed) = super::cm_passes::RegionOwner(owner).inspect(|w| w.path_manager.clone()) else { return };
+    run_installed(owner, installed, |m, host| {
+        let capture = super::pm_capture::open_update(m, host);
+        m.update(host, owner);
+        if let Some(scope) = capture {
+            super::pm_capture::close(scope, m, host);
+        }
+    });
+}
+
+fn run_installed<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    installed: Installed,
+    body: impl FnOnce(&mut PathManager, &mut PathServices) -> R,
+) -> Option<R> {
     let manager = installed.slot.lock().unwrap().take()?;
     let mut running = Running { slot: &installed.slot, manager };
-    Some(body(&mut running.manager, &mut installed.services))
+    let mut services = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording };
+    Some(body(&mut running.manager, &mut services))
 }
 
 /// Bounded queries only need the host. Leave the manager available to callbacks.
-#[cfg(not(test))]
-pub(crate) fn with_path_host<R>(body: impl FnOnce(&mut dyn PathHost) -> R) -> Option<R> {
-    let mut services = read_world(|world| world.path_manager.as_ref().map(|owner| owner.services))?;
+pub(crate) fn with_path_host<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    body: impl FnOnce(&mut PathServices) -> R,
+) -> Option<R> {
+    let installed = owner.inspect(|world| world.path_manager.clone())?;
+    let mut services = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording };
     Some(body(&mut services))
-}
-
-/// The game's manager's bounded machine handle (0 for none).
-#[cfg(not(test))]
-fn bounded() -> u64 {
-    crate::astar::path_search::bounded_handle()
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
 /// requests, flags and modifiers as their handles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathCall {
-    Update,
     Reset,
     Clear,
     FreePaths,
@@ -1928,10 +1972,14 @@ impl PathReply {
 
 impl PathManager {
     /// One call's body.
-    fn run(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
+    fn run(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        host: &mut dyn PathHost,
+        c: PathCall,
+    ) -> PathReply {
         use PathCall as C;
         match c {
-            C::Update => self.update(host),
             C::Reset => self.reset(host),
             C::Clear => self.clear(host),
             C::FreePaths => self.free_paths(host),
@@ -1954,7 +2002,7 @@ impl PathManager {
             }
             C::AddPending { unit, tile } => self.pending.push(Pending { unit, x: tile.0, y: tile.1 }),
             C::ApplyRunning => self.apply_running(),
-            C::ResolveGraphs => self.resolve_graphs(host),
+            C::ResolveGraphs => self.resolve_graphs(owner, host),
             C::RestoreSearches => self.restore_searches(host),
         }
         PathReply::Done
@@ -1962,12 +2010,12 @@ impl PathManager {
 }
 
 /// The game's manager's call `c` in its PMRQ scope; [`PathReply::Done`] before the manager is made.
-pub fn call(c: PathCall) -> PathReply {
-    with_manager(|m, host| {
+pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
+    with_manager(owner, |m, host| {
         let scope = crate::astar::pm_capture::open_call(m, host, &c);
-        let r = m.run(host, c);
-        if scope {
-            crate::astar::pm_capture::close_call(m, host, &c, &r);
+        let r = m.run(owner, host, c);
+        if let Some(scope) = scope {
+            crate::astar::pm_capture::close_call(scope, m, host, &c, &r);
         }
         r
     })
@@ -1986,9 +2034,9 @@ pub enum SavedPart {
 }
 
 /// Writes the game's manager's part `part` into the saved game's file.
-pub fn save_part(part: SavedPart, file: CppFile) {
+pub fn save_part(owner: &dyn crate::world::game_hooks::GameWorld, part: SavedPart, file: CppFile) {
     let mut file = CFile(file);
-    with_manager(|m, host| match part {
+    with_manager(owner, |m, host| match part {
         SavedPart::Running => m.save_running(&mut file),
         SavedPart::Searches => m.save_searches(host, &mut file),
         SavedPart::GraphSearches => m.save_graph_searches(host, &mut file),
@@ -1997,12 +2045,17 @@ pub fn save_part(part: SavedPart, file: CppFile) {
 
 /// Reads the game's manager's part `part` from the C++ file; the file's error when it fails. A loaded running
 /// state and tile searches go back at the loaded game's first tick.
-pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
+pub fn load_part(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    part: SavedPart,
+    file: CppFile,
+    fixups: &crate::world::game_hooks::LoadQueue,
+) -> Result<(), i32> {
     let mut file = CFile(file);
-    let r = with_manager(|m, _| match part {
+    let r = with_manager(owner, |m, _| match part {
         SavedPart::Running => m.load_running(&mut file),
         SavedPart::Searches => m.load_searches(&mut file),
-        SavedPart::GraphSearches => m.load_graph_searches(&mut file),
+        SavedPart::GraphSearches => m.load_graph_searches(owner, &mut file),
     })
     .unwrap_or(-1);
     if r != 0 {
@@ -2013,12 +2066,12 @@ pub fn load_part(part: SavedPart, file: CppFile) -> Result<(), i32> {
         SavedPart::Searches => PathCall::RestoreSearches,
         SavedPart::GraphSearches => return Ok(()),
     };
-    crate::world::game_hooks::after_load(
-        crate::world::game_hooks::LoadPhase::Restore,
-        Box::new(move || {
-            call(restore);
-        }),
-    );
+    fixups.queue(crate::world::game_hooks::WorldFixup::Then(Box::new(move |_| {
+        Some(Box::new(move |owner| {
+            call(owner, restore);
+            None
+        }))
+    })));
     Ok(())
 }
 
@@ -2037,10 +2090,10 @@ pub(super) mod tests;
 
 /// A dump's text (empty before the manager is made).
 #[cfg(not(test))]
-pub fn dump_text(dump: PathDump) -> String {
-    let bounded = bounded();
-    with_manager(|m, host| match dump {
-        PathDump::Sim => m.dump(host) + &dump_bounded(bounded),
+pub fn dump_text(owner: &dyn crate::world::game_hooks::GameWorld, dump: PathDump) -> String {
+    let bounded = crate::astar::path_search::bounded_handle(owner);
+    with_manager(owner, |m, host| match dump {
+        PathDump::Sim => m.dump(host) + &dump_bounded(owner, bounded),
         PathDump::OutOfSynch => m.dump_out_of_synch(host),
     })
     .unwrap_or_default()
@@ -2048,11 +2101,11 @@ pub fn dump_text(dump: PathDump) -> String {
 
 /// `DumpSim`'s last line: the bounded machine (0 for none) and its storage's digest.
 #[cfg(not(test))]
-fn dump_bounded(bounded: u64) -> String {
+fn dump_bounded(owner: &dyn crate::world::game_hooks::GameWorld, bounded: u64) -> String {
     let i = if bounded == 0 {
         crate::astar::path_search::EeAStarPathSearchInfo { storage_hash: 2_166_136_261, ..Default::default() }
     } else {
-        crate::astar::path_search::path_search_info(bounded, true)
+        crate::astar::path_search::path_search_info(owner, bounded, true)
     };
     let mut s = format!("BOUNDED {} bytes={} hash={:08x}", i32::from(bounded != 0), i.storage_len, i.storage_hash);
     if bounded != 0 {
@@ -2079,15 +2132,22 @@ impl PathManager {
 {P}----------------------------------
 "
         );
-        let subs: &[u64] = match crate::astar::world_view::cm() {
-            Some(r) => &r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSubSectors as usize],
-            None => &[],
-        };
+        let subs: &[u64] =
+            match host.session().inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) {
+                Some(r) => &r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSubSectors as usize],
+                None => &[],
+            };
         let _ = writeln!(s, "{P} Path SubSectors: {}", subs.len());
-        for k in (1..subs.len()).rev() {
-            if let Some((id, loc)) = crate::astar::objects::with_sub(subs[k], |sub, _| (sub.id, sub.location)) {
-                let _ = writeln!(s, "{P} PathSubSector[{id}] with center point: {},{}", loc.x, loc.y);
-            }
+        if subs.len() > 1 {
+            host.session().inspect(|world| {
+                for k in (1..subs.len()).rev() {
+                    if let Some((id, loc)) =
+                        crate::astar::objects::inspect_sub_in(world, subs[k], |sub, _| (sub.id, sub.location))
+                    {
+                        let _ = writeln!(s, "{P} PathSubSector[{id}] with center point: {},{}", loc.x, loc.y);
+                    }
+                }
+            });
         }
         let queued = self.queued();
         for q in 0..2u32 {
@@ -2105,14 +2165,14 @@ impl PathManager {
                     continue;
                 }
                 if q == 0 {
-                    let i = crate::astar::path_search::path_search_info(e.machine, false);
+                    let i = crate::astar::path_search::path_search_info(host.session(), e.machine, false);
                     let _ = writeln!(
                         s,
                         "{P} Revs completed: {}. Tile Cap is: {} Pathfinder Type is: {}",
                         i.revs, i.max_revs, i.machine_type
                     );
                 } else {
-                    let i = crate::astar::graph_search::graph_search_info(e.machine);
+                    let i = crate::astar::graph_search::graph_search_info(host.session(), e.machine);
                     let _ = writeln!(s, "{P} Revs completed: {}. Tile Cap is: {}", i.revs, i.max_revs);
                 }
             }

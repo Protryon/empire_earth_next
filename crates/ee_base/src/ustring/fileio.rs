@@ -18,7 +18,7 @@ pub fn ustring_load(s: &mut EeUString, file: &mut dyn FsFile) -> i32 {
             result = FAILED;
         }
     }
-    s.load_end(result == OK && length != 0, length);
+    s.load_end(result == OK && length != 0, length, file.text_decoding());
     result
 }
 
@@ -47,7 +47,7 @@ pub fn uwstring_load(s: &mut EeUWideString, file: &mut dyn FsFile) -> i32 {
         let (status, read) = file.read_text(buffer);
         result = status;
         if result == OK {
-            s.load_end(size);
+            s.load_end(size, file.text_decoding());
             if read as u32 != size {
                 result = FAILED;
             }
@@ -78,6 +78,46 @@ pub fn uwstring_save(s: &EeUWideString, file: &mut dyn FsWrite) -> i32 {
 mod tests {
     use super::*;
     use crate::fs::cppfile::tests::with_file;
+
+    #[test]
+    fn interleaved_saves_decode_header_and_chunk_text_from_their_own_files() {
+        use crate::fs::{spec::EeFsMemFileObj, CppFile, EeFsChunk, EeFsMemFile, TextDecoding};
+        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+        // The same bytes encode one UTF-8 character or two Windows-1252
+        // characters. Both saves use the same chunk layout version.
+        let make = |mode| {
+            let mut data = vec![3, 0, 0, 0, 0xc3, 0xa9, 0];
+            for word in [1_u32, 0, 1, 6] {
+                data.extend(word.to_le_bytes());
+            }
+            data.extend([2, 0, 0, 0, 0xc3, 0xa9]);
+            let mut file = EeFsMemFile::over(data.into_boxed_slice(), 64, false);
+            file.set_text_decoding(mode);
+            EeFsMemFileObj::new(file)
+        };
+        let mut old = make(TextDecoding::Windows1252);
+        let mut new = make(TextDecoding::Auto);
+        let mut old_file = CppFile(std::ptr::from_mut(&mut old).cast());
+        let mut new_file = CppFile(std::ptr::from_mut(&mut new).cast());
+        let mut name = EeUString::new();
+        assert_eq!(ustring_load(&mut name, &mut old_file), OK);
+        assert_eq!(name.as_bytes(), "\u{c3}\u{a9}".as_bytes());
+        assert_eq!(ustring_load(&mut name, &mut new_file), OK);
+        assert_eq!(name.as_bytes(), "é".as_bytes());
+
+        let mut old_chunk = EeFsChunk::new();
+        let mut new_chunk = EeFsChunk::new();
+        assert_eq!(old_chunk.load_from_file(&mut old_file), OK);
+        assert_eq!(new_chunk.load_from_file(&mut new_file), OK);
+        let mut text = EeUWideString::new();
+        // A preview reads the payload directly even after the source goes away.
+        drop(old);
+        assert_eq!(uwstring_load(&mut text, new_chunk.payload_mut().unwrap()), OK);
+        assert_eq!(text.as_bytes(), "é".as_bytes());
+        assert_eq!(uwstring_load(&mut text, old_chunk.payload_mut().unwrap()), OK);
+        assert_eq!(text.as_bytes(), "\u{c3}\u{a9}".as_bytes());
+    }
 
     #[test]
     fn a_ustring_saves_and_loads_its_length_and_text() {

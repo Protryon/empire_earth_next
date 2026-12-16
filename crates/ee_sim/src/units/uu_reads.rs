@@ -114,10 +114,8 @@ pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Uni
 }
 
 #[cfg(not(test))]
-pub(super) fn cloaked_enemy(unit: u64) -> bool {
-    crate::units::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| world.units().get_by_handle(handle).is_some_and(|u| cloaked_from_viewer(world, u)))
-        .unwrap_or(false)
+pub(super) fn cloaked_enemy(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+    owner.inspect(|world| world.units().get_by_handle(unit).is_some_and(|u| cloaked_from_viewer(world, u)))
 }
 
 /// `EEGetLeadUnitID`: the viewed unit's id, else the selected group's first unit's (None: -1).

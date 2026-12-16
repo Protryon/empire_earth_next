@@ -171,10 +171,10 @@ impl Defaults {
 /// options' constructor defaults, empty strings) with the names from `sDefaultSettings` (the ones
 /// `EEInitializeDefaultSettings` set) and the last game options' literals (not a copy of `sDefaultSettings`, whose
 /// game options' assignment reads the world rules, not loaded yet).
-fn default_settings() -> Defaults {
+fn default_settings(epochs: i32) -> Defaults {
     let mut d = Defaults {
         settings: EeAppSettingsFields::default(),
-        options: super::options::constructed_fields(),
+        options: super::options::constructed_fields(epochs),
         player_name: WStr::new(),
         host_game_name: WStr::new(),
         last_quick_save: WStr::new(),
@@ -186,15 +186,15 @@ fn default_settings() -> Defaults {
     let defaults = default_settings_object();
     copy(d.player_name.0, true, defaults + gobj::SET_PLAYER_NAME);
     copy(d.host_game_name.0, true, defaults + gobj::SET_HOST_GAME_NAME);
-    settings::last_options_default(&mut d.options, ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32);
+    settings::last_options_default(&mut d.options, epochs);
     set_text(d.map_type.0, true, b"Continental");
     d
 }
 
 /// `EEReadSettings`: one part's rows (the settings, or the last game options) read from config.yaml.
-fn read_settings(game_options: bool) {
+fn read_settings(epochs: i32, game_options: bool) {
     let s = gobj::settings() as P;
-    let d = default_settings();
+    let d = default_settings(epochs);
     let mut records = gobj::config_records();
     settings::read(&mut PlatConfig, &mut Members { s, d: Some(&d) }, &mut records, &d.records(), game_options);
     gobj::commit_config(&records, game_options);
@@ -249,7 +249,13 @@ pub fn apply_port_g_prefs() {
 /// apply the persisted value or the value committed by the settings host.
 static MUTE_IN_BACKGROUND: AtomicBool = AtomicBool::new(true);
 
-pub(crate) fn publish_background_audio(settings: &EeAppSettingsFields) {
+pub(crate) fn publish_settings(
+    settings: &EeAppSettingsFields,
+    effects: Option<&ee_sim::world::graphic_effects::GraphicEffects>,
+) {
+    if let Some(effects) = effects {
+        effects.set_detail(settings.mEffectDetail as u32);
+    }
     MUTE_IN_BACKGROUND.store(settings.mMuteInBackground, Ordering::Relaxed);
 }
 
@@ -260,15 +266,19 @@ pub(crate) fn mute_in_background() -> bool {
 /// `EEGamePreferences::Load` but its full-screen line: every setting read from config.yaml (the default written
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
 /// game options -> their result.
-pub fn load_g_prefs() -> i32 {
+pub fn load_g_prefs(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    effects: &ee_sim::world::graphic_effects::GraphicEffects,
+) -> i32 {
     let s = gobj::settings() as P;
     let defaults = default_settings_object();
-    read_settings(false);
+    let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
+    read_settings(epochs, false);
     let korean = !ee_gamecpp_prefs_is_not_korean();
     let d = *super::records::at_head_mut::<EeAppSettingsFields>(defaults, 0);
     let changed = gobj::with_pref(|loaded| {
         let rewrite = settings::after_load(loaded, &d, korean);
-        publish_background_audio(loaded);
+        publish_settings(loaded, Some(effects));
         rewrite.then_some(loaded.mTextureResolution)
     });
     if let Some(resolution) = changed {
@@ -291,7 +301,7 @@ pub fn load_g_prefs() -> i32 {
     }
     apply_port_g_prefs();
     ee_gamecpp_prefs_texture_resolution(gobj::with_pref(|live| live.mTextureResolution));
-    read_settings(true);
+    read_settings(epochs, true);
     0
 }
 
@@ -311,6 +321,7 @@ pub fn set_last_lobby_options() {
     if gobj::with_lobby_options(|options| options.fields_mut().mLoadType) == 0 {
         let last = gobj::settings() as P + gobj::SET_OPTIONS;
         super::options::ee_gamecpp_options_assign(
+            super::records::user_interface().owner,
             last as *mut c_void,
             super::records::lobby_options_ptr() as *const c_void,
         );

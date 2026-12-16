@@ -13,37 +13,58 @@ impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
         Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
-
-    #[cfg(not(test))]
-    pub(crate) fn of(unit: u64) -> Self {
-        crate::units::rec::with_unit(unit, Self::from_unit).expect("a live unit")
-    }
 }
 
 #[cfg(not(test))]
 impl UpdateTarget {
-    fn record(self, queries: crate::units::unit_queries::UnitQueries) -> Option<crate::units::store::EeUnitRecord> {
-        queries.inspect_link(|world, _| world.update_record(self.id, self.unit))
-    }
-
     /// Record reads validate the original unit identity after each callback.
-    pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
+    pub(super) fn update(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        sequence: crate::units::update::UpdateSequence,
+        calamities: &crate::tech::calamity_record::Calamities,
+        capture: Option<&crate::app::capture::Recording>,
+    ) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
         let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { queries, conversion_due: false };
-        sequence.run(self.frame, &mut run, &mut || self.record(queries));
+        let mut run = LiveUpdate { owner, queries, calamities, capture, conversion_due: false };
+        sequence.run(self.frame, &mut run, &mut || owner.inspect(|world| world.update_record(self.id, self.unit)));
         run.conversion_due
     }
 
-    pub(crate) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn action_changed(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        class: u64,
+        sequence: crate::units::actions::ActionSequence,
+    ) {
+        let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
+        let snapshot = |t: crate::units::unit_queries::Target<'_>| {
+            (
+                Self::from_unit(t.unit().expect("a live unit")),
+                t.world.shared.random.clone(),
+                t.world.shared.recording.active().then(|| t.world.shared.recording.clone()),
+            )
+        };
+        let (target, random, capture) = host.inspect_target(snapshot);
         action_scope(
-            self,
-            crate::units::notes::ee_units_note_action_begin,
-            |target| {
-                let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
-                sequence.run(host, &mut || target.record(host));
+            target,
+            |id| {
+                if let Some(owner) = &capture {
+                    owner.unit_notes().action_begin(id);
+                }
             },
-            crate::units::notes::ee_units_note_action_end,
+            |target| {
+                sequence.run(host, owner, &random, capture.as_deref(), &mut || {
+                    owner.inspect(|world| world.update_record(target.id, target.unit))
+                });
+            },
+            || {
+                if let Some(owner) = &capture {
+                    owner.unit_notes().action_end();
+                }
+            },
         );
     }
 }

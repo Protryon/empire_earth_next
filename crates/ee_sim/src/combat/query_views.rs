@@ -43,7 +43,7 @@ macro_rules! query_reads {
         #[cfg(not(test))]
         impl QueryReads for EeCombatQueryHost<'_> {
             fn lead_speeds(&mut self, attacker: u64, target: u64) -> (f32, f32) {
-                live::lead_speeds(attacker, target)
+                live::lead_speeds(self, attacker, target)
             }
             // The live host has no record of its own for a missing store object.
             $(fn $method(&mut self,$($arg:$arg_ty),*)->$ret {
@@ -126,6 +126,9 @@ macro_rules! fixture_value {
 
 query_reads! {
     stored {
+        GameTime game_time() -> u32 |w| game_time(w);
+        MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
+        ActiveGoalKind active_goal_kind(object:u64) -> u32 |w| class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)));
         Id unit_id(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
         TileX tile_x(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
         TileY tile_y(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
@@ -187,11 +190,9 @@ query_reads! {
         ContactX contact_x(object:u64) -> f32;
         ContactY contact_y(object:u64) -> f32;
         ContactZ contact_z(object:u64) -> f32;
-        GameTime game_time() -> u32;
         TileSize tile_size(object:u64) -> i32;
         IgnoredCount ignored_count(object:u64) -> u32;
         ClassMaxVelocity class_max_velocity(object:u64) -> f32;
-        MapSize map_size() -> i32;
         DistanceSquared distance_squared(object:u64) -> f32;
         TargetsEnemies targets_enemies(object:u64) -> bool;
         MovesFreely moves_freely(object:u64) -> bool;
@@ -205,7 +206,6 @@ query_reads! {
         ShootsHigh shoots_high(object:u64) -> bool;
         Tower is_tower(object:u64) -> bool;
         Waypoints waypoint_count(object:u64) -> u32;
-        ActiveGoalKind active_goal_kind(object:u64) -> u32;
     }
 }
 
@@ -217,9 +217,6 @@ fn class_value<T>(
     complex: bool,
     f: impl FnOnce(crate::world::UnitView<'_>, crate::world::view::ClassView<'_>) -> T,
 ) -> Option<T> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
     let u = crate::world::UnitView::from_world_handle(w, object)?;
     if !u.is_unit() || (complex && !u.is_complex()) {
         return None;
@@ -229,14 +226,26 @@ fn class_value<T>(
 }
 
 fn game_time(w: &crate::World) -> Option<u32> {
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
     Some(crate::world::WorldView::from_world(w)?.game_time() as u32)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_arena_supplies_class_without_registration() {
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(1);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mMaxVelocity = 4.25;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        assert_eq!(super::class_value(&world, handle, true, |_, c| c.unit_class().fields.mMaxVelocity), Some(4.25));
+        assert!(super::class_value(&crate::World::new(), handle, true, |_, _| ()).is_none());
+    }
+
     #[test]
     fn absent_world_has_no_class_or_clock() {
         let w = crate::World::new();
@@ -249,71 +258,87 @@ mod tests {
 mod live {
     use super::EeCombatQueryHost;
     use crate::combat::cg_query::*;
-    use crate::combat::world_views::{read_unit, read_world, stats_in};
+    use crate::combat::world_views::{read_unit_for, stats_in};
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
+
+    fn inspect<R>(h: &Host<'_>, f: impl FnOnce(&crate::World) -> R) -> R {
+        h.owner.inspect(f)
+    }
 
     // Copy the context handles before calling any nested query.
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
-    pub(super) fn has_model(_: &Host<'_>, object: u64) -> bool {
-        crate::units::host_fwd::unit_has_model(object)
+    pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
+        h.owner.inspect(|w| {
+            w.units()
+                .get_by_handle(object)
+                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some())
+        })
     }
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {
         let Some(unit) = source(h) else { return false };
-        let class = crate::units::rec::unit_class_handle(object);
-        crate::units::uu_ffi::ee_units_uu_targetable(if include_attacker { unit } else { 0 }, class, 0) != 0
+        let class =
+            inspect(h, |w| UnitView::from_world_handle(w, object)?.class_in(w).map(|c| c.handle())).unwrap_or(0);
+        crate::units::uu_ffi::targetable_in(h.owner, if include_attacker { unit } else { 0 }, class)
     }
 
-    pub(super) fn firing_high(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsFiringHigh)).unwrap_or_default()
+    pub(super) fn firing_high(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsFiringHigh)).unwrap_or_default()
     }
 
     pub(super) fn passable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::unit_calls::game::is_passable_by(object, unit))
+        source(h).is_some_and(|unit| {
+            inspect(h, |world| crate::units::unit_calls::game::is_passable_by_in(world, object, unit))
+        })
     }
 
     pub(super) fn in_unit_set(h: &Host<'_>, object: u64, set: i32) -> bool {
         if h.ctx.is_none() {
             return false;
         }
-        read_world(|w| {
+        inspect(h, |w| {
             let cid = w.units().get_by_handle(object)?.unit.mUnitClass?;
             Some(crate::app::unit_sets::contains_in(w, set as u32 as usize, w.class(cid)?.fields.mUnitType))
         })
         .unwrap_or(false)
     }
 
-    pub(super) fn model_scale(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| UnitView::from_world_handle(w, object).map_or(0., |u| u.model_scale_in(w)))
+    pub(super) fn model_scale(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.model_scale_in(w)))
     }
 
-    pub(super) fn side_part(_: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::side_part(object).unwrap_or(false)
+    pub(super) fn side_part(h: &Host<'_>, object: u64) -> bool {
+        crate::combat::cg_context::side_part_for(h.owner, object).unwrap_or(false)
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
         let Some(ctx) = h.ctx else { return 0 };
         let goal = ctx.borrow().goal;
-        crate::units::goal_obj::goal_path_attempts(goal) as u32
+        h.owner.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
     }
 
     pub(super) fn can_reach_unit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
-            crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, object, false)
+            crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
+                unit,
+                object,
+                false,
+            )
         })
     }
 
     pub(super) fn attack_reachable(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| cgq_attack_reachable_from_zero(unit, object))
+        source(h).is_some_and(|unit| attack_reachable_from_zero_for(h.owner, unit, object))
     }
 
     pub(super) fn target_ignored(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
             crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(h.owner),
                 unit,
                 object,
                 true,
@@ -321,8 +346,8 @@ mod live {
         })
     }
 
-    pub(super) fn line_of_sight(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| {
+    pub(super) fn line_of_sight(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| {
             let u = UnitView::from_world_handle(w, object)?;
             Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
         })
@@ -330,186 +355,176 @@ mod live {
     }
 
     pub(super) fn seen_by_attacker(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| ee_units_cgq_is_seen_by(object, crate::units::rec::unit_player_handle(unit), true))
+        source(h).is_some_and(|unit| {
+            let player =
+                inspect(h, |w| UnitView::from_world_handle(w, unit)?.player_in(w).map(|p| p.handle())).unwrap_or(0);
+            is_seen_by_for(h.owner, object, player, true)
+        })
     }
 
     pub(super) fn is_dummy_head(_: &Host<'_>, object: u64) -> bool {
         object == 0 || crate::units::host_fwd::is_dummy_head(object)
     }
 
-    pub(super) fn special_attack(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsSpecialAttack))
+    pub(super) fn special_attack(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mIsSpecialAttack))
             .unwrap_or_default()
     }
 
-    pub(super) fn heal_range(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mHealRange))
+    pub(super) fn heal_range(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mHealRange))
             .unwrap_or_default()
     }
 
-    pub(super) fn projectile_category(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| {
+    pub(super) fn projectile_category(h: &Host<'_>, object: u64) -> u32 {
+        inspect(h, |w| {
             let class = UnitView::from_world_handle(w, object)?.class_in(w)?;
             Some(class.links().mProjectileClass.and_then(|cid| w.class(cid)).map_or(u32::MAX, |k| k.fields.mCategory))
         })
         .unwrap_or(0)
     }
 
-    pub(super) fn collision_radius(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mCollisionRadius))
+    pub(super) fn collision_radius(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mCollisionRadius))
             .unwrap_or_default()
     }
 
     pub(super) fn hit_distance_squared(h: &Host<'_>, object: u64) -> f32 {
-        source(h).map_or(0., |unit| cgq_hit_distance_squared(unit, object, -10000., -10000.))
+        source(h).map_or(0., |unit| hit_distance_squared_for(h.owner, unit, object, (-10000., -10000.)))
     }
 
-    pub(super) fn weapon_tag_count(_: &Host<'_>, object: u64) -> u32 {
-        let anim = read_unit(object, |u| u.complex.mAnimation as usize).unwrap_or(0);
-        let model = crate::units::host_fwd::unit_model(object);
-        let part = crate::world::game_hooks::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
+    pub(super) fn weapon_tag_count(h: &Host<'_>, object: u64) -> u32 {
+        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
+        let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.unwrap_or(0) as u32
     }
 
-    pub(super) fn weapon_tag(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mWeaponTagPoint))
+    pub(super) fn weapon_tag(h: &Host<'_>, object: u64) -> u32 {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mWeaponTagPoint))
             .unwrap_or_default()
     }
 
     pub(super) fn in_range_to_hit(h: &Host<'_>, object: u64) -> bool {
         source(h).is_some_and(|unit| {
-            crate::combat::cg_context::with_stored_query(unit, 0, |h| {
-                crate::combat::leaves::in_range_to_hit(h, unit, object)
+            crate::combat::cg_context::with_stored_query_for(h.owner, unit, 0, |host| {
+                crate::combat::leaves::in_range_to_hit(host, unit, object)
             })
         })
     }
 
     pub(super) fn ballistic_hit(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(unit, object))
+        source(h).is_some_and(|unit| crate::units::uu_body::game::can_ballistic_hit(h.owner, unit, object))
     }
 
     pub(super) fn in_contact_range(h: &Host<'_>, object: u64, distance_squared: f32) -> bool {
-        source(h).is_some_and(|unit| cgq_in_contact_range(unit, object, distance_squared))
+        source(h).is_some_and(|unit| in_contact_range_for(h.owner, unit, object, distance_squared))
     }
 
-    pub(super) fn has_attack_goal(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.goal_in(w).is_some_and(|g| g.0 == 2)))
+    pub(super) fn has_attack_goal(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.goal_in(w).is_some_and(|g| g.0 == 2)))
             .unwrap_or_default()
     }
 
-    pub(super) fn contact_x(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[0]))
+    pub(super) fn contact_x(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[0]))
     }
 
-    pub(super) fn contact_y(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[1]))
+    pub(super) fn contact_y(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[1]))
     }
 
-    pub(super) fn contact_z(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[2]))
+    pub(super) fn contact_z(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.contact_location()[2]))
     }
 
-    pub(super) fn game_time(_: &Host<'_>) -> u32 {
-        read_world(super::game_time).unwrap_or_default()
+    pub(super) fn tile_size(h: &Host<'_>, object: u64) -> i32 {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.tile_size() as i32)).unwrap_or_default()
     }
 
-    pub(super) fn tile_size(_: &Host<'_>, object: u64) -> i32 {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.tile_size() as i32)).unwrap_or_default()
+    pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
+        read_unit_for(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
 
-    pub(super) fn ignored_count(_: &Host<'_>, object: u64) -> u32 {
-        read_unit(object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
-    }
-
-    pub(super) fn class_max_velocity(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mMaxVelocity))
+    pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mMaxVelocity))
             .unwrap_or_default()
-    }
-
-    pub(super) fn map_size(_: &Host<'_>) -> i32 {
-        if !crate::world::game_hooks::is_installed() {
-            return 0;
-        }
-        read_world(|w| w.map().map_or(0, |map| map.size() as i32))
     }
 
     pub(super) fn distance_squared(h: &Host<'_>, object: u64) -> f32 {
         let me = source(h).unwrap_or(0);
-        let pair = read_world(|w| {
+        let pair = inspect(h, |w| {
             let transform = |o| UnitView::from_world_handle(w, o).map(|u| u.transform_in(w));
             transform(me).zip(transform(object))
         });
         pair.map_or(0., |(a, b)| crate::units::u12a_small::game::cu_distance_squared(&a, &b))
     }
 
-    pub(super) fn targets_enemies(_: &Host<'_>, object: u64) -> bool {
-        read_unit(object, |u| {
-            crate::world::unit_fields::behavior_fields(u.complex.mBehavior).is_some_and(|b| b.mCanTargetEnemies)
+    pub(super) fn targets_enemies(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| {
+            let behavior = w.units().get_by_handle(object).and_then(|u| u.complex.mBehavior);
+            crate::world::unit_fields::behavior_fields(w, behavior).is_some_and(|b| b.mCanTargetEnemies)
         })
-        .unwrap_or(false)
     }
 
-    pub(super) fn moves_freely(_: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::moves_freely(object).unwrap_or(false)
+    pub(super) fn moves_freely(h: &Host<'_>, object: u64) -> bool {
+        crate::combat::cg_context::moves_freely_for(h.owner, object).unwrap_or(false)
     }
 
-    pub(super) fn goal_b1c(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| {
+    pub(super) fn goal_b1c(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| {
             UnitView::from_world_handle(w, object)
                 .is_some_and(|u| crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))
         })
     }
 
-    pub(super) fn ammunition(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
+    pub(super) fn ammunition(h: &Host<'_>, object: u64) -> u32 {
+        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
     }
 
-    pub(super) fn turret_parts(_: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model(object);
-        crate::world::game_hooks::shared().graphics.turret_count(model) as u32
+    pub(super) fn turret_parts(h: &Host<'_>, object: u64) -> u32 {
+        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
+        model.assets.graphics.turret_count(model.handle) as u32
     }
 
-    pub(super) fn high_tech_tools(_: &Host<'_>, object: u64) -> bool {
-        let player = crate::units::rec::unit_player_handle(object);
-        let epoch = crate::units::host_fwd::player_epoch(player);
-        crate::units::host_fwd::epoch_high_tech_tools(epoch)
+    pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |world| crate::units::host_fwd::high_tech_tools(world, object))
     }
 
-    pub(super) fn sparks_effect(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| {
+    pub(super) fn sparks_effect(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| {
             UnitView::from_world_handle(w, object)
                 .and_then(|u| u.class_in(w))
                 .is_some_and(|k| !k.links().mImpactSparksEffect.is_null())
         })
     }
 
-    pub(super) fn resource_type(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| super::class_value(w, object, false, |u, _| u.resource_type() as u32)).unwrap_or_default()
+    pub(super) fn resource_type(h: &Host<'_>, object: u64) -> u32 {
+        inspect(h, |w| super::class_value(w, object, false, |u, _| u.resource_type() as u32)).unwrap_or_default()
     }
 
-    pub(super) fn inner_sphere(_: &Host<'_>, object: u64) -> f32 {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere))
+    pub(super) fn inner_sphere(h: &Host<'_>, object: u64) -> f32 {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mInnerCollisionSphere))
             .unwrap_or_default()
     }
 
-    pub(super) fn shoots_high(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mShootsHigh))
+    pub(super) fn shoots_high(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mShootsHigh))
             .unwrap_or_default()
     }
 
-    pub(super) fn is_tower(_: &Host<'_>, object: u64) -> bool {
-        read_world(|w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mIsTower)).unwrap_or_default()
+    pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
+        inspect(h, |w| super::class_value(w, object, false, |_, c| c.unit_class().fields.mIsTower)).unwrap_or_default()
     }
 
     pub(super) fn waypoint_count(h: &Host<'_>, object: u64) -> u32 {
         if h.ctx.is_none() {
             return 0;
         }
-        read_unit(object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
+        read_unit_for(h.owner, object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
     }
 
-    pub(super) fn lead_speeds(attacker: u64, target: u64) -> (f32, f32) {
-        read_world(|world| {
+    pub(super) fn lead_speeds(h: &Host<'_>, attacker: u64, target: u64) -> (f32, f32) {
+        inspect(h, |world| {
             let speed = |handle| {
                 world
                     .units()
@@ -518,12 +533,5 @@ mod live {
             };
             (speed(attacker), speed(target))
         })
-    }
-
-    pub(super) fn active_goal_kind(_: &Host<'_>, object: u64) -> u32 {
-        read_world(|w| {
-            super::class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)))
-        })
-        .unwrap_or_default()
     }
 }

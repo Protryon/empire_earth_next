@@ -49,8 +49,6 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
     /// models)
     pub refs: crate::gfx::effect_reads::EeGfxEffectRefs,
-    /// the graphic effect's object (kept as the effect's) loaded; its result
-    pub load_media: fn(context: *mut c_void) -> i32,
     /// `MoveToPoint(at)` (the second half of `SetPosition`)
     pub move_to_point: fn(context: *mut c_void, at: Ge3DPoint),
     /// the goal the confirmation shows (`EeGfxConfirmGoal`) for the unit's goal queue at the tile
@@ -58,8 +56,6 @@ pub struct EeGfxEffect2DHost<'a> {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, goal_index: u32, tile_x: i32, tile_y: i32) -> EeGfxConfirmGoal,
     /// the terrain mesh's height at a point (`GetMeshZ`)
     pub terrain_z: fn(context: *mut c_void, x: f32, y: f32) -> f32,
-    /// the graphic object (`GetGraphicObject`, kept as the effect's) loaded; its result
-    pub object_media: fn(context: *mut c_void) -> i32,
     /// the unit's weapon tag point (`EECombatEffectWeaponPoint` with its capture `site`)
     pub weapon_point: fn(context: *mut c_void, site: i32) -> Ge3DPoint,
     /// the kept graphic object's (`part0`: the first part's) animation 0 sound for `frame` at `location`
@@ -80,10 +76,7 @@ pub struct EeGfxEffect2DHost<'a> {
     pub part_texture: fn(context: *mut c_void, index: u32) -> EeGfxTexture,
     /// every part's frame copied for the draw
     pub parts_snapshot: fn(context: *mut c_void),
-    /// the marching icons': the unit as `IsIconShown` reads it; whether `player` has the area effect `kind` at (x, y)
-    /// (`gAEManager.HasEffect` with the unit's own list)
-    pub area_effect: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, kind: i32, x: f32, y: f32, player: u32) -> bool,
-    /// the unit's pending area effects (`mNumAreaEffects`), and its new count (`FnE123D` at 0)
+    /// Current number of effects on the unit.
     pub area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> i32,
     pub set_area_effects: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, count: i32),
     /// the unit's type is in its player's active group (a town centre or capitol also with 0x23 or 0x29 there)
@@ -93,8 +86,6 @@ pub struct EeGfxEffect2DHost<'a> {
     /// the visible terrain and the unit's tile; its visible rows
     pub glow_area: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk) -> EeGfxGlowArea,
     pub glow_rows: fn(context: *mut c_void) -> u32,
-    /// the particle's move facts (`EEParticleTick` at `at`) and the terrain it bounces on
-    pub particle_tick: fn(context: *mut c_void, at: Ge3DPoint) -> EeGfxParticleTick,
     pub particle_ground: fn(context: *mut c_void) -> EeGfxParticleGround,
 }
 
@@ -108,6 +99,12 @@ fn no_normal(_context: *mut c_void, _x: f32, _y: f32, _normal: *mut Ge3DPoint) {
 
 /// The world as the 2D effects ask it.
 pub trait Effect2DHost {
+    #[cfg(not(test))]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
+    #[cfg(test)]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        panic!("test host has no effect sequence")
+    }
     fn base_queue(&mut self) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
@@ -209,11 +206,8 @@ pub trait Effect2DHost {
     fn icons_selected(&mut self) -> bool {
         false
     }
-    fn icons_owner(&mut self) -> bool {
+    fn icons_visible(&mut self, _selected: bool) -> bool {
         false
-    }
-    fn ghost_units(&mut self) -> u32 {
-        0
     }
     fn ground_point(&mut self, _at: Ge3DPoint) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -255,11 +249,14 @@ pub trait Effect2DHost {
 impl EeGfxEffect2DHost<'_> {
     /// The Rust answers' view of the effect.
     fn ask(&self) -> crate::gfx::effect_reads::Ask<'_> {
-        crate::gfx::effect_reads::Ask { context: self.context, refs: &self.refs, unit: self.unit }
+        crate::gfx::effect_reads::Ask { owner: self.call.owner, refs: &self.refs, unit: self.unit }
     }
 }
 
 impl Effect2DHost for &EeGfxEffect2DHost<'_> {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        self.unit.token.session.effect_random.clone()
+    }
     fn base_queue(&mut self) -> i32 {
         crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call.effect, !self.is_confirm)
     }
@@ -267,7 +264,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        (self.load_media)(self.context)
+        crate::gfx::effect_obj::a_own_media(self.unit.token, self.call.effect)
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
@@ -303,7 +300,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.ask().spawn_point(kind)
     }
     fn object_media(&mut self) -> i32 {
-        (self.object_media)(self.context)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call.effect)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
@@ -381,7 +378,19 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.ask().icon_unit()
     }
     fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
-        (self.area_effect)(self.call, kind, x, y, player)
+        self.unit.with_views(|views| {
+            let exclude = views
+                .source()
+                .and_then(|u| u.complex_unit_in(views.world))
+                .and_then(|complex| ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize));
+            self.unit
+                .token
+                .session
+                .areas
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
+                .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
+                .is_some()
+        })
     }
     fn area_effects(&mut self) -> i32 {
         (self.area_effects)(self.call)
@@ -392,11 +401,11 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
     fn icons_selected(&mut self) -> bool {
         (self.icons_selected)(self.call)
     }
-    fn icons_owner(&mut self) -> bool {
-        self.unit.with_views(|v| effect_views::icons_owner(v.world, v.source(), v.player()))
-    }
-    fn ghost_units(&mut self) -> u32 {
-        self.ask().ghost_units()
+    fn icons_visible(&mut self, selected: bool) -> bool {
+        self.unit.with_views(|v| {
+            effect_views::icons_owner(v.world, v.source(), v.player())
+                && (selected || ee_sim::app::ghosts::count_in(v.world) != 0)
+        })
     }
     fn ground_point(&mut self, at: Ge3DPoint) -> EeGfx2DPoint {
         (self.ground_point)(self.context, at)
@@ -424,7 +433,7 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         (self.glow_rows)(self.context)
     }
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
-        (self.particle_tick)(self.context, at)
+        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call.effect, at)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround {
         (self.particle_ground)(self.context)

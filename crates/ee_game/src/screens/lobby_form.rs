@@ -178,10 +178,16 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
     use ee_data::tables::{ee_data_list_count, ee_data_world_entry, game_variant, starting_resources, EeDataList};
+    if matches!(which, EE_SCREENS_LE_RULE_EPOCHS | EE_SCREENS_LE_RULE_EPOCH_TITLE) {
+        let owner = crate::gamecpp::records::user_interface().owner;
+        return if which == EE_SCREENS_LE_RULE_EPOCHS {
+            ee_sim::tech::tech_ids::epoch_count_in(owner) as u32
+        } else {
+            ee_sim::tech::tech_ids::epoch_title_id_in(owner, arg as i32) as u32
+        };
+    }
     let rules = crate::gamecpp::options::option_rules();
     match which {
-        EE_SCREENS_LE_RULE_EPOCHS => ee_sim::tech::tech_ids::ee_tech_epoch_count() as u32,
-        EE_SCREENS_LE_RULE_EPOCH_TITLE => ee_sim::tech::tech_ids::ee_tech_epoch_title_id(arg as i32) as u32,
         EE_SCREENS_LE_RULE_ENGINES => crate::cp_engine::ee_cp_engine_choice_count() as u32,
         EE_SCREENS_LE_RULE_UNIT_MINIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_minimum) as u32,
         EE_SCREENS_LE_RULE_UNIT_MAXIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_maximum) as u32,

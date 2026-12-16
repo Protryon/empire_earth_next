@@ -13,8 +13,8 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    aged_step, load_aged, load_point, random, random_float, save_aged, save_point, EeGfxEffectRecord, EffectFile,
-    EE_GFX_EFFECT_ASK_BLOCKED, OK,
+    aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectRecord, EffectFile, EE_GFX_EFFECT_ASK_BLOCKED,
+    OK,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -417,7 +417,7 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let t = at(camera, &p);
     if g.int_param1 != 0 {
         let mut spin = GeTransformation::default();
-        spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, random_float(0.0, 3.141_592_7));
+        spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, h.effect_random().random_float(0.0, 3.141_592_7));
         let mut spin = at(spin, &translation(&t));
         spin.m[3] = [0.0, 0.0, 0.0, 1.0];
         x.model_transform(model, &spin);
@@ -906,7 +906,7 @@ fn fire_trail<H: Effect2DHost>(
     match op {
         // 0xe0d38: age 0, a random rotation
         EeGfxEffect3DOp::Create => {
-            let rotation = random() * 6.283_185_5;
+            let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut r.sprite;
             s.age = 0.0;
             s.draw_age = 0.0;

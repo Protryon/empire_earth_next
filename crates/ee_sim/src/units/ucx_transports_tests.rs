@@ -16,29 +16,7 @@ pub(crate) struct Transport {
     fortress: Fortress,
     event: Option<(u64, [i32; 2])>,
 }
-impl UcxRust for Mock {
-    fn boarding(&self, _: u64) -> Boarding {
-        self.transport.boarding
-    }
-    fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
-        self.transport.adjacent = Some((transport, cargo));
-        *out = [4.0, 5.0, 1.0];
-        true
-    }
-    fn passengers(&self, _: u64) -> Vec<u64> {
-        self.transport.passengers.clone()
-    }
-    fn unload_now(&mut self, unit: u64, cargo: u64) {
-        self.transport.passengers.clear();
-        self.transport.released.push((unit, cargo));
-    }
-    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool) {
-        self.transport.unloaded = Some((unit, tile, tower))
-    }
-    fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
-        self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
-        self.transport.height
-    }
+impl HelicopterPath for Mock {
     fn destination(&mut self, unit: u64, goal: u64) -> [f32; 3] {
         assert_eq!((unit, goal), (2, 5));
         [1.0, 2.0, 0.0]
@@ -47,17 +25,40 @@ impl UcxRust for Mock {
         self.transport.landing = Some((unit, *target));
         target[2] = 9.0;
     }
-    fn total_population(&self, _: u64) -> i32 {
-        self.transport.population
+}
+impl TransportCargo for Mock {
+    fn boarding(&self, _: u64) -> Boarding {
+        self.transport.boarding
     }
-    fn clear_built(&mut self, unit: u64) {
-        self.transport.cleared = Some((unit, self.log.len()))
+    fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
+        self.transport.adjacent = Some((transport, cargo));
+        *out = [4.0, 5.0, 1.0];
+        true
+    }
+    fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool) {
+        self.transport.unloaded = Some((unit, tile, tower))
     }
     fn fortress(&self, _: u64) -> Fortress {
         self.transport.fortress
     }
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]) {
         self.transport.event = Some((unit, tile))
+    }
+}
+impl UcxRust for Mock {
+    fn unload_now(&mut self, unit: u64, cargo: u64) {
+        self.transport.passengers.clear();
+        self.transport.released.push((unit, cargo));
+    }
+    fn height_at(&mut self, class: u64, unit: u64, _: [f32; 3]) -> f32 {
+        self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
+        self.transport.height
+    }
+    fn total_population(&self, _: u64) -> i32 {
+        self.transport.population
+    }
+    fn clear_built(&mut self, unit: u64) {
+        self.transport.cleared = Some((unit, self.log.len()))
     }
 }
 
@@ -98,10 +99,24 @@ fn siege_towers_unload_with_the_tower_flag() {
 
 #[test]
 fn a_badly_hurt_transport_unloads_everyone() {
-    let mut h = Mock::default().with_complex(9);
-    h.transport.passengers = vec![11, 0, 13];
-    badly_hurt(&mut h, 2);
-    assert_eq!(h.transport.released, [(9, 11), (9, 13)]);
+    use crate::world::{Unit, UnitClass, World};
+    let mut world = World::new();
+    let (first, a) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (last, b) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let mut carrier = Box::new(Unit::new(true));
+    carrier.complex.mCargo = vec![Some(first), None, Some(last)];
+    let (id, transport) = world.units_mut().insert(carrier, false);
+    let mut piece = Unit::new(false);
+    piece.unit.mComplexUnit = Some(id);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0x10;
+    let unload = UnloadPassengers::read(&world, &piece, Some(&class)).unwrap();
+    world.units_mut().get_mut(id).unwrap().complex.mCargo.clear();
+    let mut h = Mock::default();
+    unload.run(&mut h);
+    assert_eq!(h.transport.released, [(transport, a), (transport, b)]);
+    world.units_mut().remove(id);
+    assert!(UnloadPassengers::read(&world, &piece, Some(&class)).is_none());
 }
 
 #[test]
@@ -143,10 +158,10 @@ fn a_fortress_has_room_within_the_limit() {
     let mut h = Mock::default().weight(2);
     h.limit = 50;
     h.transport.population = 48;
-    assert!(fortress_has_room(&mut h, 1, 2, 3));
+    assert!(fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
     let mut h = Mock::default().weight(2);
     h.transport.population = 49;
-    assert!(!fortress_has_room(&mut h, 1, 2, 3));
+    assert!(!fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
     let mut h = Mock::default();
     fortress_created(&mut h, 1, 2);
     assert_eq!(h.transport.cleared, Some((2, 0)));

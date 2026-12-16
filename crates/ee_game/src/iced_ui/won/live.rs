@@ -27,14 +27,24 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
         lobbyrun::observe_input(e.input, e.key.modifiers);
     }
     super::super::pump_begin();
-    let dialog = ee_won_lobby::lanview::active_dialog_kind();
-    let owner = match dialog {
-        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
-        _ => ScreenId::WonDialogs,
+    let protocol = super::protocol_live::active();
+    if protocol {
+        super::protocol_live::poll();
+    }
+    // the service's screens own their dialogs; WON's (its start-up failure) stay out of the way
+    let (dialog, owner) = if protocol {
+        (super::protocol_live::with(|l| l.dialog().is_some()), ScreenId::WonDialogs)
+    } else {
+        let dialog = ee_won_lobby::lanview::active_dialog_kind();
+        let owner = match dialog {
+            Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits) => ScreenId::WonInternet,
+            _ => ScreenId::WonDialogs,
+        };
+        (dialog.is_some(), owner)
     };
     let forward = event
         .filter(|e| {
-            if dialog.is_some() && super::dialog_input(e.input.event_type) {
+            if dialog && super::dialog_input(e.input.event_type) {
                 if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
                     offer_lobby(e);
                 }
@@ -65,6 +75,11 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
 /// The screens iced shows while the WON lobby is up (see [`super::choose_stack`]).
 pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     use ee_won_lobby::lanview::LobbyDialogKind;
+    if super::protocol_live::active() && crate::won_glue::ee_app_won_lobby_state(1) {
+        let (dialog, in_game) = super::protocol_live::with(|l| (l.dialog().is_some(), l.in_staging()));
+        let state = LobbyState { iced_dialog: dialog, in_game, internet: true, ..Default::default() };
+        return super::choose_stack(Some(state));
+    }
     // A failed initialization has no lobby singleton or base screen.
     if ee_won_lobby::lanview::active_dialog_kind() == Some(LobbyDialogKind::StartupError) {
         return Some(vec![ScreenId::WonDialogs]);
@@ -441,10 +456,23 @@ impl won_dialogs::WonDialogsHost for LiveWonDialogsHost {
 }
 
 pub(in super::super) fn read_won_internet_snapshot() -> won_internet::Snapshot {
+    if super::protocol_live::active() {
+        let texts = super::protocol_live::internet_texts();
+        return super::protocol_live::with(|l| l.internet_snapshot(texts));
+    }
     won_internet::Snapshot::read(&mut LiveWonInternetHost)
 }
 
 pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Action) {
+    let action = if super::protocol_live::active() {
+        // the service's; the lobby's own navigation comes back
+        match super::protocol_live::with(|l| l.internet_action(action)) {
+            Some(action) => action,
+            None => return,
+        }
+    } else {
+        action
+    };
     match action {
         won_internet::Action::BackToMainMenu => ee_won_lobby::lanview::exit_lobby(),
         won_internet::Action::IgnoreInit(warning) => {
@@ -568,10 +596,17 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
 }
 
 pub(in super::super) fn read_won_dialogs_snapshot() -> Option<won_dialogs::Snapshot> {
+    if super::protocol_live::active() {
+        let texts = super::protocol_live::dialogs_texts();
+        return super::protocol_live::with(|l| l.dialogs_snapshot(texts));
+    }
     won_dialogs::Snapshot::read(&mut LiveWonDialogsHost)
 }
 
 pub(in super::super) fn dispatch_won_dialogs_action(action: won_dialogs::Action) {
+    if super::protocol_live::active() {
+        return super::protocol_live::with(|l| l.dialogs_action(action));
+    }
     match action {
         // the lobby's LAN name dialog takes it (its OK saves it); without one, the name is set directly
         won_dialogs::Action::SetLanName(name) => {

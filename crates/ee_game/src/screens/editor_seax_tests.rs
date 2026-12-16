@@ -91,7 +91,24 @@ fn identity() -> GeTransformation {
 }
 
 #[test]
-fn sea_follow_point_terrain_and_plant() {
+fn painting_stops_only_its_camera_between_the_follow_flags() {
+    let camera = std::sync::Arc::new(ee_sim::world::camera_targets::CameraTargets::default());
+    let other = ee_sim::world::camera_targets::CameraTargets::default();
+    camera.set_following(true);
+    other.set_following(true);
+    let observed = camera.clone();
+    let mut h = Rec::new(move |op, _| {
+        assert_eq!(observed.following(), op == EE_SCREENS_SEAX_FOLLOW_529066);
+        0
+    });
+    stop_following(&mut h, &camera);
+    assert_eq!(h.ops(), [EE_SCREENS_SEAX_FOLLOW_529066, EE_SCREENS_SEAX_FOLLOW_529068]);
+    assert!(!camera.following());
+    assert!(other.following());
+}
+
+#[test]
+fn sea_point_terrain_and_plant() {
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_MESH_VALID_POINT => isize::from(a.i[0] == 1),
         EE_SCREENS_SEAX_MESH_Z => {
@@ -105,12 +122,6 @@ fn sea_follow_point_terrain_and_plant() {
         _ => 0,
     });
     let (mut i, mut f) = ([0i32; 6], [0f32; 5]);
-    assert_eq!(sea(&mut h, EE_SCREENS_SEA_STOP_FOLLOW, &mut i, &mut f), Some(0));
-    assert_eq!(
-        h.ops(),
-        [EE_SCREENS_SEAX_FOLLOW_529066, EE_SCREENS_SEAX_CAMERA_FOLLOWING, EE_SCREENS_SEAX_FOLLOW_529068]
-    );
-    h.calls.clear();
     // an invalid point reads no height
     i[0] = 0;
     assert_eq!(sea(&mut h, EE_SCREENS_SEA_POINT, &mut i, &mut f), Some(0));

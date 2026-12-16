@@ -5,9 +5,9 @@
 //! the same writer to preserve their position relative to the samples.
 
 use crate::gamecpp::pobj;
+pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
-pub use ee_sim::world::game_log::{text_mode, Kind};
-use ee_sim::world::game_log::{Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
+use ee_sim::world::game_log::{GameLog, Writer, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
 #[cfg(test)]
 use ee_sim::world::game_log::{EE_GAME_LOG_CATEGORY_LAND_CITIZEN, EE_GAME_LOG_CATEGORY_RESOURCE};
 use ee_sim::world::{PlayerView, WorldView};
@@ -82,17 +82,17 @@ fn close(l: &mut Writer<'_>) {
     }
 }
 
-fn epoch_of(p: &PlayerView) -> i64 {
-    p.tech_tree().map_or(-1, |t| t.current_epoch())
+fn epoch_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> i64 {
+    i64::from(p.epoch_for(owner).unwrap_or(-1))
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
-fn civ_name(pl: P) -> String {
-    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(pl as u64)).into_owned()
+fn civ_name(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> String {
+    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(owner, pl as u64)).into_owned()
 }
 
-fn civilization(p: &PlayerView) -> String {
-    narrow(&civ_name(p.handle() as P))
+fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> String {
+    narrow(&civ_name(owner, p.handle() as P))
 }
 
 fn open(l: &mut Writer<'_>) {
@@ -120,7 +120,7 @@ fn open(l: &mut Writer<'_>) {
     l.open(file);
 }
 
-fn write_header(l: &mut Writer<'_>, world: &WorldView) {
+fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     let o = *crate::gamecpp::records::lobby_options();
     l.write(&format!(
@@ -135,7 +135,7 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
         let ai = pobj(pl).mComputerPlayer.raw();
-        let kind = if crate::gamecpp::records::player_is_human(pl) {
+        let kind = if crate::gamecpp::records::player_is_human(owner, pl) {
             "human"
         } else if ai != 0 {
             "computer"
@@ -144,9 +144,10 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
         };
         // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
         let engine = if ai != 0 {
-            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(core::ptr::with_exposed_provenance_mut::<
-                std::ffi::c_void,
-            >(ai)))
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name_in(
+                owner,
+                ee_sim::ai::CpHandle::from(ai as u64),
+            ))
             .into_owned()
         } else {
             "-".to_string()
@@ -154,13 +155,14 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
         // the computer player's personality and cheats (ee_sim ai personality.rs)
         let (personality, cheats) = if ai != 0 {
             let id = u64::from(p.id());
-            let rule = ee_sim::ai::personality::rule(id);
+            let settings = p.player().ai_switches();
+            let rule = settings.rule(id);
             let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
-            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id))
+            (String::from_utf8_lossy(name).into_owned(), settings.cheat_names(id, o.mDifficulty))
         } else {
             ("-".to_string(), "-".to_string())
         };
-        let civ = civ_name(pl);
+        let civ = civ_name(owner, pl);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
@@ -237,10 +239,10 @@ pub fn count(
     }
 }
 
-fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
+fn sample(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView, time: u64) {
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let Some(p) = world.player(i) else { continue };
-        let civ = civilization(&p);
+        let civ = civilization(owner, &p);
         if civ != l.state.civ[i] {
             // chosen after the start (the civilization screen opens in the game)
             l.write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));
@@ -268,7 +270,7 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
              buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{}\n",
-            epoch_of(&p),
+            epoch_of(owner, &p),
             c.citizens,
             c.boats,
             c.idle,
@@ -302,16 +304,15 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
     }
 }
 
-/// `EEGameLogOn`: a game log is open.
-pub fn ee_game_log_on() -> bool {
-    crate::sim_world::shared().log.is_open()
-}
-
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
+pub fn ee_game_log_tick(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    log: &GameLog,
+    time: u32,
+    world: &WorldView<'_>,
+) {
     let time = u64::from(time);
-    let shared = crate::sim_world::shared();
-    let mut l = shared.log.writer();
+    let mut l = log.writer();
     let starting = !l.state.started || time + 1000 < l.state.last_time;
     if starting {
         // the first game, or a new one (the clock went back)
@@ -323,10 +324,10 @@ pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
         return;
     }
     if starting {
-        write_header(&mut l, world);
+        write_header(owner, &mut l, world);
     }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
-        let e = world.player(i).map_or(-1, |p| epoch_of(&p));
+        let e = world.player(i).map_or(-1, |p| epoch_of(owner, &p));
         if e > l.state.epoch[i] {
             if l.state.epoch[i] >= 0 {
                 l.write(&format!("EE-GAME {time} p{i} epoch to={e}\n"));
@@ -336,7 +337,7 @@ pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
     }
     if physics().1 && !l.state.ended {
         // the game's result: a last sample and the end line
-        sample(&mut l, world, time);
+        sample(owner, &mut l, world, time);
         l.write(&format!("EE-GAME {time} p0 end result=over\n"));
         l.state.ended = true;
         return;
@@ -345,14 +346,9 @@ pub fn ee_game_log_tick(time: u32, world: &WorldView<'_>) {
         return;
     }
     if time >= l.state.next_sample {
-        sample(&mut l, world, time);
+        sample(owner, &mut l, world, time);
         l.state.next_sample = time - time % EE_GAME_LOG_SAMPLE_MS + EE_GAME_LOG_SAMPLE_MS;
     }
-}
-
-/// Safe whole-line game log writer (its newline included).
-pub fn log_line_bytes(text: &[u8]) {
-    crate::sim_world::shared().log.line(text);
 }
 
 fn chat_text(bytes: &[u8]) -> String {
@@ -364,9 +360,8 @@ fn chat_text(bytes: &[u8]) -> String {
 }
 
 /// Record an in-game chat message as a single line.
-pub fn ee_game_log_chat(player: u32, bytes: &[u8]) {
-    let shared = crate::sim_world::shared();
-    let mut l = shared.log.writer();
+pub fn ee_game_log_chat(log: &GameLog, player: u32, bytes: &[u8]) {
+    let mut l = log.writer();
     if !l.is_open() {
         return;
     }
@@ -385,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn the_file_name_and_text_mode() {
+    fn the_file_name_uses_local_time() {
         let t = ee_base::plat_core::time::PlatDateTime {
             year: 2026,
             month: 3,
@@ -396,8 +391,6 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(file_name(&t), "/game-20260309-070504.log");
-        let line = text_mode("a\nb\n");
-        assert_eq!(line, if cfg!(windows) { "a\r\nb\r\n" } else { "a\nb\n" });
     }
 
     #[test]

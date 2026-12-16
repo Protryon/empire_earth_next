@@ -22,6 +22,7 @@ enum Event {
 /// A mock world: units by handle (location, id, references, complex unit, hit points), the file, every operation.
 #[derive(Default)]
 struct World {
+    session: crate::world::game_hooks::TestOwner,
     capture: Option<(usize, u64, u64, GoalCapture)>,
     step: Option<(CombatGoal, u64, u64, u64)>,
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
@@ -59,6 +60,9 @@ impl World {
 }
 
 impl GoalHost for World {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        &self.session
+    }
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
@@ -159,18 +163,21 @@ fn the_goal_is_made_at_its_targets_position_and_holds_it() {
     let mut w = world();
     let goal = w.new_goal();
     create(&mut w, goal, 0x100);
-    assert_eq!(heal_of(goal), EeCombatHealGoal { location: bits([3.5, -1.25, 2.0]), target: 0x100, elapsed: 0 });
+    assert_eq!(
+        heal_of_for(&w.session, goal),
+        EeCombatHealGoal { location: bits([3.5, -1.25, 2.0]), target: 0x100, elapsed: 0 }
+    );
     assert_eq!(w.unit(0x100).refs, 1);
     // the load's goal: nothing
     let empty = w.new_goal();
-    create_empty(empty);
-    assert_eq!(heal_of(empty), EeCombatHealGoal::default());
+    create_empty(&w.session, empty);
+    assert_eq!(heal_of_for(&w.session, empty), EeCombatHealGoal::default());
     // a new target: the reference moved, the clock restarted, the location kept
-    put(goal, EeCombatHealGoal { elapsed: 300, ..heal_of(goal) });
+    put(&w.session, goal, EeCombatHealGoal { elapsed: 300, ..heal_of_for(&w.session, goal) });
     replace_unit(&mut w, goal, 0x999, 0x200);
-    assert_eq!(heal_of(goal).target, 0x100, "another unit replaced: nothing");
+    assert_eq!(heal_of_for(&w.session, goal).target, 0x100, "another unit replaced: nothing");
     replace_unit(&mut w, goal, 0x100, 0x200);
-    let x = heal_of(goal);
+    let x = heal_of_for(&w.session, goal);
     assert_eq!((x.target, x.elapsed, x.location), (0x200, 0, bits([3.5, -1.25, 2.0])));
     assert_eq!((w.unit(0x100).refs, w.unit(0x200).refs), (0, 1));
     // the destructor ends the target's heal effect and lets it go
@@ -178,8 +185,8 @@ fn the_goal_is_made_at_its_targets_position_and_holds_it() {
     assert_eq!((w.unit(0x200).refs, w.unit(0x200).released), (0, 1));
     destroy(&mut w, empty);
     assert_eq!(w.log.iter().filter(|o| **o == Event::Release).count(), 1);
-    crate::combat::goal_objects::goal_drop(goal);
-    crate::combat::goal_objects::goal_drop(empty);
+    crate::combat::goal_objects::goal_drop(&w.session, goal);
+    crate::combat::goal_objects::goal_drop(&w.session, empty);
 }
 
 #[test]
@@ -187,7 +194,7 @@ fn the_checksum_and_the_location() {
     let mut w = world();
     let goal = w.new_goal();
     create(&mut w, goal, 0x100);
-    put(goal, EeCombatHealGoal { elapsed: 0x7fff_ffff, ..heal_of(goal) });
+    put(&w.session, goal, EeCombatHealGoal { elapsed: 0x7fff_ffff, ..heal_of_for(&w.session, goal) });
     // the id plus the elapsed time, wrapping as the original's long sum
     assert_eq!(checksum(&mut w, goal), 0x0200_0041i32.wrapping_add(0x7fff_ffff));
     // the goal location is where the target is now; the destination tells the group
@@ -198,11 +205,11 @@ fn the_checksum_and_the_location() {
     assert_eq!(told, &Event::Tell(0x300, bits([9.0, 9.5, 1.0])));
     // without a target: 0, and the point as it was
     let empty = w.new_goal();
-    create_empty(empty);
+    create_empty(&w.session, empty);
     assert_eq!(checksum(&mut w, empty), 0);
     assert_eq!(location(&mut w, empty, [1, 2, 3]), [1, 2, 3]);
-    crate::combat::goal_objects::goal_drop(goal);
-    crate::combat::goal_objects::goal_drop(empty);
+    crate::combat::goal_objects::goal_drop(&w.session, goal);
+    crate::combat::goal_objects::goal_drop(&w.session, empty);
 }
 
 #[test]
@@ -210,38 +217,41 @@ fn save_and_load_write_no_base_goal_and_load_the_saved_id() {
     let mut w = world();
     let goal = w.new_goal();
     create(&mut w, goal, 0x100);
-    put(goal, EeCombatHealGoal { elapsed: 640, ..heal_of(goal) });
+    put(&w.session, goal, EeCombatHealGoal { elapsed: 640, ..heal_of_for(&w.session, goal) });
     assert_eq!(save(&mut w, goal), 0);
     assert_eq!(w.file.fields, [Field::Bool(true), Field::U32(0x0200_0041), Field::U32(640)]);
     let loaded = w.new_goal();
-    create_empty(loaded);
+    create_empty(&w.session, loaded);
     assert_eq!(load(&mut w, loaded), 0);
     // the id in the target's place, the location not saved (0, 0, 0 as the load's goal had)
-    assert_eq!(heal_of(loaded), EeCombatHealGoal { location: [0; 3], target: 0x0200_0041, elapsed: 640 });
+    assert_eq!(
+        heal_of_for(&w.session, loaded),
+        EeCombatHealGoal { location: [0; 3], target: 0x0200_0041, elapsed: 640 }
+    );
     // a goal without a target writes the flag only
     let empty = w.new_goal();
-    create_empty(empty);
+    create_empty(&w.session, empty);
     let mut v = World::default();
     assert_eq!(save(&mut v, empty), 0);
     assert_eq!(v.file.fields, [Field::Bool(false)]);
     assert_eq!(load(&mut v, empty), 0);
-    assert_eq!(heal_of(empty), EeCombatHealGoal::default());
+    assert_eq!(heal_of_for(&w.session, empty), EeCombatHealGoal::default());
     // a failed read of the elapsed time keeps the id read before it
     w.file.read_at = 0;
     w.file.fail_at = Some(2);
     let failed = w.new_goal();
-    create_empty(failed);
+    create_empty(&w.session, failed);
     assert_eq!(load(&mut w, failed), 7);
-    assert_eq!((heal_of(failed).target, heal_of(failed).elapsed), (0x0200_0041, 0));
+    assert_eq!((heal_of_for(&w.session, failed).target, heal_of_for(&w.session, failed).elapsed), (0x0200_0041, 0));
     // a failed id read keeps no target
     w.file.read_at = 0;
     w.file.fail_at = Some(1);
     let failed2 = w.new_goal();
-    create_empty(failed2);
+    create_empty(&w.session, failed2);
     assert_eq!(load(&mut w, failed2), 7);
-    assert_eq!(heal_of(failed2).target, 0);
+    assert_eq!(heal_of_for(&w.session, failed2).target, 0);
     for k in [goal, loaded, empty, failed, failed2] {
-        crate::combat::goal_objects::goal_drop(k);
+        crate::combat::goal_objects::goal_drop(&w.session, k);
     }
 }
 
@@ -252,22 +262,22 @@ fn repair_finds_the_complex_unit_or_answers_three() {
     w.unit(0x500).complex = 0x100;
     w.found.insert(0x43, 0x600);
     let goal = w.new_goal();
-    put(goal, EeCombatHealGoal { target: 0x41, elapsed: 5, ..Default::default() });
+    put(&w.session, goal, EeCombatHealGoal { target: 0x41, elapsed: 5, ..Default::default() });
     assert_eq!(repair(&mut w, goal), 0);
-    assert_eq!((heal_of(goal).target, w.unit(0x100).refs), (0x100, 1));
+    assert_eq!((heal_of_for(&w.session, goal).target, w.unit(0x100).refs), (0x100, 1));
     // the unit gone: 3, no target
-    put(goal, EeCombatHealGoal { target: 0x42, ..Default::default() });
+    put(&w.session, goal, EeCombatHealGoal { target: 0x42, ..Default::default() });
     assert_eq!(repair(&mut w, goal), 3);
-    assert_eq!(heal_of(goal).target, 0);
+    assert_eq!(heal_of_for(&w.session, goal).target, 0);
     // a unit without a complex unit: 3, no target
-    put(goal, EeCombatHealGoal { target: 0x43, ..Default::default() });
+    put(&w.session, goal, EeCombatHealGoal { target: 0x43, ..Default::default() });
     assert_eq!(repair(&mut w, goal), 3);
-    assert_eq!(heal_of(goal).target, 0);
+    assert_eq!(heal_of_for(&w.session, goal).target, 0);
     // no target: nothing looked up
     let before = w.log.len();
     assert_eq!(repair(&mut w, goal), 0);
     assert_eq!(w.log.len(), before);
-    crate::combat::goal_objects::goal_drop(goal);
+    crate::combat::goal_objects::goal_drop(&w.session, goal);
 }
 
 #[test]
@@ -293,22 +303,22 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     records.combat_records.put_stats(0x7_1400, EeCombatStoredStats { max_hit_points: 170, ..Default::default() });
     let mut w = World { env: (false, 400), records: Some(records), ..Default::default() };
     let goal = w.new_goal();
-    put(goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() });
+    put(&w.session, goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() });
     work(&mut w, goal, healer);
     // 700 + 400 past a second: 100 left, the target healed to its maximum
-    assert_eq!(heal_of(goal).elapsed, 100);
+    assert_eq!(heal_of_for(&w.session, goal).elapsed, 100);
     assert_eq!(w.unit(target).hp, 170);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 100 })));
     // not yet a second: the clock only
     w.unit(target).hp = 0;
     work(&mut w, goal, healer);
-    assert_eq!((heal_of(goal).elapsed, w.unit(target).hp), (500, 0));
+    assert_eq!((heal_of_for(&w.session, goal).elapsed, w.unit(target).hp), (500, 0));
     // in a cinematic: nothing, the capture still made
     w.env = (true, 400);
     work(&mut w, goal, healer);
-    assert_eq!(heal_of(goal).elapsed, 500);
+    assert_eq!(heal_of_for(&w.session, goal).elapsed, 500);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
-    crate::combat::goal_objects::goal_drop(goal);
+    crate::combat::goal_objects::goal_drop(&w.session, goal);
 }
 
 fn run(op: GoalAction, goal: u64, a: u64, b: u64, w: &mut World, point: &mut [f32; 3]) -> (i64, String) {
@@ -323,8 +333,8 @@ fn the_heal_goal_through_the_dispatch() {
     let goal = w.new_goal();
     let mut p = [0.0f32; 3];
     run(GoalAction::NewHeal, goal, 0x100, 0, &mut w, &mut p);
-    assert_eq!(heal_of(goal).target, 0x100);
-    put(goal, EeCombatHealGoal { elapsed: 250, ..heal_of(goal) });
+    assert_eq!(heal_of_for(&w.session, goal).target, 0x100);
+    put(&w.session, goal, EeCombatHealGoal { elapsed: 250, ..heal_of_for(&w.session, goal) });
     // the inherited debug line (the location goal's, the auto-waypoint flag false) and the texts
     assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 3.50,-1.25,2.00: auto(0)");
     assert_eq!(
@@ -365,23 +375,29 @@ fn the_heal_goal_through_the_dispatch() {
     w.unit(0x100).location = [1.0, 2.0, 3.0];
     let copy = run(GoalAction::Clone, goal, 0, 1, &mut w, &mut p).0 as u64;
     assert_eq!(w.allocated, Some((15, true)));
-    assert_eq!(heal_of(copy), EeCombatHealGoal { location: bits([1.0, 2.0, 3.0]), target: 0x100, elapsed: 0 });
+    assert_eq!(
+        heal_of_for(&w.session, copy),
+        EeCombatHealGoal { location: bits([1.0, 2.0, 3.0]), target: 0x100, elapsed: 0 }
+    );
     assert_eq!(w.unit(0x100).refs, 2);
     // replace and save through the dispatch
     run(GoalAction::ReplaceUnit, copy, 0x100, 0x200, &mut w, &mut p);
-    assert_eq!(heal_of(copy).target, 0x200);
+    assert_eq!(heal_of_for(&w.session, copy).target, 0x200);
     assert_eq!(run(GoalAction::Save, copy, 0, 0, &mut w, &mut p).0, 0);
     assert_eq!(w.file.fields[1], Field::U32(0x0200_0042));
     // work goes to the body (no store records: the target's command is none, nothing healed)
     run(GoalAction::Work, copy, 0x300, 0, &mut w, &mut p);
-    assert_eq!(w.capture, Some((w.log.len(), 0x300, 0x200, GoalCapture::HealWork { elapsed: heal_of(copy).elapsed })));
-    put(copy, EeCombatHealGoal { target: 0x77, ..heal_of(copy) });
+    assert_eq!(
+        w.capture,
+        Some((w.log.len(), 0x300, 0x200, GoalCapture::HealWork { elapsed: heal_of_for(&w.session, copy).elapsed }))
+    );
+    put(&w.session, copy, EeCombatHealGoal { target: 0x77, ..heal_of_for(&w.session, copy) });
     assert_eq!(run(GoalAction::Repair, copy, 0, 0, &mut w, &mut p).0, 3);
     // the destructor: the effect released, the record gone
     run(GoalAction::Destroy, goal, 0, 0, &mut w, &mut p);
     run(GoalAction::Destroy, copy, 0, 0, &mut w, &mut p);
     assert_eq!(w.unit(0x100).released, 1);
-    assert_eq!((has_heal_state(goal), has_heal_state(copy)), (false, false));
+    assert_eq!((has_heal_state(&w.session, goal), has_heal_state(&w.session, copy)), (false, false));
 }
 
 #[test]
@@ -390,7 +406,7 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     let goal = w.new_goal();
     let mut p = [0.0f32; 3];
     body(GoalAction::HealNewEmpty, GOAL_HEAL_UNIT, goal, 0x100, 0, &mut p, &mut w, &mut |_| {});
-    assert_eq!(heal_of(goal), EeCombatHealGoal::default());
+    assert_eq!(heal_of_for(&w.session, goal), EeCombatHealGoal::default());
     assert_eq!(run(GoalAction::DebugText, goal, 0, 0, &mut w, &mut p).1, "Heal\n");
     assert_eq!(
         run(GoalAction::Dump, goal, 0, 0, &mut w, &mut p).1,
@@ -399,10 +415,10 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     );
     assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 0.00,0.00,0.00: auto(0)");
     // the carrier landing's SetLocation
-    ee_combat_heal_set_location(goal, 1.0f32.to_bits(), 0, 0);
+    ee_combat_heal_set_location(&w.session, goal, 1.0f32.to_bits(), 0, 0);
     assert_eq!(run(GoalAction::DebugLine, goal, 0, 0, &mut w, &mut p).1, "loc 1.00,0.00,0.00: auto(0)");
     let mut out = EeCombatHealGoal::default();
-    ee_combat_heal_get(goal, &mut out);
+    ee_combat_heal_get(&w.session, goal, &mut out);
     assert_eq!(out.location[0], 1.0f32.to_bits());
-    crate::combat::goal_objects::goal_drop(goal);
+    crate::combat::goal_objects::goal_drop(&w.session, goal);
 }

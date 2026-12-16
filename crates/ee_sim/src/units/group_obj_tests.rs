@@ -21,6 +21,7 @@ struct Path {
 
 #[derive(Default)]
 struct World {
+    arena: std::cell::RefCell<Box<crate::World>>,
     areas_shown: bool,
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
@@ -30,7 +31,6 @@ struct World {
     next_path: u64,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
-    time: i32,
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
@@ -120,6 +120,9 @@ impl GroupRecords for World {
     fn member_by_id(&self, id: u32) -> u64 {
         self.units.iter().find(|(_, u)| u.id == id).map_or(0, |(&h, _)| h)
     }
+    fn player_unit(&self, player: u64, id: u32) -> u64 {
+        self.units.iter().find(|(_, u)| u.id == id && u.player == player).map_or(0, |(&h, _)| h)
+    }
     fn is_complex(&self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
@@ -134,25 +137,40 @@ impl GroupRecords for World {
 impl GroupHost for World {
     type Records = Self;
     fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
-        crate::world::game_hooks::with_world(|world| read(world, self))
+        read(&self.arena.borrow(), self)
+    }
+    fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        f(&mut self.arena.borrow_mut())
+    }
+    fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> AddedMember {
+        let member = self.snapshot(unit);
+        self.reference_unit(unit);
+        let result = self
+            .update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, sort));
+        if update_speeds {
+            self.compute_values(group);
+        }
+        result
     }
     fn reference_unit(&mut self, unit: u64) {
         *self.refs.entry(unit).or_insert(0) += 1;
     }
     fn dereference_unit(&mut self, unit: u64) {
         if let Some((group, extra)) = self.append_on_release.take() {
-            assert_eq!(first_unit(group), unit);
+            assert_eq!(self.inspect(|world, _| first_unit(world, group)), unit);
             add(self, group, extra);
         }
         *self.refs.entry(unit).or_insert(0) -= 1;
     }
-    fn change_membership(&mut self, unit: u64, change: Membership) -> u32 {
+    fn change_membership(&mut self, unit: u64, change: Membership) -> Option<u64> {
         let id = self.units.get_mut(&unit).map_or(0, |u| {
             u.active_group = change.link();
             u.id
         });
-        crate::world::game_hooks::with_world_mut(|w| change.update_group(w.groups_mut(), id));
-        id
+        change.update_group(self.arena.borrow_mut().groups_mut(), id);
+        let Membership::Remove(group) = change else { return None };
+        self.compute_values(group);
+        self.update_world(|w| remove_path_member(w, group as G, id))
     }
     fn terrain_flags(&mut self, unit: u64) -> [u8; 17] {
         self.flags.get(&unit).copied().unwrap_or([1; 17])
@@ -206,14 +224,10 @@ impl GroupHost for World {
     fn clear_build_targets(&mut self, unit: u64) {
         self.log.push(format!("clear targets {unit:#x}"));
     }
-    fn time(&mut self) -> i32 {
-        self.time += 1;
-        self.time
-    }
-    fn post_selection(&mut self) {
+    fn post_selection(&mut self, _: &crate::world::game_hooks::SharedWorld) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, index: i32) {
+    fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
@@ -258,7 +272,7 @@ impl GroupHost for World {
         self.log.push(format!("outlines {areas:?} {continents:?}"));
         self.areas_shown = true;
     }
-    fn area_effect_radius(&mut self, _template: i64) -> f32 {
+    fn area_effect_radius(&mut self, _records: &crate::tech::area_records::AreaRecords, _template: i64) -> f32 {
         2.0
     }
     fn player_units(&mut self, _player: u64) -> Vec<u64> {
@@ -273,6 +287,27 @@ impl PathWaits for World {
 }
 
 #[test]
+fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
+    let mut first = World::default();
+    let mut second = World::default();
+    let a = new(&mut first, GroupKind::Saved, PLAYER, 0);
+    let b = new(&mut second, GroupKind::Saved, PLAYER, 0);
+    assert_eq!(a, b);
+
+    reference_in(&first, a);
+    set_formation_in(&first, a as u64, crate::formations::units::FormationSource::New(6));
+    assert_eq!(first.inspect(|w, _| (references(w, a), marker_assets(w, a as u64).0)), (2, 6));
+    assert_eq!(second.inspect(|w, _| (references(w, b), marker_assets(w, b as u64).0)), (1, 0));
+
+    dereference(&mut second, b);
+    assert!(second.inspect(|w, _| w.formations.is_empty()));
+    dereference(&mut first, a);
+    assert_eq!(first.inspect(|w, _| references(w, a)), 1);
+    dereference(&mut first, a);
+    assert!(first.inspect(|w, _| w.formations.is_empty()));
+}
+
+#[test]
 fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0b01);
@@ -280,33 +315,37 @@ fn a_hot_key_group_counts_types_and_kind_flags_and_tells_the_interface() {
     let c = w.unit(0x30, 3, 9, 0b100);
     let g = new(&mut w, GroupKind::Saved, PLAYER, 4);
     {
-        assert_eq!(formation_type(g as u64), 0);
+        assert_eq!(w.inspect(|world, _| marker_assets(world, g as u64)).0, 0);
         add(&mut w, g, a);
         add(&mut w, g, b);
         add(&mut w, g, c);
         // only the first add posts (the group's first unit)
         assert_eq!(w.log, vec!["post saved 4"]);
-        assert_eq!(kind_flags_of(g as usize as u64), 0b111);
-        assert_eq!(type_counts(g), vec![(7, 2), (9, 1)]);
+        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g as usize as u64)), 0b111);
+        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2), (9, 1)]);
         assert_eq!((w.refs(a), w.refs(b), w.refs(c)), (1, 1, 1));
         // a dead unit is not taken
         let d = w.unit(0x40, 4, 9, 0);
         w.u(d).hit_points = 0;
         add(&mut w, g, d);
-        assert_eq!(len(g), 3);
+        assert_eq!(w.inspect(|world, _| len(world, g)), 3);
         // removing the last of a type recomputes the flags; the first unit's removal posts first
         remove_unit(&mut w, g, c);
-        assert_eq!(kind_flags_of(g as usize as u64), 0b011);
-        assert_eq!(type_counts(g), vec![(7, 2)]);
+        assert_eq!(w.inspect(|world, _| kind_flags_of(world, g as usize as u64)), 0b011);
+        assert_eq!(w.inspect(|world, _| type_counts(world, g)), vec![(7, 2)]);
         remove_unit(&mut w, g, a);
         assert_eq!(w.log.last().unwrap(), "post saved 4");
-        assert_eq!(kind_flags_of(g as usize as u64), 0b011, "a type still counted keeps the flags");
-        assert_eq!(units(g), vec![b]);
+        assert_eq!(
+            w.inspect(|world, _| kind_flags_of(world, g as usize as u64)),
+            0b011,
+            "a type still counted keeps the flags"
+        );
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![b]);
         // validate drops a unit given away and posts again when the first went
         w.u(b).player = OTHER_PLAYER;
         w.log.clear();
         validate(&mut w, g);
-        assert_eq!(len(g), 0);
+        assert_eq!(w.inspect(|world, _| len(world, g)), 0);
         assert_eq!(w.log, vec!["post saved 4", "post saved 4"]);
         assert_eq!(w.refs(b), 0);
         dereference(&mut w, g);
@@ -326,24 +365,29 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
     w.current = PLAYER;
     w.selected = g as u64;
     {
+        let clock = w.inspect(|world, _| world.shared.clock.clone());
+        clock.set_presentation_ms(1);
         add(&mut w, g, a);
+        clock.set_presentation_ms(2);
         add(&mut w, g, a);
+        assert_eq!(w.inspect(|world, _| change_time_of(world, g as u64)), 1);
         add(&mut w, g, b);
+        clock.set_presentation_ms(3);
         add(&mut w, g, c);
-        assert_eq!(len(g), 3);
-        assert!(needs_sort_of(g as usize as u64));
+        assert_eq!(w.inspect(|world, _| len(world, g)), 3);
+        assert!(w.inspect(|world, _| needs_sort_of(world, g as usize as u64)));
         assert_eq!(w.log.iter().filter(|l| *l == "post selection").count(), 3);
-        assert_eq!(change_time_of(g as usize as u64), 3);
+        assert_eq!(w.inspect(|world, _| change_time_of(world, g as usize as u64)), 3);
         sort_units(&mut w, g);
         // range 0 before range 4; in class 7 the healthy unit 5 before the wounded unit 2
-        assert_eq!(units(g), vec![a, b, c]);
-        assert!(!needs_sort_of(g as usize as u64));
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, b, c]);
+        assert!(!w.inspect(|world, _| needs_sort_of(world, g as usize as u64)));
         // a copy moves the references and keeps the counts
         let copy = new(&mut w, GroupKind::Selected, PLAYER, 0);
         copy_selection(&mut w, copy, g);
-        assert_eq!(units(copy), units(g));
+        assert_eq!(w.inspect(|world, _| units(world, copy)), w.inspect(|world, _| units(world, g)));
         assert_eq!(w.refs(a), 2);
-        assert_eq!(unit_type_count(copy, 7), 2);
+        assert_eq!(w.inspect(|world, _| unit_type_count(world, copy, 7)), 2);
         clear(&mut w, copy);
         assert_eq!(w.refs(a), 1);
         dereference(&mut w, copy);
@@ -429,28 +473,28 @@ fn a_selection_saves_and_repairs_as_the_original() {
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
-        set_saved_group(g as usize as u64, hot2 as usize as u64);
+        set_saved_group_in(&w, g as usize as u64, hot2 as usize as u64);
         assert_eq!(save(&mut w, g, &mut f), 0);
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        assert_eq!(load(l, &mut f), 0);
-        assert_eq!(units(l), vec![11, 12], "ids until RepairPointers");
-        assert_eq!(saved_group_of(l as usize as u64) as usize, 1);
+        assert_eq!(load(&w, l, &mut f), 0);
+        assert_eq!(w.inspect(|world, _| units(world, l)), vec![11, 12], "ids until RepairPointers");
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)) as usize, 1);
         repair_pointers(&mut w, l);
-        assert_eq!(units(l), vec![a, b]);
+        assert_eq!(w.inspect(|world, _| units(world, l)), vec![a, b]);
         // the adds forgot the saved group (AddIfAbsent): the repair reads index 0, as the original did
-        assert_eq!(saved_group_of(l as usize as u64), hot as usize as u64);
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)), hot as usize as u64);
         // none saved: -1; an empty selection keeps it
         let e = new(&mut w, GroupKind::Selected, PLAYER, 0);
         let mut f2 = File::default();
         save(&mut w, e, &mut f2);
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        load(e2, &mut f2);
+        load(&w, e2, &mut f2);
         repair_pointers(&mut w, e2);
-        assert_eq!(saved_group_of(e2 as usize as u64), 0);
+        assert_eq!(w.inspect(|world, _| saved_group_of(world, e2 as usize as u64)), 0);
         for x in [g, l, e, e2, hot, hot2] {
             dereference(&mut w, x);
         }
@@ -467,22 +511,22 @@ fn an_active_group_fills_moves_members_and_finishes() {
     let sel = new(&mut w, GroupKind::Selected, PLAYER, 0);
     let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
-        assert_eq!(active_group_fields(g as usize as u64).mAction, 5000);
+        assert_eq!(w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mAction, 5000);
         for u in [c, b, a] {
             add(&mut w, sel, u);
         }
         // slot 1 takes the odd ids, in the selection's order; sort 1 sorts them slowest first
         fill(&mut w, g, sel, 1, 1);
-        assert_eq!(units(g), vec![a, c]);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, c]);
         assert_eq!(w.u(a).active_group, g as u64);
-        assert_eq!(references(g), 3, "its own and its two units'");
+        assert_eq!(w.inspect(|world, _| references(world, g)), 3, "its own and its two units'");
         // a second group taking the unit takes it out of the first
         let g2 = new(&mut w, GroupKind::Active, PLAYER, 0);
         w.lists.insert((PLAYER, GroupList::Running), vec![g as u64]);
         add_member(&mut w, g2, a, true);
-        assert_eq!(units(g), vec![c]);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![c]);
         assert_eq!(w.u(a).active_group, g2 as u64);
-        assert_eq!(references(g), 2);
+        assert_eq!(w.inspect(|world, _| references(world, g)), 2);
         assert_eq!(active_group_of(&mut w, PLAYER, c), g as u64);
         w.lists.insert((PLAYER, GroupList::Pending), vec![g2 as u64, 0]);
         assert_eq!(active_group_of(&mut w, PLAYER, a), g2 as u64);
@@ -490,18 +534,19 @@ fn an_active_group_fills_moves_members_and_finishes() {
         // the goal, the destinations, the finish
         set_goal(&mut w, g, 0xaa, true);
         assert!(
-            active_group_fields(g as usize as u64).mIsQueued && active_group_fields(g as usize as u64).mMovesTogether
+            w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mIsQueued
+                && w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mMovesTogether
         );
         tell_group(&mut w, g, c, [1.0, 2.0, 3.0]);
-        assert_eq!(destinations(g), vec![(3, [1.0, 2.0, 3.0])]);
+        assert_eq!(w.inspect(|world, _| destinations(world, g)), vec![(3, [1.0, 2.0, 3.0])]);
         w.u(c).hit_points = 0;
         validate(&mut w, g);
-        assert_eq!(len(g), 0);
-        assert!(destinations(g).is_empty());
-        assert!(active_group_fields(g as usize as u64).mIsFinished);
+        assert_eq!(w.inspect(|world, _| len(world, g)), 0);
+        assert!(w.inspect(|world, _| destinations(world, g)).is_empty());
+        assert!(w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mIsFinished);
         assert!(w.log.contains(&"delete goal 0xaa".to_string()));
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![g as u64]);
-        assert_eq!(references(g), 2, "its own and the finished list's");
+        assert_eq!(w.inspect(|world, _| references(world, g)), 2, "its own and the finished list's");
         dereference(&mut w, g);
         dereference(&mut w, g);
         clear(&mut w, g2);
@@ -551,29 +596,30 @@ fn path_requests_wait_follow_and_cancel() {
     {
         add(&mut w, g, a);
         add(&mut w, g, b);
-        crate::world::game_hooks::with_world_mut(|world| {
+        w.update_world(|world| {
             let id = formation_of_in(world, g as u64);
             let f = crate::formations::units::formation_fields_mut_in(world, id);
             f.mHeading = 1.5;
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];
         });
-        set_goal_raw(g as usize as u64, 0x77);
-        assert!(request_paths(&mut w, g, &units(g)));
+        set_goal_raw(&w, g as usize as u64, 0x77);
+        let members = w.inspect(|world, _| units(world, g));
+        assert!(request_paths(&mut w, g, &members));
         assert_eq!(w.log[0], "request 80 (2, 2) (9, 3)");
-        let r = requests(g);
+        let r = w.inspect(|world, _| requests(world, g));
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].0, 41);
         assert_eq!(r[0].1.unit_ids, vec![1, 2], "the cluster's units (from the last) reversed");
         let path = r[0].1.path;
         assert_eq!(w.paths[&path].refs, 1, "the request's reference");
-        assert_eq!(path_of_unit(g, 1), path);
+        assert_eq!(w.inspect(|world, _| path_of_unit(world, g, 1)), path);
         // not found yet: kept; found: followed and dropped
         move_along_found_paths(&mut w, g);
-        assert_eq!(requests(g).len(), 1);
+        assert_eq!(w.inspect(|world, _| requests(world, g)).len(), 1);
         w.paths.get_mut(&path).unwrap().done = true;
         move_along_found_paths(&mut w, g);
-        assert!(requests(g).is_empty());
+        assert!(w.inspect(|world, _| requests(world, g)).is_empty());
         assert_eq!(w.paths[&path].refs, 0);
         // the units by id from the last: b then a; the inner steps' centres (1.5, 1.5) and (5.5, 2.5)
         assert_eq!(w.group_paths.len(), 2);
@@ -581,10 +627,10 @@ fn path_requests_wait_follow_and_cancel() {
         assert_eq!(w.group_paths[0].1.len(), 2);
         // removing every unit of a request cancels it
         request_all_paths(&mut w, g);
-        let path = requests(g)[0].1.path;
+        let path = w.inspect(|world, _| requests(world, g))[0].1.path;
         remove_unit(&mut w, g, a);
         remove_unit(&mut w, g, b);
-        assert!(requests(g).is_empty());
+        assert!(w.inspect(|world, _| requests(world, g)).is_empty());
         assert!(w.log.contains(&format!("cancel {path:#x}")));
         assert_eq!(w.paths[&path].refs, 0);
         dereference(&mut w, g);
@@ -597,13 +643,13 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     let source = new(&mut w, GroupKind::Saved, PLAYER, 0);
     let copied = new(&mut w, GroupKind::Saved, PLAYER, 1);
     let active = new(&mut w, GroupKind::Active, PLAYER, 0);
-    set_formation(source as u64, crate::formations::units::FormationSource::New(6));
+    set_formation_in(&w, source as u64, crate::formations::units::FormationSource::New(6));
     copy_units(&mut w, copied, source);
     fill(&mut w, active, copied, 1, 1);
     dereference(&mut w, source);
-    assert_eq!(formation_type(copied as u64), 6);
+    assert_eq!(w.inspect(|world, _| marker_assets(world, copied as u64)).0, 6);
     dereference(&mut w, copied);
-    assert_eq!(formation_type(active as u64), 6);
+    assert_eq!(w.inspect(|world, _| marker_assets(world, active as u64)).0, 6);
     dereference(&mut w, active);
 }
 
@@ -611,7 +657,7 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
 fn a_saved_group_without_a_formation_releases_the_default() {
     let mut w = World::default();
     let restored = restore_active(&mut w, PLAYER, &mut SavedGroup::default());
-    crate::world::game_hooks::with_world(|world| {
+    w.inspect(|world, _| {
         assert_eq!(formation_of_in(world, restored as u64), 0);
     });
     dereference(&mut w, restored);
@@ -626,31 +672,31 @@ fn active_groups_save_load_and_restore() {
     {
         add_member(&mut w, g, a, false);
         base_add(&mut w, g, b);
-        with_fields_mut(g as usize as u64, |f| {
-            f.mAction = 77;
-            f.mSpeed = 2.5;
-            f.mIsQueued = true;
+        use super::player::PlayerMutation;
+        w.update_world(|world| {
+            GroupOrder { group: g as u64, action: Some(77), queued: Some(true), ..Default::default() }.apply_in(world)
         });
         tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
-        crate::world::game_hooks::with_world_mut(|world| {
+        w.update_world(|world| {
+            world.groups_mut().get_raw_mut(g as u64).unwrap().fields.mSpeed = 2.5;
             let id = formation_of_in(world, g as u64);
             let f = crate::formations::units::formation_fields_mut_in(world, id);
             f.mHeading = 1.5;
             f.mB5C = false;
             f.mOrientation = [[0.5; 4]; 4];
         });
-        set_goal_raw(g as usize as u64, 0x77);
+        set_goal_raw(&w, g as usize as u64, 0x77);
         request_all_paths(&mut w, g);
         // Stale entries and non-active groups must not enter the stream.
-        let stale = detached(&[]);
-        free_detached(stale);
-        let saved = detached(&[]);
+        let stale = w.update_world(|world| detached(world, &[]));
+        w.update_world(|world| free_detached(world, stale));
+        let saved = w.update_world(|world| detached(world, &[]));
         w.lists.insert((PLAYER, GroupList::Running), vec![stale as u64, g as u64]);
         w.lists.insert((PLAYER, GroupList::Pending), vec![saved as u64]);
         let mut f = File::default();
         save_all(&mut w, &mut f);
-        free_detached(saved);
-        let path = requests(g)[0].1.path;
+        w.update_world(|world| free_detached(world, saved));
+        let path = w.inspect(|world, _| requests(world, g))[0].1.path;
         assert_eq!(f.paths, vec![path]);
         // the loaded request is a new one with one reference
         w.paths.insert(0x7777, Path { id: 99, refs: 1, ..Default::default() });
@@ -673,10 +719,10 @@ fn active_groups_save_load_and_restore() {
         w.lists.clear();
         restore_all(&mut w, &mut lists);
         let r = w.lists[&(PLAYER, GroupList::Running)][0] as G;
-        assert_eq!(units(r), vec![a, b]);
+        assert_eq!(w.inspect(|world, _| units(world, r)), vec![a, b]);
         assert_eq!(w.u(a).active_group, r as u64);
-        assert_eq!(type_counts(r), vec![(7, 1), (9, 1)]);
-        crate::world::game_hooks::with_world(|world| {
+        assert_eq!(w.inspect(|world, _| type_counts(world, r)), vec![(7, 1), (9, 1)]);
+        w.inspect(|world, _| {
             let id = formation_of_in(world, r as u64);
             assert_ne!(id, formation_of_in(world, g as u64));
             let f = crate::formations::units::formation_fields_in(world, id);
@@ -685,19 +731,19 @@ fn active_groups_save_load_and_restore() {
             assert_eq!(f.mCenter, saved.center);
             assert_eq!(f.mB5C, saved.b5c);
         });
-        assert_eq!(active_group_fields(r as usize as u64).mAction, 77);
-        assert!(active_group_fields(r as usize as u64).mIsQueued);
-        assert_eq!(destinations(r), vec![(2, [4.0, 5.0, 6.0])]);
-        assert_eq!(requests(r)[0].1.path, 0x7777);
+        assert_eq!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mAction, 77);
+        assert!(w.inspect(|world, _| active_group_fields(world, r as usize as u64)).mIsQueued);
+        assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
+        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, 0x7777);
         assert_eq!(w.paths[&0x7777].refs, 1, "the group request's reference");
         assert!(w.log.iter().any(|l| l.starts_with("await 99")));
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         w.paths.insert(0x7778, Path { id: 99, refs: 1, ..Default::default() });
-        let before = references(r);
+        let before = w.inspect(|world, _| references(world, r));
         path_resolved(&mut w, r, 41, 0x7778);
-        assert_eq!(requests(r)[0].1.path, 0x7778);
+        assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, 0x7778);
         assert_eq!(w.paths[&0x7777].refs, 0);
-        assert_eq!(references(r), before - 1);
+        assert_eq!(w.inspect(|world, _| references(world, r)), before - 1);
     }
 }
 
@@ -714,7 +760,7 @@ fn the_players_groups_finish_release_and_validate() {
         removals_done(&mut w, PLAYER);
         assert_eq!(w.lists[&(PLAYER, GroupList::Running)], vec![busy as u64]);
         assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
-        assert_eq!(references(busy), 2);
+        assert_eq!(w.inspect(|world, _| references(world, busy)), 2);
         // validation: a dead unit leaves the running group, which finishes
         w.selections =
             [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
@@ -722,7 +768,7 @@ fn the_players_groups_finish_release_and_validate() {
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
         assert_eq!(w.slot_reads.get(), 1);
-        assert_eq!(len(busy), 0);
+        assert_eq!(w.inspect(|world, _| len(world, busy)), 0);
         assert_eq!(w.lists[&(PLAYER, GroupList::Finished)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
@@ -735,9 +781,6 @@ fn the_players_groups_finish_release_and_validate() {
 }
 
 impl crate::units::selection::SelectionHost for World {
-    fn player_unit(&mut self, _player: u64, id: i64) -> u64 {
-        self.member_by_id(id as u32)
-    }
     fn selectable(&mut self, _unit: u64) -> bool {
         true
     }
@@ -789,11 +832,15 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
     {
         // the pick keeps the odd ids; the last plays its sound
         sel::select_units(&mut w, PLAYER, &[1, 2, 3]);
-        assert_eq!(units(g), vec![a, c]);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, c]);
         assert_eq!(w.log.last().unwrap(), &format!("sound Selection {c:#x}"));
+        // Neither a missing ID nor a foreign bucket entry can join this selection.
+        w.u(foreign).built = true;
+        sel::add_units(&mut w, PLAYER, &[4, 999], false);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a, c]);
         // toggling removes the selected ones and adds the others
         sel::add_units(&mut w, PLAYER, &[1, 2], true);
-        assert_eq!(units(g), vec![c, b]);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![c, b]);
         // a foreign unit is refused while own units are selected, and only viewed when none are
         assert!(!sel::try_select_unit(&mut w, PLAYER, foreign, true));
         clear(&mut w, g);
@@ -804,23 +851,24 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
         sel::select_unit(&mut w, PLAYER, 1, true, true);
         assert_eq!(w.viewed, 0);
         assert_eq!(w.refs(foreign), 0);
-        assert_eq!(units(g), vec![a]);
+        assert_eq!(w.inspect(|world, _| units(world, g)), vec![a]);
         // a new selection for another player's unit
         sel::add_unit_to_selected(&mut w, PLAYER, 4, true);
-        assert!(units(g).is_empty());
+        assert!(w.inspect(|world, _| units(world, g)).is_empty());
         assert_eq!(w.viewed, foreign);
         sel::deselect_unit(&mut w, PLAYER, foreign);
         assert_eq!(w.viewed, 0);
         // the acknowledgement: once per delay for the same selection
         w.log.clear();
-        let change = change_time_of(g as usize as u64);
-        w.acks = (change, w.time + 1);
+        let change = w.inspect(|world, _| change_time_of(world, g as usize as u64));
+        w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
+        w.acks = (change, 42);
         sel::play_acknowledgement(&mut w, PLAYER, a);
         assert!(w.log.is_empty(), "within the delay");
         w.acks = (change - 1, 0);
         sel::play_acknowledgement(&mut w, PLAYER, a);
         assert_eq!(w.log, vec![format!("sound Acknowledgement {a:#x}")]);
-        assert_eq!(w.acks.0, change);
+        assert_eq!(w.acks, (change, 42));
         for s in w.selections {
             dereference(&mut w, s as G);
         }
@@ -895,6 +943,10 @@ fn the_player_group_lists_keep_the_vectors_order() {
 // ---- the player's bodies (player_body.rs) over the same world
 
 impl World {
+    fn world_long(&mut self, row: u32) -> i32 {
+        self.log.push(format!("body world_long 0x0 {} 0", row));
+        self.answer("world_long") as i32
+    }
     fn answer(&mut self, name: &str) -> i64 {
         self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
     }
@@ -917,6 +969,7 @@ impl World {
     }
 }
 impl crate::units::player_body::PlayerBodyHost for World {
+    type MediaOwner = ();
     fn delete_town(&mut self, town: u64) {
         self.log.push(format!("delete town {town:#x}"));
     }
@@ -937,7 +990,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn reset_groups(&mut self, player: u64) {
         use crate::units::player::PlayerMutation;
-        let groups = ResetGroups(player).apply();
+        let groups = self.update_world(|world| ResetGroups(player).apply_in(world));
         self.set_active(player, groups.active);
         self.set_selected(player, groups.selected);
         for (slot, group) in groups.hot_keys.into_iter().enumerate() {
@@ -1030,18 +1083,14 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body atc_repair 0x0 {} 0", index));
         self.answer("atc_repair") as i32
     }
-    fn world_long(&mut self, row: u32) -> i32 {
-        self.log.push(format!("body world_long 0x0 {} 0", row));
-        self.answer("world_long") as i32
-    }
-    fn graphic_effect(&mut self, id: i64) -> u64 {
+    fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
         self.answer("effect") as u64
     }
-    fn media_load(&mut self, media: u64) {
+    fn media_load(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_load {:#x} 0 0", media));
     }
-    fn media_unload(&mut self, media: u64) {
+    fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
     }
     fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
@@ -1102,8 +1151,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn town_refresh(&mut self, town: u64) {
         self.log.push(format!("body town_refresh {:#x} 0 0", town));
     }
-    fn release_player_media(&mut self, _player: u64) {
-        self.log.push("body unload_all_media 0x0 0 0".to_owned());
+    fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
+        ((), self.list_len(player, PlayerList::Media))
     }
     fn repatrol_unit(&mut self, player: u64, index: usize) -> Option<u64> {
         let unit = self.list_at(player, PlayerList::Repatrol, index);
@@ -1245,15 +1294,13 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body button_loads {:#x} 0 0", stats));
         self.answer("button_loads") as i32
     }
-    fn is_human(&mut self, _player: u64) -> bool {
+    fn human_media(&mut self, _player: u64) -> Option<Self::MediaOwner> {
         self.log.push("body is_human 0x0 0 0".to_owned());
-        self.answer("is_human") != 0
+        (self.answer("is_human") != 0).then_some(())
     }
-    fn button_release(&mut self, button: u64) {
-        self.log.push(format!("body button_release {:#x} 0 0", button));
-    }
-    fn button_acquire(&mut self, button: u64) {
-        self.log.push(format!("body button_acquire {:#x} 0 0", button));
+    fn button_media(&mut self, _: &Self::MediaOwner, button: u64, load: bool) {
+        let action = if load { "acquire" } else { "release" };
+        self.log.push(format!("body button_{action} {button:#x} 0 0"));
     }
     fn refresh_visibility(&mut self, _player: u64) {
         self.log.push("body map_size 0x0 0 0".to_owned());
@@ -1305,9 +1352,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         let l = self.body_lists.entry(list).or_default();
         crate::units::player_lists::apply_vec(l, list, op)
-    }
-    fn patrol_id(&mut self, group: u64) -> u64 {
-        group >> 4
     }
     fn clear_off_map(&mut self, _: u64) {
         self.log.push("clear off map".to_string());
@@ -1395,10 +1439,15 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.log.clear();
     units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)]);
     {
-        assert!(!contains(active, old) && contains(active, new_unit));
-        assert!(contains(selected, new_unit));
-        assert!(contains(h3, new_unit) && contains(h5, new_unit));
-        assert!(!contains(h4, new_unit));
+        assert!(
+            !w.inspect(|world, _| contains(world, active, old))
+                && w.inspect(|world, _| contains(world, active, new_unit))
+        );
+        assert!(w.inspect(|world, _| contains(world, selected, new_unit)));
+        assert!(
+            w.inspect(|world, _| contains(world, h3, new_unit)) && w.inspect(|world, _| contains(world, h5, new_unit))
+        );
+        assert!(!w.inspect(|world, _| contains(world, h4, new_unit)));
     }
     let b = bodies(&w.log);
     assert_eq!(
@@ -1434,8 +1483,11 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.log.clear();
     units_swapped(&mut w, PLAYER, &[(new_unit, foreign)]);
     {
-        assert!(!contains(active, new_unit) && !contains(active, foreign));
-        assert!(!contains(h3, foreign));
+        assert!(
+            !w.inspect(|world, _| contains(world, active, new_unit))
+                && !w.inspect(|world, _| contains(world, active, foreign))
+        );
+        assert!(!w.inspect(|world, _| contains(world, h3, foreign)));
     }
     assert!(w.log.contains(&format!("list {:?} {:?}", PlayerList::Sites, ListOp::Add(0x30))));
 }
@@ -1521,9 +1573,13 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("make_saved_towns", [1].into());
     let repair = begin_repair(&mut w, PLAYER, (0, 0x100));
     assert!(!repair.needs_blink());
-    set_saved_group(active as u64, 2);
+    set_saved_group_in(&w, active as u64, 2);
     assert_eq!(repair.finish(&mut w, None), 7);
-    assert_eq!(saved_group_of(active as u64), 2, "last air traffic failure skips active selection repair");
+    assert_eq!(
+        w.inspect(|world, _| saved_group_of(world, active as u64)),
+        2,
+        "last air traffic failure skips active selection repair"
+    );
     let b = bodies(&w.log);
     assert!(b.contains(&format!("list {:?} {:?}", PlayerList::Sites, ListOp::Add(0x40))));
     // the second town (0x60) is asked first and refreshed; the first answered patrolled
@@ -1555,9 +1611,13 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.selections = [active as u64, selected as u64];
     w.hot_keys = (0..20).map(|i| new(&mut w, GroupKind::Saved, PLAYER, i + 1) as u64).collect();
     w.body_answers.insert("events_repair", [9].into());
-    set_saved_group(active as u64, 2);
+    set_saved_group_in(&w, active as u64, 2);
     assert_eq!(repair.finish(&mut w, Some(0)), 9);
-    assert_eq!(saved_group_of(active as u64), w.hot_keys[2], "blink success overrides air traffic failure");
+    assert_eq!(
+        w.inspect(|world, _| saved_group_of(world, active as u64)),
+        w.hot_keys[2],
+        "blink success overrides air traffic failure"
+    );
 }
 
 #[test]
@@ -1703,9 +1763,6 @@ fn the_nearest_site_the_passability_and_the_team() {
     w.body_answers.insert("team_count", [3].into());
     w.body_answers.insert("team_has", [0, 1].into());
     assert_eq!(team_index(&mut w, PLAYER), 1);
-    // the patrol of id 3 (the mock's id: the address >> 4)
-    w.body_lists.insert(PlayerList::Patrols, vec![0x20, 0x30]);
-    assert_eq!(patrol_group(&mut w, PLAYER, 3), 0x30);
 }
 
 #[test]
@@ -1731,6 +1788,23 @@ fn the_complex_unit_walk_skips_the_plain_units() {
 }
 
 #[test]
+fn member_addition_retains_the_unit_in_the_groups_world() {
+    use crate::world::{group::Group, unit::Unit};
+    let mut world = crate::World::new();
+    let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let count = world.units().holders(id).unwrap();
+    let group = world.groups_mut().alloc(Group { kind: GroupKind::Selected, ..Default::default() });
+    let member = GroupUnit { unit_type: 17, kind_flags: 4, ..Default::default() };
+    super::step::UnitStep::new(&mut world, handle, false).append_member(group.to_raw(), &member, true);
+    let selection = world.groups().get(group).unwrap();
+    assert_eq!(selection.units, [handle]);
+    assert_eq!(selection.kind_flags, 4);
+    assert_eq!(selection.type_counts.get(&17), Some(&1));
+    assert!(selection.needs_sort);
+    assert_eq!(world.units().holders(id), Some(count + 1));
+}
+
+#[test]
 fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 1);
@@ -1741,9 +1815,9 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     clear(&mut w, g);
     assert!(w.append_on_release.is_none());
     assert_eq!((w.refs(a), w.refs(b)), (0, 0));
-    assert!(units(g).is_empty());
-    assert!(type_counts(g).is_empty());
-    assert_eq!(kind_flags_of(g as u64), 0);
+    assert!(w.inspect(|world, _| units(world, g)).is_empty());
+    assert!(w.inspect(|world, _| type_counts(world, g)).is_empty());
+    assert_eq!(w.inspect(|world, _| kind_flags_of(world, g as u64)), 0);
     dereference(&mut w, g);
 }
 
@@ -1816,7 +1890,7 @@ fn path_members_preserve_request_order_and_skip_missing_dead_disabled_and_depart
     let request =
         PathRequest { path: 13, unit_ids: vec![6, 2, 3, 4, 99, 5, 6, 0x8000_0001_u32 as i32], ..Default::default() };
     w.paths.insert(13, Path { done: true, refs: 1, ..Default::default() });
-    crate::world::game_hooks::with_world_mut(|world| {
+    w.update_world(|world| {
         world.groups_mut().get_raw_mut(g as usize as u64).unwrap().requests.insert(1, request);
     });
     move_along_found_paths(&mut w, g);
@@ -1837,7 +1911,7 @@ fn keeping_members_resumes_at_the_removed_slot_and_releases_references() {
         world.keeps.insert(id, false);
     }
     keep(&mut world, group, 1);
-    assert_eq!(units(group), [units_to_add[1], units_to_add[4]]);
+    assert_eq!(world.inspect(|world, _| units(world, group)), [units_to_add[1], units_to_add[4]]);
     assert_eq!(units_to_add.map(|u| world.refs(u)), [0, 1, 0, 0, 1]);
     dereference(&mut world, group);
 }

@@ -1,16 +1,5 @@
-//! `EECivilizationManager`'s and `EECivPowersManager`'s remaining C++ bodies in Rust over one-statement shims (UI
-//! lane round 12): the db files' bytes read whole (`EECivReadAll`: whole 0x1000-byte chunks, then single bytes) for
-//! the three tables' loads, the premade civilizations' copies (all, or of an era), `ApplyUpgrade` (the capture's
-//! halves around the simulation's apply, its world [`Host`] the civilization host `civ_manager_calls.rs`), the
-//! powers' test of a player, and the out-parameter members (the premade match, a category's name id and record, the
-//! legacy id, an upgrade's split). The C++ members are one forward each.
-#![allow(clippy::unnecessary_cast)]
-// c_long and c_ulong are 32 bits on Windows, 64 on LP64
+//! Load civilization and power tables from the game database.
 
-// the forwards are the FFI module's (absent from a test binary)
-#![cfg_attr(test, allow(dead_code))]
-
-use super::civ_manager_calls::Host;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
 
 /// `EECivReadAll(file)`: the file's bytes (whole chunks of 0x1000 while a chunk reads, then byte by byte); None
@@ -28,34 +17,26 @@ pub(crate) fn read_all<C: Cpp + ?Sized>(c: &mut C, file: usize) -> Option<Vec<u8
     (result == 0).then_some(bytes)
 }
 
-/// The tables a load fills: the civilization builder's categories (with the powers' extra cost), the premade
-/// civilizations; any other `which` the powers.
-pub const EE_SCREENS_CIVM_LOAD_TABLES: u32 = 0;
-pub const EE_SCREENS_CIVM_LOAD_PREMADE: u32 = 1;
-
-/// `Load(file)`, `LoadPremadeCivilizations(file)`, `EECivPowersManager::Load(file)` -> the table's result,
-/// `kErrorFailed` (1) when the file does not read.
-pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
-    let Some(bytes) = read_all(c, file) else { return 1 };
-    use ee_sim::tech::civ::CivDatabase;
-    let source = match which {
-        EE_SCREENS_CIVM_LOAD_TABLES => CivDatabase::categories(c.civm_powers_cost() as i32),
-        EE_SCREENS_CIVM_LOAD_PREMADE => CivDatabase::Premade,
-        _ => CivDatabase::Powers,
-    };
-    ee_sim::tech::civ::load_database(source, &bytes)
+pub(crate) enum CivFile {
+    Categories,
+    Premade,
+    Powers,
 }
 
-/// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
-pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32) -> bool {
-    let commit = &mut ee_sim::app::capture::commit;
-    let capture =
-        crate::screens::civ_capture::apply_begin(c, upgrade, player, &crate::screens::civ_capture::MANAGER, commit);
-    let result = ee_sim::tech::civ_apply::apply_upgrade(&mut Host::new(c), upgrade, player as i32);
-    if let Some(a) = capture {
-        crate::screens::civ_capture::apply_end(c, *a, result, commit);
-    }
-    result
+/// The file is closed and the builder cost resolved before startup takes the World write guard.
+pub(crate) fn read_database<C: Cpp + ?Sized>(
+    c: &mut C,
+    file: usize,
+    table: CivFile,
+) -> Option<(ee_sim::tech::civ::CivDatabase, Vec<u8>)> {
+    use ee_sim::tech::civ::CivDatabase;
+    let bytes = read_all(c, file)?;
+    let source = match table {
+        CivFile::Categories => CivDatabase::categories(c.civm_powers_cost() as i32, &ee_data::ffi::game_rules()),
+        CivFile::Premade => CivDatabase::Premade,
+        CivFile::Powers => CivDatabase::Powers,
+    };
+    Some((source, bytes))
 }
 
 #[cfg(test)]
@@ -76,6 +57,7 @@ mod tests {
         assert_eq!(fake.calls(), "civm_file_open(3)\ncivm_file_close(3)");
         let mut fake = Fake::default();
         fake.answer("civm_file_open", &[2]);
-        assert_eq!(load(&mut fake, 3, 2), 1);
+        assert!(read_database(&mut fake, 3, CivFile::Categories).is_none());
+        assert_eq!(fake.calls(), "civm_file_open(3)\ncivm_file_close(3)");
     }
 }

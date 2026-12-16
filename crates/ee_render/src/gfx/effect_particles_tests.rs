@@ -4,12 +4,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::{EeGfxParticleTick, RANDOM_TESTS};
+use crate::gfx::effect_state::{EeGfxParticleTick, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
     unit: EeGfxEmitterUnit,
@@ -17,6 +18,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -114,7 +118,6 @@ fn a_particle_starts_at_its_point_with_the_clock_and_duration() {
 
 #[test]
 fn a_particle_sets_up_its_radius_and_media() {
-    let _turn = RANDOM_TESTS.lock();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { size: 2.5, int_param1: 1, param2: 0.5, ..Default::default() };
@@ -167,7 +170,6 @@ fn a_particle_loads_its_position_and_duration_after_its_state() {
 
 #[test]
 fn an_emitter_draws_nothing_and_moves_itself_without_a_unit() {
-    let _turn = RANDOM_TESTS.lock();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EMITTER);
     r.aged.location = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
     let mut h = Host::default();
