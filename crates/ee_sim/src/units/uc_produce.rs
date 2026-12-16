@@ -50,7 +50,7 @@ pub trait UcRust: UcHost {
         facing_only: bool,
         m: &mut [[f32; 4]; 4],
     ) -> bool;
-    fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool;
+    fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
 }
 
 fn identity() -> [[f32; 4]; 4] {
@@ -274,7 +274,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             if h.goal_type(goal) == GOAL_LOCATION {
                 h.read_goal_location(goal, &mut goal_position);
                 let line = h.production_line(created, [floor(goal_position[0]), floor(goal_position[1])]);
-                if let Some((x, y)) = line.into_iter().rev().find(|&(x, y)| h.can_stand_on(x, y, created)) {
+                if let Some((x, y)) = line.into_iter().rev().find(|&(x, y)| h.can_stand_on([x, y], created)) {
                     let sphere = h.collision_sphere(created);
                     let rings = ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE);
                     let find = FindPlacement {
@@ -510,7 +510,7 @@ pub(crate) mod game {
         ) -> bool {
             crate::units::uu_ffi::dock_ship_placement(point, class, unit, face, facing_only, m)
         }
-        fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool {
+        fn can_stand_on(&mut self, [x, y]: [i32; 2], unit: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0
         }
     }
@@ -535,8 +535,8 @@ pub(crate) mod game {
                 m,
             )
         }
-        fn can_stand_on(&mut self, x: i32, y: i32, unit: u64) -> bool {
-            crate::units::uu_ffi::can_stand_on_in(self.records.owner, [x, y], unit)
+        fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
+            crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
         }
     }
 }
