@@ -1358,6 +1358,7 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct BuildingPart;
 impl RecordQuery for BuildingPart {
     type Value = (u64, bool, bool);
