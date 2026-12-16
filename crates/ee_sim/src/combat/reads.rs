@@ -453,8 +453,9 @@ pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
 }
 
 /// Read the carrier command and record CBQR against the same goal generation.
-pub(super) fn gate_closed(world: &crate::World, unit: u64, goal: u64) -> bool {
-    let target = super::goal_objects::GoalRecord::in_world(world, goal).attack().target;
+pub(super) fn gate_closed(goal: super::goal_objects::GoalRecord<'_>, unit: u64) -> bool {
+    let world = goal.world;
+    let target = goal.attack().target;
     let result = gate_closed_in(world, target);
     super::capture_units::capture_gate(world, [unit, target], result);
     result

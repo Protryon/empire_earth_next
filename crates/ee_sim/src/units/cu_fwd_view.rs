@@ -192,13 +192,13 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
-        capture_read_with(self.world_owner(), |w| ReadCapture {
+        capture_read_with(self.world_owner(), unit, |view| ReadCapture {
             which: 0,
             func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
             unit,
             target,
             result: i32::from(reach),
-            extra: [before as u32, rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+            extra: [before as u32, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
         });
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {

@@ -531,18 +531,12 @@ pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool
         && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
 }
 
+#[cfg(test)]
 pub trait FacingHost: UcHost {
     fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
 }
 
-#[cfg(not(test))]
-impl FacingHost for crate::units::uc_body::game::SessionGame<'_> {
-    fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-        crate::units::ucn_noted::faces_point(self.records.owner, self.capture, class, unit, x, y, tolerance)
-    }
-}
-
-/// FacesPoint toward the target, using the tile centre for a simple unit.
+#[cfg(test)]
 pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,

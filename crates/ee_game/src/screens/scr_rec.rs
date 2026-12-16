@@ -279,8 +279,10 @@ pub(crate) fn sci_sound_null(m: usize) {
 
 /// Resolve the current player and selected unit against the same published session.
 pub(crate) fn current_lead_unit_id() -> u64 {
-    let world = crate::gamecpp::records::PublishedWorld::capture();
-    world.owner.map_or(u64::MAX, |owner| ee_sim::units::uu_ffi::lead_unit_id_in(owner, world.current() as u64) as u64)
+    crate::sim_world::WorldScope::with_current(|scope| {
+        let Some(owner) = scope.owner.filter(|_| scope.view().is_some()) else { return u64::MAX };
+        owner.inspect(std::panic::Location::caller(), ee_sim::units::uu_reads::current_lead_unit_id) as u64
+    })
 }
 
 // ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)

@@ -22,7 +22,7 @@ mod sys {
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::units::cls_level::LevelSite;
     pub(crate) use ee_sim::units::player_rest::game::CloakChange;
-    pub(crate) use ee_sim::units::ucn_noted::facing_quarter;
+    pub(crate) use ee_sim::units::ucn_noted::facing_quarter_in;
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
@@ -441,7 +441,9 @@ pub(crate) fn native(
         }) as isize,
         EE_SCREENS_SEAX_FACING_QUARTER => {
             let r = rts(p);
-            sys::facing_quarter(cell, r.mTileX as i32, r.mTileY as i32) as isize
+            cell.inspect(std::panic::Location::caller(), |w| {
+                sys::facing_quarter_in(w, r.mTileX as i32, r.mTileY as i32)
+            }) as isize
         }
         EE_SCREENS_SEAX_EVENT_POST => {
             crate::screens::ui_objects::ui_post_event(p);

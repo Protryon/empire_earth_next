@@ -132,10 +132,6 @@ pub(crate) fn tile_units(tile: P) -> impl Iterator<Item = P> {
     handles.into_iter().map(|unit| unit as P)
 }
 
-pub(crate) fn tile_has_units(tile: P) -> bool {
-    tile != 0 && !tile_ref(tile).is_units_empty()
-}
-
 /// `tile->mTerrainType`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn tile_terrain_type(t: P) -> i32 {

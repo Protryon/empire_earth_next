@@ -29,8 +29,8 @@ pub(crate) fn write_unit_for<R>(
 const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
 pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
-    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, |_| XActionCapture { func: XA_APPLY_HIT, unit, target, before: 0 });
+    use crate::combat::capture_units::game::capture_x_action_for;
+    capture_x_action_for(owner, unit, (XA_APPLY_HIT, 0), |_| target);
 }
 #[cfg(not(test))]
 const XA_AREA_DAMAGE: u32 = 4;
