@@ -848,8 +848,9 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64) {
 }
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(owner: &crate::sim_world::WorldCell, node: usize, unit: i64) -> bool {
-    ee_sim::tech::tree_objects::with_node_data_in(owner, tt::live(node), |d| d.contains_class(unit as i32))
-        .expect("a loaded tech node's data")
+    owner.inspect(std::panic::Location::caller(), |world| {
+        world.tech().node_data(tt::live(node)).expect("a loaded tech node's data").contains_class(unit as i32)
+    })
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {

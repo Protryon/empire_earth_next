@@ -242,6 +242,20 @@ impl TechStore {
         let d = self.data.get_mut(node.fields.mData?)?;
         Some((&mut node.fields, d))
     }
+    /// Saved counters refer to epoch slots. Apply them in stream order,
+    /// including duplicates, before the availability walk can fire events.
+    pub(super) fn restore_counters(&mut self, tree: TechTreeId) -> i32 {
+        let fields = self.trees.get(tree).expect("live tech tree");
+        if let Some(saved) = fields.mSaved.as_ref() {
+            for &(epoch, sol) in &saved.sols {
+                if let Some(node) = fields.epoch(epoch.into()) {
+                    self.nodes.get_mut(node).expect("live epoch").fields.mCurrentSOL = sol;
+                }
+            }
+        }
+        fields.epochs().len() as i32
+    }
+
     /// The live node count (the tests).
     pub fn node_count(&self) -> usize {
         self.nodes.len()
@@ -357,12 +371,6 @@ pub fn with_tree<R>(id: TechTreeId, f: impl FnOnce(&EeTechTreeFields) -> R) -> R
 #[track_caller]
 pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) -> R) -> R {
     with_mut(|s| f(s.tree_fields_mut(id)))
-}
-
-/// `EETechTree::Get` on a tree in `owner`'s tech store.
-#[track_caller]
-pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
-    with_in(owner, |s, _| s.tree_get(tree, id))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).
