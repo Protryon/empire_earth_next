@@ -715,7 +715,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
+pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
     let load_type = options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
