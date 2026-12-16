@@ -44,7 +44,6 @@ BOUNDARIES = (
     ("units/cu_records.rs", "trait RecordQuery: Copy {", "query", ("live_in",)),
     ("units/dop_records.rs", "trait RecordUpdate<Target = u64>: Sized {", "record", ("commit_in",)),
     ("units/eu_more.rs", "trait UnitRecords {", "unit", ("records",)),
-    ("units/ag.rs", "trait AgHost {", "action", ("read_plan",)),
     ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
     ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
 )
