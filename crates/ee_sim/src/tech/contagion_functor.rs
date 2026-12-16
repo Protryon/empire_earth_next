@@ -419,7 +419,7 @@ pub use live::clear_orders;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, uck_kinds};
+    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, rec, uck_kinds};
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
@@ -427,11 +427,11 @@ mod live {
         let mut game = cu_body::game::Game::for_owner(owner);
         cu_world::clear_build_targets(&mut game, unit);
         let mut i = 0;
-        while owner.inspect(|world| {
-            world.units().get_by_handle(unit).is_some_and(|u| {
-                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
-            })
-        }) {
+        while rec::with_unit_in(owner, unit, |u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
+        })
+        .unwrap_or(false)
+        {
             cu_misc::clear_goal_queue(&mut game, unit, i as i64);
             i += 1;
         }
@@ -525,7 +525,9 @@ mod live {
             if alive {
                 clear_orders(owner, cx);
                 cu_body::start_action(&mut game, cx, 5000);
-                if let Some(class) = owner.inspect(|w| victim.class(w).map(|k| k.as_handle())) {
+                // Recheck the original generation after the action callbacks.
+                let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
+                if let Some(Some(class)) = class {
                     uck_kinds::game::action_changed_in(owner, class, cx);
                 }
             } else {

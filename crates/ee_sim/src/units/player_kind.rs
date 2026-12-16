@@ -314,13 +314,6 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     }
 }
 
-#[cfg(not(test))]
-pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    if is_computer(owner, player) {
-        cp::epoch_reached_in(owner, player, epoch);
-    }
-}
-
 /// Keep the initial ally order across reentrant event callbacks.
 #[cfg(not(test))]
 pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
