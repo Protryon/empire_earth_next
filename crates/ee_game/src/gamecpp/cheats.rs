@@ -150,11 +150,20 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
         }
         CheatAction::ResearchAll => research_all(pl),
         CheatAction::AdvanceEpoch(epoch) => {
-            if epoch < ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32
-                && epoch > EPOCH_PREHISTORIC
-                && epoch > crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl)) as i32
-            {
-                crate::tech_tree::host::Game.tree(crate::tech_tree::objects::player_tree(pl)).set_epoch(epoch as i32);
+            let tree = owner.inspect(|world| {
+                let tech = world.tech();
+                if epoch >= tech.epoch_count() || epoch <= EPOCH_PREHISTORIC {
+                    return None;
+                }
+                let id = world
+                    .player_id_of_addr(pl)
+                    .and_then(|id| world.player(id))
+                    .and_then(|player| player.objects.mTechnologies)
+                    .expect("a live tech tree");
+                (epoch > tech.tree_fields(id).mCurrentEpoch).then_some(id)
+            });
+            if let Some(tree) = tree {
+                ee_sim::tech::nodes::TreeWalk::in_owner(&crate::tech_tree::host::Game, owner, tree).set_epoch(epoch);
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
