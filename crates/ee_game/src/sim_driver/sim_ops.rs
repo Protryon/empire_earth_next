@@ -85,7 +85,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the world, the network, the scenario
         O::NumPlayers => rec::g_rts().mNumPlayers as i64,
         O::SendToAllAndWait => {
-            ee_net::net::ffi_server::sv_send_to_all_and_wait(gc::net::global().server, cpp as usize, 15000, 12);
+            if let Some(s) = gc::net::global().server {
+                s.send_to_all_and_wait(cpp as usize, 15000, 12);
+            }
             0
         }
         O::DerefMessage => {

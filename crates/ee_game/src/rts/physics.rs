@@ -15,6 +15,7 @@
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use ee_net::net::ffi_server::ServerId;
 
 use ee_base::seam::Out;
 
@@ -102,8 +103,8 @@ ee_base::seam! {
     fn update_timing(physics: usize) = rust::update_timing;
     fn ee_physics(physics: usize) -> usize = rust::ee_physics;
     fn ticks_to_process(ee_physics: usize) -> u32 = rust::ticks_to_process;
-    fn sim_server() -> usize = rust::sim_server;
-    fn sim_communications_tick(server: usize) = rust::sim_communications_tick;
+    fn sim_server() -> Option<ServerId> = rust::sim_server;
+    fn sim_communications_tick(server: ServerId) = rust::sim_communications_tick;
     fn after_tick_hook() -> Option<fn()> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
@@ -184,15 +185,15 @@ pub(crate) mod rust {
         crate::gamecpp::records::physics_saved(physics).mTicksToProcess
     }
     /// `dynamic_cast<NESynchronousServer*>(gCommunications)`: the server's Rust object (0 for a client or none)
-    pub fn sim_server() -> usize {
+    pub fn sim_server() -> Option<ServerId> {
         if crate::gamecpp::net::present() {
-            crate::gamecpp::net::global().server as usize
+            crate::gamecpp::net::global().server
         } else {
-            0
+            None
         }
     }
-    pub fn sim_communications_tick(server: usize) {
-        ee_net::net::ffi_server::sv_sim_communications_tick(server)
+    pub fn sim_communications_tick(server: ServerId) {
+        server.sim_communications_tick()
     }
     // EE-SIM installs this once when dumping ticks or checking finite values.
     pub(crate) static AFTER_TICK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
@@ -579,10 +580,11 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
         if running(c) && !stop(c) && p.sim_mode() {
             let ee = c.ee_physics(physics);
             let server = c.sim_server();
-            if !p.sim_run() || ee == 0 || server == 0 {
+            let run = p.sim_run();
+            let Some(server) = server.filter(|_| run && ee != 0) else {
                 p.sleep(1);
                 continue;
-            }
+            };
             c.sim_communications_tick(server);
             loop {
                 let scope = WorldScope::write();
@@ -1131,8 +1133,8 @@ mod tests {
             update_timing(physics: usize);
             ee_physics(physics: usize) -> usize;
             ticks_to_process(ee_physics: usize) -> u32;
-            sim_server() -> usize;
-            sim_communications_tick(server: usize);
+            sim_server() -> Option<ServerId>;
+            sim_communications_tick(server: ServerId);
             after_tick_hook() -> Option<fn()>;
             cts_processed() -> u32;
             current_ct() -> u32;

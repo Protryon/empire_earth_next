@@ -91,7 +91,7 @@ pub extern "C" fn EETestCommsRefresh() {
         }
         let Some(_frame) = crate::frame::FrameGuard::try_hold() else { return };
         let net = crate::gamecpp::net::global();
-        let fields = (net.comms != 0).then(|| {
+        let fields = net.comms.is_some().then(|| {
             let get = |f| net.get(f);
             [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
         });

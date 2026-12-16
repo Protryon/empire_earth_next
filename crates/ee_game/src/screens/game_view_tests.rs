@@ -28,8 +28,8 @@ impl ViewHost for Fake {
         self.calls.push(format!("texts {group} {arg:#x}"));
         self.texts.iter().find(|t| t.0 == group && t.1 == arg).map(|t| t.2.clone()).unwrap_or_default()
     }
-    fn conductor(&mut self, c: usize, op: Sound, value: u32) -> u32 {
-        self.calls.push(format!("conductor {c} {op:?} {value:#x}"));
+    fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32 {
+        self.calls.push(format!("conductor {} {op:?} {value:#x}", c.raw()));
         7
     }
     fn sound(&mut self, m: usize, op: Sound, value: u32) -> u32 {

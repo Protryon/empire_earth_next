@@ -245,7 +245,7 @@ fn load_game(
         crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Loaded);
         // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
         let slot = if net.is_client() {
-            ee_net::net::ffi_client::cl_my_send_to_slot(crate::gamecpp::net::global().client) as i64
+            crate::gamecpp::net::global().client.map_or(0, |c| c.my_send_to_slot()) as i64
         } else {
             0xfe
         };
