@@ -79,57 +79,35 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         record.gate_order().apply(owner);
         return;
     }
-    let slot = CommandSlot { roster: Some(g.world), player: g.me_ptr.0 };
-    let clear = match owner.update(|w| slot.begin(w, m.mode, &record)) {
-        CommandStep::Complete(group) => group,
-        CommandStep::Dispatch { sender, restore } => {
-            execute_local(g, m.kind, sender, &record);
-            restore.and_then(|slot| owner.update(|w| slot.restore_in(w)))
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut slot = Some(CommandSlot { roster: Some(g.world), player: g.me_ptr.0 });
+    let mut restore = None;
+    let mut orders = crate::netmsg::ai_units::Orders::default();
+    let clear = loop {
+        let step = owner.update(|world| {
+            let action = if let Some(slot) = slot.take() {
+                match slot.begin(world, m.mode, &record) {
+                    CommandStep::Complete(group) => return Break(group),
+                    CommandStep::Dispatch { sender, restore: saved } => {
+                        restore = saved;
+                        orders.start_in(world, g.world, sender, m.kind, &record)
+                    }
+                }
+            } else {
+                orders.resume_in(world)
+            };
+            if let Some(action) = action {
+                return Continue(action);
+            }
+            Break(restore.take().and_then(|slot| slot.restore_in(world)))
+        });
+        match step {
+            Continue(action) => orders.apply(owner, action),
+            Break(clear) => break clear,
         }
     };
     if let Some(group) = clear {
         clear_group(owner, group);
-    }
-}
-
-fn execute_local(
-    g: &Game<'_>,
-    message: EEMessageID,
-    sender: Option<PlayerView<'_>>,
-    record: &crate::netmsg::bodies::Record<'_>,
-) {
-    use crate::message_ids::EEMessageID::*;
-    use crate::netmsg::bodies::{decode_order, Order};
-
-    let owner = g.world_owner();
-    let kind = message as u8;
-    if let Some(order) = decode_order(record, kind) {
-        let actor = match order {
-            Order::BuildWall { .. } => g.world.player(record.i32(4) as usize),
-            _ => sender,
-        };
-        let player = actor.map_or(0, |p| p.handle());
-        let group = match order {
-            Order::SetRallyGoal { .. } | Order::HackNewUnit { .. } => 0,
-            _ => actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64),
-        };
-        // No outbound record survives this order, so there is no path or
-        // created class to write back into the network message store.
-        crate::units::ffi::unit_order(owner, player, group, order);
-        return;
-    }
-    let seat = sender;
-    let sender = sender.map_or(0, |p| p.handle());
-    match message {
-        kMessageImproveUnit => {
-            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, record) {
-                owner.update(|w| w.improvement_rejected(reason));
-            }
-        }
-        kMessageBuildGate => record.gate_order().apply(owner),
-        _ => {
-            assert!(crate::netmsg::ai_units::execute(owner, seat, kind, record), "unsupported AI order {:?}", message);
-        }
     }
 }
 

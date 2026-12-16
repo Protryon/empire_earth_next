@@ -774,11 +774,8 @@ pub fn msg_body(
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
-        GameMessage::ImproveUnit => {
-            let mut fields = super::mrecord::fixed_fields(m);
-            let record = Record::new(crate::lle::nemsg::message_type(m), &mut fields);
-            // The target's owner pays, including for messages with no sender.
-            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, 0, &record) {
+        GameMessage::ImproveUnit(order) => {
+            if let Some(reason) = ee_sim::ai::command_improve::improve_unit(owner, order) {
                 improvement_feedback(&reason);
             }
         }
