@@ -12,7 +12,7 @@ use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_video_memory, EeDx7Rasterizer};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
-    ee_ge_rast_get, ee_ge_rast_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
+    ee_ge_rast_get, ee_ge_rast_set, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
@@ -176,15 +176,6 @@ impl Rast {
     pub(crate) fn secondary_surface(self) -> *mut c_void {
         self.read_screen(|state| state.secondary_surface)
     }
-    /// `SetFog`.
-    pub(crate) fn set_fog(self, state: u32) {
-        self.dx7().set_fog(state, self.screen);
-    }
-    /// `SetFogColor(GEColor(rgb))`.
-    pub(crate) fn set_fog_color(self, rgb: &[f32]) {
-        let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
-        self.update_dx7(|d| d.set_fog_color(&color, self.screen));
-    }
     /// `SetFogType` (only recorded in the screen's state).
     pub(crate) fn set_fog_type(self, kind: u32) {
         self.set_screen_state(EeGeRastState::FogType, kind as isize)
@@ -192,51 +183,6 @@ impl Rast {
     /// `SetProjectionMode` (only recorded in the screen's state).
     pub(crate) fn set_projection_mode(self, mode: u32) {
         self.set_screen_state(EeGeRastState::ProjectionMode, mode as isize)
-    }
-    /// `SetAmbientColor(GEColor(rgb))`.
-    pub(crate) fn set_ambient_color(self, rgb: &[f32]) {
-        let color = EeGeRastColor { red: rgb[0], green: rgb[1], blue: rgb[2] };
-        self.dx7().set_ambient(Some(&color), 0.0, self.screen);
-    }
-    /// `SetAmbientIntensity`.
-    pub(crate) fn set_ambient_intensity(self, intensity: f32) {
-        self.dx7().set_ambient(None, intensity, self.screen);
-    }
-    /// `SetAlphaTestingRefValue`.
-    pub(crate) fn set_alpha_ref(self, value: f32) {
-        self.dx7().set_alpha_testing_ref_value(value, self.screen);
-    }
-    /// `SetLighting`.
-    pub(crate) fn set_lighting(self, state: u32) {
-        self.dx7().set_lighting(state, self.screen);
-    }
-    /// `SetColorKeying`.
-    pub(crate) fn set_color_keying(self, state: u32) {
-        self.dx7().set_color_keying(state, self.screen);
-    }
-    /// `SetShading`.
-    pub(crate) fn set_shading(self, state: u32) {
-        self.dx7().set_shading(state, self.screen);
-    }
-    /// `SetSpecular`.
-    pub(crate) fn set_specular(self, state: u32) {
-        self.dx7().set_specular(state, self.screen);
-    }
-    /// `SetDithering`.
-    pub(crate) fn set_dithering(self, state: u32) {
-        self.dx7().set_dithering(state, self.screen);
-    }
-    /// `SetAntiAliasing`.
-    pub(crate) fn set_anti_aliasing(self, state: u32) {
-        self.dx7().set_anti_aliasing(state, self.screen);
-    }
-    /// `SetAlphaTesting`.
-    pub(crate) fn set_alpha_testing(self, state: u32) {
-        self.dx7().set_alpha_testing(state, self.screen);
-    }
-    /// `SetAlphaTestingCompareState`.
-    pub(crate) fn set_alpha_compare(self, compare: u32) {
-        self.dx7().set_alpha_testing_compare_state(compare, self.screen);
     }
     /// `SetWaitForVSync` (only recorded in the screen's state).
     pub(crate) fn set_wait_for_vsync(self, state: bool) {
@@ -297,18 +243,6 @@ impl Rast {
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
         exec(RastCmd::SetScreenId(self, id));
-    }
-    /// `SetZBuffer`.
-    pub(crate) fn set_z_buffer(self, mode: u32) {
-        self.update_dx7(|d| d.set_z_buffer(mode, self.screen));
-    }
-    /// `SetZCompare`.
-    pub(crate) fn set_z_compare(self, compare: u32) {
-        self.dx7().set_z_compare(compare, self.screen);
-    }
-    /// `SetCulling` (every screen's).
-    pub(crate) fn set_culling(self, mode: u32) {
-        self.dx7().set_culling(mode);
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {

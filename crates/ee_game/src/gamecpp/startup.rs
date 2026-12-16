@@ -222,31 +222,16 @@ fn screen() -> i64 {
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
 /// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
-/// above 0, the water ripple: on the rasterizer (the old UI's 2D) and in the 3D scene's draw state.
+/// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
+/// fog type, the projection mode and the vsync.
 fn render_states(screen: i64, projection: bool) {
     use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings();
-    r.set_fog(0);
-    r.set_fog_color(&[0.0, 0.0, 0.0]);
     r.set_fog_type(0);
-    r.set_ambient_color(&[1.0, 1.0, 1.0]);
-    r.set_ambient_intensity(0.0);
-    r.set_color_keying(1);
-    r.set_culling(GECullMode::kCullCW as u32);
-    r.set_lighting(1);
     if projection {
         r.set_projection_mode(1);
     }
-    r.set_shading(1);
-    r.set_specular(0);
-    r.set_z_buffer(GEZBufferMode::kZBufferDisabled as u32);
-    r.set_z_compare(GECompareFunction::kCompareLessEqual as u32);
-    r.set_dithering(1);
-    r.set_anti_aliasing(settings.mAntiAliasing as u32);
-    r.set_alpha_testing(1);
-    r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
-    r.set_alpha_ref(0.0);
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(|s| {

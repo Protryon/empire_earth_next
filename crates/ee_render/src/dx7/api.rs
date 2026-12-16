@@ -37,17 +37,8 @@ pub(crate) const GXBLT_DONOTWAIT: u32 = 0x0800_0000;
 pub(crate) const GXBLT_KEYSRC: u32 = 0x0000_8000;
 pub(crate) const GXFLIP_NOVSYNC: u32 = 0x0000_0008;
 pub(crate) const GXFLIP_DONOTWAIT: u32 = 0x0000_0020;
-pub(crate) const GXLOCK_NOOVERWRITE: u32 = 0x0000_1000;
-pub(crate) const GXLOCK_WRITEONLY: u32 = 0x0000_0020;
-pub(crate) const GXLOCK_DISCARDCONTENTS: u32 = 0x0000_2000;
 pub(crate) const GXCLEAR_TARGET: u32 = 1;
 pub(crate) const GXCLEAR_ZBUFFER: u32 = 2;
-pub(crate) const GXVBCAPS_SYSTEMMEMORY: u32 = 0x0000_0800;
-pub(crate) const GXVBCAPS_WRITEONLY: u32 = 0x0001_0000;
-pub(crate) const GXFVF_XYZ: u32 = 0x002;
-pub(crate) const GXFVF_NORMAL: u32 = 0x010;
-pub(crate) const GXFVF_DIFFUSE: u32 = 0x040;
-pub(crate) const GXFVF_TEX1: u32 = 0x100;
 
 /// `RECT`/`GXRECT` as the plug-in computes it (the original's 32-bit `long`s).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

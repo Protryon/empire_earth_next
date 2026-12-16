@@ -107,10 +107,8 @@ pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
     rs(rasterizer, screen).show_scene()
 }
-/// The alpha reference 0 (`ee_dx7r_set_float(mDX7, false, 0, inScreen)`) before the render objects' scenes: the
-/// rasterizer's and the 3D scene's.
-pub fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) {
-    rs(rasterizer, screen).set_alpha_ref(0.0);
+/// The alpha reference 0 before the render objects' scenes: the 3D scene's (the rasterizer's device draws nothing).
+pub fn raster_alpha_ref_zero(_rasterizer: usize, _screen: u32) {
     crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.

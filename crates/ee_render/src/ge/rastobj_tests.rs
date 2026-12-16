@@ -37,7 +37,6 @@ fn rasterizer_releases_drawing_lock_before_its_name() {
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::Culling), 2);
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenId), 1);
         assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
-        assert_eq!((*p).ambient_color, WHITE);
         crate::ge::rastobj::EeGeRasterizer::destroy(p);
         let gone: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
         assert_eq!(gone, [LockDestroy, NameDelete]);
@@ -93,11 +92,6 @@ fn the_setters_record_each_state_and_the_fog_range_its_scale() {
         assert_eq!((s.z_compare, s.blend_source, s.blend_destination), (7, 5, 6));
         assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (0.25, 2.0, 6.0, 0.25));
         assert!(!s.wait_for_vsync);
-        (*p).set_ambient(Some(EeGeRastColor { red: 1.0, green: 0.5, blue: 0.25 }), 0.0);
-        (*p).set_ambient(None, 2.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 2.0, green: 1.0, blue: 0.5 });
-        (*p).set_ambient(Some(EeGeRastColor { red: 0.5, green: 0.5, blue: 0.5 }), 0.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 });
         crate::ge::rastobj::EeGeRasterizer::destroy(p);
     }
 }
