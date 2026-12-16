@@ -1,12 +1,6 @@
-//! The build/repair goal whole in Rust (RUST_PLAN R5b.4, the nineteenth round): `EEUGBuildRepair`'s state (the
-//! site's location and centre, the player, the building, its class, technology, tech tree node, type and size, the
-//! first tick's amount, the builder-counted, first-tick-adjusted and repair flags) and every body (the constructor's
-//! site, `GetDestination`, `Step` and its command handlers, the triggers, `Work`'s hit points, the build amount, the
-//! copies, the checksum, the texts, `Save`, `Load`, `RepairPointers`, `ReplaceUnit`, `Abandon`) by the goal's object.
-//! The C++ class is gone: a build/repair goal is an `EEUGRust` of kind `kGoalBuildRepair` (ee/EEUGRust.h) over the
-//! Rust goals' host (rust_goal.rs). The world's own work stays C++ host operations: the footprint and blocking-unit
-//! tests, the completion's research and effects, a foundation's media and wonder notice, the payments, the cancelled
-//! foundation's refund, the helpers that give the citizen its next job (help build, tend a farm, gather nearby).
+//! Construction and repair goals. Amounts and timers run directly against
+//! the current records. Payment, effects and foundation changes may reenter,
+//! so each subsequent phase resolves its own inputs.
 //!
 //! Determinism (RUST_PLAN 2.1): the amounts are the original's `f32` expressions, `UMCeil` and `UMFloatToLong` over
 //! `lrintf`; the visible-site test is `GE3DPoint::DistanceToSquared` (ee_ge's).
@@ -264,8 +258,8 @@ pub trait BuildHost: GoalHost {
     fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit;
     /// Read the building and its technology in the indicated player's tree together.
     fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64);
-    /// a node's data id, data kind and `GetBuildTime()` (zeros for none)
-    fn node_info(&mut self, node: u64) -> (i32, i32, i32);
+    fn compute_amount(&mut self, work: BuildAmount) -> i32;
+    fn schedule(&mut self, worker: u64, schedule: BuildSchedule);
     fn identity(&mut self, goal: u64) -> BuildIdentity;
     /// the unit's `mNumBuilders += delta`
     fn builders_add(&mut self, unit: u64, delta: i32);
@@ -280,7 +274,6 @@ pub trait BuildHost: GoalHost {
     /// the unit's `PlayEffect`, `SetProductionTime`, `SetWorkTimer`, `FaceTarget`
     fn play_effect(&mut self, unit: u64, effect: i32);
     fn set_production_time(&mut self, unit: u64, time: i32);
-    fn set_work_timer(&mut self, unit: u64, time: i32);
     fn face_target(&mut self, unit: u64, target: u64);
     /// the building's other parts at full hit points
     fn fill_parts(&mut self, outer: u64);
@@ -334,9 +327,9 @@ pub trait BuildHost: GoalHost {
     fn pay(&mut self, player: u64, node: u64, fraction: f32);
     /// the unit's `SetHitPoints`
     fn set_hit_points(&mut self, unit: u64, hit_points: i32);
-    /// a foundation become a building site: the wonder's notice and sound (`wonder`), the media, the parts at 2
+    /// a foundation become a building site: the technology determines the wonder notice and sound, the media, the parts at 2
     /// hit points and finished, the building's part finished
-    fn foundation_started(&mut self, outer: u64, target: u64, wonder: bool);
+    fn foundation_started(&mut self, site: (u64, u64), node: u64);
     /// the goal's `GetB1C()`
     fn goal_arg(&mut self, goal: u64) -> bool;
     /// the unit drops its resource at the building when it carries some the building takes
@@ -489,50 +482,151 @@ fn destination(mut b: Build, goal: u64, unit: u64, out: &mut [f32; 3], host: &mu
     }
 }
 
-/// `ComputeBuildAmount`: the hit points one work tick adds (the repair rate, or the build time shared by the
-/// builders; all that is missing with instant build), at least 1; the first real tick counts the builder and the
-/// second is corrected by the first's. A preview leaves the counting alone (but keeps the amount).
+/// Reads and writes within one construction phase. Production uses the
+/// borrowed World. The test fixture logs the same timer writes in order.
+trait Construction {
+    fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit;
+    fn build_time(&self, node: u64) -> i32;
+    fn timer(&mut self, worker: u64, time: i32);
+    fn production(&mut self, worker: u64, time: i32);
+}
+
+impl Construction for crate::World {
+    fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit {
+        if unit == 0 {
+            return EeUnitsBuildUnit::default();
+        }
+        let view = crate::world::UnitView::from_world_handle(self, unit).expect("a unit handle");
+        super::rust_goal::build_unit_in(self, &view, false)
+    }
+    fn build_time(&self, node: u64) -> i32 {
+        crate::ids::TechNodeId::from_raw(node).map_or(0, |id| super::tech_cases::node_info(self, id).2)
+    }
+    fn timer(&mut self, worker: u64, time: i32) {
+        let _ = super::uc_body::UnitEdit::WorkTimer(time).apply_in(self, worker);
+    }
+    fn production(&mut self, worker: u64, time: i32) {
+        let _ = super::uc_body::UnitEdit::ProductionTime(time).apply_in(self, worker);
+    }
+}
+
+pub struct BuildAmount {
+    goal: u64,
+    worker: u64,
+    preview: bool,
+}
+
+impl super::goal_obj::GoalMutation for BuildAmount {
+    type Pending = i32;
+    fn prepare_in(self, world: &mut crate::World) -> i32 {
+        let mut state = state_in(world, self.goal);
+        let amount = self.compute(&mut state, world);
+        GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
+        amount
+    }
+}
+
 fn build_amount(goal: u64, worker: u64, preview: bool, host: &mut dyn BuildHost) -> i32 {
-    let mut b = state(host, goal);
-    let t = b.target.object();
-    let target = host.build_unit(t);
-    let outer = outermost(target.complex, host);
-    let outer = host.build_unit(outer);
-    let max = outer.max_hit_points;
-    let mut workers = outer.builders;
-    if preview && workers < 2 {
-        workers = 1;
-    }
-    let w = host.build_unit(worker);
-    let mut amount = if !w.instant_build {
-        if outer.built {
-            let a = um_ceil((w.repair_rate as f32 * 0.01) * max as f32);
-            um_ceil(3.0 / (workers as f32 + 2.0) * a as f32)
+    host.compute_amount(BuildAmount { goal, worker, preview })
+}
+
+impl BuildAmount {
+    /// A preview records the amount without counting another builder.
+    /// Correct the second tick with the amount stored by the first.
+    fn compute(&self, b: &mut Build, records: &mut impl Construction) -> i32 {
+        let preview = self.preview;
+        let target = records.fields(b.target.object());
+        let complex = records.fields(target.complex);
+        let outer =
+            if complex.first == 0 || complex.first == target.complex { complex } else { records.fields(complex.first) };
+        let max = outer.max_hit_points;
+        let mut workers = outer.builders;
+        if preview && workers < 2 {
+            workers = 1;
+        }
+        let w = records.fields(self.worker);
+        let mut amount = if !w.instant_build {
+            if outer.built {
+                let a = um_ceil((w.repair_rate as f32 * 0.01) * max as f32);
+                um_ceil(3.0 / (workers as f32 + 2.0) * a as f32)
+            } else {
+                let count = workers as f32;
+                let factor = target.build_time_scale;
+                let maximum = max as f32;
+                let build_time = records.build_time(b.node);
+                let rate = maximum / ((build_time as f32 * factor) * (3.0 / (count + 2.0)));
+                um_ceil(w.work_rate as f32 * rate / count).min(max)
+            }
         } else {
-            let count = workers as f32;
-            let factor = target.build_time_scale;
-            let maximum = max as f32;
-            let build_time = host.node_info(b.node).2;
-            let rate = maximum / ((build_time as f32 * factor) * (3.0 / (count + 2.0)));
-            um_ceil(w.work_rate as f32 * rate / count).min(max)
+            max.wrapping_sub(outer.hit_points)
+        };
+        amount = amount.max(1);
+        amount = amount.min(max.wrapping_sub(outer.hit_points));
+        if !b.worker_counted {
+            if !preview {
+                b.first_tick_adjusted = false;
+                b.worker_counted = true;
+            }
+            b.first_tick_amount = amount;
+        } else if !b.first_tick_adjusted && !preview {
+            amount = amount.wrapping_mul(2).wrapping_sub(b.first_tick_amount);
+            b.first_tick_adjusted = true;
         }
-    } else {
-        max.wrapping_sub(outer.hit_points)
-    };
-    amount = amount.max(1);
-    amount = amount.min(max.wrapping_sub(outer.hit_points));
-    if !b.worker_counted {
-        if !preview {
-            b.first_tick_adjusted = false;
-            b.worker_counted = true;
-        }
-        b.first_tick_amount = amount;
-    } else if !b.first_tick_adjusted && !preview {
-        amount = amount.wrapping_mul(2).wrapping_sub(b.first_tick_amount);
-        b.first_tick_adjusted = true;
+        amount
     }
-    put_for(host, goal, b);
-    amount
+}
+
+/// Beginning a cycle sets the work timer before the production time. At
+/// the end of a tick only successful work updates production, then all
+/// workers reset their timer from the post-payment records.
+pub enum BuildSchedule {
+    Begin { target: u64, complex: u64, node: u64 },
+    Tick { outer: u64, paid_work: Option<u64> },
+}
+
+impl BuildSchedule {
+    fn apply(self, worker: u64, records: &mut impl Construction) {
+        match self {
+            Self::Begin { target, complex, node } => {
+                let w = records.fields(worker);
+                let built = records.fields(complex).built;
+                records.timer(worker, if built { 1000 } else { w.work_rate });
+                let u = records.fields(target);
+                let max = u.max_hit_points;
+                let time = if !w.instant_build {
+                    let build_time = records.build_time(node);
+                    lrintf(build_time as f32 * (max.wrapping_sub(u.hit_points) as f32 / max as f32))
+                } else {
+                    1
+                };
+                records.production(worker, time);
+            }
+            Self::Tick { outer, paid_work } => {
+                let building = records.fields(outer);
+                let worker_fields = if !building.built || paid_work.is_some() {
+                    records.fields(worker)
+                } else {
+                    EeUnitsBuildUnit::default()
+                };
+                if let Some(node) = paid_work {
+                    let max = building.max_hit_points;
+                    let remaining = if !worker_fields.instant_build {
+                        let speed = building.build_time_scale;
+                        let cost = records.build_time(node);
+                        lrintf((max.wrapping_sub(building.hit_points) as f32 / max as f32) * (cost as f32 * speed))
+                    } else {
+                        1
+                    };
+                    records.production(worker, remaining);
+                }
+                records.timer(worker, if building.built { 1000 } else { worker_fields.work_rate });
+            }
+        }
+    }
+
+    pub(super) fn commit(self, step: super::step::UnitStep<'_>) {
+        self.apply(step.handle, step.world);
+    }
 }
 
 /// `ReplaceUnit`: a building replaced by another unit is followed, dropped when the new one is an enemy's.
@@ -652,18 +746,7 @@ fn begin_building(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     if target != 0 && tc.hit_points > 0 && tc.built {
         host.deposit(unit, target);
     }
-    let w = host.build_unit(unit);
-    let built = host.build_unit(target).built;
-    host.set_work_timer(unit, if built { 1000 } else { w.work_rate });
-    let u = host.build_unit(t);
-    let (max, hit_points) = (u.max_hit_points, u.hit_points);
-    let time = if !w.instant_build {
-        let build_time = host.node_info(b.node).2;
-        lrintf(build_time as f32 * (max.wrapping_sub(hit_points) as f32 / max as f32))
-    } else {
-        1
-    };
-    host.set_production_time(unit, time);
+    host.schedule(unit, BuildSchedule::Begin { target: t, complex: target, node: b.node });
     host.drop_path(unit);
     host.halt(unit, 6);
 }
@@ -767,7 +850,8 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn BuildHost) -> b
 pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     let initial = state(host, goal);
     let Held::Object(t) = initial.target else { return };
-    let WorkSite { outer, max_hit_points: mut max, can_work } = host.work_site(t);
+    let WorkSite { outer, max_hit_points: max, can_work } = host.work_site(t);
+    let mut paid_work = None;
     if can_work {
         if !initial.worker_counted {
             host.builders_add(outer, 1);
@@ -782,27 +866,16 @@ pub fn work(goal: u64, unit: u64, host: &mut dyn BuildHost) {
             let hit_points = o.hit_points.wrapping_add(amount).min(max);
             host.set_hit_points(outer, hit_points);
             if o.foundation && hit_points > 1 {
-                let wonder = host.node_info(b.node).1 == 4;
-                host.foundation_started(outer, t, wonder);
+                host.foundation_started((outer, t), b.node);
             }
             if b.repair {
                 let player = host.build_unit(outer).player;
                 host.pay(player, b.node, amount as f32 / max as f32);
             }
-            let o = host.build_unit(outer);
-            max = o.max_hit_points;
-            let remaining = if !host.build_unit(unit).instant_build {
-                let speed = o.build_time_scale;
-                let cost = host.node_info(b.node).2;
-                lrintf((max.wrapping_sub(o.hit_points) as f32 / max as f32) * (cost as f32 * speed))
-            } else {
-                1
-            };
-            host.set_production_time(unit, remaining);
+            paid_work = Some(b.node);
         }
     }
-    let timer = if host.build_unit(outer).built { 1000 } else { host.build_unit(unit).work_rate };
-    host.set_work_timer(unit, timer);
+    host.schedule(unit, BuildSchedule::Tick { outer, paid_work });
 }
 
 /// `Abandon`: the computer player's build manager told of its unbuilt building.
@@ -1169,6 +1242,13 @@ pub(crate) mod tests {
     pub(crate) const W: u64 = 0x200;
 
     impl World {
+        fn technology(&self, node: u64) -> (i32, i32, i32) {
+            if node == NODE {
+                (77, 3, 40)
+            } else {
+                (0, 0, 0)
+            }
+        }
         /// Synthetic goal handles belong to this test's mock world.
         pub(crate) fn fresh_goal(&mut self) -> u64 {
             let handle = 0x9000 + self.goal_count * 0x10;
@@ -1272,6 +1352,21 @@ pub(crate) mod tests {
         }
     }
 
+    impl Construction for World {
+        fn fields(&mut self, unit: u64) -> EeUnitsBuildUnit {
+            self.build_unit(unit)
+        }
+        fn build_time(&self, node: u64) -> i32 {
+            self.technology(node).2
+        }
+        fn timer(&mut self, u: u64, t: i32) {
+            self.log.push(format!("timer {u:x} {t}"));
+        }
+        fn production(&mut self, u: u64, t: i32) {
+            self.set_production_time(u, t);
+        }
+    }
+
     impl BuildHost for World {
         fn build_unit(&mut self, u: u64) -> EeUnitsBuildUnit {
             if u == 0 {
@@ -1286,12 +1381,14 @@ pub(crate) mod tests {
             let fields = self.build_unit_basic(unit);
             (fields, if fields.table_technology == TECH_NONE { 0 } else { NODE })
         }
-        fn node_info(&mut self, n: u64) -> (i32, i32, i32) {
-            if n == NODE {
-                (77, 3, 40)
-            } else {
-                (0, 0, 0)
-            }
+        fn compute_amount(&mut self, work: BuildAmount) -> i32 {
+            let mut state = get(work.goal);
+            let amount = work.compute(&mut state, self);
+            put(work.goal, state);
+            amount
+        }
+        fn schedule(&mut self, worker: u64, schedule: BuildSchedule) {
+            schedule.apply(worker, self);
         }
         fn identity(&mut self, goal: u64) -> BuildIdentity {
             let state = get(goal);
@@ -1304,7 +1401,7 @@ pub(crate) mod tests {
                 player: if state.player == P { 2 } else { 0 },
                 target,
                 class_type: if state.class == CLASS { 11 } else { 0 },
-                node: self.node_info(state.node).0,
+                node: self.technology(state.node).0,
             }
         }
         fn builders_add(&mut self, u: u64, d: i32) {
@@ -1329,9 +1426,6 @@ pub(crate) mod tests {
         }
         fn set_production_time(&mut self, u: u64, t: i32) {
             self.log.push(format!("production {u:x} {t}"));
-        }
-        fn set_work_timer(&mut self, u: u64, t: i32) {
-            self.log.push(format!("timer {u:x} {t}"));
         }
         fn face_target(&mut self, u: u64, t: u64) {
             self.log.push(format!("face {u:x} {t:x}"));
@@ -1438,7 +1532,8 @@ pub(crate) mod tests {
             self.unit(u).hit_points = h;
             self.log.push(format!("hit points {u:x} {h}"));
         }
-        fn foundation_started(&mut self, o: u64, t: u64, w: bool) {
+        fn foundation_started(&mut self, (o, t): (u64, u64), node: u64) {
+            let w = self.technology(node).1 == 4;
             self.unit(o).foundation = false;
             self.log.push(format!("foundation {o:x} {t:x} {w}"));
         }
@@ -1592,6 +1687,55 @@ pub(crate) mod tests {
         assert!(get(g).first_tick_adjusted);
         destroy(g, &mut w);
         assert_eq!(w.unit(B).builders, 0);
+    }
+
+    #[test]
+    fn a_repair_preview_and_tick_use_the_linked_building_and_live_worker() {
+        use super::super::rust_goal::{EeUnitsGoalHost, OpHost};
+        use crate::world::{Unit, UnitClassUpgrade};
+        let mut world = crate::World::new();
+        let mut insert = |health, repair, rate| {
+            let mut stats = UnitClassUpgrade::new(None);
+            stats.fields.mMaxHitPoints = 400;
+            stats.fields.mRepairRate = repair;
+            stats.fields.mWorkRate = rate;
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mHitPoints = health;
+            unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+            world.units_mut().insert(unit, false)
+        };
+        let (worker_id, worker) = insert(20, 2, 650);
+        let (id, outer) = insert(100, 0, 0);
+        let (target_id, target) = insert(400, 0, 0);
+        let building = world.units_mut().get_mut(id).unwrap();
+        building.unit.mComplexUnit = Some(id);
+        building.complex.mIsBuilt = true;
+        building.complex.mNumBuilders = 1;
+        world.units_mut().get_mut(target_id).unwrap().unit.mComplexUnit = Some(id);
+        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+        let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        assert_eq!(build_amount(goal, worker, true, &mut host), 8);
+        assert!(!state(&host, goal).worker_counted);
+        assert_eq!(build_amount(goal, worker, false, &mut host), 8);
+        assert!(state(&host, goal).worker_counted);
+        host.schedule(worker, BuildSchedule::Tick { outer, paid_work: None });
+        host.world_owner().update(|world| {
+            let builder = &mut world.units_mut().get_mut(worker_id).unwrap().complex;
+            assert_eq!(builder.mWorkTimer, 1000);
+            builder.mProductionTime = 37;
+            let building = world.units_mut().get_mut(id).unwrap();
+            building.complex.mIsBuilt = false;
+        });
+        host.schedule(worker, BuildSchedule::Tick { outer, paid_work: None });
+        host.world_owner().inspect(|world| {
+            let builder = &world.units().get(worker_id).unwrap().complex;
+            assert_eq!((builder.mWorkTimer, builder.mProductionTime), (650, 37));
+        });
     }
 
     #[test]

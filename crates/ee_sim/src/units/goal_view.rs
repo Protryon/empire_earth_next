@@ -126,19 +126,26 @@ fn load_media(owner: &dyn GameWorld, unit: u64, target: u64) {
     super::host_fwd::unit_media(owner, unit, false, true);
 }
 
-pub(super) fn foundation_started(owner: &dyn GameWorld, outer: u64, target: u64, wonder: bool) {
+pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
+    // Hit-point changes can alter the active technology before this phase.
+    let wonder = owner.update(|world| {
+        let wonder =
+            crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
+        if !wonder {
+            return false;
+        }
+
+        let current =
+            crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map_or(0, |p| p.handle());
+        let player = crate::world::UnitView::from_world_handle(world, outer)
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.handle());
+        if player != current {
+            world.announce_wonder(outer, target);
+        }
+        true
+    });
     if wonder {
-        owner.update(|world| {
-            let current = crate::world::WorldView::from_world(world)
-                .and_then(|view| view.current_player())
-                .map_or(0, |p| p.handle());
-            let player = crate::world::UnitView::from_world_handle(world, outer)
-                .and_then(|u| u.player_in(world))
-                .map_or(0, |p| p.handle());
-            if player != current {
-                world.announce_wonder(outer, target);
-            }
-        });
         let (cue, _) = GoalSound::Clock.live_in(owner, outer);
         if cue.handle != 0 {
             cue.one_shot(owner, [1., 0., 1.]);

@@ -753,11 +753,7 @@ impl GoalHost for OpHost<'_> {
         self.host.append(text);
     }
     fn append_class_name(&mut self, unit: u64) {
-        self.owner.inspect(|w| {
-            if let Some(class) = w.units().get_by_handle(unit).and_then(|u| w.class(u.unit.mUnitClass?)) {
-                self.host.append(class.name_str());
-            }
-        });
+        let _ = super::rec::with_unit_class_in(self.owner, unit, |_, class| self.host.append(class.name_str()));
     }
 }
 
@@ -1040,7 +1036,8 @@ impl ExploreHost for OpHost<'_> {
         tiles
     }
     fn tile_screen(&mut self, unit: u64, (x, y): (i32, i32), rejected: bool) -> bool {
-        self.owner.inspect(|world| {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
+            let world = target.world;
             let Some(tile) = crate::world::WorldView::from_world(world)
                 .and_then(|v| v.map())
                 .and_then(|m| m.tile(i64::from(x), i64::from(y)))
@@ -1055,7 +1052,7 @@ impl ExploreHost for OpHost<'_> {
             if border || crate::units::tile_sight::VisibleTile(tile.handle()).for_owner(world, unit) {
                 return true;
             }
-            let u = crate::world::UnitView::from_world_handle(world, unit);
+            let u = target.view();
             let class = u.as_ref().and_then(|u| u.class_in(world));
             let airborne = class.as_ref().is_some_and(|c| c.domains() & 1 != 0)
                 && (!crate::astar::world_view::published_map(world).is_some_and(|m| m.terrain.is_space_map())
@@ -1117,27 +1114,26 @@ impl ExploreHost for OpHost<'_> {
             let _ = unit;
         }
     }
-    fn unit_family(&mut self, unit: u64) -> i64 {
-        read_unit_for(self.owner, unit, |world, u| u.class_in(world).expect("a unit's class").family() as i64)
-    }
-    fn owns_lighthouse(&mut self, unit: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            let pid = read_unit_for(self.owner, unit, |world, u| u.player_in(world).map_or(0, |p| p.id()));
-            let mut units = Vec::new();
-            crate::units::uu_ffi::player_units_of_type_in(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, pid as i32, &mut units)
-                > 0
-        }
-        #[cfg(test)]
-        {
-            read_unit_for(self.owner, unit, |world, u| {
+    fn begin_search(&mut self, goal: u64, unit: u64) -> Option<super::explore::Explore> {
+        let (mut search, player) =
+            read_unit_for(self.owner, unit, |w, u| super::explore::Explore::start_in(w, u, goal))?;
+        if let Some(player) = player {
+            #[cfg(not(test))]
+            let owns =
+                super::uu_ffi::player_units_of_type_in(self.owner, LIGHTHOUSE_AT_ALEXANDRIA, player, &mut Vec::new())
+                    > 0;
+            #[cfg(test)]
+            let owns = read_unit_for(self.owner, unit, |world, u| {
                 u.player_in(world).is_some_and(|p| {
-                    p.units_in(world).any(|member| {
-                        member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
-                    })
+                    p.id() as i32 == player
+                        && p.units_in(world).any(|member| {
+                            member.class_in(world).is_some_and(|c| c.unit_type() as i32 == LIGHTHOUSE_AT_ALEXANDRIA)
+                        })
                 })
-            })
+            });
+            search.lighthouse(owns);
         }
+        Some(search)
     }
 }
 
@@ -1189,8 +1185,22 @@ impl crate::units::world::WorldHost for OpHost<'_> {
 }
 
 impl crate::units::world::GatheringHost for OpHost<'_> {
-    fn animation(&mut self, unit: u64) -> i64 {
-        i64::from(self.build_unit(unit).animation)
+    fn harvest(&mut self, unit: u64, resource: u64) -> super::world::Harvest {
+        use super::world::Harvest;
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |worker| {
+            let world = worker.world;
+            let u = worker.view();
+            let r = crate::world::UnitView::from_world_handle(world, resource);
+            let class = r.as_ref().and_then(|r| r.class_in(world));
+            Harvest {
+                worker_category: u.as_ref().and_then(|v| v.class_in(world)).map_or(0, |c| c.category() as i32),
+                animation: u.filter(|v| v.is_complex()).map_or(0, |v| v.complex_fields().mAnimation as i32),
+                category: class.as_ref().map_or(0, |c| c.category() as i32),
+                hit_points: r.as_ref().map_or(0, |v| v.hit_points() as i32),
+                resource_type: r.as_ref().map_or(0, |v| v.resource_type() as i32),
+                unit_type: class.map_or(0, |c| c.unit_type() as i32),
+            }
+        })
     }
     fn take_hit(&mut self, resource: u64, unit: u64) {
         #[cfg(not(test))]
@@ -1721,9 +1731,12 @@ impl BuildHost for OpHost<'_> {
             (fields, node)
         })
     }
-    fn node_info(&mut self, node: u64) -> (i32, i32, i32) {
-        crate::ids::TechNodeId::from_raw(node)
-            .map_or_else(Default::default, |id| self.owner.inspect(|world| super::tech_cases::node_info(world, id)))
+    fn compute_amount(&mut self, work: super::build::BuildAmount) -> i32 {
+        use super::goal_obj::GoalMutation;
+        work.commit_for(self.owner)
+    }
+    fn schedule(&mut self, worker: u64, schedule: super::build::BuildSchedule) {
+        super::step::UnitStep::for_owner(self.owner, worker, |step| schedule.commit(step));
     }
     fn identity(&mut self, goal: u64) -> super::build::BuildIdentity {
         self.owner.inspect(|w| super::build::BuildIdentity::read(w, goal))
@@ -1786,9 +1799,6 @@ impl BuildHost for OpHost<'_> {
     }
     fn set_production_time(&mut self, unit: u64, time: i32) {
         self.edit_unit(unit, UnitEdit::ProductionTime(time));
-    }
-    fn set_work_timer(&mut self, unit: u64, time: i32) {
-        self.edit_unit(unit, UnitEdit::WorkTimer(time));
     }
     fn face_target(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
@@ -1994,18 +2004,14 @@ impl BuildHost for OpHost<'_> {
             let _ = (unit, hit_points);
         }
     }
-    fn foundation_started(&mut self, outer: u64, target: u64, wonder: bool) {
+    fn foundation_started(&mut self, site: (u64, u64), node: u64) {
         #[cfg(not(test))]
-        {
-            super::goal_view::foundation_started(self.owner, outer, target, wonder);
-        }
+        super::goal_view::foundation_started(self.owner, site, node);
         #[cfg(test)]
-        {
-            let _ = (outer, target, wonder);
-        }
+        let _ = (site, node);
     }
     fn goal_arg(&mut self, goal: u64) -> bool {
-        self.owner.inspect(|w| goal_obj::goal_b1c_in(w, goal))
+        self.base_fields(goal).b1c
     }
     fn deposit(&mut self, unit: u64, target: u64) {
         LoadHost::deposit(self, unit, target);
@@ -2327,7 +2333,7 @@ impl GatherHost for OpHost<'_> {
     }
     fn reset_active_path(&mut self, unit: u64, finished: Option<u64>) {
         use crate::units::dop_records::RecordUpdate;
-        self.owner.update(|w| crate::units::gather::ResetPath(finished).apply(w, unit));
+        crate::units::gather::ResetPath(finished).commit_in(self.owner, unit);
     }
 }
 
@@ -2502,7 +2508,7 @@ pub(super) fn run_record_in(
     } else {
         let mut fields = base;
         let result = base_load(&mut h, version.0, version.1, &mut fields);
-        let restored = owner.update(|w| GoalUpdate::Restore(fields).apply_in(w.goals_mut(), goal));
+        let restored = GoalUpdate::Restore(fields).apply_for(owner, goal);
         let GoalEffect::Restored(start) = restored else { unreachable!("base field restoration returns the body") };
         if result != 0 {
             return i64::from(result);
@@ -2788,6 +2794,27 @@ mod work_site_tests {
         assert_eq!(animation, 8);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
         assert!(std::sync::Arc::ptr_eq(&random, &world.shared.random));
+    }
+
+    #[test]
+    fn harvesting_refreshes_the_resource_after_a_hit() {
+        use super::super::world::GatheringHost;
+        let mut world = crate::World::new();
+        let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = super::super::kinds::EE_OBJECT_COMPLEX_UNIT;
+        worker.complex.mAnimation = 11;
+        let (_, worker) = world.units_mut().insert(worker, false);
+        let mut animal = Box::new(crate::world::Unit::new(false));
+        animal.unit.mHitPoints = 4;
+        animal.unit.mResourceType = 2;
+        let (key, animal) = world.units_mut().insert(animal, false);
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, &session);
+        let before = host.harvest(worker, animal);
+        assert_eq!((before.animation, before.hit_points, before.resource_type), (11, 4, 2));
+        host.owner.update(|w| w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0);
+        assert_eq!(host.harvest(worker, animal).hit_points, 0);
     }
 
     #[test]

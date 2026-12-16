@@ -40,6 +40,31 @@ pub struct Explore {
 }
 
 impl Explore {
+    /// Resolve the command, current search and ship owner together. Looking
+    /// up a lighthouse records a utility call, so leave it to the caller.
+    pub(super) fn start_in(
+        world: &crate::World,
+        unit: &crate::world::UnitView,
+        goal: u64,
+    ) -> Option<(Self, Option<i32>)> {
+        if i64::from(unit.command_type()) != ACTION_FIND_UNEXPLORED_AREA {
+            return None;
+        }
+        let search = match GoalOrder::read_in(world.goals(), goal).body {
+            crate::units::rust_goal::BodySnapshot::Explore(state) => state,
+            _ => Self::default(),
+        };
+        let ship =
+            !search.no_unexplored && unit.class_in(world).expect("a unit's class").family() as i64 == FAMILY_SHIP;
+        let player = ship.then(|| unit.player_in(world).map_or(0, |p| p.id() as i32));
+        Some((search, player))
+    }
+
+    pub(super) fn lighthouse(&mut self, owns: bool) {
+        self.no_unexplored = owns;
+        self.no_nonvisible = owns;
+    }
+
     pub(super) fn tile(&self) -> (i32, i32) {
         (self.x, self.y)
     }
@@ -174,9 +199,7 @@ pub trait ExploreHost: GoalHost {
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32;
     /// a nearby target (`EEFindNearbyTarget`) noticed by the unit's player
     fn notice_foreign(&mut self, unit: u64);
-    /// the unit's class's `mFamily`; whether its player owns the Lighthouse at Alexandria
-    fn unit_family(&mut self, unit: u64) -> i64;
-    fn owns_lighthouse(&mut self, unit: u64) -> bool;
+    fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore>;
 }
 
 /// `EEUGExplore(inArg)`: no tile searched yet.
@@ -269,15 +292,9 @@ fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost) -> boo
 /// `Step`: on find-unexplored-area, the next tile and the path attempts reset; a ship whose player owns the
 /// Lighthouse at Alexandria skips the ring search.
 pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost) {
-    if host.unit_command(unit) != ACTION_FIND_UNEXPLORED_AREA {
+    let Some(mut e) = host.begin_search(goal, unit) else {
         return;
-    }
-    let mut e = host.search_state(goal);
-    if !e.no_unexplored && host.unit_family(unit) == FAMILY_SHIP {
-        let owns = host.owns_lighthouse(unit);
-        e.no_unexplored = owns;
-        e.no_nonvisible = owns;
-    }
+    };
     find_next_tile(&mut e, unit, host);
     host.finish_search(goal, e);
 }
@@ -677,11 +694,15 @@ mod tests {
         fn notice_foreign(&mut self, _u: u64) {
             self.log.push("notice".into());
         }
-        fn unit_family(&mut self, _u: u64) -> i64 {
-            self.family
-        }
-        fn owns_lighthouse(&mut self, _u: u64) -> bool {
-            self.lighthouse
+        fn begin_search(&mut self, goal: u64, unit: u64) -> Option<Explore> {
+            if self.unit_command(unit) != ACTION_FIND_UNEXPLORED_AREA {
+                return None;
+            }
+            let mut search = self.search_state(goal);
+            if !search.no_unexplored && self.family == FAMILY_SHIP {
+                search.lighthouse(self.lighthouse);
+            }
+            Some(search)
         }
     }
 
