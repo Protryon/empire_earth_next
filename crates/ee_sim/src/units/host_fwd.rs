@@ -471,16 +471,6 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
             cue.play(self.0, Playback::DefaultVolume);
         }
     }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
-        use crate::units::ffi::UnitLookup;
-        self.0.inspect(|world| {
-            // Resolve both IDs through the reload-aware registry, including
-            // its sentinel handling for an absent caster or target.
-            let [caster, target] = [unit, target].map(|id| world.unit_ids.resolve(id, UnitLookup::Live) as u64);
-            crate::tech::calamity_cast_world::Cast::prepare(world, [class, caster, target])
-                .map_or(1, |cast| cast.check(&[0.; 3], point.map(|v| v as u32), true))
-        })
-    }
 }
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.

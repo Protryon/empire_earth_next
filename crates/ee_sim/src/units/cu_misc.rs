@@ -412,17 +412,68 @@ pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     }
 }
 
-/// `ReleaseFireEffect()`: a citizen's, gate's or wall's fire effect destroyed; the CP market's cloak removed.
-pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let category = h.read_record(unit, Query::Class(ClassField::Category));
-    if category == CATEGORY_LAND_CITIZEN
-        || category == CATEGORY_GATE
-        || h.read_record(unit, Query::Class(ClassField::IsWall)) != 0
-    {
-        super::cu_world::AttachedEffect::Fire.release(h, unit);
-    } else if h.read_record(unit, Query::Class(ClassField::UnsignedType)) == UNIT_TYPE_MARKET_CP {
-        h.remove_cloak_effect(unit);
+/// Resolve the release target before any effect destructor can re-enter.
+#[derive(Debug, PartialEq, Eq)]
+enum FireRelease {
+    Fire,
+    Cloak,
+    None,
+}
+
+impl FireRelease {
+    fn for_class(mut read: impl FnMut(ClassField) -> i64) -> Self {
+        let category = read(ClassField::Category);
+        if category == CATEGORY_LAND_CITIZEN || category == CATEGORY_GATE || read(ClassField::IsWall) != 0 {
+            Self::Fire
+        } else if read(ClassField::UnsignedType) == UNIT_TYPE_MARKET_CP {
+            Self::Cloak
+        } else {
+            Self::None
+        }
     }
+    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64) {
+        match self {
+            Self::Fire => super::cu_world::AttachedEffect::Fire.release(h, unit),
+            Self::Cloak => h.remove_cloak_effect(unit),
+            Self::None => (),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ReleaseForClass;
+impl super::cu_records::RecordQuery for ReleaseForClass {
+    type Value = FireRelease;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        FireRelease::for_class(|field| Query::Class(field).get(world, unit))
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        FireRelease::for_class(|field| Query::Class(field).recorded(peer, &mut read))
+    }
+}
+
+pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    h.read_record(unit, ReleaseForClass).apply(h, unit);
+}
+
+#[cfg(not(test))]
+pub(super) fn prepare_tools<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
+    #[derive(Clone, Copy)]
+    struct Tools;
+    impl super::cu_records::RecordQuery for Tools {
+        type Value = Option<FireRelease>;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            super::host_fwd::high_tech_tools(world, unit).then(|| ReleaseForClass.resolve(world, unit))
+        }
+    }
+    let Some(release) = h.read_record(unit, Tools) else { return false };
+    release.apply(h, unit);
+    true
 }
 
 /// `Halt()`: the build targets, the first goal queue and the goals cleared (an air base's queue too); circling or

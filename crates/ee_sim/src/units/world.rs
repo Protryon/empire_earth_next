@@ -390,8 +390,7 @@ pub trait GatheringHost: WorldHost + GatherHost {
     fn work_timer(&mut self, unit: u64, resource: u64);
     /// the unit's player's epoch has high-tech tools; its `ReleaseFireEffect()`; the mining beam to the resource
     /// (the unit's fire effect)
-    fn high_tech_tools(&mut self, unit: u64) -> bool;
-    fn release_fire(&mut self, unit: u64);
+    fn prepare_tools(&mut self, unit: u64) -> bool;
     fn mining_beam(&mut self, unit: u64, resource: u64);
     /// Set the gathered type, then face the resource for a land citizen.
     fn adopt_resource(&mut self, unit: u64, resource_type: i32, face: Option<u64>);
@@ -468,14 +467,11 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
             RESOURCE_FOOD => h.set_animation(unit, if r.unit_type == UNIT_TYPE_FARM { 6 } else { 0xa }),
             RESOURCE_WOOD => {
                 h.set_animation(unit, 3);
-                if h.high_tech_tools(unit) {
-                    h.release_fire(unit);
-                }
+                h.prepare_tools(unit);
             }
             RESOURCE_STONE | RESOURCE_GOLD | RESOURCE_IRON => {
                 h.set_animation(unit, 9);
-                if h.high_tech_tools(unit) {
-                    h.release_fire(unit);
+                if h.prepare_tools(unit) {
                     h.mining_beam(unit, resource);
                 }
             }
@@ -572,11 +568,12 @@ mod gathering_tests {
         fn work_timer(&mut self, unit: u64, resource: u64) {
             self.log.push(format!("timer {unit:x} {resource:x}"));
         }
-        fn high_tech_tools(&mut self, _unit: u64) -> bool {
-            self.knobs.get("tools").copied().unwrap_or(0) != 0
-        }
-        fn release_fire(&mut self, unit: u64) {
+        fn prepare_tools(&mut self, unit: u64) -> bool {
+            if self.knobs.get("tools").copied().unwrap_or(0) == 0 {
+                return false;
+            }
             self.log.push(format!("release {unit:x}"));
+            true
         }
         fn mining_beam(&mut self, unit: u64, resource: u64) {
             self.log.push(format!("beam {unit:x} {resource:x}"));

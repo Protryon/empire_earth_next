@@ -1245,25 +1245,15 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
             super::goal_split::GatherTime::start(step.world, unit, resource)
         });
     }
-    fn high_tech_tools(&mut self, unit: u64) -> bool {
+    fn prepare_tools(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            self.owner.inspect(|world| super::host_fwd::high_tech_tools(world, unit))
+            super::cu_misc::prepare_tools(&mut super::cu_body::game::Game::for_owner(self.owner), unit)
         }
         #[cfg(test)]
         {
             let _ = unit;
             false
-        }
-    }
-    fn release_fire(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
         }
     }
     fn mining_beam(&mut self, unit: u64, resource: u64) {
