@@ -133,22 +133,46 @@ fn end_selection(world: &mut crate::World, player: u64, group: u64) -> (u64, u64
     (pl.objects.mViewedUnit.raw() as u64, pl.objects.mSelectedViewedUnit.raw() as u64)
 }
 
-/// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
-/// the local selection flag up); the viewed unit is kept across it.
-pub fn execute_selection_message<H: GroupHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
-    let (unit, group) = h.update_world(|world| begin_selection(world, p));
-    execute(h);
-    let (viewed, old) = h.update_world(|world| end_selection(world, p, group));
-    let current = replace_network_view(h, p, old, viewed);
-    if current != 0 {
-        h.dereference_unit(current);
-    }
-    // The holder from begin_selection now belongs to the restored view.
-    h.update_world(|world| {
-        if let Some(pl) = world.player_by_handle_mut(p) {
-            pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+/// A fast client message already has the correct selection active. The
+/// server swaps in the player's network group and retains the local view.
+pub enum LocalSelection {
+    Client,
+    Server(u64),
+}
+
+impl LocalSelection {
+    pub fn execute<H: GroupHost>(self, h: &mut H, execute: impl FnOnce()) {
+        let saved = h.update_world(|world| match self {
+            Self::Client => {
+                world.executing_local_selection = true;
+                None
+            }
+            Self::Server(player) => {
+                let (unit, group) = begin_selection(world, player);
+                Some((player, unit, group))
+            }
+        });
+        execute();
+        let restored = h.update_world(|world| {
+            let Some((player, unit, group)) = saved else {
+                world.executing_local_selection = false;
+                return None;
+            };
+            let (viewed, old) = end_selection(world, player, group);
+            Some((player, unit, viewed, old))
+        });
+        let Some((p, unit, viewed, old)) = restored else { return };
+        let current = replace_network_view(h, p, old, viewed);
+        if current != 0 {
+            h.dereference_unit(current);
         }
-    });
+        // The holder from begin_selection now belongs to the restored view.
+        h.update_world(|world| {
+            if let Some(pl) = world.player_by_handle_mut(p) {
+                pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+            }
+        });
+    }
 }
 
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
@@ -1654,11 +1678,6 @@ pub mod game {
         }
     }
 
-    /// The fast client path already has its network group active.
-    pub fn mark_local_selection(owner: &dyn crate::world::game_hooks::GameWorld, local: bool) {
-        owner.update(|world| world.executing_local_selection = local);
-    }
-
     macro_rules! impl_player_body_host {
         ($($ty:tt)+) => {
             impl PlayerBodyHost for $($ty)+ {
@@ -2309,6 +2328,36 @@ mod borrowed_player_tests {
     use crate::world::{game_hooks::WorldStore, Player, Unit, UnitClass, UnitClassUpgrade};
 
     #[test]
+    fn client_selection_keeps_the_active_group_and_does_not_restore_the_old_view() {
+        let mut world = crate::World::new();
+        let (id, local) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut pl = Box::new(Player::new());
+        pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(7);
+        pl.objects.mSelectedGroup = SelectedGroupHandle::from_raw(11);
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local as usize);
+        let player = world.register_unplaced_player(pl);
+        let store = WorldStore::new(world);
+        let mut groups = OwnedGroups::for_owner(&store);
+        LocalSelection::Client.execute(&mut groups, || {
+            store.update(|world| {
+                assert!(world.executing_local_selection);
+                assert_eq!(world.units().holders(id), Some(1));
+                let pl = world.player_by_handle_mut(player).unwrap();
+                assert_eq!(pl.objects.mActiveGroup.raw(), 7);
+                pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(9);
+                pl.objects.mViewedUnit = RtsUnitHandle::NONE;
+            });
+        });
+        store.inspect(|world| {
+            assert!(!world.executing_local_selection);
+            let objects = &world.player_by_handle(player).unwrap().objects;
+            assert_eq!((objects.mActiveGroup.raw(), objects.mSelectedGroup.raw()), (9, 11));
+            assert_eq!(objects.mViewedUnit.raw(), 0);
+            assert_eq!(world.units().holders(id), Some(1));
+        });
+    }
+
+    #[test]
     fn network_message_restores_local_view_and_moves_the_network_holder() {
         let mut world = crate::World::new();
         let [(local_id, local), (old_id, old), (next_id, next)] =
@@ -2322,7 +2371,7 @@ mod borrowed_player_tests {
         let store = WorldStore::new(world);
         let mut h = OwnedGroups::for_owner(&store);
         set_selected_viewed_unit(&mut h, player, old);
-        execute_selection_message(&mut h, player, |_| {
+        LocalSelection::Server(player).execute(&mut h, || {
             store.update(|world| {
                 assert!(world.executing_local_selection);
                 assert_eq!(world.units().holders(local_id), Some(3));
