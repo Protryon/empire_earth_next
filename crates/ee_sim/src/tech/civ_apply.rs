@@ -4,11 +4,9 @@
 //! `EECBUpgradeArmor` 0x28239e) and a civilization power granted (`EECivPowersManager::ApplyPower`, 0x2832a3:
 //! civpowers.yaml's effects).
 //!
-//! The stats come in as a plain view ([`EeTechCivStats`]: the class upgrade's stats a level changes and the class's
-//! base values), read by the host before each stat and written back one stat at a time (the range through the
-//! upgrade's `SetRange`, the speed through `SetMaxVelocity`, both ee_units'). The world (the game
-//! variant, the player's fields, the units' sight, the hit points' rescale, the power's research, media, sight pulse
-//! and camouflage, the tech tree's nodes) is the host's too ([`CivHost`]; EECivilizationManager.cpp).
+//! Each class applies consecutive changes against live stats under one World
+//! borrow. Population queries, health notifications and area recalculation
+//! release that borrow before continuing with the next change.
 //!
 //! Determinism (RUST_PLAN 2.1): the C++'s `f32` operations in its order (`(float)long * value`, then the add), its
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
@@ -192,15 +190,19 @@ impl UpgradeChange {
     }
 }
 
+pub enum PlayerChange {
+    MiningLimit(i32),
+    Technology { technology: i32, allow: bool },
+    AddShare(i32),
+    ScaleShare { mode: i32, value: f32 },
+}
+
 pub trait CivHost {
+    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[CivApply]);
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
-    fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange);
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
-    fn hit_points(&mut self, player: i32, unit: i64, value: f32);
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
-    fn update_conversion(&mut self, player: i32, change: impl FnOnce(f32) -> f32);
-    fn update_high_ground(&mut self, player: i32, change: impl FnOnce(f32) -> f32);
-    fn update_share_bonus(&mut self, player: i32, change: impl FnOnce(i32) -> i32);
+    fn change_player(&mut self, player: i32, change: PlayerChange);
     fn population_limit(&mut self, player: i32) -> i32;
     fn area_effects(&mut self, player: i32);
     fn research(&mut self, player: i32, tech: i64);
@@ -208,9 +210,7 @@ pub trait CivHost {
     fn load_sound(&mut self, player: i32, id: i64);
     fn load_effect(&mut self, player: i32, id: i64);
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32);
-    fn mining_limit(&mut self, player: i32, value: i32);
     fn camouflage(&mut self, player: i32);
-    fn allow_tech(&mut self, player: i32, tech: i64, allow: bool);
 }
 
 /// `(long)value` as the x86-64 build compiles it: toward zero, the conversion's "indefinite" value (the type's
@@ -308,25 +308,55 @@ pub(super) fn apply_level<H: CivHost>(h: &mut H, effect: &LevelEffect, unit_type
     if sight {
         h.sight(player, unit_type, false);
     }
-    for apply in changes {
-        let Some(stats) = h.class_stats(player, unit_type) else {
-            break;
-        };
-        let category = stats.class_category;
-        if (apply.only_category >= 0 && category != apply.only_category as i64)
-            || (apply.except_category >= 0 && category == apply.except_category as i64)
-        {
-            continue;
-        }
-        apply_stat(h, apply, stats, unit_type, value, player);
-    }
+    h.apply_stats(player, unit_type, value, changes);
     if sight {
         h.sight(player, unit_type, true);
     }
 }
 
-/// One stat of an attribute: the share mode is the original's rule for that stat (the base value is the class's).
-fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, unit_type: i64, value: f32, player: i32) {
+pub(super) enum StatStep {
+    Skip,
+    Write(UpgradeChange),
+    Conversion,
+    HighGround,
+    HitPoints,
+    Population,
+}
+
+pub(super) fn conversion(factor: f32, mode: i32, value: f32) -> f32 {
+    if mode == K_CIV_MODE_SHARE {
+        factor * value
+    } else {
+        mode_f32(factor, mode, value)
+    }
+}
+pub(super) fn high_ground(bonus: f32, mode: i32, value: f32) -> f32 {
+    if mode == K_CIV_MODE_SHARE {
+        bonus + value
+    } else {
+        mode_f32(bonus, mode, value)
+    }
+}
+
+pub(super) fn population(h: &mut impl CivHost, player: i32, mode: i32, value: f32) {
+    h.population_limit(player);
+    if mode == K_CIV_MODE_SHARE {
+        let add = to_long(h.population_limit(player) as f32 * value + 0.5f32);
+        h.change_player(player, PlayerChange::AddShare(add));
+    } else {
+        h.change_player(player, PlayerChange::ScaleShare { mode, value });
+    }
+    h.population_limit(player);
+}
+
+/// Compute one change from the most recent class and player upgrade.
+pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> StatStep {
+    let category = s.class_category;
+    if (apply.only_category >= 0 && category != apply.only_category as i64)
+        || (apply.except_category >= 0 && category == apply.except_category as i64)
+    {
+        return StatStep::Skip;
+    }
     let mode = apply.mode;
     let share = mode == K_CIV_MODE_SHARE;
     let stat = match apply.stat {
@@ -338,10 +368,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             }
             UpgradeChange::Attack(s.up_attack)
         }
-        K_CIV_STAT_HIT_POINTS => {
-            h.hit_points(player, unit_type, value);
-            return;
-        }
+        K_CIV_STAT_HIT_POINTS => return StatStep::HitPoints,
         K_CIV_STAT_RELOAD_TIME => {
             let reload = long(s.up_reload_time);
             let reload = if !share {
@@ -404,7 +431,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
         K_CIV_STAT_GATHER_TIME => {
             // a slot outside the seven: the original wrote past the array; nothing here
             let Some(slot) = usize::try_from(apply.slot).ok().filter(|&k| k < 7) else {
-                return;
+                return StatStep::Skip;
             };
             let gather = long(s.up_gather_times[slot]);
             let gather = if !share {
@@ -423,10 +450,7 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             };
             UpgradeChange::BuildTime(s.up_build_time_scale)
         }
-        K_CIV_STAT_CONVERSION => {
-            h.update_conversion(player, |factor| if share { factor * value } else { mode_f32(factor, mode, value) });
-            return;
-        }
+        K_CIV_STAT_CONVERSION => return StatStep::Conversion,
         K_CIV_STAT_REPAIR_RATE => {
             let repair = long(s.up_repair_rate);
             let repair = if !share {
@@ -443,34 +467,18 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
             } else {
                 s.up_area_effect_scale += share_f32_at_least_one(s.class_area_effect_scale, value);
             }
-            h.write_stat(player, unit_type, UpgradeChange::AreaEffectScale(s.up_area_effect_scale));
-            h.area_effects(player);
-            return;
+            UpgradeChange::AreaEffectScale(s.up_area_effect_scale)
         }
-        K_CIV_STAT_HIGH_GROUND => {
-            h.update_high_ground(player, |bonus| if share { bonus + value } else { mode_f32(bonus, mode, value) });
-            return;
-        }
-        K_CIV_STAT_POPULATION => {
-            h.population_limit(player);
-            if share {
-                // `mShareBonus += (long)(GetPopulationLimit(0) * value + 0.5f)`: the right side first
-                let add = to_long(h.population_limit(player) as f32 * value + 0.5f32);
-                h.update_share_bonus(player, |bonus| bonus.wrapping_add(add));
-            } else {
-                h.update_share_bonus(player, |bonus| mode_long(bonus, mode, value));
-            }
-            h.population_limit(player);
-            return;
-        }
+        K_CIV_STAT_HIGH_GROUND => return StatStep::HighGround,
+        K_CIV_STAT_POPULATION => return StatStep::Population,
         K_CIV_STAT_COST => {
             s.up_cost_scale =
                 if share { s.up_cost_scale * (1.0f32 - value) } else { mode_f32(s.up_cost_scale, mode, value) };
             UpgradeChange::Cost(s.up_cost_scale)
         }
-        _ => return,
+        _ => return StatStep::Skip,
     };
-    h.write_stat(player, unit_type, stat);
+    StatStep::Write(stat)
 }
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
@@ -495,16 +503,16 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant) {
                 h.pulse_sight(player, e.unit_type as i64, power.amount);
             }
             K_POWER_SET_MINING_LIMIT => {
-                h.mining_limit(player, power.mining_limit);
+                h.change_player(player, PlayerChange::MiningLimit(power.mining_limit));
             }
             K_POWER_ENABLE_CAMOUFLAGE => {
                 h.camouflage(player);
             }
             K_POWER_DISALLOW_TECH => {
-                h.allow_tech(player, e.tech as i64, false);
+                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: false });
             }
             K_POWER_ALLOW_TECH => {
-                h.allow_tech(player, e.tech as i64, true);
+                h.change_player(player, PlayerChange::Technology { technology: e.tech, allow: true });
             }
             _ => {}
         }
