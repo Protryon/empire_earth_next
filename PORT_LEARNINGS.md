@@ -47802,6 +47802,158 @@ changes the panel height.
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
 
+## The DX7 device's last draw and its dead state (R4, lane r4-dx7, 2026-12-16)
+
+The effects' marching-order screen line (`GfxOps::draw_screen_line`) was the D3D7 device's last
+`DrawPrimitive`. While it stayed, the rasterizer's whole D3D7 state machine stayed with it: the GE→D3D
+render-state mapping, the texture-stage cache, the 2D/3D mode switches, the vertex buffers and the
+activation's default states. Moving the line into the renderer's world2d lines (white, alpha fading
+1.0→0.3, depth tested against 0, alpha blended; flushed at once as the placement lines are, so its
+order among the 2D draws holds) left all of that write-only, and it went in one step. Before deleting
+emulation, find the last consumer of the state it feeds: here one line held up a few thousand.
+
+The world2d pass has no alpha test. The classic line ran under the effect's alpha reference (compare
+GREATER); with the line's alpha never below 0.3 that only differs for a reference at 0.3 or above.
+
+A golden text file can be CRLF in the index while the rest of the repository is LF
+(`dx7/golden_raster.txt`, `ge/startup.rs`). Rewriting such a file from Python or with an editor that
+normalises endings shows the whole file as changed. Keep each file's index ending and compare
+`git diff --shortstat` with `git diff --shortstat --ignore-cr-at-eol` before every commit.
+
+Command enums run through one `exec` under a single `unsafe` block (`RastCmd`, `GfxCmd`, `RvCmd`) hide
+which calls are raw: most of their arms were safe. Call each operation where it is needed, borrowing
+an object only for the call (`Rast::with_dx7`/`with_base`), and leave `unsafe` on the raw calls alone.
+
+## geval, openformats and the surface files made plain Rust (lane r4-geval, 2026-12-16)
+
+- **Wrappers that only forward.** `geval/viewport_ffi.rs` and `geval/values.rs` were one-line `ee_ge_*` functions
+  over `GeViewport`'s methods and `ee_data::value_codecs`. Deleting them made several `records::at_head_mut(..)`
+  callers lose the type they had inferred from the wrapper's parameter; a method call does not drive inference.
+  Fix: borrow through `records::ref_mut(game_viewport())` (typed pointer) or give the turbofish.
+- **Reachability first.** `surface_file.rs` carried the JPEG readers and the JPG2 format with their C stream calls
+  (16 unsafe blocks), but only the PNG load, the BMP/JPEG screenshot and the PNG size had callers. Checking the
+  public entry points before converting removed most of the unsafe instead of wrapping it. What is left writes
+  through the file's own `write_bytes`; the screenshot file is created closed (`FSFileSpec::Create` does not open),
+  so `open(write)`, write, close gives the same bytes as the original's `fopen("wb")`.
+- **A locked surface as a slice.** `SurfTarget::with_pixels(&mut dyn FnMut(&mut [u8], u32))` locks, lends the
+  memory and its pitch and unlocks: one `unsafe` in the DX7 impl instead of a raw pointer in every reader. The
+  first version read `bytes_per_row` before the lock, where a DX7 surface has none yet (the original's "arguments
+  right to left" comment marked that they were read after it): the terrain palette PNG stored nothing and
+  render_compare `core` showed black terrain and minimap while the oracle stayed identical. The pitch now comes
+  with the locked memory, so a reader cannot ask for it outside the lock.
+- **Status pairs to Result.** `find_model`/`find_texture` returned `(status, Option<T>)` and asked the host to
+  `ESVerify`; they now return `Result<T, FindError>` and only the game's path forms report an invalid file. The host
+  is one `read(name)`. The C-shaped GE op dispatch that still wants a status number gets `FindError::status()`.
+- **Baselines need a clean tree.** Editing `crates/` while a baseline `cargo build` is still queued behind other jobs
+  compiles the edits into the baseline. Commit a WIP, check out the base revision detached, build, copy the exes out
+  (`build/base-exe`), then go back and soft-reset.
+- **Backslashes through the shell.** A quoted heredoc written through this environment's Bash tool turned a doubled
+  backslash in Rust byte literals into a single one (`b'\'`). Write Rust sources with the file tools or check `git diff` for single
+  backslashes before building.
+
+## GX's typed ids and its owner (r4-gx, 2026-12-16)
+
+GX's tables handed out 1-based slot indices cast to `*mut c_void`, so a display, a device, a vertex buffer and a
+surface were the same type and a stale or wrong-kind handle panicked deep inside a table. Typed ids
+(`DirectDrawId`, `DeviceId`, `VertexBufferId`, all `NonZeroUsize`) and `SurfaceId` now address them. The DX7
+layer's `dx7::api::H` is still one untyped pointer for every object, so `dx7/gx.rs` keeps the only conversion
+(`h_of`, `surface`, `device`, ...): change that boundary, not the tables, when `H` goes. Keep GX's surface ids
+1-based at that boundary, as the old handles were, because the DX7 code tests them against null.
+
+`renderer::system` now owns the one lock, the `Renderer` and GX's display, the reverse of GX owning the renderer.
+`log_line` goes straight to the debug output without the lock: a pass that logged while `draw_into_frame` held the
+display mutably would otherwise panic on the `RefCell`.
+
+A typed method per host operation (`Objects` in `dx7/surfobj.rs`) with a `#[cfg(test)]` and a
+`#[cfg(not(test))]` body, each in its own `unsafe {}`, doubled the census' unsafe blocks and failed the ratchet.
+With edition 2021 the body of an `unsafe fn` needs no block; choose the branch with `cfg!(test)` where both
+branches compile, and keep `#[cfg]` only for a callee that exists in one configuration.
+
+On Windows, Python's `Path.write_text` writes CRLF. A whole-file rewrite then shows every line as changed. Write
+bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources from a script.
+
+Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
+in the lane's worktree picks up the lane's edits as cargo reaches each crate.
+
+## The present out of GX; typed calls on a shared trait (r4-gx round 2, 2026-12-16)
+
+When a swap chain is keyed by one pointer and forgotten by another, the old chain leaks silently and the window
+gets a second surface. Here the present used the native window's handle and the release used the `GEWindow`.
+Key both by one typed value: `Presenter::forget` now takes the `NativeWindow` itself.
+
+To type the calls of a trait that another lane also implements (`dx7::api::Gx`: RawGx, the Recorder, r4-dx7's
+ReplayGx), add the typed methods with default bodies that call the old untyped ones. Override them only in your own
+impl, and list the old methods for the owning lane to delete. If the typed id wraps the same number as the old
+handle (GX id + 1), the recorders' golden traces stay byte-identical.
+
+Global state that the golden replays observe (the screens' capture count) can move to its owner through the trait:
+the real impl stores it in the display, and the test recorders keep a `#[cfg(test)]` static. No trace changes.
+
+The census counts any fn with a parameter named `code`, `op`, `kind`, `call` or `which` of integer type as
+"int dispatch". An HRESULT-to-`Result` helper with a `code: i32` parameter tripped the ratchet. Name such
+parameters for what they are (`status`).
+
+A `ScreenRef`-style view over a C++-owned object needs one `unsafe` accessor (`fn screen(&mut self) -> &mut T`)
+rather than a block per call: `&mut self` keeps the borrows one at a time, and the census drops by one block per
+former call site.
+
+render_compare and the fixture sessions need the test-profile exe (`build/game-test`, windowed-software). The
+release exe plays full display size: the window is 1728x1084 instead of 1382x867, the game frames are 1224 rather
+than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
+is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
+
+## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
+
+The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
+the GX primary surface with save-under blits. Since R4 the wgpu renderer's pointer pass (`renderer/pointer.rs`,
+`rts/frame.rs` `draw_pointer`) draws the pointer sprite every frame, and winit asks for a redraw every 4 ms, so the
+thread only kept a second copy alive: in windowed mode `primary_blt` composed a window image and asked for extra
+presents. Deleting it took the posts and waits around screen changes, rasterizer changes and focus with it
+(`ui_calls.rs`, `ui_game.rs`, `ui_thread.rs`). The golden replays of those screens filter the retired events and
+ops instead of being re-recorded, so every other line stays compared. One visible change remains: during a short
+graphics pause (quick load, cancelling a game, a screen change) no frame is drawn, so the pointer does not move
+until the next frame, where the thread used to keep moving it.
+
+Hosts as fn-pointer tables over an always-null `context` (`EeGfxFillHost`, `EeGfxOpacityHost`,
+`EeGfxVolcanoTerrain`, the terrain, shadow and units scenes) were left over from the C++ seam. With the C++ gone
+each became a trait implemented by a zero-sized type in ee_game or a `&dyn Fn` field; the tests log through a
+`RefCell` instead of casting the context back to a `Vec`. The fill writes the pooled `EeGfxListUnit` through
+`&mut` (name, bars) instead of asking the host to do it by pointer, so `fill_unit_fields` is safe.
+
+The render lists' view handed ee_gfx raw pointers into the pools after releasing their mutex. It is now
+`ro_lists::with_view(|frame| ...)`: the frame borrows the used entries as slices while both locks are held, the
+map and selection entries stay plain addresses (`usize`, 0 for none) and `unit_at`/`shadow_at` find their entry. The
+closure must not fill the lists (std's mutex is not reentrant); the units' draw and RFIL's record only read them.
+
+Two process notes. A scratch script in the shared scratchpad was overwritten by another lane's file of the same
+name: keep a lane's scripts in its own subfolder. Python's `write_text` on Windows writes CR LF; write bytes (or
+check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before committing. CLAUDE.md's
+`python -I build.py` is stale on this branch: the builds are `tools/build_game.py` and `--test-profile`.
+
+## GE host traits replace integer host ops (r4-ge, 2026-12-16)
+
+- A C++ golden replay survives the move from `op(code, obj, a, b)` hosts to a trait. Its fake implements the
+  trait and writes the same trace lines at the same points. Calls that write no trace line can be merged freely:
+  `SurfWidth` and `SurfHeight` became `surface_size`, and the five `SurfPixelFormat`.. reads became
+  `surface_description`. A call that writes a line must stay at its position in the call order.
+- A host call that can come back to the same object must keep a raw-pointer entry. For example, `Promote` asks the
+  manager, and the manager marks the texture promoted. Methods like these stay `unsafe fn f(p: *mut Self)` that copy
+  out what they need before calling the host. Making them `&mut self` would alias the live borrow when the host
+  writes back.
+- A `must_use` `Result` in a caller's statement position (`EeGeTexture::promote(t);`) warns once the function
+  stops returning a status code. Clippy's `-D warnings` then fails in the caller lane's file: make the one-line
+  `let _ =` edit there and name it.
+
+## Line endings and shell quoting in lane work (r4-ge, 2026-12-16)
+
+- The repository stores bytes as they are (`* -text`), and a few base files are CRLF (`golden_visible.txt`).
+  Rewriting such a file as LF shows thousands of changed lines. Before committing, compare
+  `git diff --shortstat BASE HEAD` with `--ignore-cr-at-eol`. If they differ, restore the file's base endings.
+- In the agent's Bash tool, `grep -c $'\r'` inside `$(...)` counts every line. Count carriage returns with
+  `tr -cd '\r' < f | wc -c`.
+- The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
+  the file tool, and pass them paths.
+
 ### Owned strings in record memory
 
 `UString` and `UWideString` became owned values (Drop, deep Clone) but stay one pointer wide: game

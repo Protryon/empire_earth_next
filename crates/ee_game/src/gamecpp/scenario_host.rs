@@ -5,7 +5,6 @@ use core::ffi::c_void;
 use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
-use ee_render::ge::smallobj::ee_ge_win_size;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
@@ -64,7 +63,7 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 
 fn window_size(win: usize, height: bool) -> u32 {
     // SAFETY: the game owns the live window during the size query.
-    unsafe { ee_ge_win_size(super::cppobj_plain(win), height) }
+    unsafe { (*super::cppobj_plain::<ee_render::ge::smallobj::GameWindow>(win)).size(height) }
 }
 
 pub(crate) struct Game;

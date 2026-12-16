@@ -143,6 +143,16 @@ pub fn record_placement_lines(lines: &[ee_render::gfx::raster::EeGfxScreenLine],
     let _ = (lines, start_u, end_u);
 }
 
+/// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
+/// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
+pub fn record_effect_line(x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+    #[cfg(not(test))]
+    live::record_effect_line([x0, y0], [x1, y1], (opacity0, opacity1));
+    #[cfg(test)]
+    let _ = (x0, y0, x1, y1, opacity0, opacity1);
+    0
+}
+
 /// R3.7 in-world 2D floating label (unit labels + queue 3 `EEE3DGoal` text, `Pass::World2d`).
 pub fn record_label(
     text: &[u8],
@@ -380,7 +390,7 @@ mod live {
             let pack = texture_files::with_pack(|p| p.clone());
             let path = crate::gamecpp::startup::data_path();
             let files = texture_files::texture_files(name, &request, &pack, |file| {
-                let (_, found) = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes());
+                let found = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok();
                 found.map(|png| png.frames.len() as u32)
             })?;
             let (_, first) = files.frames[0];
@@ -402,7 +412,7 @@ mod live {
         let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
         let found = [name, stem]
             .into_iter()
-            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).1)
+            .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
             .or_else(|| ro_views::sky_texture_png(name));
         if found.is_none() {
             ee_render::gx::ffi::log_line(&format!("renderer: model texture {name} not found (drawn untextured)"));
@@ -569,6 +579,16 @@ mod live {
                     tex,
                 );
             }
+        });
+        crate::rts::frame::flush_world2d();
+    }
+
+    pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
+        with_renderer(|r| {
+            let Some(frame) = r.frame_mut() else { return };
+            // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
+            frame.world2d.viewport = Some(frame.effects.models.viewport);
+            frame.world2d.push_effect_line(start, end, opacity);
         });
         crate::rts::frame::flush_world2d();
     }

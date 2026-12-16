@@ -625,7 +625,7 @@ fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32;
         EE_SCREENS_SEFMX_PUSH_BASE_RENDER => {
             crate::rts::render_objects::post_push(crate::rts::render_objects::USER_INTERFACE)
         }
-        EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true),
+        EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => crate::gamecpp::render_object::post_render_objects(true),
         EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
         EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
         // the manager saved to or loaded from the file p0 at the game's save version

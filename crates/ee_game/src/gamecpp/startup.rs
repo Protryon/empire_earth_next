@@ -230,31 +230,16 @@ fn screen() -> i64 {
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
 /// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
-/// above 0, the water ripple: on the rasterizer (the old UI's 2D) and in the 3D scene's draw state.
+/// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
+/// fog type, the projection mode and the vsync.
 fn render_states(screen: i64, projection: bool) {
     use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
-    r.set_fog(0);
-    r.set_fog_color(&[0.0, 0.0, 0.0]);
     r.set_fog_type(0);
-    r.set_ambient_color(&[1.0, 1.0, 1.0]);
-    r.set_ambient_intensity(0.0);
-    r.set_color_keying(1);
-    r.set_culling(GECullMode::kCullCW as u32);
-    r.set_lighting(1);
     if projection {
         r.set_projection_mode(1);
     }
-    r.set_shading(1);
-    r.set_specular(0);
-    r.set_z_buffer(GEZBufferMode::kZBufferDisabled as u32);
-    r.set_z_compare(GECompareFunction::kCompareLessEqual as u32);
-    r.set_dithering(1);
-    r.set_anti_aliasing(settings.mAntiAliasing as u32);
-    r.set_alpha_testing(1);
-    r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
-    r.set_alpha_ref(0.0);
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(|s| {
@@ -425,7 +410,7 @@ fn shutdown_persistents(_: bool) {
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models() {
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_create(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::create_planes);
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -435,9 +420,11 @@ pub fn ee_gamecpp_startup_load_media() {
     crate::iced_ui::minimap_flare::load();
     create_plane_models();
     super::ro_units::ee_gamecpp_ru_load_media();
-    super::ro_views::ee_gamecpp_te_create_sky_model();
+    super::ro_views::create_sky_model();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::raster_table().drawn(false, |l| {
+        ee_render::gfx::shadows::create_shadow_model(l);
+    });
 }
 
 /// EEUnloadGameMedia: the same released.
@@ -445,11 +432,11 @@ pub fn ee_gamecpp_startup_unload_media() {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     // SAFETY: the render objects' rasterizer
-    ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::effect_batch::release_planes);
     super::ro_units::ee_gamecpp_ru_release_media();
-    super::ro_views::ee_gamecpp_te_release_sky_models();
+    super::ro_views::release_sky_models();
     // SAFETY: the same
-    ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
+    super::ro_raster::raster_table().drawn(false, ee_render::gfx::shadows::release_shadow_model);
 }
 
 /// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
@@ -560,15 +547,13 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
     crate::gamecpp::globals::set!(gB529068, false);
 }
 
-/// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
+/// EEInitializeThreads: the music manager, graphics, data preloading and physics threads; their
 /// shutdown registered.
 pub fn ee_gamecpp_startup_threads(
     owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) {
     super::music_io::create();
-    crate::rts::mouse_pointer::create();
-    verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
     super::app_direct_ops::new_graphics(owner, &shared);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared);
@@ -665,7 +650,7 @@ pub fn ee_gamecpp_startup_clear_game(owner: &crate::sim_world::WorldCell) {
     pause_graphics();
     stop_physics_timer();
     super::graphics_release_scene();
-    super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    super::render_to::post_queue_barrier_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         super::comm_delete(true);
@@ -747,15 +732,11 @@ fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), de
 }
 
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
-/// data preloading, graphics and mouse pointer threads shut down and deleted, the music manager and the user
+/// data preloading and graphics threads shut down and deleted, the music manager and the user
 /// interface deleted.
 pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::PreloadQueue) {
     stop_physics_timer();
     super::comm_delete(false);
-    crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
-    while crate::rts::mouse_pointer::shown() {
-        ee_base::plat_core::time::sleep(1);
-    }
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
     let rts = crate::gamecpp::records::physics_rts(physics as P);
@@ -779,8 +760,6 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     #[cfg(not(test))]
     crate::rts::graphics::shutdown_direct(super::globals::get!(gGraphics) as usize);
     super::gfx_delete();
-    crate::rts::mouse_pointer::shutdown();
-    crate::rts::mouse_pointer::delete();
     super::music_io::shutdown();
     super::app_direct_ops::user_interface_delete();
     crate::gamecpp::sim_calls::picker_reset();
@@ -788,8 +767,7 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
-/// the render states and the camera reset, the mouse, textures, buttons and icons reloaded and the mouse pointer
-/// thread restarted.
+/// the render states and the camera reset, the mouse bounds set, the textures, buttons and icons reloaded.
 pub fn ee_gamecpp_startup_change_screen(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_sim::world::camera_targets::CameraTargets,
@@ -805,13 +783,6 @@ pub fn ee_gamecpp_startup_change_screen(
     };
     let old_end = window_end(&origin);
     let precision = fp::precision();
-    let mut had_pointer = false;
-    if crate::gamecpp::globals::have!(gMousePointer) {
-        had_pointer = true;
-        crate::rts::mouse_pointer::shutdown();
-        crate::rts::mouse_pointer::delete();
-    }
-    mouse_release_current();
     if super::rast::rast().is_activated() {
         super::rast_clear(false, screen as u32, &window_rect(&origin, &old_end));
         super::rast_clear(true, screen as u32, &window_rect(&origin, &old_end));
@@ -851,17 +822,9 @@ pub fn ee_gamecpp_startup_change_screen(
     let end = window_end(&origin);
     super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     super::app_direct_ops::mouse_set_window_bounds();
-    mouse_load_current_screen();
     let r = i64::from(super::texture_manager::refresh());
     verify(r == KESE_OK, 3070);
     super::db_media::ee_gamecpp_db_button_reload();
-    if had_pointer {
-        crate::rts::mouse_pointer::create();
-        verify(crate::gamecpp::globals::have!(gMousePointer), 3094);
-    }
-    if crate::gamecpp::globals::have!(gMousePointer) {
-        super::app_direct_ops::mouse_pointer_post_surface();
-    }
     fp::set_precision(precision);
     if fp::rounding() != 0 {
         fp::set_rounding(0);
@@ -871,13 +834,13 @@ pub fn ee_gamecpp_startup_change_screen(
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 fn select_rasterizer(index: usize) {
-    let rasterizer = ee_render::ge::rastobj::ee_ge_rast_list(3, std::ptr::null_mut(), index);
+    let rasterizer = ee_render::ge::rastobj::list::rasterizer(index);
     crate::gamecpp::globals::set!(gRasterizer, rasterizer);
 }
 
 /// `GERasterizer::GetRasterizerCount()`.
 fn rasterizer_count() -> i64 {
-    ee_render::ge::rastobj::ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64
+    ee_render::ge::rastobj::list::count() as i64
 }
 
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
@@ -1051,26 +1014,6 @@ fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices
         sm.destroy();
     }
     ee_audio::sound::objects::pool_cleanup();
-}
-
-fn mouse_load_current_screen() -> i64 {
-    #[cfg(not(test))]
-    {
-        let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
-        let screen = crate::rts::ge_direct::rs(super::globals::get!(gRasterizer) as usize, sid).screen_object();
-        super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse), screen) as i64
-    }
-    #[cfg(test)]
-    {
-        0
-    }
-}
-
-fn mouse_release_current() {
-    #[cfg(not(test))]
-    {
-        super::ro_views::ee_gamecpp_mo_release(super::globals::get!(gMouse));
-    }
 }
 
 /// A db table found (its text form: EEDbFindFile, the name `k` of db_text.rs's `DB_TABLE_FILES`) and loaded
@@ -1412,8 +1355,6 @@ pub fn ee_gamecpp_startup_game_objects(
     super::options::set_defaults(cell, world as *mut c_void, &generators);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
-    let r = mouse_load_current_screen();
-    verify(r == KESE_OK, 0x4f2);
     super::app_direct_ops::mouse_set_window_bounds();
     super::mouse_set_position_xy(512.0, 384.0);
     ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity));
@@ -1450,7 +1391,6 @@ fn ee_gamecpp_startup_delete_game_objects(
     super::delete_cheat_codes();
     super::delete_artificial_intelligence();
     super::delete_ui_manager();
-    mouse_release_current();
     super::mouse_delete();
     super::world::clear_g_world(owner);
     crate::rts::minimap::remove(&owner.shared().minimap);

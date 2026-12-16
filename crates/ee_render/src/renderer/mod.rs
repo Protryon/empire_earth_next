@@ -1,8 +1,8 @@
-//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): draws all 3D passes (sky, terrain,
+//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): draws all 3D passes (sky, terrain,
 //! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
 //! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
-//!   device (`gx::ffi::with_renderer`) until `iced` Phase 3 retires the old UI 2D back buffer.
+//!   device (the graphics [`system`] owns both) until `iced` Phase 3 retires the old UI 2D back buffer.
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
 //! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device (shared with GX's old-UI 2D
@@ -13,7 +13,7 @@
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, models), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
-//!   renderer (`gx::ffi::draw_overlay`).
+//!   renderer (`system::draw_overlay`).
 
 pub mod built_models;
 pub mod capture;
@@ -21,6 +21,7 @@ pub mod effect_pass;
 pub mod effects;
 pub mod frame;
 pub mod gltf_mesh;
+pub mod gpu;
 pub mod ids;
 pub mod lights;
 pub mod minimap;
@@ -29,11 +30,14 @@ pub mod model_store;
 pub mod models;
 pub mod plan;
 pub mod pointer;
+pub mod present;
 pub mod quad;
 pub mod scene_state;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
+#[cfg(not(test))]
+pub mod system;
 pub mod targets;
 pub mod terrain;
 pub mod terrain_pass;
