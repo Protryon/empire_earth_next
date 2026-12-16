@@ -491,6 +491,7 @@ pub(crate) struct ScenarioContext<'w> {
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
+    pub(super) capture_scope: super::sm_capture::CaptureScope,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     fn from(view: WorldView<'w>) -> Self {
@@ -532,7 +533,13 @@ impl<'w> ScenarioContext<'w> {
         owner: &'w dyn crate::world::game_hooks::GameWorld,
         shared: &'w crate::world::game_hooks::SharedWorld,
     ) -> Self {
-        Self { owner: Some(owner), view: Some(view), random: Some(&shared.random), recording: Some(&shared.recording) }
+        Self {
+            owner: Some(owner),
+            view: Some(view),
+            random: Some(&shared.random),
+            recording: Some(&shared.recording),
+            ..Default::default()
+        }
     }
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
         self.owner.expect("live scenario effect requires its session owner")
@@ -585,6 +592,10 @@ impl<'w> ScenarioContext<'w> {
     #[cfg(not(test))]
     pub(super) fn tile<R>(self, x: i32, y: i32, inspect: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
         self.owner().inspect(|world| world.map()?.tile(x.into(), y.into()).map(inspect))
+    }
+
+    pub(super) fn for_object(self) -> Self {
+        Self { capture_scope: super::sm_capture::CaptureScope::Object, ..self }
     }
 
     pub fn capturing(self) -> bool {
@@ -937,6 +948,7 @@ fn scenario_draws_only_advance_the_selected_session() {
         view: None,
         random: Some(&a.shared.random),
         recording: Some(&a.shared.recording),
+        ..Default::default()
     };
     let before = b.shared.random.seed();
     assert_eq!(ctx.draw(-2, 8), expected.generate_int(-2, 8));

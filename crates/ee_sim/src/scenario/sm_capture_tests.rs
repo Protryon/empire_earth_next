@@ -10,7 +10,6 @@ use crate::scenario::fields::{
 #[derive(Default)]
 struct Table {
     committed: Vec<Record>,
-    session: CaptureSession,
 
     manager: u64,
     seed: u32,
@@ -76,10 +75,6 @@ impl CaptureWorld for Table {
     }
     fn commit(&mut self, record: Record) {
         self.committed.push(record);
-    }
-
-    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R {
-        f(&mut self.session)
     }
 
     type Files = Files;
@@ -185,9 +180,9 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
 fn interleaved_worlds_keep_separate_record_streams() {
     let mut first = Table::default();
     let mut second = Table::default();
-    players(&mut first, 1, false, 2, None, 11);
-    players(&mut second, 1, false, 2, None, 22);
-    players(&mut first, 1, false, 2, None, 33);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 11);
+    players(&mut second, CaptureScope::Scenario, 1, false, 2, None, 22);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 33);
     assert_eq!(first.committed.len(), 2);
     assert_eq!(second.committed.len(), 1);
     assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
@@ -198,9 +193,9 @@ fn interleaved_worlds_keep_separate_record_streams() {
 #[test]
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
-    players(&mut w, 1, false, 2, None, 17);
-    players(&mut w, 1, false, 2, Some(&[]), 17);
-    players(&mut w, 1, false, 2, Some(&[3, -1, 2]), 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, None, 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[]), 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[3, -1, 2]), 17);
     let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
@@ -223,21 +218,25 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     let [a, b] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Objects));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]));
     w.manager = mid.to_raw();
+    let scene = crate::scenario::world_views::fixture_scene(None);
     let before = object_begin(&mut w, o);
+    let parent = scene.for_object();
+    let nested = parent.for_object();
     let mut hash = FNV_BASIS;
     for id in [7u32, 8] {
         hash = fnv(hash, &id.to_le_bytes());
     }
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
-    players(&mut w, 1, true, 2, None, 0);
+    players(&mut w, nested.capture_scope, 1, true, 2, None, 0);
+    players(&mut w, parent.capture_scope, 1, true, 2, None, 0);
     owner.inspect(|world| {
         let lists = ScenarioLists::new(world.scenario(), Some(mid));
-        assert!(area(&w.session, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
+        assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
     });
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![9]);
     object_end(&mut w, o, true, true, &before);
     store::remove_manager(owner, mid);
-    players(&mut w, 1, true, 2, None, 0);
+    players(&mut w, scene.capture_scope, 1, true, 2, None, 0);
     let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));
@@ -336,7 +335,9 @@ fn every_120th_round_records_the_saves_too() {
     let mut world = crate::World::new();
     let mut files = Files::default();
     let mid = world.scenario_mut().new_manager();
-    world.scenario_mut().capture_mut().rounds = 118;
+    for _ in 0..118 {
+        world.scenario_mut().next_capture_round();
+    }
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
     let first = round_in(&mut world, &mut files, mid, None, None, (0, 0));
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
@@ -426,24 +427,12 @@ fn the_effect_record_is_read_in_the_store_by_id() {
 }
 
 #[test]
-fn nested_evaluations_and_rounds_are_local_to_the_world() {
+fn capture_rounds_are_local_to_the_world() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    let a = first.scenario_mut().capture_mut();
-    let b = second.scenario_mut().capture_mut();
-    a.begin_object();
-    a.begin_object();
-    a.end_object();
-    assert!(a.in_object());
-    assert!(!b.in_object());
-    std::thread::scope(|scope| {
-        scope.spawn(|| assert!(!a.in_object())).join().unwrap();
-    });
-    a.end_object();
-    assert!(!a.in_object());
-    assert_eq!(a.next_round(), 1);
-    assert_eq!(a.next_round(), 2);
-    assert_eq!(b.next_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 2);
+    assert_eq!(second.scenario_mut().next_capture_round(), 1);
 }
 
 #[test]
@@ -651,7 +640,7 @@ fn area_capture_keeps_the_query_fields_and_hash_order() {
         (AreaResult::Tiles { time: 9, count: 4, hash: 0x0102030405060708 }, [9, 0, 4, 0, 0x05060708, 0x01020304]),
     ];
     for (kind, (query, expected)) in queries.into_iter().enumerate() {
-        let record = area(store.capture(), &lists, id, query).unwrap();
+        let record = area(CaptureScope::Scenario, &lists, id, query).unwrap();
         assert_eq!(record.tag, tag(b"SMAR"));
         let payload = words(&record);
         assert_eq!(&payload[..2], &[kind as u32, 0]);

@@ -65,10 +65,6 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
         }
     }
 
-    fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
-        self.scene.owner().update(|world| f(world.scenario_mut().capture_mut()))
-    }
-
     type Files = Files;
     fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
         (self.scene.owner(), &mut self.files)
@@ -159,7 +155,7 @@ pub(crate) fn ee_scenario_cap_players<G: ScenarioGame>(
     players: Option<&[i32]>,
     seed: u32,
 ) {
-    sm_capture::players(&mut Game::<G>::new(scene), kind, single, result, players, seed);
+    sm_capture::players(&mut Game::<G>::new(scene), scene.capture_scope, kind, single, result, players, seed);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.

@@ -430,7 +430,7 @@ pub mod game {
         let run = || {
             let mut ctx = EeScenarioHostContext { object: o, ..Default::default() };
 
-            objeval::evaluate(&mut host::<G>(&mut ctx, scene), include_dead)
+            objeval::evaluate(&mut host::<G>(&mut ctx, scene.for_object()), include_dead)
         };
         if !scene.capturing() {
             return run();
@@ -856,7 +856,7 @@ pub mod game {
             return None;
         }
         let lists = store::ScenarioLists::new(world.scenario(), scene.manager());
-        sm_capture::area(world.scenario().capture(), &lists, id, result)
+        sm_capture::area(scene.capture_scope, &lists, id, result)
     }
 
     fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {

@@ -249,7 +249,7 @@ impl Default for ScenarioManager {
 /// Generational arena storage for scenario managers, elements and trigger wrappers.
 #[derive(Debug, Default)]
 pub struct ScenarioStore {
-    capture: super::sm_capture::CaptureSession,
+    capture_rounds: u32,
     managers: Arena<ScenarioManagerId, ScenarioManager>,
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
@@ -257,12 +257,9 @@ pub struct ScenarioStore {
 }
 
 impl ScenarioStore {
-    pub(super) fn capture(&self) -> &super::sm_capture::CaptureSession {
-        &self.capture
-    }
-
-    pub fn capture_mut(&mut self) -> &mut super::sm_capture::CaptureSession {
-        &mut self.capture
+    pub(super) fn next_capture_round(&mut self) -> u32 {
+        self.capture_rounds = self.capture_rounds.wrapping_add(1);
+        self.capture_rounds
     }
 
     pub fn new() -> Self {
