@@ -214,14 +214,16 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         }
     }
     fn heal_set(&mut self, index: Option<u32>) {
-        super::player_native::PlayerEdit::Healed { player: self.player as u64, index: index.map(|i| i as usize) }
-            .apply();
+        self.owner.update(|w| {
+            super::player_native::PlayerEdit::Healed { player: self.player as u64, index: index.map(|i| i as usize) }
+                .apply_in(w)
+        });
     }
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
-        super::player_native::PlayerEdit::Capacity { unit, old, target }.apply();
+        self.owner.update(|w| super::player_native::PlayerEdit::Capacity { unit, old, target }.apply_in(w));
     }
     fn hit_points(&mut self, unit: u64, value: i32) {
-        super::eu_body::game::set_hit_points(unit, i64::from(value));
+        super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
     }
 }
 /// `kAIKindHero`
@@ -702,9 +704,9 @@ impl super::player::PlayerQuery for ActivePopulation<'_> {
     }
 }
 
-pub fn active_player_count(players: &[u64]) -> u32 {
+pub fn active_player_count(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64]) -> u32 {
     use super::player::PlayerQuery;
-    ActivePopulation(players).query(0)
+    owner.inspect(|w| ActivePopulation(players).query_in(w, 0))
 }
 
 #[derive(Default)]
@@ -853,9 +855,9 @@ impl PlayerMutation for RecountRoster<'_> {
 }
 
 #[cfg(not(test))]
-pub fn recount_roster(players: &[u64]) {
+pub fn recount_roster(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64]) {
     if players.iter().any(|&p| p != 0) {
-        RecountRoster(players).apply();
+        owner.update(|w| RecountRoster(players).apply_in(w));
     }
 }
 
