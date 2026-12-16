@@ -7,6 +7,13 @@ use ee_base::math::types::GeVector;
 
 use crate::combat::regions::EeCombatUnitRegions;
 
+/// UI target filters have no attacking unit. The selected unit's class
+/// supplies the complete decision while the caller still holds it.
+pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
+    let input = super::uh_body::target_class(crate::world::ClassView::from_class(class));
+    crate::combat::leaves::targetable(&input)
+}
+
 // the unit categories (ee/EEUnitClassIDs.h)
 const CATEGORY_AMBIENT: u64 = 0;
 const CATEGORY_RESOURCE: u64 = 1;
@@ -210,6 +217,16 @@ pub fn radius_rect(center: [f32; 2], radius: f32) -> Option<TileRect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targetable_class_uses_the_supplied_record() {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 43;
+        class.fields.mCategory = 2;
+        assert!(targetable_class(&class));
+        class.fields.mCategory = CATEGORY_PROJECTILE as u32;
+        assert!(!targetable_class(&class));
+    }
 
     #[test]
     fn movable_units_are_alive_and_not_fixed() {
