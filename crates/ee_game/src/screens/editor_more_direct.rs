@@ -190,7 +190,7 @@ pub(crate) fn seltx(
             file.with(|f| f.as_file_mut().fopen(mode)) as i64
         }
         EE_SCREENS_SELTX_CLOSE => {
-            file().close();
+            file.close();
             0
         }
         EE_SCREENS_SELTX_SPEC_FILE => {

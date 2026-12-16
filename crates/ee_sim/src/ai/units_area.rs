@@ -4,7 +4,7 @@
 use super::units_state::{d2, DANGER_CELL};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
 use crate::astar::continent::EeAStarContinentList as List;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::{area_ops, cm_queries, objects};
 
@@ -49,7 +49,7 @@ impl<'w> Areas<'w> {
     }
 
     pub fn region(&self, x: i32, y: i32, sea: bool) -> u16 {
-        self.cm.region_id_in(self.world, EePoint { x, y }, if sea { 1 } else { 2 })
+        self.cm.region_id_in(self.world, TilePoint { x, y }, if sea { 1 } else { 2 })
     }
 
     pub fn connected(&self, [x, y, tx, ty]: [i32; 4], sea: bool) -> Option<u16> {
@@ -142,7 +142,7 @@ impl<'w> Areas<'w> {
     }
 
     fn at(&self, x: i32, y: i32) -> u64 {
-        self.continent(i64::from(self.cm.continent_id_at_in(self.world, EePoint { x, y })))
+        self.continent(i64::from(self.cm.continent_id_at_in(self.world, TilePoint { x, y })))
     }
 
     pub fn info(&self, id: i64) -> Option<AreaInfo> {
@@ -166,7 +166,7 @@ impl<'w> Areas<'w> {
     /// A missing land mass behaves as water. The forest query emits its CNTQ
     /// record even on a tile which later fails the continent test.
     pub fn blocks_wall(&self, x: i32, y: i32) -> bool {
-        self.cm.area_at_in(self.world, cm_queries::CmArea::Forest, EePoint { x, y }) != 0
+        self.cm.area_at_in(self.world, cm_queries::CmArea::Forest, TilePoint { x, y }) != 0
             || self.info_at(x, y).is_none_or(|a| matches!(a.category, 2..=4))
     }
 
@@ -234,9 +234,10 @@ impl<'w> Areas<'w> {
                     // that order for ties, computing each distance once.
                     candidates.reverse();
                     candidates.sort_by_cached_key(|&handle| {
-                        let near =
-                            objects::inspect_area_in(self.world, handle, |_, t| t.set.closest_point(EePoint { x, y }))
-                                .unwrap_or_default();
+                        let near = objects::inspect_area_in(self.world, handle, |_, t| {
+                            t.set.closest_point(TilePoint { x, y })
+                        })
+                        .unwrap_or_default();
                         d2(near.x, near.y, x, y)
                     });
                     candidates.truncate(radius as usize);
@@ -325,7 +326,7 @@ mod tests {
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;
-        land.base.tiles.set.create(&[EePoint { x, y: 1 }]);
+        land.base.tiles.set.create(&[TilePoint { x, y: 1 }]);
         land.rec.lists_mut().add_choke_point(1);
         land.rec.lists_mut().add_choke_point(2);
         // Include a missing feature in the scan cost.
@@ -334,14 +335,14 @@ mod tests {
         let mut water = Box::<objects::EeAStarContinentObj>::default();
         water.rec.id = 2;
         water.rec.category = 2;
-        water.base.tiles.set.create(&[EePoint { x: 1, y: 1 }]);
+        water.base.tiles.set.create(&[TilePoint { x: 1, y: 1 }]);
         water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 0 });
         water.rec.lists_mut().add_shore_tile(EeHullPoint { x: 1, y: 1 });
         world.areas_mut().insert_continent_for_test(SEA, water);
         // Only the sparse tiles are used to rank chokes. Use two equally
         // distant areas on opposite sides of the origin.
         cm.tables_mut().tables[Table::ChokePoints as usize] = vec![0, 0x8511, 0x8512];
-        for (handle, point) in [(0x8511, EePoint { x: 0, y: 1 }), (0x8512, EePoint { x: 1, y: 0 })] {
+        for (handle, point) in [(0x8511, TilePoint { x: 0, y: 1 }), (0x8512, TilePoint { x: 1, y: 0 })] {
             world.areas_mut().insert_herd_for_test(handle, 9);
             objects::with_area_in(&mut world, handle, |_, tiles| tiles.set.create(&[point])).unwrap();
         }

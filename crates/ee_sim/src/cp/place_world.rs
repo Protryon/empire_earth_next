@@ -7,7 +7,7 @@
 
 use super::place_host::{distance_squared, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
 
 pub(super) fn shore_tiles_in(world: &crate::World, continent: u64) -> Vec<Tile> {
@@ -22,7 +22,7 @@ pub(super) fn shore_tiles_in(world: &crate::World, continent: u64) -> Vec<Tile> 
 pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
     let kind_id = cm.largest_continent_in(world, kind) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
-    let land = cm.continent_at_in(world, EePoint { x, y });
+    let land = cm.continent_at_in(world, TilePoint { x, y });
     if land == 0 {
         return SiteShore::MissingTown;
     }
@@ -68,7 +68,7 @@ pub(super) fn tower_chokes_in(
     player: &crate::world::Player,
     town: Tile,
 ) -> Vec<u64> {
-    let at = cm.continent_at_in(world, EePoint { x: town[0], y: town[1] });
+    let at = cm.continent_at_in(world, TilePoint { x: town[0], y: town[1] });
     let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
     let mut handles = Vec::new();
     cm_queries::choke_points(world, cm, id, true, &mut handles);
@@ -426,7 +426,7 @@ mod tests {
             objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
         }
         assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
-        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[EePoint { x: 4, y: 6 }])).unwrap();
+        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
         assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);

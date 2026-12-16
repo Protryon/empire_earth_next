@@ -255,7 +255,7 @@ fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
         assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
         let weather = &w.shared.environment;
         let query = TileModifier::resolve(w, ptr_of(&shaper)).unwrap();
-        let mut expected = ee_base::random::EeURandom { seed: weather.random.seed(), ..Default::default() };
+        let mut expected = ee_base::random::LcgRandom { seed: weather.random.seed(), ..Default::default() };
         assert_eq!(weather.random.generate().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();
         let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));

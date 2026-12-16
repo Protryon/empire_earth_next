@@ -386,7 +386,7 @@ mod tests {
 
     fn conductor() -> SoundConductor {
         SoundConductor {
-            lock: 0,
+            lock: crate::sound::sys::section_new(),
             performance: AtomicUsize::new(0),
             folder: Mutex::new(b"x".to_vec()),
             inner: Mutex::new(Inner {
