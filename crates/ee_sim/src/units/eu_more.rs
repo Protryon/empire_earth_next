@@ -22,7 +22,6 @@ impl UnitRecords for crate::World {
 pub(super) trait Lifecycle: UnitRecords {
     fn reset_complex(&mut self, unit: u64);
     fn free_node(&mut self, unit: u64);
-    fn retire(&mut self, id: crate::ids::UnitId);
     fn removal_media(&mut self, unit: u64, complex: bool);
     fn invalidate(&mut self, unit: u64);
 }
@@ -87,9 +86,13 @@ pub(super) fn release_node(
     Ok(())
 }
 
+fn verify_invalid_node() {
+    ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+}
+
 #[cfg(not(test))]
 pub(super) fn verify_release(h: &mut impl UnitRecords, unit: u64, id: crate::ids::UnitId) {
-    ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 119, "this->mIsValid == false");
+    verify_invalid_node();
     h.records(|w| release_node(w, unit, Some(id))).expect("already verified");
 }
 
@@ -181,39 +184,68 @@ impl BaseDestruction {
         Some(Self { id, handle: record.as_handle() })
     }
 
-    fn finish(self, h: &mut impl Lifecycle) {
-        h.free_node(self.handle);
-        finish_destruction(h, self.id);
-    }
-
-    pub(super) fn retire(self, #[cfg(test)] lifecycle: &mut Game, #[cfg(not(test))] lifecycle: &mut OwnedGame<'_>) {
-        #[cfg(not(test))]
-        self.finish(lifecycle);
-        #[cfg(test)]
-        finish_destruction(lifecycle, self.id);
+    pub(super) fn retire(self, lifecycle: &mut impl UnitRecords) {
+        Retirement::Base(self).run(lifecycle);
     }
 }
 
-fn destroy(h: &mut impl Lifecycle, id: crate::ids::UnitId) {
-    if let Some(base) = h.records(|w| BaseDestruction::begin(w.units_mut(), id)) {
-        base.finish(h);
-    }
+/// The base kind has no model callback. Release its node, clear the kind
+/// and detach in one borrow unless verification must run outside it.
+enum Retirement {
+    AfterFree(u64),
+    Begin(crate::ids::UnitId),
+    Base(BaseDestruction),
+    RetryNode(BaseDestruction),
+    RetryDetach(crate::ids::UnitId),
 }
 
-fn finish_destruction(h: &mut impl UnitRecords, id: crate::ids::UnitId) {
-    let detached = h.records(|w| {
-        let Some(record) = w.units_mut().get_mut(id) else { return Ok(None) };
+impl Retirement {
+    fn advance(self, world: &mut crate::World) -> Result<Option<crate::world::unit::UnitEntry>, Self> {
+        let (base, verified) = match self {
+            Self::AfterFree(unit) => {
+                let Some(id) = zero_holders(world, unit) else { return Ok(None) };
+                return Self::Begin(id).advance(world);
+            }
+            Self::Begin(id) => {
+                let Some(base) = BaseDestruction::begin(world.units_mut(), id) else { return Ok(None) };
+                (base, false)
+            }
+            Self::Base(base) => (base, false),
+            Self::RetryNode(base) => (base, true),
+            Self::RetryDetach(id) => return Ok(detach(world, id)),
+        };
+        if world.units().handle_of(base.id) != Some(base.handle) {
+            return Ok(None);
+        }
+        if release_node(world, base.handle, verified.then_some(base.id)).is_err() {
+            return Err(Self::RetryNode(base));
+        }
+        let record = world.units_mut().get_mut(base.id).expect("released base unit");
         record.rts.mObjectKind.mValue = 0;
         if record.rts.mIsValid {
-            return Err(());
+            return Err(Self::RetryDetach(base.id));
         }
-        Ok(detach(w, id))
-    });
-    if detached.is_err() {
-        ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false");
-        drop(h.records(|w| detach(w, id)));
+        Ok(detach(world, base.id))
+    }
+
+    fn run(mut self, records: &mut impl UnitRecords) {
+        loop {
+            self = match records.records(|world| self.advance(world)) {
+                Ok(entry) => {
+                    drop(entry);
+                    return;
+                }
+                Err(next) => next,
+            };
+            match self {
+                Self::RetryNode(_) => verify_invalid_node(),
+                Self::RetryDetach(_) => ee_base::error::verify("Empire Earth.cpp", 62, "this->mIsValid == false"),
+                _ => unreachable!("only verification suspends base destruction"),
+            }
+        }
     }
 }
+
 pub(super) fn clear(record: &mut crate::world::Unit) {
     reset_unit(record);
     reset_rts(record);
@@ -221,9 +253,7 @@ pub(super) fn clear(record: &mut crate::world::Unit) {
 
 pub(super) fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
     h.free_node(unit);
-    if let Some(id) = h.records(|w| zero_holders(w, unit)) {
-        h.retire(id)
-    }
+    Retirement::AfterFree(unit).run(h);
 }
 fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
@@ -337,14 +367,8 @@ pub(super) fn allocate_unit(#[cfg(not(test))] owner: &dyn crate::world::game_hoo
     handle
 }
 
-#[cfg(test)]
-impl Game {
-    /// Keep the original generation visible through the last FreeNode callback.
-    /// Headless tests skip the game callback but use the same validity check,
-    /// store cleanup and arena retirement.
-    pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
-        finish_destruction(self, id);
-    }
+pub(super) fn retire_unit(lifecycle: &mut impl UnitRecords, id: crate::ids::UnitId) {
+    Retirement::Begin(id).run(lifecycle);
 }
 
 /// Detach only the generation that reached its last reference. Return the entry
@@ -367,13 +391,6 @@ pub(crate) struct OwnedGame<'a> {
 impl UnitRecords for OwnedGame<'_> {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         self.owner.update(change)
-    }
-}
-
-impl OwnedGame<'_> {
-    #[cfg(not(test))]
-    pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
-        destroy(self, id);
     }
 }
 
@@ -404,9 +421,6 @@ pub mod game {
         }
         fn free_node(&mut self, unit: u64) {
             crate::units::unit_calls::game::free_node(self.owner, unit)
-        }
-        fn retire(&mut self, id: crate::ids::UnitId) {
-            self.retire_unit(id)
         }
         fn removal_media(&mut self, unit: u64, complex: bool) {
             let deferred = self.records(|world| {
