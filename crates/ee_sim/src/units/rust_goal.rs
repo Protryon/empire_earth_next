@@ -1350,7 +1350,7 @@ impl ExploreHost for OpHost<'_> {
         crate::units::uu_direct::with_game(|g| g.path_area_id(x, y))
     }
     fn map_dimensions(&mut self) -> ([i32; 4], std::sync::Arc<ee_base::random::RandomStream>) {
-        let map = crate::astar::world_view::search_map();
+        let map = self.owner.inspect(crate::astar::world_view::search_map_in);
         let (width, height) = map.dimensions.unwrap_or_default();
         let [span, edge] = map.limits;
         ([width as i32, height as i32, span, edge], map.random)

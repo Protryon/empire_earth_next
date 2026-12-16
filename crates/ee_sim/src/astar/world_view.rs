@@ -129,10 +129,6 @@ pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
     }
 }
 
-pub(crate) fn search_map() -> SearchMap {
-    read_world(search_map_in)
-}
-
 /// The registered record, once the game has made it (its queries' callers run after).
 pub fn registered() -> &'static EeAStarCmRecord {
     cm().expect("the continent manager's record is registered")
