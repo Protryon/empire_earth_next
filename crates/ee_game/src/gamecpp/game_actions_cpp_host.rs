@@ -170,7 +170,13 @@ impl GameAction {
             .expect("action handles exhausted");
         let mut payload = Box::new(EeScreensGaFields::zeroed(kind));
         payload.data.owner = id;
-        payload.data.poll = TimePoll::new(&ee_base::time::TIME, &ee_base::time::SystemClock, 10, 0, false);
+        payload.data.poll = TimePoll::new(
+            &ee_base::time::TIME,
+            &ee_base::time::SystemClock,
+            10,
+            ee_base::time::TimeUnit::Milliseconds,
+            false,
+        );
         #[cfg(not(test))]
         crate::screens::game_actions_ffi::ee_screens_ga_init(&mut payload, kind);
         let entry = Entry { references: 1, payload: Some(payload), thread: None };

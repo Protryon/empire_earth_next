@@ -110,7 +110,7 @@ pub(crate) fn new_physics(
     owner: &'static crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     graphics: usize,
-    timer: usize,
+    timer: Option<std::sync::Arc<ee_base::time::Timer>>,
 ) -> *mut EePhysicsObject {
     let p = Box::into_raw(Box::new(EePhysicsObject {
         owner,
@@ -688,12 +688,12 @@ fn auto_save(_p: P) {
         let name = format!(
             "{} {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s{}",
             "AutoSave",
-            t.mYear as i32,
-            (t.mMonth as i32).wrapping_add(1),
-            t.mDay as i32,
-            t.mHour as i32,
-            t.mMinute as i32,
-            t.mSecond as i32,
+            t.year as i32,
+            (t.month as i32).wrapping_add(1),
+            t.day as i32,
+            t.hour as i32,
+            t.minute as i32,
+            t.second as i32,
             String::from_utf8_lossy(&ext[..ext_len])
         );
         gc::wstr::assign(gc::global_objects::settings_addr() + gc::global_objects::SET_LAST_AUTO_SAVE, name.as_bytes());
@@ -744,12 +744,12 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     let t = time_of_day();
     let name = format!(
         "OOS {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s.log",
-        t.mYear as i32,
-        (t.mMonth as i32).wrapping_add(1),
-        t.mDay as i32,
-        t.mHour as i32,
-        t.mMinute as i32,
-        t.mSecond as i32
+        t.year as i32,
+        (t.month as i32).wrapping_add(1),
+        t.day as i32,
+        t.hour as i32,
+        t.minute as i32,
+        t.second as i32
     );
     // TempSpec starts with an empty directory, preserving the working-directory path.
     // Its destructor also closes the shared dump stream on early return.

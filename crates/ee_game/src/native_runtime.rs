@@ -85,16 +85,16 @@ mod tests {
             seed_ui_random_from_clock();
             std::array::from_fn::<_, 4, _>(|_| ui_random())
         };
-        ee_base::time::pin_time(1234);
+        ee_base::time::pin_time(Some(1234));
         let sequence = draws();
         assert_eq!(draws(), sequence);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         assert_eq!(sequence, [479142414, 465566339, 961126155, 1057886067]);
         #[cfg(windows)]
         assert_eq!(sequence, [4068, 213, 12761, 8758]);
-        ee_base::time::pin_time(1);
+        ee_base::time::pin_time(Some(1));
         assert_ne!(draws(), sequence);
-        ee_base::time::pin_time(-1);
+        ee_base::time::pin_time(None);
         println!("native draws checked");
     }
 }
