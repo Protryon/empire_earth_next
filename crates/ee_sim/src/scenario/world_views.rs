@@ -102,14 +102,15 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     pub(super) fn flare(
         self,
         slot: usize,
-        tile: (i32, i32),
+        target: super::media_effects::FlareTarget,
         events: &mut Option<crate::units::player_events::EventBatch>,
     ) -> Option<crate::units::player_events::EventBoundary> {
-        let batch = events.get_or_insert_with(|| {
+        if events.is_none() {
+            let tile = target.resolve(self.world)?;
             let handle = self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle());
-            crate::units::player_events::EventBatch::scenario_flare(handle, tile)
-        });
-        batch.advance(self.world)
+            *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile));
+        }
+        events.as_mut()?.advance(self.world)
     }
 
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
@@ -209,6 +210,23 @@ pub(super) fn graphic_kind(table: &crate::world::graphic_effects::GraphicEffects
 pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
     let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
+}
+
+impl super::media_effects::FlareTarget {
+    pub(super) fn resolve(self, world: &crate::World) -> Option<(i32, i32)> {
+        match self {
+            Self::Tile(x, y) => Some((x, y)),
+            Self::Object(index) => {
+                let object = super::store::ScenarioLists::current(world).object(index as usize).expect("live object");
+                // Stop at the first existing unit even if its tile is absent.
+                let handle = object.mUnits.items.iter().find_map(|&id| {
+                    let handle = crate::units::uu_cases::world_unit_in(world, id);
+                    UnitView::from_world_handle(world, handle).map(|_| handle)
+                })?;
+                flare_tile(world, handle)
+            }
+        }
+    }
 }
 
 /// A flare follows a carried unit to its container. An absent tile suppresses it.

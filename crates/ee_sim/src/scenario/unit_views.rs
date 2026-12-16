@@ -89,9 +89,6 @@ impl SavedUnit<'_> {
     pub(super) fn line_of_sight(&self) -> f32 {
         views::line_of_sight(self.world, self.handle)
     }
-    pub(super) fn flare_tile(&self) -> Option<(i32, i32)> {
-        views::flare_tile(self.world, self.handle)
-    }
     pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
         views::object_unit(self.world, self.handle)
     }

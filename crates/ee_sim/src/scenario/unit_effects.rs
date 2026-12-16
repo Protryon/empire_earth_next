@@ -668,6 +668,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         (effect, object, id, upgrade)
     });
     let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
+    owner.inspect(|world| {
+        use super::media_effects::FlareTarget;
+        assert_eq!(FlareTarget::Tile(3, 7).resolve(world), Some((3, 7)));
+        assert_eq!(FlareTarget::Object(0).resolve(world), None);
+    });
     let rename = |target| scene.edit(|edit| edit.rename(effect, target));
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::Complete);

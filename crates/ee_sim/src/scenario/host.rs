@@ -121,9 +121,6 @@ pub trait Host {
     fn tile_height(&mut self, _x: i32, _y: i32) -> Option<f32> {
         None
     }
-    fn flare_unit_tile(&mut self, _id: u32) -> Option<(i32, i32)> {
-        None
-    }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         [0; 2]
     }
@@ -260,9 +257,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
         self.scene.records(|records| records.geography().tile(x, y).map(crate::world::Tile::height))
-    }
-    fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
-        self.scene.records(|records| records.saved(id).flare_tile())
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
