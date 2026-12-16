@@ -671,10 +671,14 @@ impl<'a> ScenarioRecords<'a> {
             .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
-        let published = self.view.and_then(|view| view.player(player as usize));
-        super::tech_native::technology_available_in(self.world, published, player, technology)
+    pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
+        let available = players.iter().map(|&player| {
+            let Some(published) = self.view.and_then(|view| view.player(player as usize)) else {
+                return false;
+            };
+            super::tech_native::technology_available_in(self.world, published, technology)
+        });
+        super::condition::technology_matches(available, any)
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
