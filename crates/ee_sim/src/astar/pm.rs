@@ -67,7 +67,8 @@ pub enum GraphAttempt {
 pub struct TileRequest {
     pub to: (i32, i32),
     pub kind: i64,
-    pub record_history: bool,
+    /// Accepted request's unit id and time, sampled before cancellation.
+    pub history: Option<(u32, u32)>,
 }
 
 /// Identity of the world that owns a host's search machines and requests.
@@ -648,9 +649,7 @@ impl PathManager {
         let Some(request) = host.prepare_tile_request(unit, to, graph) else { return };
         to = request.to;
         let kind = request.kind;
-        if request.record_history {
-            let time = host.clock().time;
-            let id = Self::unit_id(host, unit);
+        if let Some((id, time)) = request.history {
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
         }
         self.cancel_paths(host, unit, false);

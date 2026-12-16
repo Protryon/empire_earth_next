@@ -174,11 +174,55 @@ mod game {
         Footprint(Vec<[i32; 2]>),
     }
 
-    /// Resolve both ends of a combat path from the same unit generation.
-    /// A vanished target does not emit a CNTQ record. Keep the outer record
-    /// open across callbacks so their nested region queries remain suppressed.
+    /// Prepare the CNTQ record and the reachability decision under the
+    /// caller's existing read. Keep the outer query open over callbacks.
+    pub(crate) struct ReachCheck {
+        decision: ReachDecision,
+        to: (i32, i32),
+        query: Query,
+    }
+
+    impl ReachCheck {
+        pub(crate) fn read(world: &crate::World, unit: u64, to: (i32, i32)) -> Self {
+            let input = ReachInput::read(world, unit).expect("a live unit");
+            let query = Query::in_world(world, Kind::CanGetTo);
+            query.i(i64::from(input.id));
+            query.tile(i64::from(to.0), i64::from(to.1));
+            Self { decision: input.decide(world, to), to, query }
+        }
+
+        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
+            let Self { decision, to, query: q } = self;
+            let (kind, source) = match decision {
+                ReachDecision::Done(result) => {
+                    q.i(result as i64);
+                    return result;
+                }
+                ReachDecision::AssignPlanet(unit) => {
+                    let planet = crate::units::uu_cloak::game::set_land_planet(owner, unit).expect("live aircraft");
+                    (PATH_NON_SPACE, RegionSource::Planet(planet))
+                }
+                ReachDecision::Footprint { unit, kind } => {
+                    let mut tiles = Vec::new();
+                    crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
+                    (kind, RegionSource::Footprint(tiles))
+                }
+            };
+            let result = owner.inspect(|world| {
+                let id = match source {
+                    RegionSource::Planet(id) => id,
+                    RegionSource::Footprint(tiles) => footprint_region_in(world, &tiles, kind),
+                };
+                region_matches(world, id, to, kind)
+            });
+            q.i(result as i64);
+            result
+        }
+    }
+
+    /// A vanished target does not emit a CNTQ record.
     pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
-        let Some((decision, to, q)) = owner.inspect(|world| {
+        let check = owner.inspect(|world| {
             let tile = match destination {
                 Destination::Tile(x, y) => (x, y),
                 Destination::Unit(target) => {
@@ -186,38 +230,9 @@ mod game {
                     (target.rts.mTileX, target.rts.mTileY)
                 }
             };
-            let input = ReachInput::read(world, unit).expect("a live unit");
-            let q = Query::in_world(world, Kind::CanGetTo);
-            q.i(i64::from(input.id));
-            q.tile(i64::from(tile.0), i64::from(tile.1));
-            Some((input.decide(world, tile), tile, q))
-        }) else {
-            return false;
-        };
-        let (kind, source) = match decision {
-            ReachDecision::Done(result) => {
-                q.i(result as i64);
-                return result;
-            }
-            ReachDecision::AssignPlanet(unit) => {
-                let planet = crate::units::uu_cloak::game::set_land_planet(owner, unit).expect("live aircraft");
-                (PATH_NON_SPACE, RegionSource::Planet(planet))
-            }
-            ReachDecision::Footprint { unit, kind } => {
-                let mut tiles = Vec::new();
-                crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
-                (kind, RegionSource::Footprint(tiles))
-            }
-        };
-        let result = owner.inspect(|world| {
-            let id = match source {
-                RegionSource::Planet(id) => id,
-                RegionSource::Footprint(tiles) => footprint_region_in(world, &tiles, kind),
-            };
-            region_matches(world, id, to, kind)
+            Some(ReachCheck::read(world, unit, tile))
         });
-        q.i(result as i64);
-        result
+        check.is_some_and(|check| check.finish(owner))
     }
 
     /// `CanGetTo(unit, x, y)` with its CNTQ record.

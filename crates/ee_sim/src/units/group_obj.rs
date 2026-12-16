@@ -110,9 +110,9 @@ impl super::player::PlayerQuery for SelectedFormation {
 }
 
 /// The local menu displays the player's selection, not the network selection.
-pub fn selected_formation_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
+pub fn selected_formation_type(world: &World) -> i32 {
     use super::player::PlayerQuery;
-    owner.inspect(|w| SelectedFormation.read(w, player))
+    SelectedFormation.query_in(world, super::player_units::Roster::Current)
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).

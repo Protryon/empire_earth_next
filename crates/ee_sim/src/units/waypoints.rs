@@ -353,6 +353,19 @@ fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (b
     (arg, forced)
 }
 
+/// Resolve the live queue flag and allocate its location together. The
+/// caller must publish the goal before preparing the following waypoint.
+pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
+    let (arg, forced_move) = waypoint_flags(world, unit, source);
+    let record = crate::units::location::EeUnitsLocationGoal {
+        location: at,
+        forced_move,
+        auto_waypoint: true,
+        ..Default::default()
+    };
+    crate::units::goal_obj::GoalSeed::Location(record).insert_in(world, arg).expect("waypoints need no target")
+}
+
 /// Group route insertion can invoke order callbacks. Plan from the old
 /// queue, release the owner for insertion, then inspect the resulting front.
 struct GroupPath<'a> {
@@ -458,14 +471,95 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
     }
 }
 
+/// Hold only route data across goal callbacks. The initial edit includes
+/// planning and the first goal, and the last edit refreshes the live queue.
+enum GroupDelivery<'a> {
+    Start(&'a [[f32; 3]]),
+    Following { route: Route, replaced: bool },
+}
+
+#[derive(Debug, PartialEq)]
+enum Delivery {
+    Goal { goal: u64, keep_attack: bool },
+    Move,
+    Done,
+}
+
+impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
+    type Output = Delivery;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Delivery {
+        if let GroupDelivery::Start(path) = self {
+            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
+            let Some(route) = (GroupPath { map, path }).apply(world, unit) else {
+                crate::units::goals::refresh_both_in(world, unit);
+                return Delivery::Done;
+            };
+            let replaced = !route.keep_attack && !route.points.is_empty();
+            *self = GroupDelivery::Following { route, replaced };
+        }
+        let GroupDelivery::Following { route, replaced } = self else { unreachable!() };
+        if let Some(at) = route.points.pop() {
+            let goal = auto_waypoint_in(world, unit, WaypointSource::Group(route.original), at);
+            Delivery::Goal { goal, keep_attack: route.keep_attack }
+        } else if (ResumeRoute { replaced: *replaced }).apply(world, unit) {
+            Delivery::Move
+        } else {
+            Delivery::Done
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Adjustment {
+    Appended,
+    SeaAnimal { class: u64, skip: usize },
+    Naval { skip: usize },
+}
+
+impl UnitStep<'_> {
+    /// Only the naval planners need a callback. Preserve the original
+    /// starting tile for them, and publish every other route immediately.
+    fn begin_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
+        use crate::units::kinds::*;
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
+        let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
+        if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
+            let kinds = class_kinds_of(class.category() as u32);
+            if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+                return Adjustment::SeaAnimal { class: class.handle(), skip };
+            }
+            if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+                return Adjustment::Naval { skip };
+            }
+            if smooth
+                && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
+                    != 0
+            {
+                let mut step = um::lrintf(class.unit_class().fields.mInnerCollisionSphere);
+                if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                    step = 1;
+                }
+                *path = thin_path(path, step);
+            }
+        }
+        self.append_route(path, skip);
+        Adjustment::Appended
+    }
+
+    fn append_route(&mut self, path: &[[f32; 3]], skip: usize) {
+        let end = path.len().saturating_sub(skip - 1);
+        if end > 0 {
+            self.edit_path(PathEdit::AppendReversed(&path[..end]));
+        }
+    }
+}
+
 #[cfg(not(test))]
 mod game {
     use super::*;
     use crate::astar::pm::{self, PathCall};
     use crate::units::cu_records::RecordQuery;
     use crate::units::dop_records::RecordUpdate;
-    use crate::units::goal_obj::{self, GoalMutation};
-    use crate::units::kinds::*;
     use crate::units::rec;
 
     #[derive(Clone, Copy)]
@@ -493,6 +587,7 @@ mod game {
     enum Refresh {
         Always,
         ForNext,
+        CountOnly,
     }
 
     impl RecordQuery for Refresh {
@@ -500,7 +595,7 @@ mod game {
         fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
             let Some(u) = world.units().get_by_handle(unit) else { return (None, 0) };
             let count = u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len);
-            if matches!(self, Self::ForNext) && count > 1 {
+            if matches!(self, Self::CountOnly) || (matches!(self, Self::ForNext) && count > 1) {
                 return (None, count);
             }
             let path = u
@@ -530,7 +625,7 @@ mod game {
             let path = request.to_raw();
             pm::call(owner, PathCall::CompleteAutoPath { request: path });
             // Completion can replace or clear the path.
-            owner.inspect(|w| list_in(w, unit).map_or(0, EeUnitsWaypoints::len))
+            Refresh::CountOnly.live_in(owner, unit).1
         } else {
             count
         };
@@ -597,80 +692,64 @@ mod game {
         check: crate::units::cls_condition::WaypointCheck,
     ) -> bool {
         use crate::units::cls_condition::WaypointCheck;
-        let len = || owner.inspect(|w| list_in(w, unit).map_or(0, EeUnitsWaypoints::len));
-        let flag = match check {
+        let count = || Refresh::CountOnly.live_in(owner, unit).1;
+        match check {
             WaypointCheck::Empty => {
-                let mut f = len() == 0;
-                if f && (!has_auto_path(owner, unit) || !is_path_done(owner, unit)) {
-                    refresh_path(owner, unit);
-                    f = len() == 0;
+                if count() != 0 {
+                    return false;
                 }
-                f
+                let refresh = !has_auto_path(owner, unit) || !is_path_done(owner, unit);
+                if refresh {
+                    refresh_path(owner, unit);
+                }
+                // Completion can replace the path. Test that final list and
+                // clear collision recovery on the very same generation.
+                UnitStep::for_owner(owner, unit, |mut step| {
+                    if refresh && list_in(step.world, unit).is_some_and(|list| !list.is_empty()) {
+                        return false;
+                    }
+                    step.edit_path(PathEdit::ClearCollision { require_arrival: false })
+                })
             }
             WaypointCheck::Next => {
-                let (pending, count) = Refresh::ForNext.live_in(owner, unit);
-                if count <= 1 {
-                    complete(owner, unit, pending, count);
+                let (pending, previous) = Refresh::ForNext.live_in(owner, unit);
+                if previous <= 1 {
+                    complete(owner, unit, pending, previous);
                 }
-                return count != 0 || len() > 0;
+                previous != 0 || count() > 0
             }
-            WaypointCheck::Arrived => true,
-            WaypointCheck::Last => return len() == 1 && is_path_done(owner, unit),
-        };
-        if !flag {
-            return false;
+            WaypointCheck::Arrived => UnitStep::for_owner(owner, unit, |mut step| {
+                step.edit_path(PathEdit::ClearCollision { require_arrival: true })
+            }),
+            WaypointCheck::Last => count() == 1 && is_path_done(owner, unit),
         }
-        UnitStep::for_owner(owner, unit, |mut step| {
-            step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
-        })
     }
 
-    /// The landing aircraft's path check: a next waypoint it cannot reach (unless
-    /// an empty paratrooper bomber's) is replaced by its landing point.
-    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let next = owner.inspect(|world| {
-            let u = rec::unit_in(world, unit)?;
-            let (next, _) = u.waypoints.as_deref()?.path_start()?;
+    #[derive(Clone, Copy)]
+    struct FlightCheck;
+
+    impl RecordQuery for FlightCheck {
+        type Value = Option<([f32; 3], crate::astar::cm_unit::ReachCheck)>;
+        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+            let (next, _) = list_in(world, unit)?.path_start()?;
             let view = crate::world::UnitView::from_world_handle(world, unit)?;
-            let bomber = view.class_in(world).is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
-            (!bomber || view.cargo_len() != 0).then_some(next)
-        });
-        let Some(mut target) = next else { return };
-        if !crate::astar::cm_unit::can_get_to_unit(owner, unit, target[0] as i32, target[1] as i32) {
+            if view.class_in(world).is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber) && view.cargo_len() == 0
+            {
+                return None;
+            }
+            let tile = (next[0] as i32, next[1] as i32);
+            Some((next, crate::astar::cm_unit::ReachCheck::read(world, unit, tile)))
+        }
+    }
+
+    /// Check the landing waypoint against the same unit generation as its cargo.
+    pub fn fly_check_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let Some((mut target, check)) = FlightCheck.live_in(owner, unit) else { return };
+        if !check.finish(owner) {
             UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
             crate::units::landing::find_landing_point_in(owner, unit, &mut target);
             UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at: target, snap: false }));
         }
-    }
-
-    struct AutoWaypoint {
-        unit: u64,
-        source: WaypointSource,
-        at: [f32; 3],
-    }
-
-    impl GoalMutation for AutoWaypoint {
-        type Pending = u64;
-        fn prepare_in(self, world: &mut crate::World) -> u64 {
-            let (arg, forced_move) = waypoint_flags(world, self.unit, self.source);
-            let record = crate::units::location::EeUnitsLocationGoal {
-                location: self.at,
-                forced_move,
-                auto_waypoint: true,
-                ..Default::default()
-            };
-            goal_obj::GoalSeed::Location(record).insert_in(world, arg).expect("waypoints need no target")
-        }
-    }
-
-    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub(crate) fn new_auto_waypoint(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        source: WaypointSource,
-        at: [f32; 3],
-    ) -> u64 {
-        AutoWaypoint { unit, source, at }.commit_for(owner)
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
@@ -678,25 +757,24 @@ mod game {
     /// moving.
     pub fn group_path_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, path: &[[f32; 3]]) {
         use crate::units::goals::{self, QueueEntry};
-        let finish = || goals::refresh_both_for(owner, unit);
-        let route = owner.update(|world| {
-            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
-            GroupPath { map, path }.apply(world, unit)
-        });
-        let Some(route) = route else { return finish() };
-        let replaced = !route.keep_attack && !route.points.is_empty();
-        for p in route.points.iter().rev() {
-            let goal = new_auto_waypoint(owner, unit, WaypointSource::Group(route.original), *p);
-            let entry = QueueEntry { index: 0, goal };
-            if route.keep_attack {
-                goals::add_goal_in(owner, unit, entry, 1);
-            } else {
-                goals::unit_set_goal_in(owner, unit, entry, true);
+        let mut delivery = GroupDelivery::Start(path);
+        loop {
+            match delivery.commit_in(owner, unit) {
+                Delivery::Goal { goal, keep_attack } => {
+                    let entry = QueueEntry { index: 0, goal };
+                    if keep_attack {
+                        goals::add_goal_in(owner, unit, entry, 1);
+                    } else {
+                        goals::unit_set_goal_in(owner, unit, entry, true);
+                    }
+                }
+                Delivery::Move => {
+                    prepare_to_move_in(owner, unit);
+                    goals::refresh_both_for(owner, unit);
+                    return;
+                }
+                Delivery::Done => return,
             }
-        }
-        if owner.update(|w| ResumeRoute { replaced }.apply(w, unit)) {
-            prepare_to_move_in(owner, unit);
-            finish();
         }
     }
 
@@ -753,40 +831,22 @@ mod game {
         path: &mut Vec<[f32; 3]>,
         smooth: bool,
     ) {
-        // Read the starting tile and class together. Naval adjustments can
-        // invoke the path manager, so release the borrow before running them.
-        let (tile, class_info) = owner.inspect(|world| {
-            let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return ((0, 0), None) };
-            let class = u.class_in(world).map(|c| {
-                (class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle())
-            });
-            (u.tile_xy(), class)
-        });
-        let skip = take_path_skip(tile, path);
-        if let Some((kinds, sphere, class)) = class_info {
-            if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_route(path, smooth));
+        let skip = match adjustment {
+            Adjustment::Appended => return,
+            Adjustment::SeaAnimal { class, skip } => {
                 crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
-            } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+                skip
+            }
+            Adjustment::Naval { skip } => {
                 let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
                 if smooth {
                     *path = kept.iter().map(|&i| path[i as usize]).collect();
                 }
-            } else if smooth
-                && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
-                    != 0
-            {
-                let mut step = um::lrintf(sphere);
-                if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
-                    step = 1;
-                }
-                *path = thin_path(path, step);
+                skip
             }
-        }
-
-        let end = path.len().saturating_sub(skip - 1);
-        if end > 0 {
-            UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
-        }
+        };
+        UnitStep::for_owner(owner, unit, |mut step| step.append_route(path, skip));
     }
 }
 

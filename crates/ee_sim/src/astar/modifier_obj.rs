@@ -140,11 +140,15 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    let registry = owner.inspect(|world| world.path_modifiers.0.clone());
+    owner.inspect(|world| register(world, kind))
+}
+
+fn register(world: &crate::World, kind: Kind) -> Modifier {
+    let registry = &world.path_modifiers.0;
     let m = Arc::new(EeAStarModifier {
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
-        registry: Arc::downgrade(&registry),
+        registry: Arc::downgrade(registry),
         kind,
     });
     registry.lock().unwrap().insert(handle(&m), Arc::downgrade(&m));
@@ -572,17 +576,23 @@ pub(crate) fn with_attackable<R>(owner: &dyn GameWorld, unit: u64, target: u64, 
         }
     }
 
-    let mut groups = GameGroups::for_owner(owner);
-    groups.reference_unit(unit);
-    groups.reference_unit(target);
-    let _held = HeldUnits(groups, [unit, target]);
-    let range = owner
-        .inspect(|world| {
-            let u = world.units().get_by_handle(unit)?;
-            Some(world.upgrade(u.unit.mStats?.raw_u64())?.fields.mRange)
-        })
-        .unwrap_or(0.0);
-    let modifier = new(owner, Kind::Attackable { unit, range_squared: range * range });
+    // Acquire both references before publishing the modifier. Neither
+    // increment can call out, even if the walker and target are identical.
+    let registered = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
+        step.retain();
+        if let Some(key) = step.world.units().id_of_handle(target) {
+            step.world.units_mut().add_holder(key);
+        }
+        let range = step
+            .world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| step.world.upgrade(u.unit.mStats?.raw_u64()))
+            .map_or(0.0, |s| s.fields.mRange);
+        register(step.world, Kind::Attackable { unit, range_squared: range * range })
+    });
+    let _held = HeldUnits(GameGroups::for_owner(owner), [unit, target]);
+    let modifier = registered;
     search(handle(&modifier))
 }
 
