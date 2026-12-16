@@ -121,7 +121,6 @@ query_reads! {
         ClassFlags class_flags(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.class_flags as u32);
         Built built(object:u64) -> bool |w| store::unit_of_in(w,object).map(|r|r.built!=0);
         Command command_type(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.command);
-        SearchTimer search_timer(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.target_search_timer);
         Domains domains(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.domains as u32);
         Container has_container(object:u64) -> bool |w| store::unit_of_in(w,object).map(|r|r.container!=0);
         GoalKind goal_kind(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.goal_kind as u32);
@@ -156,8 +155,6 @@ query_reads! {
         AttackReachable attack_reachable(object:u64) -> bool;
         Ignored target_ignored(object:u64) -> bool;
         LineOfSight line_of_sight(object:u64) -> f32;
-        Seen seen_by_attacker(object:u64) -> bool;
-        DummyHead is_dummy_head(object:u64) -> bool;
         SpecialAttack special_attack(object:u64) -> bool;
         HealRange heal_range(object:u64) -> f32;
         ProjectileCategory projectile_category(object:u64) -> u32;
@@ -238,10 +235,14 @@ mod tests {
 }
 
 #[cfg(not(test))]
+pub(super) fn sight_range(w: &crate::World, u: &crate::world::UnitView) -> f32 {
+    super::world_views::stats_in(w, u).map_or(0., |s| s.upgrade().fields.mLineOfSight + u.sight())
+}
+
+#[cfg(not(test))]
 mod live {
     use super::EeCombatQueryHost;
     use crate::combat::cg_query::*;
-    use crate::combat::world_views::stats_in;
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
@@ -338,22 +339,7 @@ mod live {
     }
 
     pub(super) fn line_of_sight(h: &Host<'_>, object: u64) -> f32 {
-        geometry_for(h.owner, object, |w, u| Some(stats_in(w, u)?.upgrade().fields.mLineOfSight + u.sight()))
-            .unwrap_or_default()
-    }
-
-    pub(super) fn seen_by_attacker(h: &Host<'_>, object: u64) -> bool {
-        source(h).is_some_and(|unit| {
-            UnitQueries { unit, class: 0 }.inspect_target_for(h.owner, |source| {
-                let w = source.world;
-                let player = source.view().and_then(|v| v.player_in(w)).map_or(0, |p| p.handle());
-                crate::combat::leaves::seen_by_in(w, object, Some(player), true)
-            })
-        })
-    }
-
-    pub(super) fn is_dummy_head(_: &Host<'_>, object: u64) -> bool {
-        object == 0 || crate::units::host_fwd::is_dummy_head(object)
+        geometry_for(h.owner, object, |w, u| Some(super::sight_range(w, u))).unwrap_or_default()
     }
 
     pub(super) fn special_attack(h: &Host<'_>, object: u64) -> bool {

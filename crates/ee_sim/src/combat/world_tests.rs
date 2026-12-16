@@ -88,12 +88,6 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
     }
@@ -375,6 +369,15 @@ const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
+    fn friendly_blocker(&mut self, unit: u64, blocker: u64) -> bool {
+        use crate::combat::query_views::QueryReads;
+        let other = self.unit_player(blocker);
+        let player = self.unit_player(unit);
+        other == player || {
+            let id = self.player_id(other);
+            !self.is_enemy(player, id)
+        }
+    }
     fn apply_hit(&mut self, _: u64, target: u64) {
         self.log.push(Hit(target));
     }

@@ -8,6 +8,7 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
+    borrows: usize,
     powers: usize,
     stance_after_sharing: Option<u32>,
     saved: std::rc::Rc<std::cell::RefCell<EeUnitsPlayerSaved>>,
@@ -37,6 +38,7 @@ impl PlayerHost for World {
 impl Diplomacy for World {
     type Records<'w> = World;
     fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
+        self.borrows += 1;
         body(self)
     }
     fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, land: bool) {
@@ -133,11 +135,28 @@ fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
     let me = w.register_unplaced_player(p);
-    let mut r = PlayerRelations { world: &mut w, me };
-    r.set_sharer(7, true);
-    r.set_sharer(8, true);
-    r.set_sharer(7, true);
-    r.set_sharer(7, false);
+    struct Session(std::sync::Mutex<crate::World>, std::sync::atomic::AtomicUsize);
+    use std::{panic::Location, sync::atomic::Ordering};
+    impl GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            panic!("scan outside sight edit");
+        }
+        fn write(&self, _: &'static Location<'static>, apply: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            apply(&mut self.0.try_lock().unwrap());
+        }
+    }
+    let owner = Session(std::sync::Mutex::new(w), Default::default());
+    let refs = crate::units::player::refs_of(&owner, me).unwrap();
+    with_ref(&refs, |p| {
+        p.sight_sharer(&owner, 7, true);
+        p.sight_sharer(&owner, 8, true);
+        p.sight_sharer(&owner, 7, true);
+        p.sight_sharer(&owner, 7, false);
+    });
+    // No buildings means neither scan has to yield for a callback.
+    assert_eq!(owner.1.into_inner(), 4);
+    let w = owner.0.into_inner().unwrap();
     let lists = w.player_by_handle(me).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists[PlayerList::SightSharers], [8, 7]);
 }
@@ -175,6 +194,7 @@ impl Records {
 
 fn world(other_stance: u32) -> World {
     World {
+        borrows: 0,
         powers: 0,
         stance_after_sharing: None,
         saved: Default::default(),
@@ -228,12 +248,14 @@ fn a_one_sided_alliance_only_changes_the_stance() {
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw));
     assert_eq!(r.saved.mEnemies[2], 0);
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
     r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw));
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);

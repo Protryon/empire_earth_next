@@ -61,25 +61,35 @@ pub fn accepts_class<H: Host>(host: &mut H, o: &EeScenarioObjectFilter, class: u
     result
 }
 
-/// `EESMObject::PickUnitType`: the parent's first unit's class (a parent picking units on the map), the parent's
-/// own pick, the object's class, or a random class of the filter; -1 for none.
-pub fn pick_unit_type<H: Host>(host: &mut H, o: &EeScenarioObjectFilter) -> i32 {
-    let parent = o.parent as i32;
-    if host.read(ScenarioRead::ObjectExists(parent)) != 0 && o.parent != 0 {
-        return if host.read(ScenarioRead::ObjectSelectOnMap(parent)) != 0 {
-            host.read(ScenarioRead::ObjectFirstUnitType(parent)) as i32
+/// Keep the draw outside the arena borrow. Only a nonempty family choice
+/// consumes a sample, even when it contains just one class.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ClassPick {
+    Fixed(i32),
+    Draw(Vec<i32>),
+}
+
+impl ClassPick {
+    pub(super) fn filtered(host: &mut impl Host, filter: EeScenarioObjectFilter) -> Self {
+        if filter.class != 0 {
+            return Self::Fixed(filter.class as i32);
+        }
+        let classes = eligible_classes(host, filter.family);
+        if classes.is_empty() {
+            Self::Fixed(-1)
         } else {
-            host.read(ScenarioRead::ObjectPick(parent)) as i32
-        };
+            Self::Draw(classes)
+        }
     }
-    if o.class != 0 {
-        return o.class as i32;
-    }
-    let classes = host.eligible_classes(o.family);
-    if classes.is_empty() {
-        -1
-    } else {
-        classes[host.read(ScenarioRead::Random(0, classes.len() as i32 - 1)) as usize]
+
+    pub(super) fn choose(self, random: Option<&ee_base::random::RandomStream>) -> i32 {
+        match self {
+            Self::Fixed(class) => class,
+            Self::Draw(classes) => {
+                let stream = random.expect("scenario execution requires its simulation stream");
+                classes[stream.generate_int(0, classes.len() as i32 - 1) as usize]
+            }
+        }
     }
 }
 
@@ -107,20 +117,14 @@ pub(super) fn eligible_classes<H: Host>(host: &mut H, family: u32) -> Vec<i32> {
 mod tests {
     use super::*;
 
-    /// Classes: (exists, selectable, category, epoch, family, AI kind, type); one unit set {3, 5}; objects by
-    /// index: (exists, picks on the map, first unit type, its own pick).
+    /// Classes: (exists, selectable, category, epoch, family, AI kind, type); one unit set {3, 5}.
     struct World {
         classes: Vec<(bool, bool, u32, i32, u32, u32, i32)>,
-        objects: Vec<(bool, bool, i64, i64)>,
-        draws: Vec<i64>,
-        log: Vec<ScenarioRead>,
     }
 
     impl Host for World {
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            self.log.push(op);
             let c = |a: i32| self.classes.get(a as usize).copied().unwrap_or((false, false, 0, 0, 0, 0, 0));
-            let o = |a: i32| self.objects.get(a as usize).copied().unwrap_or((false, false, -1, -1));
             match op {
                 ScenarioRead::ClassCount => self.classes.len() as i64,
                 ScenarioRead::ClassExists(a) => c(a).0 as i64,
@@ -139,11 +143,6 @@ mod tests {
                         -1
                     }
                 }
-                ScenarioRead::ObjectExists(a) => o(a).0 as i64,
-                ScenarioRead::ObjectSelectOnMap(a) => o(a).1 as i64,
-                ScenarioRead::ObjectFirstUnitType(a) => o(a).2,
-                ScenarioRead::ObjectPick(a) => o(a).3,
-                ScenarioRead::Random(_a, _b) => self.draws.remove(0),
                 _ => panic!("unexpected read {op:?}"),
             }
         }
@@ -159,9 +158,6 @@ mod tests {
                 (false, false, 0, 0, 0, 0, 4), // 4: none
                 (true, true, 1, 5, 6, 8, 5),   // 5
             ],
-            objects: vec![(true, true, -1, -1), (true, true, 42, -1), (true, false, -1, 17), (false, false, -1, -1)],
-            draws: vec![],
-            log: vec![],
         }
     }
 
@@ -189,20 +185,18 @@ mod tests {
     }
 
     #[test]
-    fn pick_takes_the_parent_then_the_class_then_a_random_match() {
+    fn pick_draws_once_from_matching_classes_in_table_order() {
         let mut w = world();
-        assert_eq!(pick_unit_type(&mut w, &f(0, 0, 1)), 42);
-        assert_eq!(pick_unit_type(&mut w, &f(0, 0, 2)), 17);
-        assert_eq!(pick_unit_type(&mut w, &f(9, 0, 0)), 9);
-        // a missing parent, or parent 0: the object's own choice
-        assert_eq!(pick_unit_type(&mut w, &f(9, 0, 3)), 9);
-        // every class but the projectile and the missing one: 0, 1, 3, 5; draw 3 of 0..=3
-        w.draws = vec![3];
-        assert_eq!(pick_unit_type(&mut w, &f(0, 0, 0)), 5);
-        assert_eq!(w.log.last(), Some(&ScenarioRead::Random(0, 3)));
-        w.draws = vec![1];
-        assert_eq!(pick_unit_type(&mut w, &f(0, 0x75, 0)), 5);
-        assert_eq!(pick_unit_type(&mut w, &f(0, 0x30, 0)), -1);
-        assert!(w.draws.is_empty());
+        assert_eq!(ClassPick::filtered(&mut w, f(9, 0, 0)).choose(None), 9);
+        assert_eq!(ClassPick::filtered(&mut w, f(0, 0x30, 0)).choose(None), -1);
+        let stream = ee_base::random::RandomStream::default();
+        let reference = ee_base::random::RandomStream::default();
+        for (family, choices) in [(0, vec![0, 1, 3, 5]), (0x75, vec![3, 5]), (6, vec![5])] {
+            let pick = ClassPick::filtered(&mut w, f(0, family, 0));
+            let expected = choices[reference.generate_int(0, choices.len() as i32 - 1) as usize];
+            assert_eq!(pick, ClassPick::Draw(choices));
+            assert_eq!(pick.choose(Some(&stream)), expected);
+            assert_eq!(stream.seed(), reference.seed());
+        }
     }
 }

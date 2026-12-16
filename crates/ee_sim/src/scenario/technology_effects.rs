@@ -253,12 +253,12 @@ mod live {
                 player,
                 change,
                 |handle, class| {
-                    crate::units::upgrade_media::game::player_slot(
-                        owner,
+                    crate::units::upgrade_media::UpgradeRequest::slot(
                         handle,
                         class as u32 as usize,
                         crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                     )
+                    .submit(owner)
                 },
                 |handle, class| {
                     crate::units::uu_body::replace_queued_technology(

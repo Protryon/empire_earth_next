@@ -139,24 +139,6 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
-impl ActionReads<'_> {
-    fn sound_parameters(&self, sound: u64) -> [f32; 3] {
-        let mut params = [0.; 3];
-        let [x, y, z] = &mut params;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.owner,
-            p(self.host.class),
-            p(self.host.unit),
-            p(sound),
-            x,
-            y,
-            z,
-        );
-        params
-    }
-}
-
 impl ActionReads<'_> {
     fn remember_contact(&mut self, tag: ActionNote) {
         #[cfg(test)]
@@ -246,8 +228,13 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            let cue = self.host.inspect_target(|t| audio::UnitCue::Death.resolve(t.world, self.host.unit));
-            cue.play(self.owner, Playback::Spatial(self.sound_parameters(cue.handle)));
+            let (cue, sample) = self.host.inspect_target(|t| {
+                (
+                    audio::UnitCue::Death.resolve(t.world, self.host.unit),
+                    crate::units::uck_dispatch::SpatialSound::read(t.world, self.host.unit, Some(self.host.class)),
+                )
+            });
+            cue.play(self.owner, Playback::Spatial(sample.parameters(self.owner, cue.handle)));
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -302,10 +289,17 @@ impl ActionReads<'_> {
         self.note(ActionNote::GateSound, 0, 0);
         #[cfg(not(test))]
         {
-            let catalog = self.host.inspect_link(|world, _| world.shared.sounds.clone());
-            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundGate as u32);
-            if sound != 0 {
-                catalog.one_shot(self.owner, sound, self.sound_parameters(sound as u64));
+            let gate = self.host.inspect_link(|world, _| {
+                let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
+                (sound != 0).then(|| {
+                    (
+                        audio::Cue::new(world, sound),
+                        crate::units::uck_dispatch::SpatialSound::read(world, self.host.unit, Some(self.host.class)),
+                    )
+                })
+            });
+            if let Some((cue, sample)) = gate {
+                cue.one_shot(self.owner, sample.parameters(self.owner, cue.handle));
             }
         }
     }

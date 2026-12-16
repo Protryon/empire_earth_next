@@ -37,79 +37,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
     assert_eq!(get(plain).reference_count, 1);
 }
 
-/// A file of bytes: reads from the front (0x12 on a short read, the value kept), writes appended.
-#[derive(Default)]
-struct Bytes {
-    data: Vec<u8>,
-    out: Vec<u8>,
-    fail_at: Option<usize>,
-}
-
-impl Bytes {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
-        if self.data.len() < N {
-            return None;
-        }
-        let bytes: [u8; N] = self.data[..N].try_into().ok()?;
-        self.data.drain(..N);
-        Some(bytes)
-    }
-}
-
-impl DopFile for Bytes {
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = i32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = u32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        self.take::<4>().map_or(0x12, |b| {
-            *v = f32::from_le_bytes(b);
-            0
-        })
-    }
-    fn read_u8(&mut self, v: &mut u8) -> i32 {
-        self.take::<1>().map_or(0x12, |b| {
-            *v = b[0];
-            0
-        })
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.extend_from_slice(&v.to_le_bytes());
-        0
-    }
-    fn write_u8(&mut self, v: u8) -> i32 {
-        if self.fail_at == Some(self.out.len()) {
-            return 5;
-        }
-        self.out.push(v);
-        0
-    }
-}
+use ee_base::fs::field_io::{BufferIo, FAILED};
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {
@@ -127,29 +55,29 @@ fn sample() -> EeUnitsComplexDopFields {
 
 #[test]
 fn reads_and_writes_match_the_wire_format() {
-    let mut f = Bytes::default();
+    let mut f = BufferIo::writer();
     assert_eq!(write_tail(&mut f, &sample(), 64), 0);
     let mut expected = Vec::new();
     for word in [64i32, -0x7fff_ff9c, 7, 3, 1.5f32.to_bits() as i32, -4, 90] {
         expected.extend_from_slice(&word.to_le_bytes());
     }
     expected.push(1);
-    assert_eq!(f.out, expected);
+    assert_eq!(f.bytes, expected);
     for (major, minor, flag) in [(0, 0xe6, true), (0, 0xe5, false), (1, 0, true)] {
         let mut r = EeUnitsComplexDopFields::default();
-        f.data = expected.clone();
+        let mut f = BufferIo::reader(expected.clone());
         assert_eq!(read_tail(&mut f, &mut r, major, minor), 0);
         assert_eq!(r, EeUnitsComplexDopFields { mIsFoundation: flag, ..sample() });
-        assert_eq!(f.data.len(), usize::from(!flag));
+        assert_eq!(f.bytes.len() - f.position, usize::from(!flag));
     }
 }
 
 #[test]
 fn partial_reads_and_writes_stop_at_the_first_failure() {
-    let mut file = Bytes::default();
+    let mut file = BufferIo::writer();
     assert_eq!(write_tail(&mut file, &sample(), 64), 0);
     for n in (0..=28).step_by(4) {
-        let mut f = Bytes { data: file.out[..n].to_vec(), fail_at: Some(n), ..Default::default() };
+        let mut f = BufferIo::reader(file.bytes[..n].to_vec());
         let mut r = EeUnitsComplexDopFields {
             mModel: GraphicObjectHandle::from_raw(99),
             mFrame: 142,
@@ -160,8 +88,9 @@ fn partial_reads_and_writes_stop_at_the_first_failure() {
         assert_eq!(r.mModel.raw(), if n == 0 { 0 } else { 64 });
         assert_eq!(r.mFrame, if n < 12 { 142 } else { 7 });
         assert!(r.mIsFoundation);
-        assert_eq!(write_tail(&mut f, &sample(), 64), 5);
-        assert_eq!(f.out, file.out[..n]);
+        let mut f = BufferIo { write_limit: n, ..BufferIo::writer() };
+        assert_eq!(write_tail(&mut f, &sample(), 64), FAILED);
+        assert_eq!(f.bytes, file.bytes[..n]);
     }
 }
 

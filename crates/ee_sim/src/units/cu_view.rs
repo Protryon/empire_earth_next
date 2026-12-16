@@ -72,7 +72,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(self.owner, LocalOwnership.live_in(self.owner, unit).owner, target);
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
     }
     fn restart_search(&mut self, unit: u64) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
@@ -172,12 +172,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn release_container(&mut self, unit: u64) {
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
         crate::units::cu_cargo::release_cargo(self, target, unit);
-    }
-    fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64> {
-        crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |u| u.build_queue(step))
-    }
-    fn citizen_front_dereference(&mut self, _unit: u64, target: u64) {
-        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
     }
     fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
         let target = crate::units::cu_records::Query::Cargo(index as usize).live_in(self.world_owner(), unit) as u64;
@@ -342,14 +336,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::cu_small::release_heal_effect(self, unit);
     }
     fn release_sound(&mut self, unit: u64) {
-        crate::units::cu_small::release_sound(self, unit);
+        super::audio::VoiceChange::Clear.apply(self.world_owner(), unit);
     }
     fn copy_sound(&mut self, unit: u64, other: u64) {
-        let sound = rec::with_unit_in(self.world_owner(), other, |u| {
-            crate::ids::SoundInstanceHandle::opt_raw(u.complex.mSound)
-        })
-        .unwrap_or(0);
-        crate::units::cu_small::set_sound(self, unit, sound as u64);
+        super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit);
     }
     fn set_animation_frame(&mut self, unit: u64, frame: i64) {
         crate::units::cu_small::set_animation_frame(self, unit, frame as u32 as i64);
@@ -392,13 +382,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_player(&mut self, unit: u64) -> u64 {
         LocalOwnership.live_in(self.world_owner(), unit).owner
     }
-    fn location_x(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[0][3]).unwrap_or(0.0)
-    }
-    fn location_y(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[1][3]).unwrap_or(0.0)
-    }
-
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
@@ -419,11 +402,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
-        rec::TileSource::Unit(unit)
-            .read(self.world_owner(), |tile| {
-                crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
-            })
-            .flatten()
+        let tile = rec::TileSource::Unit(unit).sample(self.world_owner())?;
+        crate::units::cu_misc::water_or_space(tile.terrain).then_some(tile.ai)
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)

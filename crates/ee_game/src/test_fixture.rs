@@ -105,10 +105,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                c.h,
-            ))
+            owner.inspect(std::panic::Location::caller(), |world| {
+                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+            })
         }
         Op::Distance => {
             if c.h == 0 {
@@ -176,7 +175,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(owner, c.h, i[0] as u32) as i64
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
+                        .map_or(0, |record| record.as_handle() as i64)
+                })
             }
         }
         #[cfg(test)]

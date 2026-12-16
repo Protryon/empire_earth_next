@@ -5,6 +5,13 @@ use ee_sim::world::outputs::AlertChannel;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+/// WorldCell publishes queued alerts before the next event resolves its viewer.
+pub(crate) fn deliver_events(owner: &crate::sim_world::WorldCell, mut batch: ee_sim::units::player_events::EventBatch) {
+    while let Some(boundary) = owner.update(std::panic::Location::caller(), |world| batch.advance(world)) {
+        boundary.deliver(owner);
+    }
+}
+
 /// A player's five alerts and the one node retained for playback checks.
 #[derive(Debug, Default)]
 struct AlertSounds {

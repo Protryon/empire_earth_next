@@ -351,10 +351,13 @@ pub(crate) fn heli_collide(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
             for unit in c.h.occupants(i, j) {
-                let other = if unit == u.obj { 0 } else { c.h.unit_complex(unit) };
-                if other != 0 && c.h.flies_over(unit) {
-                    let o = c.h.view(other);
-                    if rd!(c, o, mIsCollidable) != 0 && hit_points(c, o) > 0 && push(c, u, o) {
+                if unit == u.obj {
+                    continue;
+                }
+                let Some(other) = c.h.collision_candidate(unit) else { continue };
+                if other.flies {
+                    let o = c.h.view(other.body);
+                    if push(c, u, o) {
                         break 'tiles;
                     }
                 }
@@ -593,17 +596,8 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     c.h.carrier_scale(u.obj, l.z, false);
     let attack = c.h.attack_target(u.obj);
     let mut target = Ge3DPoint::default();
-    if attack != 0 {
-        let complex = c.h.unit_complex(attack);
-        if complex != 0 {
-            let tl = c.h.location(complex);
-            target.x = tl.x();
-            target.y = tl.y();
-        } else {
-            let (x, y) = c.h.unit_tile(attack);
-            target.x = x as f32 + 0.5;
-            target.y = y as f32 + 0.5;
-        }
+    if attack.unit != 0 {
+        target = attack.point;
         target.z = rd!(c, u, mHeight);
     } else {
         let mut mv = t.apply_vector(fwd(5.0));

@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use ee_base::math::types::{Ge3DPoint, GeOrientation};
+use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::random::RandomStream;
 use std::sync::Arc;
 
@@ -39,10 +39,12 @@ impl CarrierHost for ClsGame<'_> {
     fn set_orientation(&mut self, unit: u64, o: GeOrientation) {
         crate::units::cls_move::MoveHost::edit_cx(self, unit, |cx| cx.mOrientation = o);
     }
-    fn cruise_and_command(&mut self, class: u64, unit: u64) -> (f32, i32) {
-        crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, _| {
+    fn flight_command(&mut self, class: u64, unit: u64) -> cr::FlightCommand {
+        crate::units::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
             let cruise = world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mCruiseAltitude);
-            (cruise, crate::units::cls_air::flight_command(world, unit))
+            let unit_type =
+                u.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| u64::from(c.fields.mUnitType));
+            cr::FlightCommand { cruise, command: crate::units::cls_air::flight_command(world, unit), unit_type }
         })
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
@@ -72,8 +74,13 @@ impl CarrierHost for ClsGame<'_> {
         #[cfg(test)]
         let _ = (class, unit, p);
     }
-    fn has_air_traffic(&mut self, unit: u64) -> bool {
-        cls_host::air_control(self.owner, unit).is_some()
+    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
+        super::rec::with_unit_and_class_in(self.owner, unit, |world, u, class| {
+            cls_host::air_control_in(world, u, class)?;
+            let height = u.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at)).map_or(0., |t| t.height());
+            Some((u.physical_model.location, height))
+        })
+        .flatten()
     }
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
         if !super::step::UnitStep::for_owner(self.owner, unit, |step| step.move_deck_goal(deck)) {

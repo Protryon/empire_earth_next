@@ -11,7 +11,7 @@ enum Event {
     Explore,
     Step,
     Map([i32; 2]),
-    TileHeight(u64),
+    TileHeight([i32; 2], [f32; 3]),
     Traffic,
     Remove,
     Load,
@@ -53,6 +53,7 @@ struct Flight {
     facing: u32,
     height: f32,
     nearby: u64,
+    after_search: Option<[i32; 2]>,
     drop_at: [f32; 3],
     events: Vec<Event>,
     base: Mock,
@@ -96,18 +97,21 @@ impl UcaRust for Flight {
         FlightOrder {
             origin: [0.; 3],
             target_tile: self.tile,
+            aircraft_tile: [2, 3],
+            targets_enemies: true,
             cruise: self.cruise,
             goal: retained.unwrap_or(if self.kind != 0 { 8 } else { 0 }),
             kind: self.kind,
             flag: true,
             target: self.target,
             projectile: false,
-            point: [4., 5., 6.],
+            point: if self.kind == K::kGoalAttackUnit as u8 {
+                let offset = self.size as f32 * 0.5;
+                [offset + self.tile[0] as f32, offset + self.tile[1] as f32, 0.]
+            } else {
+                [4., 5., 6.]
+            },
         }
-    }
-    fn flight_target(&mut self, _: u64) -> FlightTarget {
-        let offset = self.size as f32 * 0.5;
-        FlightTarget { point: [offset + self.tile[0] as f32, offset + self.tile[1] as f32, 0.], velocity: 0. }
     }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
         self.events.push(Patrol(goal));
@@ -140,24 +144,14 @@ impl UcaRust for Flight {
         *target = self.drop_at;
         0
     }
-    fn location(&mut self, _: u64) -> [f32; 3] {
-        [0.; 3]
-    }
     fn tile_xy(&mut self, _: u64) -> [i32; 2] {
         self.tile
     }
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
     }
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        self.events.push(Map(xy));
-        0
-    }
-    fn closest_tile(&mut self, _: [f32; 3]) -> u64 {
-        5
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        self.events.push(TileHeight(tile));
+    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
+        self.events.push(TileHeight(xy, point));
         -2.
     }
     fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
@@ -166,7 +160,13 @@ impl UcaRust for Flight {
     fn airfield(&mut self, _: u64) -> Airfield {
         self.events.push(Traffic);
         let control = if self.traffic { AtcId::from_raw(1 << 32 | 7) } else { None };
-        Airfield { control, home: self.home, traffic_type: self.traffic_type, facing: self.facing }
+        Airfield {
+            transform: GeTransformation::IDENTITY,
+            control,
+            home: self.home,
+            traffic_type: self.traffic_type,
+            facing: self.facing,
+        }
     }
     fn remove_plane(&mut self, field: Airfield, _: u64) {
         assert!(field.control.is_some());
@@ -191,11 +191,11 @@ impl UcaRust for Flight {
     fn approach_runway(&mut self, _: u64, _: u64, _: (i32, i32)) {
         unreachable!()
     }
-    fn targets_enemies(&mut self, _: u64) -> bool {
-        true
-    }
     fn nearby_target(&mut self, _: u64, tile: [i32; 2], radius: f32) -> u64 {
         self.events.push(Search(tile, radius));
+        if let Some(at) = self.after_search.take() {
+            self.tile = at;
+        }
         self.nearby
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
@@ -245,14 +245,11 @@ impl UcaRust for Flight {
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
         self.events.push(Ground(unit, target, flag));
     }
-    fn range(&mut self, _: u64) -> f32 {
+    fn pursuit(&mut self, _: u64, _: u64) -> (f32, bool) {
         unreachable!()
     }
     fn hit_distance_squared(&mut self, _: u64, _: u64) -> f32 {
         unreachable!()
-    }
-    fn transform(&mut self, _: u64) -> GeTransformation {
-        GeTransformation::IDENTITY
     }
     fn bomb_range(&mut self, _: u64, _: u64) -> (f32, bool, u32) {
         (0., false, 0)
@@ -318,7 +315,7 @@ fn an_attack_on_a_simple_unit_flies_to_its_footprint_centre() {
 fn ground_height_is_never_below_sea_level() {
     let mut h = Flight::default();
     assert_eq!(ground_height(&mut h, 1, [-1.5, 2.5, 0.]), 0.);
-    assert_eq!(h.events, [Map([-2, 2]), TileHeight(5)]);
+    assert_eq!(h.events, [TileHeight([-2, 2], [-1.5, 2.5, 0.])]);
 }
 
 #[test]
@@ -368,10 +365,7 @@ fn the_death_roll_copies_the_yaw_into_the_roll() {
     death_roll(&mut h, 1, 2, false);
     assert!(matches!(
         h.base.edits.as_slice(),
-        [
-            (_, 2, UnitEdit::Roll(0.75)),
-            (_, 2, UnitEdit::AngularVelocity(GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 }))
-        ]
+        [(_, 2, UnitEdit::DeathSpin { roll: Some(0.75), velocity: GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 } })]
     ));
 }
 
@@ -465,7 +459,10 @@ fn a_plane_leaving_flies_off_the_map() {
     };
     let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
     assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
-    let plan = DeparturePlan::project([3., 4.], instruction, |xy| h.map_tile(xy) != 0);
+    let plan = DeparturePlan::project([3., 4.], instruction, |xy| {
+        h.events.push(Map(xy));
+        false
+    });
     fly_off_map(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), &mut h, 1, 2, plan);
     assert_eq!(
         h.events,
@@ -665,4 +662,18 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 15;
     assert!(!BombLaunch::read(&world, class, unit).attack);
     assert_eq!(FlightOrder::read(&world, (class, unit), Some(goal.to_raw())).target_tile, [15, 5]);
+}
+
+#[test]
+fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
+    let mut h = Flight {
+        kind: K::kGoalAttackUnit as u8,
+        target: 30,
+        tile: [NO_TILE, NO_TILE],
+        after_search: Some([6, 9]),
+        cruise: 4.,
+        ..Default::default()
+    };
+    choose_secondary_target(&mut h, (1, 2));
+    assert_eq!(h.events, [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(60), Start(0), Changed]);
 }

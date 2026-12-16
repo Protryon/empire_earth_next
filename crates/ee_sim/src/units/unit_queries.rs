@@ -60,7 +60,7 @@ impl<'w> Target<'w> {
 
     #[cfg(not(test))]
     pub(super) fn inspect_class<R>(
-        self,
+        &self,
         f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
     ) -> Option<R> {
         let unit = self.view()?;
@@ -143,6 +143,35 @@ pub(crate) struct ActionQueries<'a> {
 }
 
 #[cfg(not(test))]
+impl Target<'_> {
+    pub(super) fn animation(&self) -> u32 {
+        self.inspect_class(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
+    }
+    pub(super) fn outside_attack_animation(&self) -> bool {
+        self.animation() != super::uc_anim::UnitGraphic::attack_set(self.world, self.unit())
+    }
+    pub(super) fn swimming(&self) -> bool {
+        self.unit().is_some_and(|unit| super::pm_host::is_swimming_in(self.world, unit.as_handle()))
+    }
+    pub(super) fn can_idle_armed(&self) -> bool {
+        self.inspect_class(|_, _, _, host| {
+            let host = host?;
+            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
+        })
+        .unwrap_or(true)
+    }
+    pub(super) fn world_clearing(&self) -> bool {
+        self.inspect_class(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
+    }
+    pub(super) fn is_human(&self) -> bool {
+        self.inspect_class(|w, u, _, _| {
+            Some(u.player_in(w)?.player().kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+        })
+        .unwrap_or_default()
+    }
+}
+
+#[cfg(not(test))]
 impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
@@ -163,26 +192,10 @@ impl ActionQueries<'_> {
         super::step::UnitStep::for_owner(self.owner, self.unit, apply)
     }
     pub(crate) fn animation(&self) -> u32 {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
-    }
-    pub(crate) fn outside_attack_animation(&self) -> bool {
-        self.inspect_target(|target| {
-            let animation = target
-                .view()
-                .filter(|u| u.is_complex() && u.class_in(target.world).is_some())
-                .map_or(0, |u| u.complex_fields().mAnimation);
-            animation != super::uc_anim::UnitGraphic::attack_set(target.world, target.unit())
-        })
+        self.inspect_target(|target| target.animation())
     }
     pub(crate) fn swimming(&self) -> bool {
         self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
-    }
-    pub(crate) fn can_idle_armed(&self) -> bool {
-        self.inspect(|_, _, _, host| {
-            let host = host?;
-            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
-        })
-        .unwrap_or(true)
     }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()
@@ -205,9 +218,6 @@ impl ActionQueries<'_> {
     pub(crate) fn no_heading(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0)).unwrap_or_default()
     }
-    pub(crate) fn world_clearing(&self) -> bool {
-        self.inspect(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
-    }
     pub(crate) fn death_effect(&self) -> bool {
         self.inspect_target(|target| target.dispatch().is_some_and(|ctx| !ctx.class.links.mDeathEffect.is_null()))
     }
@@ -221,12 +231,6 @@ impl ActionQueries<'_> {
         self.inspect_link(|w, u| {
             u.and_then(|u| w.class(u.unit.mUnitClass?)).is_some_and(|c| !c.links.mBloodStainEffect.is_null())
         })
-    }
-    pub(crate) fn is_human(&self) -> bool {
-        self.inspect(|w, u, _, _| {
-            Some(u.player_in(w)?.player().kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-        })
-        .unwrap_or_default()
     }
     pub(crate) fn build_queue_empty(&self) -> bool {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty())).unwrap_or_default()

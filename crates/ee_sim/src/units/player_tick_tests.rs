@@ -29,7 +29,7 @@ fn selected_view_is_checked_again_after_unview() {
     ));
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Validated(player)),
-        Some((_, PlayerAction::TrafficAndEvents))
+        Some((_, PlayerAction::Traffic(None)))
     ));
 }
 
@@ -42,7 +42,7 @@ fn timers_finish_before_the_next_live_slot_is_captured() {
         matches!(sweep.advance(&mut world,PlayerResume::Start(2)),Some((p,PlayerAction::Validate{unselect:false})) if p==player)
     );
     assert!(matches!(
-        sweep.advance(&mut world, PlayerResume::Timers(player, Resume::Start)),
+        sweep.advance(&mut world, PlayerResume::Events(player)),
         Some((_, PlayerAction::Timer(TimerAction::Advance(4))))
     ));
     let replacement = install(&mut world, 3);
@@ -89,15 +89,21 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             panic!("due herd")
         };
         assert_eq!(index, 0);
-        let cell = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        assert_eq!(herd.run(&cell, |h, _, _, _| h), due);
-        let mut world = cell.0.into_inner().unwrap();
+        let write = herd.tick(|handle, fields, _, _| {
+            assert_eq!(handle, due);
+            fields.mBirthTimer = 4321;
+            world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
+        });
+        assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] = replacement;
-        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index }).unwrap().1;
+        let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index, write }).unwrap().1;
+        let fields = world.areas().herd_fields(due).unwrap();
+        assert_eq!((fields.mBirthTimer, fields.mNumYoung), (4321, 2));
+        assert_ne!(world.areas().herd_fields(replacement).unwrap().mBirthTimer, 4321);
         if after == 0xb {
             assert!(matches!(action, PlayerAction::KillHerd { index: 0, .. }));
         } else {
-            assert!(matches!(action, PlayerAction::TrafficAndEvents));
+            assert!(matches!(action, PlayerAction::Traffic(None)));
         }
     }
 }
@@ -301,4 +307,31 @@ fn scheduling_begins_even_without_a_player() {
     assert!(sweep.advance(&mut world, PlayerResume::Start(2)).is_none());
     assert_eq!(world.collision_period, 2);
     assert_eq!(world.tick_count(), 1);
+}
+
+#[test]
+fn expired_sight_precedes_the_live_improvement_queue() {
+    use super::super::player_events::EeUnitsPlayerEvent;
+    let (mut world, player) = queued(&[(4, 0.0, vec![1])]);
+    let events = world.player_by_handle_mut(player).unwrap().events.events.get_or_insert_with(Default::default);
+    events
+        .events
+        .push_back((1, EeUnitsPlayerEvent { kind: 1, time: 10000.5, x: 3, y: 4, active: true, ..Default::default() }));
+    let mut sweep = PlayerSweep::new(TICK, None);
+    let Some((_, PlayerAction::Event(boundary))) = sweep.advance(&mut world, PlayerResume::Events(player)) else {
+        panic!("sight expiration must interrupt the tick");
+    };
+    let live = world.player_by_handle_mut(player).unwrap();
+    assert!(live.events.deferred.is_some());
+    live.fields.mQueued.map.insert(2, (0.0, vec![7]));
+    boundary.deliver(&crate::world::game_hooks::TestOwner(Default::default()));
+    assert!(matches!(
+        sweep.advance(&mut world, PlayerResume::Events(player)),
+        Some((_, PlayerAction::Timer(TimerAction::Advance(2))))
+    ));
+    let events = &world.player_by_handle(player).unwrap().events;
+    assert!(events.deferred.is_none());
+    let (_, event) = events.events.as_ref().unwrap().events[0];
+    assert!(!event.active);
+    assert_eq!(event.time, 9999.5);
 }

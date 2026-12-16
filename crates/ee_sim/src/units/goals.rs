@@ -696,7 +696,12 @@ impl QueuePass {
     }
 
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        while let Some(callback) = (&mut self).commit_in(owner, unit) {
+        let pending = (&mut self).commit_in(owner, unit);
+        self.resume(owner, unit, pending);
+    }
+
+    fn resume(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Callback>) {
+        while let Some(callback) = pending {
             match callback {
                 Callback::Delete(delete) => self.released = Some(delete.release(owner)),
                 Callback::Bind { call, owner: recipient } => {
@@ -714,8 +719,30 @@ impl QueuePass {
                     }
                 }
             }
+            pending = (&mut self).commit_in(owner, unit);
         }
     }
+}
+
+/// Resolve an order once, in the edit that begins replacing the queue.
+/// A destructor can rebind the ID, but the remaining steps still belong to
+/// the original handle.
+impl goal_obj::GoalMutation for (u32, &mut QueuePass) {
+    type Pending = (u64, Option<Callback>);
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let (id, pass) = self;
+        let unit = super::uh_body::Order::new(world, id).handle;
+        (unit, pass.apply(world, unit))
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn set_order_goal(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, goal: u64) {
+    use super::goal_obj::GoalMutation;
+    let mut pass = QueuePass::new(0, Phase::Set { goal, keep: false });
+    let (unit, pending) = (id, &mut pass).commit_for(owner);
+    pass.resume(owner, unit, pending);
 }
 
 impl RecordUpdate for &mut QueuePass {
@@ -1392,8 +1419,14 @@ mod tests {
         let mut finished = QueuePass::new(0, Phase::Finished { start_all: false });
         assert!(finished.apply(&mut world, unit).is_none());
         assert!(world.goals().get(auto).is_some());
+        use super::goal_obj::GoalMutation;
         let mut pass = QueuePass::new(0, Phase::Set { goal: replacement.to_raw(), keep: false });
-        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Delete(_))));
+        world.unit_ids.register(7, unit as usize);
+        let (recipient, pending) = (7, &mut pass).prepare_in(&mut world);
+        assert_eq!(recipient, unit);
+        assert!(matches!(pending, Some(Callback::Delete(_))));
+        let other = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
+        world.unit_ids.register(7, other as usize);
         assert!(world.goals().get(auto).is_none());
         let u = world.units_mut().get_mut(id).unwrap();
         assert!(u.complex.mActiveGoal.is_none());
@@ -1403,7 +1436,8 @@ mod tests {
         world.goals_mut().remove(combat);
         let reused = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         pass.released = Some(combat.to_raw());
-        assert!(pass.apply(&mut world, unit).is_none());
+        assert!(pass.apply(&mut world, recipient).is_none());
+        assert_eq!(world.units().get_by_handle(other).unwrap().complex.mGoalState, None);
         assert!(world.goals().get(reused).is_some());
         let u = world.units().get(id).unwrap();
         assert_eq!(u.owned_goal_queue(0).unwrap().goals, [replacement.to_raw(), combat.to_raw()]);

@@ -796,15 +796,9 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
 
 /// Unit checksums precede physics counters and AI checksum. Only the
 /// formatted line crosses the borrow boundary to the debugger.
-pub(super) fn tick_in(
-    world: &crate::World,
-    time: u32,
-    log: bool,
-    inputs: &i32,
-) -> Option<(schedule::Tick, Option<String>)> {
-    let (tick, trace_hash) = schedule::Tick::start_in(world, time, log)?;
-    if !trace_hash || !trace_on(&world.ai_session) || !with_stats(&world.ai_session, |s| s.hash_due(time)) {
-        return Some((tick, None));
+pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option<String> {
+    if !trace_on(&world.ai_session) || !with_stats(&world.ai_session, |s| s.hash_due(time)) {
+        return None;
     }
     let (count, units) = crate::units::us_check::chain_hash(world);
     let published = WorldView::from_world(world);
@@ -815,7 +809,7 @@ pub(super) fn tick_in(
         seed: world.shared.random.seed(),
         inputs: *inputs,
     };
-    Some((tick, Some(hash.line(crate::ai::checksum(world)))))
+    Some(hash.line(crate::ai::checksum(world)))
 }
 
 /// Per-player checksum inputs for EE-SIM's state dump.

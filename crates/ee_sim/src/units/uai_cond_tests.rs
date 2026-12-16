@@ -622,3 +622,30 @@ fn moving_builders_wait_through_the_long_threshold() {
     motion.collisions += 0.5;
     assert!(motion.wait_expired(GOAL_BUILD_REPAIR, 1.0));
 }
+
+#[test]
+fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut add = |slot| {
+        let pid = crate::ids::PlayerId::new(slot).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = slot.into();
+        world.set_player(pid, player);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mPlayer = Some(pid);
+        (pid, world.units_mut().insert(unit, true))
+    };
+    let (observer, (_, actor)) = add(1);
+    let (other, (key, target)) = add(2);
+    world.player_mut(observer).unwrap().saved.mCombatState = 0;
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = None;
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 0);
+    world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(other);
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 1);
+    world.player_mut(observer).unwrap().saved.mCombatState = 2;
+    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    assert_eq!(world.player(observer).unwrap().saved.mCombatState, 2);
+}

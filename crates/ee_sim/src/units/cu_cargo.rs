@@ -18,11 +18,9 @@ const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = 0x2a0;
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
 const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 
@@ -420,7 +418,7 @@ impl UnitStep<'_> {
         Some(i64::from(queue.remove(0).mTechnology))
     }
 
-    fn restore_orders(mut self, kept: Vec<(i64, i64)>) {
+    fn restore_orders(&mut self, kept: Vec<(i64, i64)>) {
         let Some(queue) = self.production_orders() else { return };
         queue.clear();
         queue.extend(kept.into_iter().map(|(id, flag)| super::cu_records::production_entry(id, flag)));
@@ -440,136 +438,173 @@ impl UnitStep<'_> {
     }
 }
 
-fn cancel_front<H: CuHost + ?Sized>(_h: &mut H, unit: u64) -> Option<u64> {
-    #[cfg(not(test))]
-    {
-        UnitStep::for_owner(_h.world_owner(), unit, |mut step| {
-            let (technology, _) = step.take_order()?;
-            Some(step.cancel_order(technology))
-        })
+/// The refund is the only callback in a queue pass. Keep the retained
+/// prefix out of the queue until every requested refund has returned.
+enum Cancellation {
+    Queued,
+    Current,
+    Matching { technology: i32, all: bool, refunded: bool, kept: Vec<(i64, i64)> },
+}
+
+#[derive(Debug, PartialEq)]
+enum RefundTarget {
+    Queued(u64),
+    Current(u64),
+}
+
+trait CancellationQueue {
+    fn cancel_front(&mut self) -> Option<u64>;
+    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64>;
+    fn restore(&mut self, kept: Vec<(i64, i64)>);
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64>;
+}
+
+impl CancellationQueue for UnitStep<'_> {
+    fn cancel_front(&mut self) -> Option<u64> {
+        let (technology, _) = self.take_order()?;
+        Some(self.cancel_order(technology))
     }
-    #[cfg(test)]
-    {
-        if _h.read_record(unit, Query::QueueSize) == 0 {
+
+    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64> {
+        let order = self.remove_until(technology, search, kept)?;
+        Some(self.cancel_order(order))
+    }
+
+    fn restore(&mut self, kept: Vec<(i64, i64)>) {
+        self.restore_orders(kept);
+    }
+
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64> {
+        if matching.is_some() {
+            let class = super::rec::unit_and_class_in(self.world, self.handle)?.1?;
+            if !super::cls_dispatch::is_land_building(class.fields.mCategory as usize) {
+                return None;
+            }
+        }
+        let current = Query::Research.get(self.world, self.handle);
+        if current == TECH_NONE || matching.is_some_and(|tech| !super::uu_reads::is_same_research(current as i32, tech))
+        {
             return None;
         }
-        let tech = _h.read_record(unit, Query::Technology(0));
-        _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-        let node = _h.research_node(unit, tech);
-        Refund::Cancel.release(_h, unit, node);
-        Some(_h.research_node(unit, tech))
+        let node = CurrentResearch::read(self.world, self.handle).map_or(0, |current| current.handle());
+        Refund::Cancel.release_in(self, node);
+        Some(node)
     }
 }
 
-/// Find one entry to refund, leaving later entries in place for callbacks.
-fn refund_match<H: CuHost + ?Sized>(
-    _h: &mut H,
-    unit: u64,
-    technology: i32,
-    keep_next: bool,
-    kept: &mut Vec<(i64, i64)>,
-) -> Option<u64> {
-    #[cfg(not(test))]
-    {
-        UnitStep::for_owner(_h.world_owner(), unit, |mut step| {
-            let order = step.remove_until(technology, keep_next, kept)?;
-            Some(step.cancel_order(order))
-        })
+#[cfg(test)]
+impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, u64) {
+    fn cancel_front(&mut self) -> Option<u64> {
+        let (h, unit) = self;
+        if h.read_record(*unit, Query::QueueSize) == 0 {
+            return None;
+        }
+        let tech = h.read_record(*unit, Query::Technology(0));
+        h.write_record(*unit, Change::Field(Field::RemoveProduction(0)));
+        let node = h.research_node(*unit, tech);
+        Refund::Cancel.release(*h, *unit, node);
+        Some(h.research_node(*unit, tech))
     }
-    #[cfg(test)]
-    {
-        while _h.read_record(unit, Query::QueueSize) != 0 {
-            let entry = (_h.read_record(unit, Query::Technology(0)), _h.read_record(unit, Query::FrontFlag));
-            _h.write_record(unit, Change::Field(Field::RemoveProduction(0)));
-            if keep_next && super::uu_reads::is_same_research(entry.0 as i32, technology) {
-                let node = _h.research_node(unit, entry.0);
-                Refund::Cancel.release(_h, unit, node);
-                return Some(_h.research_node(unit, entry.0));
+
+    fn cancel_match(&mut self, technology: i32, search: bool, kept: &mut Vec<(i64, i64)>) -> Option<u64> {
+        let (h, unit) = self;
+        while h.read_record(*unit, Query::QueueSize) != 0 {
+            let entry = (h.read_record(*unit, Query::Technology(0)), h.read_record(*unit, Query::FrontFlag));
+            h.write_record(*unit, Change::Field(Field::RemoveProduction(0)));
+            if search && super::uu_reads::is_same_research(entry.0 as i32, technology) {
+                let node = h.research_node(*unit, entry.0);
+                Refund::Cancel.release(*h, *unit, node);
+                return Some(h.research_node(*unit, entry.0));
             }
             kept.push(entry);
         }
         None
     }
-}
 
-/// `CancelQueuedProduction()`: the build queue emptied from the front, each entry allowed again and refunded.
-pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(test)]
-    if h.read_record(unit, Query::QueueSize) == 0 {
-        return;
-    }
-    while let Some(node) = cancel_front(h, unit) {
-        h.refund_technology(unit, node, 1.0);
-    }
-}
-
-/// `ToggleJITManufacturing()`: the current research cancelled and refunded.
-pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(not(test))]
-    let Some(node) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        if Query::Research.get(step.world, unit) == TECH_NONE {
-            return None;
-        }
-        let node = CurrentResearch::read(step.world, unit).map_or(0, |current| current.handle());
-        Refund::Cancel.release_in(&mut step, node);
-        Some(node)
-    }) else {
-        return;
-    };
-    #[cfg(test)]
-    let node = {
-        let current = h.read_record(unit, Query::Research);
-        if current == TECH_NONE {
-            return;
-        }
-        let node = h.current_node(unit);
-        Refund::Cancel.release(h, unit, node);
-        node
-    };
-    h.refund_technology(unit, node, 1.0);
-    h.play_effect(unit, 100000);
-    h.write_record(unit, Change::Field(Field::ProductionTime(0)));
-}
-
-/// `RemoveResearch(technology, remove_all)`: the matching queued entries (the first only unless `remove_all`, a
-/// byte) allowed again and refunded, the rest kept in order; with none queued, the current research cancelled when
-/// it matches (a land building's).
-pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, remove_all: i64) {
-    let remove_all = remove_all as u8 != 0;
-    let mut kept: Vec<(i64, i64)> = Vec::new();
-    let mut retained = false;
-    #[cfg(test)]
-    let had_queue = h.read_record(unit, Query::QueueSize) != 0;
-    #[cfg(not(test))]
-    let had_queue = true;
-    if had_queue {
-        while let Some(node) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
-            retained = true;
-            h.refund_technology(unit, node, 1.0);
-        }
-    }
-    if retained || !kept.is_empty() {
-        #[cfg(not(test))]
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.restore_orders(kept));
-        #[cfg(test)]
-        h.write_record(unit, Change::Field(Field::ClearQueue));
-        #[cfg(test)]
+    fn restore(&mut self, kept: Vec<(i64, i64)>) {
+        self.0.write_record(self.1, Change::Field(Field::ClearQueue));
         for (technology, flag) in kept {
-            h.write_record(
-                unit,
-                Change::Field(Field::AppendProduction(crate::units::cu_records::production_entry(technology, flag))),
+            self.0.write_record(
+                self.1,
+                Change::Field(Field::AppendProduction(super::cu_records::production_entry(technology, flag))),
             );
         }
-        if retained && !remove_all {
-            return;
+    }
+
+    fn cancel_current(&mut self, matching: Option<i32>) -> Option<u64> {
+        let (h, unit) = self;
+        if matching.is_some() && !h.is_land_building(*unit) {
+            return None;
+        }
+        let current = h.read_record(*unit, Query::Research);
+        if current == TECH_NONE || matching.is_some_and(|tech| !super::uu_reads::is_same_research(current as i32, tech))
+        {
+            return None;
+        }
+        let node = h.current_node(*unit);
+        Refund::Cancel.release(*h, *unit, node);
+        Some(node)
+    }
+}
+
+impl Cancellation {
+    fn advance(&mut self, mut queue: impl CancellationQueue) -> Option<RefundTarget> {
+        let matching = match self {
+            Self::Queued => return queue.cancel_front().map(RefundTarget::Queued),
+            Self::Current => None,
+            Self::Matching { technology, all, refunded, kept } => {
+                if let Some(node) = queue.cancel_match(*technology, !*refunded || *all, kept) {
+                    *refunded = true;
+                    return Some(RefundTarget::Queued(node));
+                }
+                if *refunded || !kept.is_empty() {
+                    queue.restore(std::mem::take(kept));
+                }
+                if *refunded && !*all {
+                    return None;
+                }
+                Some(*technology)
+            }
+        };
+        queue.cancel_current(matching).map(RefundTarget::Current)
+    }
+
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        loop {
+            #[cfg(not(test))]
+            let refund = UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step));
+            #[cfg(test)]
+            let refund = self.advance((&mut *h, unit));
+            match refund {
+                None => break,
+                Some(RefundTarget::Queued(node)) => h.refund_technology(unit, node, 1.0),
+                Some(RefundTarget::Current(node)) => {
+                    h.refund_technology(unit, node, 1.0);
+                    h.play_effect(unit, TECH_NONE);
+                    h.write_record(unit, Change::Field(Field::ProductionTime(0)));
+                    break;
+                }
+            }
         }
     }
-    if h.is_land_building(unit) {
-        let current = h.read_record(unit, Query::Research);
-        if crate::units::uu_reads::is_same_research(current as i32, technology as i32) {
-            toggle_jit(h, unit);
-        }
+}
+
+pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    Cancellation::Queued.run(h, unit);
+}
+
+pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    Cancellation::Current.run(h, unit);
+}
+
+pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, remove_all: i64) {
+    Cancellation::Matching {
+        technology: technology as i32,
+        all: remove_all as u8 != 0,
+        refunded: false,
+        kept: Vec::new(),
     }
+    .run(h, unit);
 }
 
 /// `ReplaceResearch(technology, new)`: the current research's effect switched (a hero counted), the queued
@@ -782,10 +817,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     h.take_off_map(unit, cargo);
     Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);
-    let series = h.unit_dead_statistic(unit, cargo);
-    if series != 0 {
-        h.lower_statistics(unit, series);
-    }
+    h.record_death(unit, super::cu_body::DeathCount::Garrison { dead: cargo });
     true
 }
 
@@ -910,19 +942,6 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
     }
 }
 
-/// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
-fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i32) {
-    if h.read_peer(unit, dead, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
-        let category = h.read_peer(unit, dead, Query::Class(ClassField::Category));
-        let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
-        h.unit_stats_reset(dead, series);
-    }
-    let series = h.unit_dead_statistic(unit, dead);
-    if series != 0 {
-        h.unit_stats_lower(dead, series);
-    }
-}
-
 /// `KillCargo()`: every cargo unit killed (from the back) and counted in its player's statistics.
 pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     while h.read_record(unit, Query::CargoCount) != 0 {
@@ -933,7 +952,7 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         if kind == 1 {
             continue;
         }
-        count_dead(h, unit, cargo, kind);
+        h.record_death(unit, super::cu_body::DeathCount::Cargo { dead: cargo, special: (5..=8).contains(&kind) });
     }
 }
 

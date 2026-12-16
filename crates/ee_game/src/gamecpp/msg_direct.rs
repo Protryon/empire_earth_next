@@ -120,11 +120,7 @@ pub(crate) fn mouse_set_position(position: Ge2DPoint) {
 /// `gMouse->Update()`.
 pub(crate) fn mouse_update() {
     #[cfg(not(test))]
-    {
-        let mouse = get!(gMouse) as *mut c_void;
-        // SAFETY: the live mouse
-        crate::rts::mouse::update_direct(mouse as usize);
-    }
+    crate::rts::ge_direct::mouse_update();
 }
 
 /// `gISMouse->SetUseBufferedMovement(used)`.

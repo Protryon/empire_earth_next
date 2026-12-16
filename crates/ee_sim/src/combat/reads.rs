@@ -93,9 +93,8 @@ pub trait QueryHost: QueryReads {
     fn unit_owner(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64;
-    fn previous_on_tile(&mut self, object: u64) -> u64;
-    fn next_on_tile(&mut self, object: u64) -> u64;
     fn attack_target(&mut self) -> u64;
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     fn ignore_target(&mut self, object: u64);
@@ -475,91 +474,138 @@ fn gate_closed_in(world: &crate::World, target: u64) -> bool {
     store::unit_of_in(world, carrier).is_none_or(|r| r.command != ACTION_CLOSED)
 }
 
-/// `EEUGHealUnit::IsInRange(healer, target)`: the target's position within the healer class's heal range of the
-/// healer's (`EECombatWithinRange` of the squared distance; the range read first, as the original).
-pub fn heal_in_range<H: QueryHost>(h: &mut H, healer: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let range = h.heal_range(healer);
-    let from = h.position(healer);
-    let to = h.position(target);
-    crate::combat::within_range(from.distance_to_squared(to), range) != 0
+/// A single goal read supplies both the current class range and the positions.
+/// Simple units still use the transformation even though their combat record
+/// has no stored location.
+pub(crate) fn heal_in_range(world: &crate::World, healer: u64, target: u64) -> bool {
+    let range = super::query_views::class_value(world, healer, false, |_, class| class.unit_class().fields.mHealRange)
+        .unwrap_or_default();
+    let position = |object| {
+        let m = world.units().get_by_handle(object).map_or([[0.; 4]; 4], |u| u.physical_model.location.m);
+        Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] }
+    };
+    crate::combat::within_range(position(healer).distance_to_squared(position(target)), range) != 0
 }
 
-/// One side of `EEIsEnemyWithinRange`'s walk: whether `candidate` is no enemy in reach (`seen` is the side's first
-/// unit's complex unit: the original tests that one's visibility for every candidate).
-fn passed_over<H: QueryHost>(
-    h: &mut H,
-    candidate: EeCombatHandle,
-    seen: EeCombatHandle,
-    player: EeCombatHandle,
-    tile: (i32, i32),
-    reach_squared: f32,
-) -> bool {
-    let other = h.unit_player(candidate);
-    if other == player {
-        return true;
-    }
-    let id = h.player_id(other);
-    if !h.is_enemy(player, id)
-        || h.player_id(other) == 0
-        || !h.class_targetable(candidate, true)
-        || h.hit_points(candidate) <= 1
-        || !h.seen_by_attacker(seen)
-    {
-        return true;
-    }
-    let (tx, ty) = h.footprint_tile(candidate);
-    let (x, y) = tile;
-    let dx = x.wrapping_sub(tx);
-    let dy = y.wrapping_sub(ty);
-    reach_squared < dy.wrapping_mul(dy).wrapping_add(dx.wrapping_mul(dx)) as f32
+#[derive(Default)]
+struct SearchTile {
+    xy: (i32, i32),
+    player: u64,
+    hp: i32,
+    complex: u64,
+    previous: u64,
+    next: u64,
+    timer: i32,
 }
 
-/// `EEIsEnemyWithinRange(unit)`: an enemy the unit may target within its line of sight, walking the x-sorted tile
-/// chain both ways from the unit (only when its search timer has run out).
-pub fn enemy_in_range<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
-    if (h.search_timer(unit)) > 0 {
+trait EnemyWalk {
+    fn tile(&self, object: u64) -> SearchTile;
+    fn dummy(&self, object: u64) -> bool;
+    fn sight(&self, unit: u64) -> f32;
+    fn hostile(&self, player: u64, other: u64) -> bool;
+    fn targetable_by(&self, unit: u64, candidate: u64) -> bool;
+    fn visible(&self, unit: u64, seen: u64) -> bool;
+    fn footprint(&self, unit: u64, candidate: u64) -> (i32, i32);
+}
+
+#[cfg(not(test))]
+impl EnemyWalk for crate::World {
+    fn tile(&self, object: u64) -> SearchTile {
+        let Some(u) = self.units().get_by_handle(object) else { return SearchTile::default() };
+        let r = store::unit_record(self, u);
+        SearchTile {
+            xy: (r.tile_x, r.tile_y),
+            player: r.player,
+            hp: r.hit_points,
+            complex: complex_in(self, object, r.complex),
+            previous: u.tile_node.map_or(0, |node| node.prev as u64),
+            next: u.tile_node.map_or(0, |node| node.next as u64),
+            timer: r.target_search_timer,
+        }
+    }
+    fn dummy(&self, object: u64) -> bool {
+        crate::units::host_fwd::is_dummy_head(object)
+    }
+    fn sight(&self, unit: u64) -> f32 {
+        UnitView::from_world_handle(self, unit).map_or(0., |u| super::query_views::sight_range(self, &u))
+    }
+    fn hostile(&self, player: u64, other: u64) -> bool {
+        let id = store::player_of_in(self, other).map_or(0, |p| p.id);
+        id != 0
+            && store::player_of_in(self, player).is_some_and(|p| p.enemies.get(id as usize).is_some_and(|&v| v != 0))
+    }
+    fn targetable_by(&self, unit: u64, candidate: u64) -> bool {
+        targetable_in(self, unit, candidate)
+    }
+    fn visible(&self, unit: u64, seen: u64) -> bool {
+        let player = UnitView::from_world_handle(self, unit).and_then(|u| u.player_in(self)).map_or(0, |p| p.handle());
+        super::leaves::seen_by_in(self, seen, Some(player), true)
+    }
+    fn footprint(&self, unit: u64, candidate: u64) -> (i32, i32) {
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (unit, candidate));
+        (x as i32, y as i32)
+    }
+}
+
+/// Walk the x-sorted list in alternating order. The first link's complex
+/// unit remains the visibility subject on each side, even as we advance.
+/// Visibility can record a footprint, so keep it after the HP check.
+fn enemy_in_range(w: &impl EnemyWalk, unit: u64) -> bool {
+    let source = w.tile(unit);
+    if source.timer > 0 {
         return false;
     }
-    let x = h.tile_x(unit);
-    let y = h.tile_y(unit);
-    let player = h.unit_player(unit);
-    let reach = h.line_of_sight(unit);
-    let outer = (reach + 4.0) * (reach + 4.0);
+    let (x, y) = source.xy;
+    let reach = w.sight(unit);
+    let outer = (reach + 4.) * (reach + 4.);
     let reach_squared = reach * reach;
-    let mut forward = h.previous_on_tile(unit);
-    let forward_unit = if forward != 0 { h.complex_unit(forward) } else { 0 };
-    let mut backward = h.next_on_tile(unit);
-    let backward_unit = if backward != 0 { h.complex_unit(backward) } else { 0 };
-    let (mut done, mut back_done) = (false, false);
-    while !done || !back_done {
-        if !done {
-            let near = !h.is_dummy_head(forward) && {
-                let dx = x.wrapping_sub(h.tile_x(forward));
-                dx.wrapping_mul(dx) as f32 <= outer
-            };
-            if !near {
-                done = true;
-            } else if passed_over(h, forward, forward_unit, player, (x, y), reach_squared) {
-                forward = h.previous_on_tile(forward);
-            } else {
+    let mut links = [source.previous, source.next];
+    let seen = links.map(|link| if link == 0 { 0 } else { w.tile(link).complex });
+    while links != [0, 0] {
+        for (side, link) in links.iter_mut().enumerate() {
+            let candidate = *link;
+            if candidate == 0 {
+                continue;
+            }
+            let forward = side == 0;
+            if forward && w.dummy(candidate) {
+                *link = 0;
+                continue;
+            }
+            let tile = w.tile(candidate);
+            let dx = x.wrapping_sub(tile.xy.0);
+            let distance = dx.wrapping_mul(dx) as f32;
+            // Preserve the original distinct comparisons for unordered ranges.
+            if (forward && !(distance <= outer)) || (!forward && outer < distance) {
+                *link = 0;
+                continue;
+            }
+            *link = if forward { tile.previous } else { tile.next };
+            if tile.player == source.player
+                || !w.hostile(source.player, tile.player)
+                || !w.targetable_by(unit, candidate)
+                || tile.hp <= 1
+                || !w.visible(unit, seen[side])
+            {
+                continue;
+            }
+            let (tx, ty) = w.footprint(unit, candidate);
+            let dx = x.wrapping_sub(tx);
+            let dy = y.wrapping_sub(ty);
+            if !(reach_squared < dy.wrapping_mul(dy).wrapping_add(dx.wrapping_mul(dx)) as f32) {
                 return true;
             }
         }
-        if back_done {
-            continue;
-        }
-        if backward == 0 || {
-            let dx = (h.tile_x(backward)).wrapping_sub(x);
-            outer < dx.wrapping_mul(dx) as f32
-        } {
-            back_done = true;
-        } else if passed_over(h, backward, backward_unit, player, (x, y), reach_squared) {
-            backward = h.next_on_tile(backward);
-        } else {
-            return true;
-        }
     }
     false
+}
+
+/// Visibility records precede CBQR, which includes the raw post-search timer.
+#[cfg(not(test))]
+pub(super) fn search_enemies(world: &crate::World, source: &crate::world::Unit) -> bool {
+    let result = enemy_in_range(world, source.as_handle());
+    super::capture_units::capture_enemy(world, source, result);
+    result
 }
 
 // ---- the facing test
@@ -719,6 +765,25 @@ impl<'a, H: QueryHost> Stored<'a, H> {
     }
 }
 
+/// Read both owners from one arena generation, including dying units that
+/// are absent from player lists. Missing records have no owner.
+pub(super) fn owners(world: &crate::World, units: [u64; 2]) -> [u64; 2] {
+    units.map(|unit| store::unit_of_in(world, unit).map_or(0, |record| record.player))
+}
+
+pub(super) fn friendly_blocker(world: &crate::World, unit: u64, blocker: u64) -> bool {
+    let [other, player] = owners(world, [blocker, unit]);
+    other == player || !world.enemies(player, other)
+}
+
+pub(super) fn stored_complex(world: &crate::World, object: u64) -> Option<u64> {
+    match store::unit_of_in(world, object)?.complex {
+        EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
+        EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
+        _ => None,
+    }
+}
+
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.host.action_session()
@@ -729,12 +794,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.host.world_owner()
     }
     fn complex_unit(&mut self, object: u64) -> u64 {
-        self.read_records(|w| match store::unit_of_in(w, object)?.complex {
-            EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
-            EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
-            _ => None,
-        })
-        .unwrap_or_else(|| self.host.complex_unit(object))
+        self.read_records(|w| stored_complex(w, object)).unwrap_or_else(|| self.host.complex_unit(object))
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -744,15 +804,10 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.host.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.read_records(|w| store::unit_of_in(w, object).map(|r| r.player))
             .unwrap_or_else(|| self.host.unit_player(object))
-    }
-    fn previous_on_tile(&mut self, object: u64) -> u64 {
-        self.host.previous_on_tile(object)
-    }
-    fn next_on_tile(&mut self, object: u64) -> u64 {
-        self.host.next_on_tile(object)
     }
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
@@ -825,29 +880,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().goal_target(object)
     }
-    #[cfg(not(test))]
-    fn unit_player(&mut self, _object: u64) -> u64 {
-        0
-    }
     #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_player(object)
-    }
-    #[cfg(not(test))]
-    fn previous_on_tile(&mut self, object: u64) -> u64 {
-        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
-    }
-    #[cfg(test)]
-    fn previous_on_tile(&mut self, object: u64) -> u64 {
-        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().previous_on_tile(object)
-    }
-    #[cfg(not(test))]
-    fn next_on_tile(&mut self, object: u64) -> u64 {
-        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
-    }
-    #[cfg(test)]
-    fn next_on_tile(&mut self, object: u64) -> u64 {
-        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().next_on_tile(object)
     }
     #[cfg(not(test))]
     fn attack_target(&mut self) -> u64 {
@@ -921,16 +956,6 @@ pub fn host_in_reach(unit: u64, target: u64, host: &mut EeCombatQueryHost) -> bo
 /// `IsStillReachable` of `unit` (its attack goal is the host's).
 pub fn host_still_reachable(unit: u64, host: &mut EeCombatQueryHost) -> bool {
     still_reachable(&mut Stored::new(host), unit)
-}
-
-/// `EEUGHealUnit::IsInRange` of `healer` on `target`.
-pub fn host_heal_in_range(healer: u64, target: u64, host: &mut EeCombatQueryHost) -> bool {
-    heal_in_range(&mut Stored::new(host), healer, target)
-}
-
-/// `EEIsEnemyWithinRange` of `unit`.
-pub fn host_enemy_in_range(unit: u64, host: &mut EeCombatQueryHost) -> bool {
-    enemy_in_range(&mut Stored::new(host), unit)
 }
 
 #[cfg(test)]

@@ -454,15 +454,40 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(owner, player);
-    let computer = ee_sim::units::player_kind::is_computer(owner, player)
-        .then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
+    let computer = ee_sim::cp::player_game::computer_context(owner, player);
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-    let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
-    #[cfg(not(test))]
-    let blink = repair.needs_blink().then(|| crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true));
-    #[cfg(test)]
-    let blink = repair.needs_blink().then_some(0);
-    let result = repair.finish(&mut groups, blink);
+    use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
+    let mut repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    let mut blink = None;
+    let mut result = None;
+    loop {
+        match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                unit,
+                group,
+            ),
+            RepairCallback::AddBuilding(unit) => {
+                if player != 0 {
+                    ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
+                }
+            }
+            RepairCallback::Refresh(town) => ee_sim::cp::town_game::refresh_patrol_group_in(owner, town),
+            RepairCallback::Diagnostic(text) => {
+                ee_base::error::debug_out(text.as_bytes());
+            }
+            RepairCallback::Blink => {
+                #[cfg(not(test))]
+                let status = crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+                #[cfg(test)]
+                let status = 0;
+                blink = Some(status);
+            }
+            RepairCallback::Groups => result = Some(repair.repair_groups(&mut groups, blink)),
+            RepairCallback::Done => break,
+        }
+    }
+    let result = result.expect("group repair precedes manager repair");
     if let Some(ctx) = computer {
         ee_sim::cp::player_game::repair_managers_in(owner, ctx, version, result, pending);
     }
@@ -476,7 +501,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
-    ee_sim::units::player_save::player_save(
+    super::player_archive::save_base(
         owner,
         old as u64,
         ee_sim::units::player_save::SaveFile {
@@ -487,7 +512,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         },
     );
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(
+    super::player_archive::load_base(
         owner,
         new as u64,
         ee_sim::units::player_save::SaveFile {
@@ -688,7 +713,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
+pub(crate) fn apply_engines(owner: &crate::sim_world::WorldCell, w: P) {
     let load_type = options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
@@ -1264,13 +1289,12 @@ fn depart_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P, id: u32
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, minor: u32) {
     for i in 0..num_players(w) {
-        if player(w, i) != 0 {
-            ee_sim::units::player_rest::finish_units_load(
-                &mut ee_sim::units::player_rest::LoadUnits(owner),
-                player(w, i) as u64,
-                major as i32,
-                minor as i32,
-            );
+        let current = player(w, i);
+        if current != 0 {
+            let mut units = ee_sim::units::player_rest::LoadUnits::new(current as u64, (major, minor));
+            while let Some(foundation) = owner.update(std::panic::Location::caller(), |world| units.advance(world)) {
+                foundation.reload(owner);
+            }
         }
     }
 }
@@ -1512,10 +1536,10 @@ pub(crate) mod direct {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             let view = scope.view().expect("live scenario world");
-            let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(
-                scope.owner.expect("live scenario owner"),
-                view,
-            );
+            let owner = scope.owner.expect("live scenario owner");
+            let shared = owner.shared();
+            let mut host =
+                ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, &shared, view);
             ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]

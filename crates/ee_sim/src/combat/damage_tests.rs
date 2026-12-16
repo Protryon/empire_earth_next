@@ -109,12 +109,6 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
     }
@@ -227,6 +221,9 @@ impl DamageHost for World {
                 self.log.push((Event::Food, v, 0, food));
             }
         }
+    }
+    fn same_owner(&mut self, [first, second]: [u64; 2]) -> bool {
+        self.unit_player(first) == self.unit_player(second)
     }
     fn occupant_complex(&mut self, unit: u64) -> u64 {
         unit

@@ -298,16 +298,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         0
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let [v, pa, pi, ..] = parameters;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.world_owner(),
-            p(class_for(self.world_owner(), unit)),
-            p(unit),
-            p(sound),
-            v,
-            pa,
-            pi,
-        );
+        let params = super::uck_dispatch::SoundClass(None)
+            .live_in(self.world_owner(), unit)
+            .parameters(self.world_owner(), sound);
+        parameters[..3].copy_from_slice(&params);
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
@@ -394,11 +388,21 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn part_sight_on(&mut self, _unit: u64, part: u64) {
         sight(self.world_owner(), part, None, true);
     }
-    fn add_dead_statistic(&mut self, unit: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), unit)
-    }
-    fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), cargo)
+    fn record_death(&mut self, unit: u64, count: super::cu_body::DeathCount) {
+        use super::player_stats::series;
+        use super::player_units::Roster;
+        let dead = count.target(unit);
+        super::step::UnitStep::for_owner(self.world_owner(), dead, |step| {
+            if let Some(index) = count.loss(|q| q.get(step.world, dead)) {
+                series(Roster::OwnerOf(dead), index).raise_in(step.world, 1);
+            }
+            let index = super::player_rest::death_series(step.world, dead);
+            if index != 0 {
+                // Garrison losses are attributed to the building even if the cargo had another owner.
+                let credited = if matches!(count, super::cu_body::DeathCount::Cargo { .. }) { dead } else { unit };
+                series(Roster::OwnerOf(credited), index).lower_in(step.world, 1);
+            }
+        })
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         release_unit_ref_in(self.world_owner(), other);
@@ -509,18 +513,10 @@ impl OwnedLiveUnit<'_> {
     fn death_sound(&mut self, link: u64, class: u64) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.owner,
-            p(class),
-            p(unit),
-            p(link),
-            &mut volume,
-            &mut pan,
-            &mut pitch,
-        );
+        let params =
+            super::uck_dispatch::SoundClass(Some(class)).live_in(self.owner, unit).parameters(self.owner, link);
         // Parameter lookup can invoke class behavior, so read the sound again.
-        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
+        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial(params));
     }
 }
 

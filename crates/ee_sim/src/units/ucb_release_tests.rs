@@ -417,3 +417,18 @@ fn mine_scan_uses_widened_bounds_and_skips_an_absent_map() {
     );
     assert_eq!(mine_deposit(&crate::World::new(), 0, [0; 2], 2), None);
 }
+
+#[test]
+fn water_buildings_skip_terrain_and_only_on_map_buildings_get_lift() {
+    for kind in [UNIT_TYPE_DOCK, UNIT_TYPE_NAVY_YARD] {
+        assert_eq!(building_site(kind, [2, 3], |_| unreachable!()), [2.5, 3.5, 0.]);
+    }
+    assert_eq!(building_site(0, [2, 3], |_| None), [-10000., -10000., 0.]);
+    assert_eq!(
+        building_site(0, [2, 3], |center| {
+            assert_eq!(center, [2.5, 3.5, 0.]);
+            Some([2., 3., -1.])
+        }),
+        [2., 3., -1. + BUILDING_LIFT]
+    );
+}

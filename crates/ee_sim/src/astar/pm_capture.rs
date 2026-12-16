@@ -63,6 +63,7 @@ impl Drop for ActivePath {
 pub(crate) struct Scope<'a> {
     owner: &'a dyn GameWorld,
     active: Option<ActivePath>,
+    emit: bool,
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
@@ -174,59 +175,73 @@ fn open<'a>(
             request::reference_in(world, e.request);
         }
     }
-    Some(Scope { owner, active: Some(active), kind, rec, before })
+    Some(Scope { owner, active: Some(active), emit: false, kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
     open(world, host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
-pub(super) fn close<'a>(mut s: Scope<'a>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> Scope<'a> {
-    drop(s.active.take());
-    let emit = s.owner.inspect(|world| {
-        if let Some((c, reply)) = result {
-            let r = &mut s.rec;
-            match (c, *reply) {
-                (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
-                (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
-                    let (x, y) = goal.unwrap_or((0, 0));
-                    r.u32(u32::from(goal.is_none()));
-                    r.i32(x);
-                    r.i32(y);
-                }
-                (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(world, r, request),
-                _ => {}
-            }
-        }
-        let after = entries(world, m);
-        let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
-        if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
-            s.rec.u32(0x2d2d_2d2d);
-            s.rec.u32(after.len() as u32);
-            for e in &after {
-                for w in e.words {
-                    s.rec.i32(w);
-                }
-            }
-            s.rec.u32(left.len() as u32);
-            for e in &left {
-                for w in e.words {
-                    s.rec.i32(w);
-                }
-                write_unit(&mut s.rec, world, e.words[1] as u32);
-                if e.request != 0 {
-                    write_request(world, &mut s.rec, e.request);
-                }
-            }
-            true
-        } else {
-            false
-        }
-    });
-    if emit {
-        s.rec.commit();
+impl Scope<'_> {
+    pub(super) fn active(&self) -> bool {
+        self.active.is_some()
     }
-    s
+
+    /// Snapshot the final queue state under the operation's last borrow.
+    /// The scope retains the old requests until the writer returns.
+    pub(super) fn finish(&mut self, world: &crate::World, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+        drop(self.active.take());
+        self.emit = close_in(world, self, m, result);
+    }
+
+    pub(super) fn commit(&self) {
+        if self.emit {
+            self.rec.commit();
+        }
+    }
+}
+
+/// Serialize one queue generation while it is still borrowed. Only the
+/// caller may commit it, after all world and queue borrows have ended.
+fn close_in(world: &crate::World, s: &mut Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> bool {
+    if let Some((c, reply)) = result {
+        let r = &mut s.rec;
+        match (c, *reply) {
+            (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
+            (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
+                let (x, y) = goal.unwrap_or((0, 0));
+                r.u32(u32::from(goal.is_none()));
+                r.i32(x);
+                r.i32(y);
+            }
+            (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(world, r, request),
+            _ => {}
+        }
+    }
+    let after = entries(world, m);
+    let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
+    if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
+        s.rec.u32(0x2d2d_2d2d);
+        s.rec.u32(after.len() as u32);
+        for e in &after {
+            for w in e.words {
+                s.rec.i32(w);
+            }
+        }
+        s.rec.u32(left.len() as u32);
+        for e in &left {
+            for w in e.words {
+                s.rec.i32(w);
+            }
+            write_unit(&mut s.rec, world, e.words[1] as u32);
+            if e.request != 0 {
+                write_request(world, &mut s.rec, e.request);
+            }
+        }
+        true
+    } else {
+        false
+    }
 }
 
 /// Begin the outer call's record before yielding to its implementation.
@@ -324,14 +339,21 @@ pub(super) fn bounded<R>(
     inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
 ) -> Option<R> {
-    let Prepared { mut host, queues } = prepare_path(owner, |world, m, host| {
+    let Prepared { mut host, queues } = prepare_path(owner, None, |world, m, host| {
         open(world, owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
     })?;
     let Some(mut scope) = queues.and_then(|(_, scope)| scope) else {
         return Some(search(&mut host, None));
     };
     let result = search(&mut host, Some(&mut scope.rec));
-    with_manager(owner, |m, _| drop(close(scope, m, None)));
+    // Reacquiring the queue and taking its closing snapshot are one edit.
+    // Keep it unavailable until the writer and release of retained requests finish.
+    if let Some((_, _running, ())) =
+        prepare_path(owner, None, |world, m, _| scope.finish(world, m, None)).and_then(Prepared::into_manager)
+    {
+        scope.commit();
+        drop(scope);
+    }
     Some(result)
 }
 
@@ -350,6 +372,12 @@ mod tests {
         let mut c = a;
         c.words[2] = 5;
         assert!(!a.same(&c));
+    }
+
+    fn close(mut scope: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+        let owner = scope.owner;
+        owner.inspect(|world| scope.finish(world, m, result));
+        scope.commit();
     }
 
     #[test]

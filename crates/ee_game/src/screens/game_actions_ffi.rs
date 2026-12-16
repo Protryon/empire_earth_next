@@ -52,7 +52,7 @@ impl GaCpp for ScreenWorld<'_> {
 /// i1 set, an `EEComplexUnit*`, the same address; a tile; a class), the current player's selection the groups'.
 fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use crate::gamecpp::globals::{get, have};
-    use crate::gamecpp::message::{group, group_contains, group_len, group_unit, unit_id};
+    use crate::gamecpp::message::group;
     use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
@@ -89,7 +89,6 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
     let complex = || if i[1] != 0 { unit() } else { unit().and_then(|u| u.complex_unit()) };
     let class = || unit().and_then(|u| u.class());
     let current = || world.current_player();
-    let selection = || current().map_or(0, |pl| pl.selected_group_handle() as usize);
     let comms = crate::gamecpp::net::global;
     let comms_ptr = || get!(gCommunications) as usize;
     let (op, field) = (key >> 8, (key & 0xff) as i64);
@@ -161,54 +160,45 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
             // SAFETY: the case's object is a live class
             { ClassView::of(token, p as u64) }?.tile_size()
         }
-        // the current player's selected group (the group's Rust calls, as EEGroup's inline members make them)
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => group_len(screen.owner?, selection()) as i64,
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_KIND_FLAGS) => {
-            current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.kind_flags()) as u32 as i64
-        }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT_KIND) => i64::from(group_obj::count_units_of_kind(
-            &mut GameGroups::for_owner(screen.owner?),
-            group(selection()),
-            i[1] as i32 as i64,
-        )),
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_UNIT) => group_unit(screen.owner?, selection(), i[1] as i32) as i64,
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_TYPE_COUNT) => {
-            i64::from(current().and_then(|p| p.selected_group(token)).map_or(0, |g| g.unit_type_count(i[1] as i32)))
-        }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => group_obj::find_unit_of_category(
-            &mut GameGroups::for_owner(screen.owner?),
-            group(selection()),
-            i[1] as i32 as i64,
-        ) as i64,
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => {
-            let owner = screen.owner?;
-            let selected = group(selection());
-            owner.inspect(std::panic::Location::caller(), |world| {
-                group_obj::find_unit_with_flags(world, selected, i[1] as u32) as i64
-            })
-        }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(screen.owner?, selection(), p) as i64,
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
-            // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
-            let flags = ee_sim::units::group_host::ee_units_group_flags(screen.owner?, selection() as *mut _);
-            (flags[4] != 0) as i64
-        }
-        _ if key == EE_SCREENS_GAH_G_BOUNDS => {
-            let mut bounds = [0.0f32; 4];
-            group_obj::selected_bounds(
-                &GameGroups::for_owner(screen.owner?),
-                current().map_or(0, |p| p.handle()),
-                &mut bounds,
-            );
-            f[..4].copy_from_slice(&bounds);
-            0
-        }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIRST_ID) => unit_id(group_unit(screen.owner?, selection(), 0)) as i64,
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_COUNT) => {
-            group_len(screen.owner?, current()?.active_group_handle() as usize) as i64
-        }
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_ACTIVE_UNIT) => {
-            group_unit(screen.owner?, current()?.active_group_handle() as usize, i[1] as i32) as i64
+        // Resolve the player, group and member from the same arena. No
+        // group operation below invokes a callback.
+        (EE_SCREENS_GA_OP_GROUP, _) => {
+            return screen.owner?.inspect(std::panic::Location::caller(), |arena| {
+                let player = world.current_player();
+                let selected = group(player.map_or(0, |pl| pl.selected_group_handle() as usize));
+                let active = || player.map(|pl| group(pl.active_group_handle() as usize));
+                let index = i[1] as i32;
+                Some(match field {
+                    EE_SCREENS_GA_G_COUNT => i64::from(group_obj::len(arena, selected) as u32),
+                    EE_SCREENS_GA_G_KIND_FLAGS => i64::from(group_obj::kind_flags_of(arena, selected as u64) as u32),
+                    EE_SCREENS_GA_G_COUNT_KIND => {
+                        i64::from(group_obj::count_units_of_kind(arena, selected, i64::from(index)))
+                    }
+                    EE_SCREENS_GA_G_UNIT => group_obj::unit_at(arena, selected, index as usize) as i64,
+                    EE_SCREENS_GA_G_TYPE_COUNT => {
+                        i64::from(group_obj::unit_type_count(arena, selected, i64::from(index)) as i32)
+                    }
+                    EE_SCREENS_GA_G_FIND_CATEGORY => {
+                        group_obj::find_unit_of_category(arena, selected, i64::from(index)) as i64
+                    }
+                    EE_SCREENS_GA_G_FIND_FLAGS => group_obj::find_unit_with_flags(arena, selected, i[1] as u32) as i64,
+                    EE_SCREENS_GA_G_CONTAINS => i64::from(group_obj::contains(arena, selected, p as u64)),
+                    EE_SCREENS_GA_G_FOREST => i64::from(group_obj::flags(arena, selected)[4] != 0),
+                    EE_SCREENS_GA_G_FIRST_ID => {
+                        let first = group_obj::first_unit(arena, selected);
+                        arena.units().get_by_handle(first).map_or(0, |unit| i64::from(unit.rts.mUnitID))
+                    }
+                    EE_SCREENS_GA_G_ACTIVE_COUNT => i64::from(group_obj::len(arena, active()?) as u32),
+                    EE_SCREENS_GA_G_ACTIVE_UNIT => group_obj::unit_at(arena, active()?, index as usize) as i64,
+                    _ if key == EE_SCREENS_GAH_G_BOUNDS => {
+                        let mut bounds = [0.; 4];
+                        group_obj::selected_bounds(arena, player.map_or(0, |pl| pl.handle()), &mut bounds);
+                        f[..4].copy_from_slice(&bounds);
+                        0
+                    }
+                    _ => return None,
+                })
+            });
         }
         // the current player
         (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_PTR) => current().map_or(0, |pl| pl.handle() as i64),

@@ -3,7 +3,7 @@
 //! placement and cast, the triggers, the target location, `SetOwner`, `ReplaceUnit`, the copy, the checksum, the
 //! texts, `Save`, `Load`, `RepairPointers`, the destructor's releases) by the goal's object. The C++ class is gone:
 //! a cast is an `EEUGRust` of kind `kGoalCastCalamity` (ee/EEUGRust.h) over the Rust goals' host (rust_goal.rs);
-//! the calamity classes, the manager's casts and the units' geometry stay C++ host operations.
+//! the cast, attempt count and power charge use the same world after animation callbacks.
 //!
 //! Determinism (RUST_PLAN 2.1): the range is the original's `unsigned long` (wrapping sums and square), compared with
 //! the `float` squared distance after the conversion to `float`; `UMFloatToLong` is `lrintf`.
@@ -38,10 +38,10 @@ const TILE_NONE: i64 = -10000;
 /// One cast's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cast {
-    source: Held,
-    target: Held,
-    x: i32,
-    y: i32,
+    pub(super) source: Held,
+    pub(super) target: Held,
+    pub(super) x: i32,
+    pub(super) y: i32,
     technology: i32,
 }
 
@@ -99,21 +99,8 @@ pub trait CalamityHost: GoalHost {
     /// The node index and the class registered at that index, if both exist.
     fn calamity_class(&mut self, unit: u64, technology: i32) -> Option<CastClass>;
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32);
-    /// the manager's cast of a target kind (3: on the target unit, 2: at the tile, 1: global) by the source for the
-    /// unit's player; whether it was made
-    fn create_calamity(
-        &mut self,
-        kind: i64,
-        calamity: i64,
-        source: u64,
-        target: u64,
-        tile: (i32, i32),
-        unit: u64,
-    ) -> bool;
-    /// the unit's player's saved group 6 reset (`mSavedGroups.Reset(6, 1)`)
-    fn reset_saved_group(&mut self, unit: u64);
-    /// `SetPower(GetPower() - cost)`
-    fn spend_power(&mut self, unit: u64, cost: i32);
+    /// Stop, resolve the class and cast, then record the attempt and charge successful casts.
+    fn cast(&mut self, unit: u64, order: Cast);
     /// the class's `EECalamityClass::CanCastAt(unit, location, x, y, true, NULL) == 0`
     fn can_cast_at(&mut self, unit: u64, technology: i32, tile: [i32; 2]) -> bool;
     /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
@@ -243,22 +230,6 @@ fn prepare(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
     }
 }
 
-/// The cast: the unit stops, the manager casts by the class's target kind, the source's player's saved group 6 is
-/// reset and the unit pays the cost when the cast was made.
-fn cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) {
-    host.set_physics_action(unit, 6);
-    host.drop_path(unit);
-    let Some(CastClass { target: kind, cost, calamity, .. }) = host.calamity_class(unit, c.technology) else { return };
-    let made = match kind {
-        1..=3 => host.create_calamity(kind, calamity, c.source.object(), c.target.object(), (c.x, c.y), unit),
-        _ => false,
-    };
-    host.reset_saved_group(c.source.object());
-    if made {
-        host.spend_power(unit, cost);
-    }
-}
-
 /// `Step`: the pre-cast placement, the cast (animation 0xb) or facing the target (animation 0xd).
 pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
     let c = state(host, goal);
@@ -267,7 +238,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn CalamityHost) {
         ACTION_CAST_CALAMITY => {
             host.set_physics_action(unit, 1);
             host.set_animation(unit, 0xb);
-            cast(&c, unit, host);
+            host.cast(unit, c);
         }
         ACTION_FACE_ENEMY_UNIT => {
             host.set_physics_action(unit, 1);
@@ -700,15 +671,26 @@ mod tests {
         fn place_volcano(&mut self, c: i32, u: u64, x: i32, y: i32) {
             self.log.push(format!("place {c:x} {u:x} {x} {y}"));
         }
-        fn create_calamity(&mut self, k: i64, c: i64, s: u64, t: u64, (x, y): (i32, i32), u: u64) -> bool {
-            self.log.push(format!("create {k} {c} {s:x} {t:x} {x} {y} {u:x}"));
-            self.made
-        }
-        fn reset_saved_group(&mut self, u: u64) {
-            self.log.push(format!("saved group {u:x}"));
-        }
-        fn spend_power(&mut self, u: u64, c: i32) {
-            self.log.push(format!("power {u:x} -{c}"));
+        fn cast(&mut self, unit: u64, order: Cast) {
+            self.set_physics_action(unit, 6);
+            self.drop_path(unit);
+            let Some(class) = self.calamity_class(unit, order.technology) else { return };
+            let source = order.source.object();
+            let attempt = matches!(class.target, 1..=3);
+            if attempt {
+                self.log.push(format!(
+                    "create {} {} {source:x} {:x} {} {} {unit:x}",
+                    class.target,
+                    class.calamity,
+                    order.target.object(),
+                    order.x,
+                    order.y
+                ));
+            }
+            self.log.push(format!("saved group {source:x}"));
+            if attempt && self.made {
+                self.log.push(format!("power {unit:x} -{}", class.cost));
+            }
         }
         fn can_cast_at(&mut self, unit: u64, technology: i32, [x, _]: [i32; 2]) -> bool {
             self.calamity_class(unit, technology).is_some() && x > 0

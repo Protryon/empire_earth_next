@@ -208,13 +208,13 @@ pub fn surface_desc_for(d: &SurfaceDescription) -> SurfaceDesc {
 /// Creating a surface needs only the allocator and attachment operations.
 /// It never changes screen modes or needs mutable access to a live screen.
 pub trait SurfaceHost {
-    fn new_surface(&mut self, gx_surface: H, desc: &SurfaceDescription) -> H; // new DX7Surface
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H; // new DX7Surface
     fn push_attached(&mut self, parent: H, child: H); // mAttachedSurfaces.push_back
 }
 
 /// Screen initialization and device probing.
 pub trait ScreenHost: SurfaceHost {
-    fn surface_gx(&mut self, surface: H) -> H; // the DX7Surface's GXSurface*
+    fn surface_gx(&mut self, surface: H) -> Option<GxSurface>; // the DX7Surface's GXSurface*
     fn surface_dereference(&mut self, surface: H);
 
     // the constructor
@@ -447,8 +447,8 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
         return result;
     }
     let desc = surface_desc_for(description);
-    let (error, surface) = gx.dd_create_surface(dd, &desc);
-    if error == GX_OK {
+    let created = gx.create_surface(dd, &desc);
+    if let Ok(surface) = created {
         let surface_handle = screen.new_surface(surface, description);
         *out = surface_handle;
         if description.mType as u32 == SURFACE_FLIPPING_PRIMARY {
@@ -456,7 +456,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
             let mut parent_gx = surface;
             let mut parent = surface_handle;
             for _ in 0..description.m14 as u32 {
-                let attached = gx.surface_get_attached(parent_gx, GXSCAPS_FLIP);
+                let attached = parent_gx.and_then(|parent| gx.attached_surface(parent, GXSCAPS_FLIP));
                 let child = screen.new_surface(attached, description);
                 screen.push_attached(parent, child);
                 parent = child;
@@ -469,7 +469,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
             let mut i: u64 = 0;
             while i < levels as u64 {
                 // the C++ `i < inDescription.mMipLevelCount - 1` compares as unsigned
-                let attached = gx.surface_get_attached(parent_gx, GXSCAPS_MIPMAP);
+                let attached = parent_gx.and_then(|parent| gx.attached_surface(parent, GXSCAPS_MIPMAP));
                 local.mWidth >>= 1;
                 local.mHeight >>= 1;
                 let child = screen.new_surface(attached, &local);
@@ -480,7 +480,7 @@ pub fn create_surface<G: Gx, O: Host, S: SurfaceHost>(
             }
         }
     } else {
-        host.record_native_error(error);
+        host.record_native_error(GxError::code(&created));
         result = K_NATIVE;
     }
     result
@@ -521,7 +521,7 @@ pub fn test_32bit_support<G: Gx, O: Host, S: ScreenHost>(gx: &mut G, host: &mut 
                 let target = screen.surface_gx(surface);
                 let (query, direct3d) = gx.dd_query_interface(dd, IID_DIRECT3D7);
                 if query == GX_OK {
-                    let (create, device) = gx.dd_create_device(direct3d, IID_HAL_DEVICE, target);
+                    let (create, device) = gx.dd_create_device(direct3d, IID_HAL_DEVICE, surface_h(target));
                     if create == GX_OK {
                         device32 = (gx.device_get_caps(device).dwDeviceRenderBitDepth & GXBD_32) > 0;
                         gx.device_enum_texture_formats(device, &mut |f| {
@@ -663,14 +663,14 @@ mod tests {
     }
 
     impl SurfaceHost for Fake {
-        fn new_surface(&mut self, gx: H, _d: &SurfaceDescription) -> H {
-            gx
+        fn new_surface(&mut self, gx: Option<GxSurface>, _d: &SurfaceDescription) -> H {
+            surface_h(gx)
         }
         fn push_attached(&mut self, _parent: H, _child: H) {}
     }
     impl ScreenHost for Fake {
-        fn surface_gx(&mut self, s: H) -> H {
-            s
+        fn surface_gx(&mut self, s: H) -> Option<GxSurface> {
+            GxSurface::of(s)
         }
         fn surface_dereference(&mut self, s: H) {
             self.log.borrow_mut().push(format!("surface_release {}", s as usize));

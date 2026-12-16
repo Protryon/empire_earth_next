@@ -9,7 +9,7 @@
 
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::tech::nodes::EeTechTreeFields;
-use crate::tech::store::{self, TechNodeData};
+use crate::tech::store;
 use crate::units::{player::PlayerQuery, player_units::Roster};
 use crate::world::unit_class_fields::ButtonHandle;
 
@@ -21,15 +21,6 @@ pub fn handle(n: Option<TechNodeId>) -> i64 {
 /// The node an integer host argument names ([`handle`]; None for 0).
 pub fn from_handle(h: i64) -> Option<TechNodeId> {
     TechNodeId::from_raw(h as u64)
-}
-
-/// Reads a node's data in `owner`, if it has some.
-pub fn with_node_data_in<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    n: TechNodeId,
-    f: impl FnOnce(&TechNodeData) -> R,
-) -> Option<R> {
-    store::with_in(owner, |s, _| s.node_data(n).map(f))
 }
 
 impl store::TechStore {
@@ -62,12 +53,6 @@ impl EeTechTreeFields {
 /// A tree's integer handle (the tree bodies' and the walks' argument: its id's `to_raw`; 0 for none).
 pub fn tree_raw(tree: Option<TechTreeId>) -> usize {
     tree.map_or(0, |t| t.to_raw() as usize)
-}
-
-/// [`store::TechStore::tree_get`] of a tree by its handle ([`TechTreeId::to_raw`]; None for 0) in `owner`.
-pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, t: usize, id: i32) -> Option<TechNodeId> {
-    let tid = TechTreeId::from_raw(t as u64)?;
-    store::tree_get_in(owner, tid, id)
 }
 
 /// An explicitly assigned player can be staged outside the installed roster.
@@ -248,7 +233,7 @@ impl store::TechStore {
 pub(super) mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
-pub(crate) use lifecycle::{copy_database_in, delete_tree_in};
+pub use lifecycle::{copy_database_in, delete_tree_in};
 
 #[cfg(test)]
 mod tests {

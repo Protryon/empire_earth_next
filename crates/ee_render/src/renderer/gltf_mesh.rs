@@ -14,7 +14,6 @@ use ee_base::png::Failure;
 use super::models::{MeshData, MeshHasher, MeshId, MeshKey, MeshTable, ModelVertex};
 use super::textures::MaterialTexture;
 use crate::ge::model_store::{CemModel, SharedFrames};
-use crate::openformats::find::{find_model, OpenFormatHost};
 use crate::openformats::{gltf_to_model, Resolver};
 
 /// Identity 4x4 transform matrix (rows, column vectors).
@@ -404,18 +403,5 @@ impl MeshTable {
     ) -> Result<LoadedModel, Failure> {
         let cem = gltf_to_model(input, resolve, SharedFrames(shared))?;
         self.load_cem_model(&cem, shared).ok_or_else(|| Failure(b"decoded model has no geometry".to_vec()))
-    }
-
-    /// Looks up `<name>.glb` / `<name>.gltf` via an [`OpenFormatHost`] and loads the decoded hierarchy straight into
-    /// this table.
-    pub fn load_gltf_from_host<H: OpenFormatHost>(
-        &mut self,
-        host: &H,
-        name: &[u8],
-        shared: &[(u32, i32)],
-    ) -> (i32, Option<LoadedModel>) {
-        let (status, model) = find_model(host, name, shared);
-        let loaded = model.and_then(|cem| self.load_cem_model(&cem, shared));
-        (status, loaded)
     }
 }

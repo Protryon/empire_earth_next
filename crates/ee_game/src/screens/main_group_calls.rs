@@ -171,9 +171,10 @@ pub(crate) fn show_commands(c: &mut impl Cpp, group: usize, unit: usize, host: &
     let mode = c.mg_mode(group);
     view.mode = mode as _;
     if mode == 1 || mode == 3 {
-        view.fanatic = c.mg_player_fanaticism(player) && c.mg_unit_in_fanatic_set(unit);
-        view.jit = c.mg_player_jit(player) && c.mg_complex_rally(complex);
-        view.jit_on = c.mg_player_jit_on(player);
+        let powers = c.mg_rally_powers(player);
+        view.fanatic = powers.fanaticism && c.mg_unit_in_fanatic_set(unit);
+        view.jit = powers.jit && c.mg_complex_rally(complex);
+        view.jit_on = powers.jit_on;
         let objects = [c.mg_button_object(0x28), c.mg_button_object(0x29), c.mg_button_object(0x2a)];
         let mut position = |o: usize| if o != 0 { c.mg_object_position(o) as _ } else { 0 };
         view.fanatic_position = position(objects[0]);

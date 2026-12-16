@@ -195,11 +195,6 @@ pub(crate) fn class_view<'t>(t: &'t RecordRead<'t>, class_obj: u64) -> Option<cr
     }
 }
 
-/// Safe view of a live group handle (returns `None` when `group == 0`).
-pub(crate) fn group_view<'t>(t: &'t RecordRead<'t>, group: u64) -> Option<crate::world::GroupView<'t>> {
-    crate::world::GroupView::of(t, group)
-}
-
 /// Safe view of a live stats handle (returns `None` when `stats == 0`).
 pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live stats object
@@ -215,6 +210,15 @@ pub(super) enum TileSource {
     Handle(u64),
     Published(i64, i64),
     Unit(u64),
+}
+
+/// Scalar terrain data resolved against one tile generation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TileSample {
+    pub handle: u64,
+    pub terrain: i32,
+    pub height: f32,
+    pub ai: i8,
 }
 
 impl TileSource {
@@ -238,17 +242,16 @@ impl TileSource {
         self.resolve(world, self.source().select(world)?)
     }
 
-    pub(super) fn read<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&crate::world::Tile) -> R,
-    ) -> Option<R> {
-        owner.inspect(|world| self.in_world(world).map(f))
-    }
-
-    /// Movement and placement compare identity across calls that can move the unit.
-    pub(super) fn handle(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
-        self.read(owner, crate::world::Tile::as_handle).unwrap_or(0)
+    pub(super) fn sample(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<TileSample> {
+        self.source().read(owner, |world, map| {
+            let tile = self.resolve(world, map)?;
+            Some(TileSample {
+                handle: tile.as_handle(),
+                terrain: tile.terrain_type(),
+                height: tile.height(),
+                ai: tile.ai_value(),
+            })
+        })?
     }
 
     /// Preserve one position per entry, including null and stale handles.
@@ -312,43 +315,28 @@ impl MapSource {
         owner.inspect(|world| self.select(world).map(|map| f(world, map)))
     }
 
-    pub(crate) fn edit<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&mut crate::world::Map) -> R,
-    ) -> Option<R> {
-        MapWrite::Plain(self).edit(owner, f)
+    pub(crate) fn select_mut(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
+        match self {
+            MapSource::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
+            MapSource::Installed(handle) => world.map_by_handle_mut(handle),
+            MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.as_handle()),
+            MapSource::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
+        }
     }
 }
 
 /// Couple map access to its world-side update, even if the installed
 /// map has disappeared. No host callbacks run while selecting the map.
-pub(crate) enum MapWrite<'a> {
+pub(crate) enum MapWrite {
     Plain(MapSource),
-    BindGenerator { installed: u64, generator: &'a mut crate::rmap::object::RandomMap },
-    FinishGenerator { installed: u64, characteristics: Option<u32> },
     ShowOutlines(Option<u64>),
     ClearOutlines,
 }
 
-impl MapWrite<'_> {
+impl MapWrite {
     fn target(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
         let source = match self {
             Self::Plain(source) => source,
-            Self::BindGenerator { installed, generator } => {
-                generator.bind_script_tables(world);
-                MapSource::Installed(installed)
-            }
-            Self::FinishGenerator { installed, characteristics } => {
-                // In the editor the active map can differ from the map
-                // whose terrain supplies the starting elevation.
-                if let Some(flags) = characteristics {
-                    if let Some(active) = world.map_mut() {
-                        active.fields.mMapCharacteristics = flags;
-                    }
-                }
-                MapSource::Installed(installed)
-            }
             Self::ShowOutlines(handle) => {
                 world.groups_mut().areas_shown = true;
                 MapSource::Installed(handle?)
@@ -360,40 +348,11 @@ impl MapWrite<'_> {
                 MapSource::Active(0)
             }
         };
-        match source {
-            MapSource::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
-            MapSource::Installed(handle) => world.map_by_handle_mut(handle),
-            MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.as_handle()),
-            MapSource::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
-        }
+        source.select_mut(world)
     }
 
     pub(crate) fn edit_in<R>(self, world: &mut crate::World, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         self.target(world).map(f)
-    }
-
-    pub(crate) fn edit<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&mut crate::world::Map) -> R,
-    ) -> Option<R> {
-        self.edit_surface(owner, |map, _| f(map))
-    }
-
-    /// An installed editor mesh may receive vertex changes while a different
-    /// map owns the live tiles. Recheck the active handle after every callback.
-    pub(crate) fn edit_surface<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&mut crate::world::Map, bool) -> R,
-    ) -> Option<R> {
-        owner.update(|world| {
-            let active = world.map().map(|map| map.as_handle());
-            self.edit_in(world, |map| {
-                let live = active == Some(map.as_handle());
-                f(map, live)
-            })
-        })
     }
 }
 
@@ -504,16 +463,16 @@ mod terrain_tests {
         let (map, tile) = install(a, 2.0);
         let (_, other) = install(b, 8.0);
         let src = TileSource::Handle(tile);
-        assert_eq!(src.handle(a), tile);
-        assert_eq!(src.handle(b), 0);
+        assert_eq!(src.sample(a).unwrap().handle, tile);
+        assert_eq!(src.sample(b), None);
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
         assert_eq!(b.inspect(|w| src.unit_handles_in(w)), None);
         let source = MapSource::Installed(map);
         assert!(source.read(b, |_, _| ()).is_none());
-        assert!(source.edit(b, |_| panic!("wrong session")).is_none());
-        source.edit(a, |m| m.tile_mut(0, 0).unwrap().set_height(4.0)).unwrap();
-        assert_eq!(src.read(a, |t| t.height()), Some(4.0));
-        assert_eq!(TileSource::Handle(other).read(b, |t| t.height()), Some(8.0));
+        assert!(b.update(|w| source.select_mut(w).is_none()));
+        a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
+        assert_eq!(src.sample(a).map(|s| s.height), Some(4.0));
+        assert_eq!(TileSource::Handle(other).sample(b).map(|s| s.height), Some(8.0));
     }
 
     #[test]

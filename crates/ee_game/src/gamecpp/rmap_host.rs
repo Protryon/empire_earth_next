@@ -5,8 +5,10 @@ use super::records as rec;
 use ee_base::fs::spec::{EeFsString, TempSpec};
 use ee_base::ustring::startup_path;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
-use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame};
+use ee_sim::rmap::generator::Step;
+use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
 use ee_sim::rmap::rmv::{script_generator, script_name};
+use std::panic::Location;
 
 struct RmapWorld<'a> {
     owner: &'a crate::sim_world::WorldCell,
@@ -33,19 +35,89 @@ pub(crate) fn create_random_map(
     let mut directory = startup(false).bytes().to_vec();
     directory.extend_from_slice(startup(true).bytes());
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
-    let world_arg = ee_sim::rmap::object::World {
-        owner,
-        game: &RmapWorld { owner, map, directory, inputs: Default::default() },
-        players,
-        map,
-        start_epoch,
-        set_carbon: |enabled| super::records::g_fields().mUsingCarbon = enabled,
-        progress: crate::screens::ui_objects::ui_set_load_progress,
+    let Some(generator) = generator else {
+        ee_base::error::verify("EERandomMap.cpp", 1340, "a[0] != 0");
+        return 7;
     };
-    ee_sim::rmap::object::create_selected_map(world_arg, local_index, generator, seed, out_location)
+    let Some(script) = generator.default_script() else { return 7 };
+    let game = RmapWorld { owner, map, directory, inputs: Default::default() };
+    let world = World { owner, game: &game, players, map };
+    let mut attempts = 0;
+    let mut seed = seed;
+    loop {
+        let mut generator = Box::<RandomMap>::default();
+        let finish = game.start_profile("EERandomMap::CreateRandomMap processing");
+        generator.terrain_names = game.terrain_names();
+        let grid = owner.update(Location::caller(), |w| generator.bind(w, map as u64));
+        let size = game
+            .script_size(grid.height())
+            .expect("Verification failure (no map size of the rules holds the map: EERandomMap.cpp 1735)");
+        generator.initialize_values(&grid, seed, players.len(), start_epoch, size);
+        generator.cliff_names = game.cliff_names();
+        let options = if script == b"Age of AI" { game.read_input(b"AgeOfAI Options.txt") } else { None };
+        let count = generator.set_up(&game, script, grid, options.as_deref());
+        game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
+        generator.create_teams(world);
+        let complete = game.generate(world, &mut generator);
+        let start = generator.start_point(map as u64, local_index, complete);
+        let location = owner.update(Location::caller(), |w| start.publish(w));
+        finish();
+        attempts += 1;
+        match generator.retry_seed(world, attempts) {
+            Some(next) => seed = next,
+            None => {
+                game.debug_out(&format!("!Playable random map created after {attempts} attempts.\n"));
+                *out_location = location;
+                return 0;
+            }
+        }
+    }
 }
 
 impl RmapWorld<'_> {
+    fn generate(&self, world: World<'_>, map: &mut RandomMap) -> bool {
+        use crate::screens::ui_objects::ui_set_load_progress as progress;
+        let carbon = map.begin_terrain();
+        super::records::g_fields().mUsingCarbon = carbon;
+        map.run_step(Step::PlayerPositions);
+        progress(0.1);
+        map.run_step(Step::NeutralPositions);
+        progress(0.14);
+        map.run_step(Step::PlayerLandWater);
+        progress(0.18);
+        progress(0.22);
+        map.shape_water(world);
+        map.run_step(Step::FlatMap);
+        progress(0.26);
+        map.run_step(Step::HeightMap);
+        progress(0.3);
+        map.run_step(Step::Shallows);
+        progress(0.34);
+        if map.sc.filter_height_map {
+            map.run_step(Step::FilterHeightMap);
+        }
+        progress(0.38);
+        map.smooth(world);
+        self.set_cliff_texture(map.sc.cliff_texture as i32);
+        let mut scan = map.heights(self.map as u64);
+        while let Some((tile, texture)) = self.owner.update(Location::caller(), |w| scan.advance(w)) {
+            self.paint_terrain(tile, texture);
+        }
+        if !map.players_connected(world) {
+            return false;
+        }
+        let finish = self.start_profile("EERandomMap::PaintTiles Processing");
+        map.paint(world);
+        finish();
+        self.update_cliffs();
+        map.resources(world);
+        progress(0.4 + 0.02);
+        map.run_step(Step::Trees);
+        progress(0.46);
+        map.place(world);
+        true
+    }
+
     fn read_input(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.inputs
             .borrow_mut()
@@ -59,19 +131,16 @@ impl RmapWorld<'_> {
     }
 }
 
-impl MapGame for RmapWorld<'_> {
-    fn start_profile(&self, label: &'static str) -> Box<dyn FnOnce()> {
+impl RmapWorld<'_> {
+    fn start_profile(&self, label: &'static str) -> impl FnOnce() {
         let start = ee_base::time::current_time();
-        Box::new(move || {
+        move || {
             let elapsed = ee_base::time::current_time().wrapping_sub(start) as f32 * 0.001;
             ee_base::error::debug_out_str(&format!("{label} completed in {:6.2} s\n", elapsed as f64));
-        })
+        }
     }
     fn debug_out(&self, line: &str) {
         ee_base::error::debug_out_str(line);
-    }
-    fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
-        mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
     fn set_cliff_texture(&self, texture: i32) {
         mx::ee_gamecpp_mx_set_cliff_texture(self.owner, std::ptr::with_exposed_provenance_mut(self.map), texture);
@@ -79,6 +148,12 @@ impl MapGame for RmapWorld<'_> {
     fn update_cliffs(&self) {
         let size = super::map::rts(self.map).mSize;
         mx::ee_gamecpp_mx_update_cliffs(self.owner, std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
+    }
+}
+
+impl MapGame for RmapWorld<'_> {
+    fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
+        mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture);
@@ -107,11 +182,9 @@ impl MapGame for RmapWorld<'_> {
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())
     }
+}
 
-    fn age_of_ai_options(&self) -> Option<Vec<u8>> {
-        self.read_input(b"AgeOfAI Options.txt")
-    }
-
+impl RmapWorld<'_> {
     fn script_size(&self, height: u32) -> Option<i32> {
         ee_data::ffi::game_rules()
             .game_options

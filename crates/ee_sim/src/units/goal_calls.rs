@@ -55,13 +55,7 @@ pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, tra
     )
 }
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::gather::GOAL_GATHER, arg),
-        GoalAction::NewGather,
-        (resource, storage),
-        &mut EeUnitsGoalIo::default(),
-    )
+    GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
 }
 pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, player: u64, building: u64) -> u64 {
     construct_goal_for_owner(

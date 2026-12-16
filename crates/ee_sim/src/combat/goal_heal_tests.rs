@@ -105,17 +105,14 @@ impl GoalHost for World {
     fn text_id(&mut self, u: u64) -> u32 {
         self.unit_id(u)
     }
-    fn complex(&mut self, u: u64) -> u64 {
-        self.log.push(Event::Read);
-        self.unit(u).complex
-    }
     fn restore_heal_target(&mut self, id: u32) -> u64 {
         self.log.push(Event::Read);
         let unit = self.found.get(&id).copied().unwrap_or(0);
         if unit == 0 {
             return 0;
         }
-        let target = self.complex(unit);
+        self.log.push(Event::Read);
+        let target = self.unit(unit).complex;
         if target != 0 {
             self.reference(target);
         }

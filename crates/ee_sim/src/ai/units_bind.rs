@@ -10,7 +10,8 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::cp::{Change, Selection};
+use crate::cp::player_game::Cp;
+use crate::cp::Selection;
 use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -80,19 +81,17 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
     super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
-/// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
-/// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
-#[derive(Clone, Copy)]
-struct StateRef {
-    key: UnitsStateId,
-    pub(super) owner: &'static dyn crate::world::game_hooks::GameWorld,
-}
+/// Both contexts are Copy with no destructor across a Lua longjmp.
+type StateRef = Cp<'static, UnitsStateId>;
 
 impl StateRef {
-    fn enter(l: LuaCtx<'_>, entry: BindingEntry<'_>) -> (Self, usize) {
+    /// Resolve the Lua upvalue once. Further changes target this exact
+    /// state generation, even if a callback later replaces the player.
+    fn enter(l: LuaCtx<'_>, player: CpHandle, input: BindingInput<'_>) -> (StateRef, usize) {
         let owner = crate::ai::lua_host::binding_owner(l);
-        let (key, n) = owner.update(|world| entry.begin_in(world));
-        (Self { key, owner }, n)
+        let seat = Cp { ctx: player, owner };
+        let (ctx, n) = seat.notify(BindingEntry { player: seat.ctx, input });
+        (Self { ctx, owner }, n)
     }
 
     /// The Lua arguments are plain IDs. Stage them and mark the call used
@@ -100,16 +99,16 @@ impl StateRef {
     fn with_ids(l: LuaCtx<'_>, player: CpHandle) -> (Self, usize) {
         let mut ids = [0; MAX_IDS];
         let (n, _) = units_lua::read_ids(l, 1, &mut ids);
-        Self::enter(l, BindingEntry { player, input: BindingInput::Ids(&ids[..n]) })
+        StateRef::enter(l, player, BindingInput::Ids(&ids[..n]))
     }
 
     fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
-        Self::enter(l, BindingEntry { player: me, input: BindingInput::Open }).0
+        StateRef::enter(l, me, BindingInput::Open).0
     }
 
     /// A Lua budget error can longjmp, so release World before charging.
     fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
-        let state = Self::enter(l, BindingEntry { player: me, input: BindingInput::Call }).0;
+        let state = StateRef::enter(l, me, BindingInput::Call).0;
         l.charge(amount);
         state
     }
@@ -121,19 +120,15 @@ impl StateRef {
     /// A scan can read its player state and the world in one consistent borrow.
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
-        self.key.read_for(self.owner, f).expect("live UnitsState")
-    }
-
-    fn change<C: Change>(&self, change: C) -> C::Output {
-        self.owner.update(|world| change.apply_in(world))
+        self.select(self.ctx, f).expect("live UnitsState")
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
-        self.change(ScanState(self.key, f))
+        self.notify(ScanState(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
-        self.change(EditState(self.key, f))
+        self.notify(EditState(self.ctx, f))
     }
 }
 
@@ -591,7 +586,7 @@ impl StateRef {
         take: bool,
         select: impl Fn(&crate::World, &UnitsState, usize) -> Option<crate::ids::UnitId>,
     ) -> i32 {
-        self.change(UpdateHeld { key: self.key, count, take, select })
+        self.notify(UpdateHeld { key: self.ctx, count, take, select })
     }
 }
 
@@ -645,7 +640,7 @@ impl MicroScan {
     }
 }
 
-use crate::units::player_native::PlayerMutation;
+use crate::units::player::PlayerMutation;
 
 /// Transfer held IDs before the player updates its resource centres.
 pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
@@ -1025,7 +1020,7 @@ struct ResourceList<'a, 't> {
     room: bool,
 }
 
-impl Change for ResourceList<'_, '_> {
+impl PlayerMutation for ResourceList<'_, '_> {
     type Output = (i64, usize);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -1062,7 +1057,7 @@ impl Change for ResourceList<'_, '_> {
 
 struct ResourceRecord<'a, 't>(&'a Game<'t>, u64);
 
-impl Change for ResourceRecord<'_, '_> {
+impl PlayerMutation for ResourceRecord<'_, '_> {
     type Output = (i32, bool);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
@@ -1078,7 +1073,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let filter = read_filter(l, s, 1);
     let limit = filter.limit;
     let room = opt_bool(l, 1, c"has_room", false);
-    let (tested, len) = s.change(ResourceList { state: s.key, game: &g, filter, room });
+    let (tested, len) = s.notify(ResourceList { state: s.ctx, game: &g, filter, room });
     push_sorted(l, s, scan_cost(tested, len), limit);
     1
 }
@@ -1109,7 +1104,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        let (workers, room) = s.change(ResourceRecord(g, u.handle()));
+        let (workers, room) = s.notify(ResourceRecord(g, u.handle()));
         set_int(l, c"workers", workers);
         set_bool(l, c"has_room", room);
         return;
@@ -1340,8 +1335,11 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"explored", explored);
     set_bool(l, c"visible", g.tile_seen(&tile));
     if explored {
-        set_int(l, c"continent", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, false)))));
-        set_int(l, c"sea", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, true)))));
+        let [land, sea] = s.read(|w, _| {
+            Areas::in_world(w).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))))
+        });
+        set_int(l, c"continent", land);
+        set_int(l, c"sea", sea);
         set_int(l, c"terrain", tile.terrain_type() as i32);
     }
     1
@@ -1351,7 +1349,7 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let mut events = [UnitsEvent::default(); MAX_EVENTS];
-    let (s, n) = StateRef::enter(l, BindingEntry { player: me_ptr, input: BindingInput::Events(&mut events) });
+    let (s, n) = StateRef::enter(l, me_ptr, BindingInput::Events(&mut events));
     l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
     for (k, e) in events[..n].iter().enumerate() {
@@ -1453,8 +1451,10 @@ fn lua_release(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.reflex{naval_flee, danger, militia, held, memory_ms}`
 fn lua_reflex(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::charged(l, me_of(l), COST_CALL);
-    let (nf, dg, ml, hd) = s.with(|st| (st.reflex_naval_flee, st.reflex_danger, st.reflex_militia, st.reflex_held));
+    let mut defaults = [false; 4];
+    let (s, _) = StateRef::enter(l, me_of(l), BindingInput::Reflex(&mut defaults));
+    l.charge(COST_CALL);
+    let [nf, dg, ml, hd] = defaults;
     let nf = opt_bool(l, 1, c"naval_flee", nf);
     let dg = opt_bool(l, 1, c"danger", dg);
     let ml = opt_bool(l, 1, c"militia", ml);
@@ -1515,19 +1515,19 @@ fn lua_danger(l: LuaCtx<'_>) -> i32 {
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
 fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(l, me_of(l));
-    let layer = layer_arg(l, 5);
-    let empty = s.with(|st| st.danger_w <= 0 || layer.is_none_or(|y| st.layer(y).is_empty()));
-    for i in 1..=4 {
-        if !is_int(l, i) || empty {
-            l.push_integer(0);
-            l.push_integer(0);
-            return 2;
+    let result = layer_arg(l, 5).and_then(|layer| {
+        if !(1..=4).all(|i| is_int(l, i)) {
+            return None;
         }
-    }
-    let Some(layer) = layer else { return 0 };
-    let (x1, y1, x2, y2) = (int_at(l, 1), int_at(l, 2), int_at(l, 3), int_at(l, 4));
-    let (max, sum, cells) = s.with(|st| st.danger_box(layer, x1, y1, x2, y2));
-    charge(l, s, COST_CALL + cells as i64 * COST_SCAN);
+        let bounds = [1, 2, 3, 4].map(|i| int_at(l, i));
+        s.with_mut(|st| st.scan_danger(layer, bounds))
+    });
+    let Some((max, sum, cells)) = result else {
+        l.push_integer(0);
+        l.push_integer(0);
+        return 2;
+    };
+    l.charge(COST_CALL + cells as i64 * COST_SCAN);
     l.push_integer(max as i64);
     l.push_integer(sum as i64);
     2
@@ -1844,7 +1844,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    case_ops::exec(g, s, m, Some(CommandSelection::new(s.key, take_them)));
+    case_ops::exec(g, s, m, Some(CommandSelection::new(s.ctx, take_them)));
 }
 
 /// Only the plain ID array crosses Lua reads. Publish the input and

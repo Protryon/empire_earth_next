@@ -814,13 +814,7 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         *effect_handle(c) = handle;
     }
     set_disabled(owner, cx, true, 0x1c);
-    let node =
-        crate::tech_tree::objects::node_of_handle(crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize);
-    if node.is_some_and(|n| crate::tech_tree::objects::data_kind(n) == 4) {
-        if let Some(refs) = ee_sim::units::player::refs_of(owner, unit_player(cx) as u64) {
-            ee_sim::units::player::with_ref(&refs, |p| p.remove_wonder(owner, cx as u64));
-        }
-    }
+    ee_sim::units::player_units::WonderEffect::Disable(cx as u64).apply(owner);
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
         ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     } else {
@@ -1088,10 +1082,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.value = crate::tech_tree::objects::node_of_handle(node)
             .map_or(-1, |n| crate::tech_tree::objects::data_kind(n) as i32);
     } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
-        let player = unit_player(target_unit);
-        let unit = complex(target_unit);
-        let refs = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void);
-        ee_sim::units::player::with_ref(&refs, |p| p.add_wonder(r.owner, unit as u64, false));
+        ee_sim::units::player_units::WonderEffect::Restore(target_unit as u64).apply(r.owner);
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
@@ -1186,7 +1177,8 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            let helper = ee_sim::tech::contagion_store::ActiveHelper::begin(r.owner, call.index as i32);
+            let helper =
+                r.owner.update(std::panic::Location::caller(), |w| w.contagions.begin_update(call.index as i32));
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
             if let Some(mut active) = helper {
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
@@ -1196,7 +1188,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                     &mut active.helper,
                     call.x,
                 );
-                active.finish();
+                r.owner.update(std::panic::Location::caller(), |w| active.finish(&mut w.contagions));
             }
         }
         C::Sound => {

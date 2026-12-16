@@ -1,7 +1,7 @@
 //! The player's saved state (`EEPlayer::Load` 0x565cfa, `EEPlayer::Save` 0x569c46): the plain numbers as a record the
 //! C++ class derives from (`class EEPlayer : public RTSPlayer, public EeUnitsPlayerSaved`, ee/EEPlayer.h; the fields
-//! keep their C++ names and types). The simulation owns the active file, stand-in upgrades
-//! and units, player queues and member records. File primitives still use the
+//! keep their C++ names and types). The game drives the active file and lifecycle operations. The simulation
+//! owns the borrowed units, player queues and member records. File primitives still use the
 //! original FSFile overloads and read into the previous value for each
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
@@ -52,7 +52,7 @@ impl SaveCtx {
 
 const OK: i32 = 0;
 use crate::units::patrol_group::PatrolSave;
-use crate::units::player_lists::EeUnitsOffMapInfo;
+use crate::units::player_lists::{EeUnitsOffMapInfo, WonderReleases};
 
 /// Slots, points and counter must all belong to the same player archive.
 /// An empty list slot is absent. A nonzero but missing handle still emits
@@ -116,7 +116,7 @@ impl ArchiveTree {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum QueueCommit {
+pub enum QueueCommit {
     Detached,
     Publish,
 }
@@ -144,7 +144,7 @@ fn record_section<R>(
 }
 
 /// Operations that may enter other simulation subsystems run between sections.
-trait PlayerArchive: PlayerSaveHost {
+pub trait PlayerArchive {
     type Technology;
     type HerdSnapshot;
     type Records<'w>: PlayerRecords<Tree = Self::Technology, Herd = Self::HerdSnapshot>;
@@ -166,14 +166,13 @@ trait PlayerArchive: PlayerSaveHost {
     fn copy_database(&mut self, tree: Self::Technology);
     fn load_tech(&mut self, tree: Self::Technology) -> i32;
     fn save_tech(&mut self, tree: Self::Technology) -> i32;
-    fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
-    fn clear_wonders(&mut self);
+    fn release_wonders(&mut self, releases: WonderReleases);
 }
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
 /// callbacks (RTS units, herds, trees and media) require PlayerArchive.
-trait PlayerRecords: PlayerSaveHost {
+pub trait PlayerRecords: PlayerSaveHost {
     type Herd;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
     type Tree;
@@ -204,6 +203,9 @@ trait PlayerRecords: PlayerSaveHost {
     fn save_upgrade(&mut self, index: u32) -> i32;
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]);
     fn patrols(&mut self) -> Vec<PatrolSave>;
+    fn clear_patrols(&mut self);
+    fn take_wonders(&mut self) -> WonderReleases;
+    fn forget_wonders(&mut self);
     fn sites_and_herds(&mut self) -> (Vec<u32>, u32);
     fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>);
     fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>);
@@ -273,7 +275,7 @@ fn has_live_state(major: u32, minor: u32) -> bool {
 }
 
 /// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
     let era = match (major, minor) {
         (0, m) if m < 0xd7 => 1,
@@ -338,7 +340,7 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             result = h.load_tech(loaded);
         }
         if result == OK {
-            h.records(|h, s| {
+            let load_patrols = h.records(|h, s| {
                 result = h.read_long(&mut s.mPopLimit);
                 if result == OK {
                     result = h.read_ulong(&mut count);
@@ -354,15 +356,18 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                         i += 1;
                     }
                 }
-            });
-            if result == OK {
-                let mut patrol_result = h.read_ulong(&mut count);
-                if patrol_result == OK && count > 0 {
+                // A short patrol header leaves the existing routes intact.
+                if result == OK && h.read_ulong(&mut count) == OK && count > 0 {
                     h.clear_patrols();
-                    i = 0;
-                    while i < count && patrol_result == OK {
-                        patrol_result = h.load_patrol();
-                        i += 1;
+                    true
+                } else {
+                    false
+                }
+            });
+            if load_patrols {
+                for _ in 0..count {
+                    if h.load_patrol() != OK {
+                        break;
                     }
                 }
             }
@@ -464,6 +469,7 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     // must see the old queue, including when the final read was truncated.
     let clear_wonders = major == 0 && minor == 0xe1;
     let commit = if clear_wonders { QueueCommit::Detached } else { QueueCommit::Publish };
+    let mut releases = None;
     let status = h.record_phase(commit, |h, s| {
         if result == OK {
             result = h.read_long(&mut rows);
@@ -538,6 +544,9 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             }
         }
         if era <= 3 {
+            if clear_wonders {
+                releases = Some(h.take_wonders());
+            }
             return result;
         }
         if major == 0 && minor < 0xe9 {
@@ -577,15 +586,16 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
         result
     });
-    if clear_wonders {
-        h.clear_wonders();
-        h.record_phase(QueueCommit::Publish, |_, _| ());
+    if let Some(releases) = releases {
+        h.release_wonders(releases);
+        // The second clear discards additions made by reentrant destructors.
+        h.record_phase(QueueCommit::Publish, |records, _| records.forget_wonders());
     }
     status
 }
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
-fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
+pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     h.records(|h, saved| {
         for value in saved.mScenarioVariables {
             if h.write_ulong(value) != OK {
@@ -630,26 +640,23 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                     }
                     result = h.write_long(cap);
                 }
-                if result == OK {
-                    h.patrols()
-                } else {
-                    Vec::new()
+                if result != OK {
+                    return Vec::new();
                 }
-            });
-            if result == OK {
-                let mut patrols = patrols;
+                let mut patrols = h.patrols();
                 if !has_live_state(major, minor) {
                     // Before 0.254, omit town routes and emit ordinary routes backwards.
                     patrols.retain(|route| !route.fields.is_town_patrol);
                     patrols.reverse();
                 }
                 result = h.write_ulong(patrols.len() as u32);
-                for patrol in patrols {
-                    if result != OK {
-                        break;
-                    }
-                    result = h.save_patrol(patrol);
+                patrols
+            });
+            for patrol in patrols {
+                if result != OK {
+                    break;
                 }
+                result = h.save_patrol(patrol);
             }
         }
     }
@@ -881,13 +888,17 @@ pub struct SaveFile {
 }
 
 #[cfg(not(test))]
-struct PlayerFile<W, Q = Option<EeUnitsQueued>> {
+pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
     owner: W,
     queued: Q,
     player: u64,
     file: SaveFile,
     dummy: u64,
 }
+
+/// A section cannot outlive its world borrow or its archive's detached queue.
+#[cfg(not(test))]
+pub type ArchiveRecords<'a> = PlayerFile<&'a mut crate::World, &'a mut EeUnitsQueued>;
 
 #[cfg(not(test))]
 impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
@@ -919,24 +930,6 @@ impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
 #[cfg(not(test))]
 #[path = "player_archive.rs"]
 mod archive;
-#[cfg(not(test))]
-fn verify(value: u32) {
-    ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", value, "false");
-}
-
-/// Load into a detached queue, then publish it even on a partial load. No
-/// world borrow survives a callback that may re-enter the simulation.
-#[cfg(not(test))]
-pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    load(&mut archive, file.major, file.minor)
-}
-
-#[cfg(not(test))]
-pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0 }, file.major, file.minor)
-}
-
 #[cfg(not(test))]
 pub(super) fn save_player_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,

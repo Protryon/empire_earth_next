@@ -46,9 +46,9 @@ pub fn engine_set(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_v
 
 /// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
 /// from the map it was saved in (a scenario file can carry the editor's previous test's state).
-pub fn engine_set_fresh(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, choice: u64) {
+pub fn engine_set_fresh(owner: &crate::sim_world::WorldCell, cp: *mut c_void, choice: u64) {
     // the old AI's next state (its script and memory) and per-unit state are not the new AI's
-    ee_sim::ai::reset_cp_states(owner, cp as u64);
+    crate::gamecpp::player_alloc::reset_scripts(owner, cp as u64);
     engine_set(owner, cp, choice);
 }
 

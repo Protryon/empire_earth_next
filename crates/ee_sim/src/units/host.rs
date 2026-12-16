@@ -653,9 +653,7 @@ pub mod game {
             uh::unit_order_repair(&mut UhGame(self.owner), unit, target)
         }
         fn group_add_member(&mut self, group: HostRef, unit: u32) {
-            // `UnitOf(unit)->mComplexUnit->mComplexUnit`
-            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world)).unwrap_or(0);
-            go::add_member(&mut GameGroups::for_owner(self.owner), grp(group), complex, true)
+            go::CommandMember::Linked(unit).join(self.owner, grp(group))
         }
         fn group_keep_non_citizens(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 0)
@@ -832,13 +830,7 @@ pub mod game {
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            crate::units::goals::unit_set_goal_in(
-                self.owner,
-                object,
-                crate::units::goals::QueueEntry { index: 0, goal: goal.as_ptr() as usize as u64 },
-                false,
-            );
+            crate::units::goals::set_order_goal(self.owner, unit, goal.as_ptr() as usize as u64);
         }
         fn group_finish(&mut self, group: HostRef) {
             go::finish(&mut GameGroups::for_owner(self.owner), grp(group))
@@ -1057,21 +1049,14 @@ pub mod game {
             goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            crate::units::goals::unit_set_goal_in(
-                self.owner,
-                object,
-                crate::units::goals::QueueEntry { index: 0, goal: goal.0 as usize as u64 },
-                false,
-            );
+            crate::units::goals::set_order_goal(self.owner, unit, goal.0 as usize as u64);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
             use crate::units::host_fwd::{add_event, NO_SOURCE};
             add_event(self.owner, player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            let complex = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            go::add_member(&mut GameGroups::for_owner(self.owner), grp(group), complex, true)
+            go::CommandMember::Live(unit).join(self.owner, grp(group))
         }
         fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
             // the kept ids in place, the rejected as the first `gone` of a zeroed buffer as long as the units

@@ -1,11 +1,11 @@
-//! Complex-unit research, turret sizing, ground placement and facing.
+//! Complex-unit research, ground placement and facing.
 //! Placement keeps its geometry local across callbacks. Preserve the original
 //! single-precision operation order for yaw, height and tile calculations.
 
 use crate::app::capture_record::Record;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
+use crate::units::cu_records::{ClassField, FloatField, Query};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, um_arctan2};
@@ -59,27 +59,6 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(
     h.queue_uncaptured(unit, technology, front);
     r.u32(h.read_record(unit, Query::QueueSize) as u32);
     Some(r)
-}
-
-/// `ResizeTurretAngles(count)`: a new array of `count` zeros (none for 0).
-pub fn resize_turret_angles<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, count: u32) {
-    #[cfg(not(test))]
-    h.write_record(
-        unit,
-        Change::Field(if count == 0 { Field::ClearTurrets } else { Field::NewTurrets(count as usize) }),
-    );
-    #[cfg(test)]
-    {
-        h.write_record(unit, Change::Field(Field::ClearTurrets));
-        if count == 0 {
-            h.write_record(unit, Change::Field(Field::ClearTurrets));
-        } else {
-            h.write_record(unit, Change::Field(Field::NewTurrets(count as usize)));
-            for i in 0..count {
-                h.write_record(unit, Change::Field(Field::ResetTurret(i as usize)));
-            }
-        }
-    }
 }
 
 /// `AddCenterOffset(x, y)`: a tile position to the centre of the unit's footprint.
@@ -283,10 +262,12 @@ pub mod game {
         fn target_point(&mut self, target: u64) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
-            if let Some(at) = ops.read(|r| (!r.has_complex(target)).then(|| r.position(target))) {
-                return TargetPoint::Position(at);
-            }
-            match ops.top_point(target) {
+            let model =
+                match ops.read(|r| if r.has_complex(target) { Ok(r.model(target)) } else { Err(r.position(target)) }) {
+                    Ok(model) => model,
+                    Err(at) => return TargetPoint::Position(at),
+                };
+            match ops.top_point(model) {
                 Some(top) => TargetPoint::ModelTop(top),
                 None => TargetPoint::Position(ops.read(|r| r.position(target))),
             }

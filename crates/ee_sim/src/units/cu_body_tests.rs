@@ -158,6 +158,9 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.mUnitType = UNIT_TYPE_FARM as u32;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    record.rts.mPlayer = Some(slot);
     record.unit.mUnitClass = Some(id);
     record.complex.mIsBuilt = false;
     let (uid, unit) = world.units_mut().insert(record, true);
@@ -167,6 +170,12 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     world.tech_mut().civ_mut().powers[index] =
         crate::tech::civ::EeTechCivPower { mID: Insurance::POWER, mUnitSet: 0, mAmount: 0.375, ..Default::default() };
     assert_eq!(Insurance.resolve(&world, unit), None);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
+    assert_eq!(Insurance.resolve(&world, unit), None, "without the purchased power");
+    let player = world.player_handle(slot);
+    crate::units::player_civ::grant_for_test(&mut world, player, Insurance::POWER);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = false;
+    assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
     world.tech_mut().civ_mut().powers[index].mUnitSet = -1;
@@ -603,4 +612,37 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     assert_eq!(second.colour.unwrap()[0], 0.75);
     notice.start = 2;
     assert_eq!(notice.resolve(&world, 0), None);
+}
+
+#[test]
+fn completion_pays_existing_parts_together_and_reloads_the_link_after_buttons() {
+    let mut world = crate::World::new();
+    let (first, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (third, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (key, next) in [(first, second), (second, third)] {
+        let part = &mut world.units_mut().get_mut(key).unwrap().complex;
+        part.mIsBuilt = true;
+        part.mNextPart = Some(next);
+        part.mIsPaidFor = false;
+    }
+    let fresh = &mut world.units_mut().get_mut(third).unwrap().complex;
+    fresh.mIsBuilt = false;
+    fresh.mIsPaidFor = false;
+    let mut walk = Completion { part: unit, phase: PartPhase::Inspect, update_sight: false, load_buttons: true };
+    assert_eq!(walk.advance(&mut world), PartAction::Refresh(None));
+    assert_eq!(walk.part, last);
+    assert!(world.units().get(first).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(second).unwrap().complex.mIsPaidFor);
+    assert!(world.units().get(third).unwrap().complex.mIsBuilt);
+    assert!(!world.units().get(third).unwrap().complex.mIsPaidFor);
+
+    let (extra, extra_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(extra).unwrap().complex.mIsBuilt = false;
+    world.units_mut().get_mut(third).unwrap().complex.mNextPart = Some(extra);
+    assert_eq!(walk.advance(&mut world), PartAction::Refresh(None));
+    assert_eq!(walk.part, extra_handle);
+    assert!(world.units().get(third).unwrap().complex.mIsPaidFor);
+    assert_eq!(walk.advance(&mut world), PartAction::Done);
+    assert!(world.units().get(extra).unwrap().complex.mIsPaidFor);
 }

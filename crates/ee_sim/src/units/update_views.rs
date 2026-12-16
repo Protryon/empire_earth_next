@@ -160,17 +160,21 @@ pub(super) enum PendingStore {
 }
 
 impl PendingStore {
-    pub(super) fn commit(
+    /// An action can make several consecutive writes. Resolve each store against the
+    /// previous one's result and issue its note immediately before changing the unit.
+    pub(super) fn commit_action(self, step: &mut super::step::UnitStep<'_>, class: u64, note: (i32, i64, i64)) {
+        self.commit_in(step.world, step.handle, class, step.capture.then_some(note));
+    }
+
+    #[cfg(test)]
+    fn commit(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         class_handle: u64,
         note: (i32, i64, i64),
     ) {
-        owner.update(|world| {
-            let note = world.shared.recording.active().then_some(note);
-            self.commit_in(world, unit, class_handle, note);
-        });
+        super::step::UnitStep::for_owner(owner, unit, |mut step| self.commit_action(&mut step, class_handle, note));
     }
 
     fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
@@ -584,21 +588,18 @@ mod tests {
         rec_a.unit_notes().action_begin(101);
         rec_b.unit_notes().action_begin(101);
 
-        // Mutate only owner_a via PendingStore::commit without any global world hook installed.
-        PendingStore::FlightTime.commit(owner_a, handle_a, class_a, (ActionNote::SetFlightTimeStats as i32, 0, 0));
-        PendingStore::Halt.commit(owner_a, handle_a, class_a, (ActionNote::Stop as i32, 0, 0));
-        PendingStore::ConversionStart.commit(
-            owner_a,
-            handle_a,
-            class_a,
-            (ActionNote::SetConversionStart as i32, 500, 0),
-        );
-        PendingStore::Ready(UnitStore::Commandable(false)).commit(
-            owner_a,
-            handle_a,
-            class_a,
-            (ActionNote::SetCommandable as i32, 0, 0),
-        );
+        // One action phase can resolve several consecutive writes without
+        // releasing its owner's borrow between capture notes.
+        crate::units::step::UnitStep::for_owner(owner_a, handle_a, |mut step| {
+            for (edit, code, value) in [
+                (PendingStore::FlightTime, ActionNote::SetFlightTimeStats, 0),
+                (PendingStore::Halt, ActionNote::Stop, 0),
+                (PendingStore::ConversionStart, ActionNote::SetConversionStart, 500),
+                (PendingStore::Ready(UnitStore::Commandable(false)), ActionNote::SetCommandable, 0),
+            ] {
+                edit.commit_action(&mut step, class_a, (code as i32, value, 0));
+            }
+        });
 
         owner_a.inspect(|w_a| {
             let cx = &w_a.units().get(id_a).unwrap().complex;

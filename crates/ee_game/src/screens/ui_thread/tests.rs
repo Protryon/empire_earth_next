@@ -117,6 +117,21 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
+/// The focus events' recorded pointer-thread ops taken out (the renderer draws the pointer; the thread is gone,
+/// docs/progress/renderer-simplification-plan.md R4): `HAS gMousePointer` (op 1 of 7), its show or hide post (14),
+/// and the hide's wait (15, the pointer shown, and each 16, the sleep after it).
+fn without_pointer_thread(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
+    let mut waiting = false;
+    recorded
+        .into_iter()
+        .filter(|op| {
+            let pointer = matches!(op[..2], [1, 7]) || op[0] == 14 || op[0] == 15 || (op[0] == 16 && waiting);
+            waiting = op[0] == 15 || (op[0] == 16 && waiting);
+            !pointer
+        })
+        .collect()
+}
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message and per window event (one sequence: the statics carry
 /// over), the new host's ops and answers; the driver checked them against the original's calls. The play-movie
 /// (0x41c) and movie-done (0x41d) messages' ops were taken out when movies left the game (2026-11-17): nothing
@@ -134,6 +149,7 @@ fn golden_ui_thread() {
         if event {
             // IME display and commit now go directly to iced. Keep replaying the shortcut decisions.
             recorded.retain(|op| !(21..=24).contains(&op[0]));
+            recorded = without_pointer_thread(recorded);
         }
         if !event && head[1] == "1031" {
             recorded = current_form_compares(recorded);

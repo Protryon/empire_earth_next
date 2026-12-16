@@ -142,16 +142,6 @@ impl UuHost for Session<'_> {
         })
         .unwrap_or(0)
     }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        rec::TileSource::Handle(tile).read(self.0, |t| TileView::from_tile(t).terrain_type() as i32).unwrap_or(0)
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        rec::TileSource::Handle(tile).read(self.0, |t| TileView::from_tile(t).height()).unwrap_or(0.)
-    }
-    fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>) {
-        *out =
-            read_records_in(self.0, |view| rec::TileSource::Handle(tile).unit_handles_in(view.0)).unwrap_or_default();
-    }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         self.read_map(rec::MapSource::Active(0), |_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
             .unwrap_or(false)
@@ -241,10 +231,6 @@ impl UuHost for Session<'_> {
             true,
         );
     }
-    fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
-        self.read_map(super::rec::MapSource::Active(0), |_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
-    }
-
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
@@ -425,19 +411,4 @@ impl UuWorld for Session<'_> {
     fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
         super::host_fwd::deposit_resource(self.0, container, unit, credit);
     }
-}
-
-/// Return the camera position for a visible source. A spectator still needs a
-/// valid tile. Project the result only after leaving the arena.
-pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Option<[f32; 3]> {
-    let w = crate::world::WorldView::from_world(world)?;
-    if let Some(at) = source {
-        let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
-        let player = w.current_player()?;
-        if !player.sees_all() && tile.visibility(player.id() as usize) <= 1 {
-            return None;
-        }
-    }
-    let m = &w.rts().get().mTransformation.m;
-    Some([m[0][3], m[1][3], m[2][3]])
 }

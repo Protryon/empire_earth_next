@@ -313,13 +313,13 @@ pub fn link_in(world: &mut crate::World, unit: u64, after: usize) {
 
 /// Only the queue and physics roster bound are stable across callbacks.
 /// Resolve each unit and creator just before tile membership changes.
-struct PlacementBatch {
+pub(crate) struct PlacementBatch {
     pending: std::vec::IntoIter<(u64, u64)>,
-    players: usize,
+    pub(crate) players: usize,
 }
 
 impl PlacementBatch {
-    fn start(world: &crate::World, physics: bool) -> Self {
+    pub(crate) fn start(world: &crate::World, physics: bool) -> Self {
         let players = if physics {
             let players = crate::app::active::player_limit(world);
             check_list(world.units(), c"EEPhysics::FlushWorld (start)");
@@ -384,7 +384,7 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(not(test))]
-struct PlacedUnit {
+pub(crate) struct PlacedUnit {
     entry: PlacementEntry,
     dot: Option<crate::app::minimap::live::UnitDot>,
     linked: bool,
@@ -395,7 +395,7 @@ struct PlacedUnit {
 impl PlacementBatch {
     /// Resolve the queued entry and link its tiles in one borrow. The dot
     /// and region use the resulting tile, chain insertion the original x.
-    fn place_next(&mut self, w: &mut crate::World) -> Option<PlacedUnit> {
+    pub(crate) fn place_next(&mut self, w: &mut crate::World) -> Option<PlacedUnit> {
         while let Some(entry) = self.next(w) {
             let PlacementEntry { unit, class, .. } = entry;
             super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
@@ -415,7 +415,7 @@ impl PlacementBatch {
 }
 
 #[cfg(not(test))]
-fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
+pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUnit) {
     use super::uck_dispatch::game;
     use crate::app::minimap::live::Movement;
     let PlacedUnit { entry: PlacementEntry { unit, x, anchor, .. }, dot, linked, region } = placed;
@@ -439,35 +439,7 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, placed: PlacedUn
 
 #[cfg(not(test))]
 pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
-    flush_with(owner, false);
-}
-
-#[cfg(not(test))]
-pub(crate) fn flush_physics(owner: &dyn crate::world::game_hooks::GameWorld) -> usize {
-    flush_with(owner, true)
-}
-
-#[cfg(not(test))]
-fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, physics: bool) -> usize {
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut batch = None;
-    loop {
-        match owner.update(|world| {
-            let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, physics));
-            match batch.place_next(world) {
-                Some(entry) => Continue(entry),
-                None => Break((batch.players, take_queued(world))),
-            }
-        }) {
-            Continue(entry) => place_entry(owner, entry),
-            Break((players, queued)) => {
-                for (unit, _) in queued {
-                    super::cu_fwd_view::release_unit_ref_in(owner, unit);
-                }
-                return players;
-            }
-        }
-    }
+    crate::app::active::flush_placements(owner, false);
 }
 
 /// Detach all held references, including placements queued during callbacks.

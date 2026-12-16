@@ -210,31 +210,53 @@ pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) 
     h.pg_dereference(group);
 }
 
-/// Loading can unload media and re-enter the game. Re-read the list after each callback.
-pub trait UnitLoader {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
-    fn finish_load(&mut self, unit: u64, version: (i32, i32));
+/// Finish the player's roster in list order. Legacy foundations interrupt the
+/// walk between complex and base repair while their media is reloaded.
+pub struct LoadUnits {
+    player: u64,
+    previous: Option<u64>,
+    legacy: bool,
+}
+
+pub struct FoundationReload {
+    unit: u64,
+    media: super::dop_records::FoundationMedia,
+}
+
+impl LoadUnits {
+    pub fn new(player: u64, version: (u32, u32)) -> Self {
+        Self { player, previous: Some(0), legacy: matches!(version, (0, 0..=200)) }
+    }
+
+    /// After a callback both the base stats and the next link may have changed.
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<FoundationReload> {
+        use super::dop_records::{RecordEdit, RecordUpdate};
+        loop {
+            let previous = self.previous?;
+            if previous != 0 {
+                super::step::UnitStep::for_tick(world, previous).finish_load();
+            }
+            self.previous = super::player_units::next_unit_in(world, self.player, previous).filter(|&unit| unit != 0);
+            let unit = self.previous?;
+            let row = world.units().get_by_handle(unit)?;
+            if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                let edit = RecordEdit::FinishFractions { legacy: self.legacy };
+                if let Some(media) = edit.apply(world, unit) {
+                    return Some(FoundationReload { unit, media });
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(test))]
-pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-#[cfg(not(test))]
-impl UnitLoader for LoadUnits<'_> {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-        super::player_units::next(self.0, player, previous)
-    }
-    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
-        crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
-    }
-}
-
-/// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad` in list order.
-pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
-    let mut u = h.next_unit(p, 0);
-    while u != 0 {
-        h.finish_load(u, (major, minor));
-        u = h.next_unit(p, u);
+impl FoundationReload {
+    pub fn reload(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use super::{host_fwd, upgrade_media};
+        let Self { unit, media } = self;
+        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
+        // The unload can re-enter. Resolve the new owner and class together.
+        host_fwd::unit_media(owner, unit, true, true);
     }
 }
 
@@ -1298,16 +1320,6 @@ pub mod game {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);
         }
-    }
-
-    /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
-    pub fn ee_units_dead_unit_statistic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-        crate::world::RecordRead::scope_for(owner, |t| {
-            let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-            let Some(c) = u.class() else { return 0 };
-            let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
-            dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
-        })
     }
 }
 

@@ -135,11 +135,38 @@ pub(crate) fn scope_begin_in(
     method: u32,
     events: bool,
 ) -> Option<EeCpPlaceScope> {
+    begin(owner, player, method, events, || with_player_in(world, player, Player::raw_id))
+}
+
+fn begin(
+    owner: &Arc<Recording>,
+    player: u64,
+    method: u32,
+    events: bool,
+    player_id: impl FnOnce() -> Option<u32>,
+) -> Option<EeCpPlaceScope> {
     if !owner.with_placement(|scopes| scopes.enter(events, std::thread::current().id()))? {
         return None;
     }
-    let player_id = with_player_in(world, player, Player::raw_id).unwrap_or(0xffff_ffff);
-    Some(EeCpPlaceScope { owner: owner.clone(), player, events, method, player_id, words: Vec::new() })
+    Some(EeCpPlaceScope {
+        owner: owner.clone(),
+        player,
+        events,
+        method,
+        player_id: player_id().unwrap_or(u32::MAX),
+        words: Vec::new(),
+    })
+}
+
+/// A placement edit with no game callbacks can open and close its own
+/// PLCE scope inside one world borrow. Keep the installed-player check.
+pub(super) fn placement_in(
+    world: &crate::World,
+    recording: &Arc<Recording>,
+    player: u64,
+    method: u32,
+) -> Option<EeCpPlaceScope> {
+    begin(recording, player, method, false, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
 }
 
 pub(crate) fn scope_end_in(
@@ -157,6 +184,13 @@ pub(crate) fn scope_end_in(
 }
 
 impl EeCpPlaceScope {
+    pub(super) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
+        debug_assert!(!self.events);
+        self.state(placement);
+        self.owner.with_placement(|scopes| scopes.leave(false, std::thread::current().id()));
+        record(self).commit();
+    }
+
     pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let id = super::LiveUnit(unit.into()).read_for(world, |_, u| u.id()).unwrap_or(0xffff_fffe);
         self.word(id);
@@ -229,6 +263,19 @@ mod tests {
         let next = scope_begin_in(&world, &recording, 0, 2, false);
         assert!(next.is_some());
         scope_end_in(&world, next, false);
+    }
+
+    #[test]
+    fn borrowed_placement_does_not_close_the_outer_record() {
+        let world = crate::World::new();
+        let recording = Arc::new(Recording::default());
+        recording.attach(std::io::sink(), &[]).unwrap();
+        let outer = placement_in(&world, &recording, 0, 2).unwrap();
+        assert_eq!(outer.player_id, u32::MAX);
+        assert!(placement_in(&world, &recording, 0, 3).is_none());
+        assert!(placement_in(&world, &recording, 0, 4).is_none());
+        outer.finish_placement(None);
+        placement_in(&world, &recording, 0, 5).unwrap().finish_placement(None);
     }
 
     #[test]

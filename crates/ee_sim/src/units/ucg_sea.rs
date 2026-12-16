@@ -183,7 +183,7 @@ pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: *t };
     let mut position = [t.m[0][3], t.m[1][3], t.m[2][3]];
-    h.ground_location(class, &mut position);
+    h.ground_location(class, None, &mut position);
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
@@ -203,7 +203,7 @@ pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    h.ground_location(class, &mut position);
+    h.ground_location(class, None, &mut position);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];

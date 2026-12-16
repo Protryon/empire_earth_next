@@ -94,6 +94,19 @@ impl Fixture {
         }
     }
 
+    fn height_pass(&mut self) -> HeightPass<'_> {
+        HeightPass {
+            heights: self.heights.rows(),
+            tiles: self.tiles.rows(),
+            maximum_y: self.state.maximum_y,
+            space: self.state.is_space_map != 0,
+            min_int_elevation: self.state.min_int_elevation,
+            max_int_elevation: self.state.max_int_elevation,
+            tile_unit: self.state.tile_unit,
+            space_terrain: self.state.space_terrain,
+        }
+    }
+
     fn run<R>(&mut self, host: &mut Fake, pass: impl FnOnce(&mut Game, &mut Fake) -> R) -> R {
         let lists = EeRmapGameLists {
             players: &self.players,
@@ -135,6 +148,7 @@ struct Fake {
     edges: Vec<(i32, i32)>,
     mesh: Vec<f32>,
     painted: Vec<(i32, i32, i32)>,
+    flood_after_paint: Option<(u32, u32)>,
     at_point: Vec<(u32, u32, f32, f32, f32)>,
     at_tile: Vec<(u32, u32, i32, i32, f32)>,
     walls: Vec<(u32, Point, Point, u32)>,
@@ -200,10 +214,22 @@ impl HeightMesh for Fake {
     }
 }
 
-impl TileGrid for Fake {
-    fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
+impl Tiles for Fake {
+    fn tile(&self, x: u32, y: u32) -> Option<EeRmapGameTile> {
         (x < self.size && y < self.size && !self.missing.contains(&(x, y)))
             .then(|| EeRmapGameTile { terrain_type: self.terrain[self.at(x, y)], height: self.height[self.at(x, y)] })
+    }
+}
+impl TileGrid for Fake {
+    fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
+        out.clear();
+        let (mut x, mut y) = (start.x as i32, start.y as i32);
+        out.push((x, y));
+        while (x, y) != (end.x as i32, end.y as i32) {
+            x += (end.x as i32 - x).signum();
+            y += (end.y as i32 - y).signum();
+            out.push((x, y));
+        }
     }
     fn push_water_point(&mut self, point: Point) {
         self.water.push(point);
@@ -216,6 +242,11 @@ impl GameHost for Fake {
     }
     fn paint_terrain(&mut self, x: i32, y: i32, texture: i32) {
         self.painted.push((x, y, texture));
+        if let Some((tx, ty)) = self.flood_after_paint.take() {
+            let i = self.at(tx, ty);
+            self.height[i] = -2.0;
+            self.mesh.fill(-2.0);
+        }
     }
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         (texture >= 0).then(|| self.ambient.unwrap_or_default())
@@ -223,8 +254,8 @@ impl GameHost for Fake {
     fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> i32 {
         index as i32 + 1
     }
-    fn highest_corner(&mut self, x: u32, y: u32) -> f32 {
-        highest_corner(x, y, |x, y| self.mesh_z(x, y))
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan) -> Option<([u32; 2], i32)> {
+        scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)])
     }
     fn unit_class_count(&mut self) -> u32 {
         self.classes.len() as u32
@@ -247,16 +278,6 @@ impl GameHost for Fake {
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
         self.walls.push((class, start, end, player));
-    }
-    fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
-        out.clear();
-        let (mut x, mut y) = (start.x as i32, start.y as i32);
-        out.push((x, y));
-        while (x, y) != (end.x as i32, end.y as i32) {
-            x += (end.x as i32 - x).signum();
-            y += (end.y as i32 - y).signum();
-            out.push((x, y));
-        }
     }
 }
 
@@ -394,7 +415,7 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
     f.heights.set(0, 0, 2.0); // 30 -> clamped to 10, x 2
     f.heights.set(0, 1, 0.49); // -0.2: flattened to 0
     f.heights.set(1, 0, 0.4); // -2 x 2
-    f.run(&mut h, |g, h| assert_eq!(g.apply_heights(h, &mut [0, 0]), None));
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut [0, 0]), None);
     assert_eq!(h.mesh[h.m(0, 0)], 20.0);
     assert_eq!(h.mesh[h.m(0, 1)], 0.0);
     assert_eq!(h.mesh[h.m(1, 0)], -4.0);
@@ -417,26 +438,40 @@ fn space_paint_observes_only_the_finished_prefix_then_normals_run_once() {
     f.tiles.set(0, 1, TILE_LAND);
     f.heights.set(0, 1, 1.0);
     h.mesh.fill(42.0);
-    f.run(&mut h, |g, h| {
-        let mut next = [0, 0];
-        let mut paints = Vec::new();
-        while let Some((tile, texture)) = g.apply_heights(h, &mut next) {
-            assert_eq!(texture, 17);
-            let [x, y] = tile.map(|v| v as u32);
-            assert_eq!(h.mesh_z(x, y), 0.0);
-            assert_eq!(h.normals, 0);
-            if tile == [0, 0] {
-                assert_eq!(h.mesh_z(0, 1), 42.0);
-                h.mesh_set_z(0, 0, 3.0);
-            }
-            paints.push(tile);
-            assert!(paints.len() <= 8);
+    let mut next = [0, 0];
+    let mut paints = Vec::new();
+    while let Some((tile, texture)) = f.height_pass().apply_heights(&mut h, &mut next) {
+        assert_eq!(texture, 17);
+        let [x, y] = tile.map(|v| v as u32);
+        assert_eq!(h.mesh_z(x, y), 0.0);
+        assert_eq!(h.normals, 0);
+        if tile == [0, 0] {
+            assert_eq!(h.mesh_z(0, 1), 42.0);
+            h.mesh_set_z(0, 0, 3.0);
         }
-        assert_eq!(paints, [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]);
-        assert_eq!(h.mesh_z(0, 0), 3.0);
-        assert_eq!(h.mesh_z(0, 1), 10.0);
-        assert_eq!((h.normals, h.shorelines), (9, 4));
-    });
+        paints.push(tile);
+        assert!(paints.len() <= 8);
+    }
+    assert_eq!(paints, [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]]);
+    assert_eq!(h.mesh_z(0, 0), 3.0);
+    assert_eq!(h.mesh_z(0, 1), 10.0);
+    assert_eq!((h.normals, h.shorelines), (9, 4));
+}
+
+#[test]
+fn height_pass_resumes_with_current_tiles_and_heights_after_paint() {
+    let mut f = Fixture::new(1);
+    let mut h = Fake::new(1);
+    f.state.maximum_y = 1;
+    f.state.is_space_map = 1;
+    let mut next = [0, 0];
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut next), Some(([0, 0], 99)));
+    f.tiles.set(0, 1, TILE_CLIFF | TILE_LAND);
+    f.heights.set(0, 1, 0.75);
+    f.tiles.set(1, 0, TILE_CLIFF);
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut next), Some(([1, 0], 99)));
+    assert_eq!(h.mesh_z(0, 1), 5.0);
+    assert_eq!(h.normals, 0);
 }
 
 #[test]
@@ -520,6 +555,17 @@ fn one_terrain(f: &mut Fixture) {
     }
     f.terrains = vec![EeRmapGameTerrain { textures }];
     f.regions = vec![EeRmapGameRegion { from: 0, to: 99, terrain: 0 }];
+}
+
+#[test]
+fn paint_resumes_with_the_tile_and_corners_changed_by_the_previous_paint() {
+    let mut f = Fixture::new(2);
+    one_terrain(&mut f);
+    let mut h = Fake::new(2);
+    h.flood_after_paint = Some((0, 1));
+    f.run(&mut h, |g, h| g.paint_tiles(h));
+    // The second cell became water, so it follows all three land cells.
+    assert_eq!(h.painted, [(0, 0, 111), (1, 0, 111), (1, 1, 111), (0, 1, 108)]);
 }
 
 #[test]

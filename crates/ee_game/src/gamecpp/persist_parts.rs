@@ -259,13 +259,7 @@ fn load_player(
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 {
-        PF_FAILED
-    } else if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
-        ee_sim::cp::player_game::ee_cp_pl_load(owner, pl as u64, archive) as i64
-    } else {
-        ee_sim::units::player_save::player_load(owner, pl as u64, archive) as i64
-    };
+    r = if pl == 0 { PF_FAILED } else { super::player_archive::load_player(owner, pl as u64, archive) as i64 };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
@@ -365,20 +359,16 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
-                ee_sim::cp::player_game::ee_cp_pl_save(owner, pl as u64, major, minor, file.0 as u64) as i64
-            } else {
-                ee_sim::units::player_save::player_save(
-                    owner,
-                    pl as u64,
-                    ee_sim::units::player_save::SaveFile {
-                        file: file.0,
-                        major,
-                        minor,
-                        source: ee_sim::save_versions::LoadSource::SavedGame,
-                    },
-                ) as i64
-            };
+            r = super::player_archive::save_player(
+                owner,
+                pl as u64,
+                ee_sim::units::player_save::SaveFile {
+                    file: file.0,
+                    major,
+                    minor,
+                    source: ee_sim::save_versions::LoadSource::SavedGame,
+                },
+            ) as i64;
         }
         let cp = pobj(pl).mComputerPlayer.raw();
         if r == PF_OK && kind == 1 {

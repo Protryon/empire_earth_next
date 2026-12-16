@@ -26,7 +26,6 @@ pub struct Mock {
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i32)>,
     pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
-    pub on_map: bool,
     pub visible_to_current: bool,
     pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
@@ -173,10 +172,6 @@ pub struct Mock {
 impl Mock {
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
-        self
-    }
-    pub fn placed(mut self) -> Self {
-        self.on_map = true;
         self
     }
     pub fn during_cinematic(mut self) -> Self {
@@ -371,9 +366,18 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, class: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
+    fn placement_world(
+        &mut self,
+        class: u64,
+        _: usize,
+        tile_center: Option<&mut [f32; 3]>,
+    ) -> crate::units::uc_body::PlacementWorld {
         self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
-        crate::units::uc_body::PlacementWorld { profile: self.class_profile(class), ..Default::default() }
+        let profile = self.class_profile(class);
+        if let Some(center) = tile_center.filter(|_| profile.needs_transform()) {
+            *center = self.project_ground(0, *center);
+        }
+        crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
@@ -464,10 +468,6 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
-    fn has_tile_node(&self, _: u64) -> bool {
-        self.on_map
-    }
-
     fn animation_input(
         &mut self,
         _: u64,
@@ -516,7 +516,10 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+        if self.tile_at(tile) != 0 {
+            return tile;
+        }
         self.projections_to_tile.push(point);
         [0, 0]
     }
@@ -763,7 +766,10 @@ impl UcHost for Mock {
         }
     }
 
-    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3]) {
+        if let Some(map) = map {
+            *at = self.project_ground(map, *at);
+        }
         self.ground_calls.push((class, *at));
         if let Some(p) = self.grounded {
             *at = p;

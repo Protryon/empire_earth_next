@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use ee_base::fs::field_io::FileFieldIo;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::terrain::raise::{raise_terrain, terrain_location_on_line, terrain_tile_on_line, MapTiles};
-use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, MapIo};
+use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
 use super::rast::{terrain_of, terrain_of_mut};
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
@@ -394,7 +394,7 @@ pub fn ee_gamecpp_mx_load(
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file as P, major, minor);
-    ee_units_map_load(owner, &mut c, m as u64, major as u32, minor as u32) as i32
+    ee_units_map_load(&mut c, major, minor)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -407,7 +407,7 @@ pub fn ee_gamecpp_mx_save(
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file as P, major, minor);
-    ee_units_map_save(owner, &mut c, m as u64) as i32
+    ee_units_map_save(&mut c)
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer {
@@ -416,9 +416,19 @@ impl ee_sim::units::save_prim::SaveIo for MapTransfer {
     }
 }
 impl MapIo for MapTransfer {
-    fn create_map(&mut self) {
-        let r = rts(self.ctx.map);
-        let (width, height, players) = (r.mL195614, r.mL195610, r.mU19561C);
+    fn records(&self) -> MapRecords {
+        self.owner.inspect(std::panic::Location::caller(), |world| {
+            let map = world.map_by_handle(self.ctx.map as u64).expect("map save requires its installed map");
+            MapRecords::capture(&map.rts, &map.fields)
+        })
+    }
+    fn apply(&mut self, change: MapChange) {
+        self.owner.update(std::panic::Location::caller(), |world| {
+            let map = world.map_by_handle_mut(self.ctx.map as u64).expect("map load requires its installed map");
+            change.apply(&mut map.rts, &mut map.fields)
+        })
+    }
+    fn create_map(&mut self, GridHeader { width, height, players }: GridHeader) {
         super::map::rts_create(self.owner, self.ctx.map, width, height, players, false);
     }
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {

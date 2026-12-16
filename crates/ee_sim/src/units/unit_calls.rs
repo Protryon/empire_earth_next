@@ -44,9 +44,7 @@ impl LifecycleUnit {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_more, dop_repair, eu_more,
-    };
+    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, dop_repair, eu_more};
 
     use crate::world::game_hooks::GameWorld;
 
@@ -132,11 +130,5 @@ pub mod game {
         } else {
             eu_more::load_media(&mut eu_more::Game::for_owner(owner), unit, foundation)
         }
-    }
-    pub(crate) fn finish_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, major: i32, minor: i32) {
-        if rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false) {
-            dop_more::game::finish_load_in(owner, unit, (major as u32, minor as u32));
-        }
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.finish_load());
     }
 }
