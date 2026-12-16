@@ -834,7 +834,7 @@ pub mod game {
             )
         }
         fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-            crate::units::ucn_noted::faces_point(self.capture, class, unit, x, y, tolerance)
+            crate::units::ucn_noted::faces_point(self.session_owner(), self.capture, class, unit, x, y, tolerance)
         }
 
         fn missing_volcano(&mut self) {

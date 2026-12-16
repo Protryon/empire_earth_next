@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
@@ -234,39 +235,42 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         let tag = self
             .world_owner()
             .inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint as u64 as u32));
-        crate::combat::cg_query::ee_combat_capture_read_of(
-            0,
-            crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
-            unit,
-            target,
-            i32::from(reach),
-            before as u32,
-            tag,
-            0,
+        capture_read_for(
+            self.owner,
+            ReadCapture {
+                which: 0,
+                func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
+                unit,
+                target,
+                result: i32::from(reach),
+                extra: [before as u32, tag, 0],
+            },
         );
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
-        crate::combat::cg_query::ee_combat_capture_read_of(
-            1,
-            crate::combat::cg_query::EE_COMBAT_XR_CAN_REACH_UNIT,
-            unit,
-            target,
-            i32::from(result),
-            0,
-            0,
-            0,
+        capture_read_for(
+            self.owner,
+            ReadCapture {
+                which: 1,
+                func: crate::combat::cg_query::EE_COMBAT_XR_CAN_REACH_UNIT,
+                unit,
+                target,
+                result: i32::from(result),
+                extra: [0; 3],
+            },
         );
     }
     fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        crate::combat::cg_query::ee_combat_capture_read_of(
-            1,
-            crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
-            unit,
-            target,
-            i32::from(result),
-            0,
-            0,
-            0,
+        capture_read_for(
+            self.owner,
+            ReadCapture {
+                which: 1,
+                func: crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
+                unit,
+                target,
+                result: i32::from(result),
+                extra: [0; 3],
+            },
         );
     }
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {

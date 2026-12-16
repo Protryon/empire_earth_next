@@ -142,7 +142,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         .unwrap_or(false)
     }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64 {
-        crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, target)
+        crate::combat::cg_query::find_drop_location_for(Some(self.records.owner), unit, 0, target)
     }
     fn location(&mut self, unit: u64) -> [f32; 3] {
         rec::with_unit_in(self.records.owner, unit, |u| {

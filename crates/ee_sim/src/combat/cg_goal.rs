@@ -82,8 +82,9 @@ pub(crate) mod game {
             }
         }
         fn faces_target(&self, target: u64, tolerance: bool) -> bool {
-            class_of(self.owner, self.unit)
-                .is_some_and(|class| ucn_noted::ee_units_ucn_faces_target(class, self.unit, target, tolerance))
+            class_of(self.owner, self.unit).is_some_and(|class| {
+                ucn_noted::ee_units_ucn_faces_target(self.owner, class, self.unit, target, tolerance)
+            })
         }
     }
 
@@ -103,7 +104,12 @@ pub(crate) mod game {
             })
         }
         fn in_reach(&mut self) -> bool {
-            crate::units::u12a_small::is_in_reach(Default::default(), &mut Game::default(), self.unit, self.target())
+            crate::units::u12a_small::is_in_reach(
+                Default::default(),
+                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                self.unit,
+                self.target(),
+            )
         }
         fn seen(&mut self) -> bool {
             let player = self
@@ -135,7 +141,12 @@ pub(crate) mod game {
             })
         }
         fn bordering(&mut self) -> bool {
-            crate::units::cu_small::reach(&mut Game::default(), self.unit, self.target(), true)
+            crate::units::cu_small::reach(
+                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                self.unit,
+                self.target(),
+                true,
+            )
         }
         fn line_blocked(&mut self) -> bool {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target())
@@ -181,12 +192,17 @@ pub(crate) mod game {
         fn can_reach_tile(&mut self) -> bool {
             let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
             let (x, y) = ground_tile(p.x, p.y);
-            crate::units::cu_world::can_reach_tile(&mut Game::default(), self.unit, x, y)
+            crate::units::cu_world::can_reach_tile(
+                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                self.unit,
+                x,
+                y,
+            )
         }
         fn faces_point(&mut self) -> bool {
             class_of(self.owner, self.unit).is_some_and(|class| {
                 let p = crate::combat::goal_objects::ground_target_point_for(self.owner, self.goal);
-                ucn_noted::ee_units_ucn_faces_point(class, self.unit, p.x, p.y, true)
+                ucn_noted::ee_units_ucn_faces_point(self.owner, class, self.unit, p.x, p.y, true)
             })
         }
         fn heal_in_range(&mut self) -> bool {
@@ -245,7 +261,13 @@ pub(crate) mod game {
             })
         }
         fn set_animation(&mut self, index: i32) {
-            crate::units::cu_body::set_animation(&mut Game::default(), self.unit, i64::from(index), -1, false);
+            crate::units::cu_body::set_animation(
+                &mut self.owner.map_or_else(Game::default, Game::for_owner),
+                self.unit,
+                i64::from(index),
+                -1,
+                false,
+            );
         }
         fn drop_path(&mut self) {
             crate::units::waypoints::ee_units_waypoints_drop(self.unit);

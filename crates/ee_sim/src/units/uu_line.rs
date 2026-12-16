@@ -255,22 +255,6 @@ pub fn line_to_unit_blocked<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u6
     (blocked, blocker, out.x, out.y)
 }
 
-/// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer for an explicit simulation owner.
-#[cfg(not(test))]
-pub(crate) fn line_blocked_for(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    unit: u64,
-    target: u64,
-) -> bool {
-    line_to_unit_blocked(&mut game::Game::for_owner(owner), unit, target).0
-}
-
-/// `EEIsLineToUnitBlocked(unit, target, ...)`'s answer (the combat goals' line read, combat/cg_goal.rs).
-#[cfg(not(test))]
-pub(crate) fn line_blocked_in_game(unit: u64, target: u64) -> bool {
-    line_blocked_for(None, unit, target)
-}
-
 /// The game's line of fire host (uu_fill.rs's bodies ask the same statements).
 #[cfg(not(test))]
 pub(crate) fn game_host() -> impl LfHost {

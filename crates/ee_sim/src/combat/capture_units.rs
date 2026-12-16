@@ -292,12 +292,6 @@ pub(crate) mod game {
             owner.fold_combat(EE_COMBAT_FOLD_X_READS, &bytes(&[head[0], head[1], head[2], head[3], e[0], e[1]]));
         }
     }
-
-    /// `EECombatCaptureHostRead(func, unit, target, result, extras)` (CBQR; `which` 0) and `EECombatCaptureXRead`
-    /// (CBXR; 1, the first two extras).
-    pub fn ee_combat_capture_read(which: u32, func: u32, unit: u64, target: u64, result: i32, extra: &[u32; 3]) {
-        capture_read_for(None, ReadCapture { which, func, unit, target, result, extra: *extra });
-    }
 }
 
 #[cfg(test)]
