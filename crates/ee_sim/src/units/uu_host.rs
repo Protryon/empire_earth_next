@@ -486,21 +486,6 @@ impl UuWorld for Session<'_> {
     }
 }
 
-impl super::uu_world::DepositReader for super::uu_cases::View<'_> {
-    type Target = super::uu_cases::Attachment;
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
-        let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
-        (factor, self.record(container).0)
-    }
-    fn last_resource(&mut self, unit: u64) -> (u64, Self::Target) {
-        let resource = rec::unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));
-        (resource, super::uu_cases::Attachment::capture(self.0, unit))
-    }
-    fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
-        super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)
-    }
-}
-
 /// Returns a fresh surrounding-tile list, including for recursive searches.
 pub(crate) fn surrounding_tiles_of(
     owner: &dyn crate::world::game_hooks::GameWorld,

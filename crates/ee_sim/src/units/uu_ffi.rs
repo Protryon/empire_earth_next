@@ -472,7 +472,8 @@ pub(super) fn tile_units_standing_in(
     let (units, ids, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
         let (occupancy, player_id, session) = standing_tile(reader.0, tile, player);
         let mut units = Vec::new();
-        uu::collect_standing(reader, player, unit_type, &occupancy.units, ignore_owner, standing, &mut units);
+        let check = uu::StandingCheck { player, unit_type, ignore_owner };
+        uu::collect_standing(reader, &check, &occupancy.units, standing, &mut units);
         let ids = session.unit_ids(reader.0, &units);
         (units, ids, player_id, session)
     });
