@@ -72,7 +72,6 @@ struct Mock {
     visibility: u32,
     producers: Vec<u32>,
     replaced: Vec<(u64, [i32; 2])>,
-    neighbors: Option<(Vec<u64>, f32)>,
     inspected: Vec<u64>,
     waiting: BTreeMap<u64, (u64, u64)>,
 }
@@ -261,9 +260,6 @@ impl UbHost for Mock {
     }
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
-    }
-    fn resource_neighbors(&mut self, _unit: u64) -> Option<(Vec<u64>, f32)> {
-        self.neighbors.take()
     }
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
         self.inspected.push(unit);
@@ -668,14 +664,11 @@ fn upgrade_text_preserves_the_resource_adapters_inverted_result() {
 
 #[test]
 fn the_waiting_gatherer_is_the_first_waiting_gather_goal_on_the_unit() {
-    let mut h = Mock {
-        neighbors: Some((vec![1, 2, 3], 1.25)),
-        waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]),
-        ..Default::default()
-    };
-    assert_eq!(waiting_gatherer(&mut h, UNIT), 13);
+    let mut h =
+        Mock { waiting: BTreeMap::from([(1, (11, NEW_UNIT)), (2, (12, UNIT)), (3, (13, UNIT))]), ..Default::default() };
+    assert_eq!(waiting_gatherer(&mut h, UNIT, vec![1, 2, 3], 1.25), 13);
     assert_eq!(h.inspected, [1, 3]);
-    assert_eq!(waiting_gatherer(&mut h, UNIT), 0);
+    assert_eq!(waiting_gatherer(&mut h, UNIT, Vec::new(), 1.25), 0);
 }
 
 #[test]

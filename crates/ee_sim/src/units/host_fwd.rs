@@ -707,12 +707,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         cm().region_id(x as i32, y as i32, PATH_NON_SPACE)
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
-        let resource = super::step::UnitStep::live(unit, |step| step.release_resource())?;
-        Some(if resource == 0 {
-            0
-        } else {
-            crate::units::uu_body::waiting_gatherer(&mut crate::units::uu_body::game::host(), resource)
-        })
+        use super::uu_ffi::ResourceSearch;
+        let search = UnitStep::for_optional_owner(self.owner, unit, ResourceSearch::release)?;
+        Some(search.map_or(0, |search| search.waiting_worker(self.owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(unit, entry);

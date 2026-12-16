@@ -256,7 +256,7 @@ impl super::step::UnitStep<'_> {
 
     /// Decrement the previous resource first. A missing or recycled link has
     /// nothing to release. Zero skips the search but still releases the link.
-    pub(super) fn release_resource(self) -> Option<u64> {
+    pub(super) fn release_resource(&mut self) -> Option<u64> {
         let id = self.key?;
         let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
         let resource = self.world.units().get(resource_id)?.as_handle();

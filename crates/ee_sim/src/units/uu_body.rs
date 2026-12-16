@@ -516,7 +516,6 @@ pub trait UbHost {
     fn set_height(&mut self, unit: u64, height: f32);
     fn visibility(&self, unit: u64, player: u64) -> u32;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
-    fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)>;
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
@@ -984,8 +983,7 @@ pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], u
 
 /// `EEGetWaitingGatherer(unit)`: a unit around the given one (searched in a random rotation) whose gather goal
 /// waits to work on it.
-pub fn waiting_gatherer<H: UbHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    let Some((mut units, random)) = h.resource_neighbors(unit) else { return 0 };
+pub fn waiting_gatherer<H: UbHost + ?Sized>(h: &mut H, unit: u64, mut units: Vec<u64>, random: f32) -> u64 {
     crate::combat::search::permute(&mut units, ee_base::math::um::lrintf(random));
     units
         .into_iter()
@@ -1658,27 +1656,6 @@ pub mod game {
                 tech_cases::Caster::read(unit, goal_calls::calamity_type(goal))?;
             let range = class.map_or(0, |row| row.range as u32);
             Some(Cast { target, origin, range })
-        }
-
-        fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)> {
-            let mut tiles = Vec::new();
-            use crate::units::uu_ffi;
-            let enabled = |world: &crate::World| !world.shared.shutting_down();
-            let found = match self.owner {
-                Some(owner) => uu_ffi::resource_spots_if_in(owner, unit, &mut tiles, enabled),
-                None => uu_ffi::resource_spots_if(unit, &mut tiles, enabled),
-            };
-            if !found {
-                return None;
-            }
-            let mut units = Vec::new();
-            let stream = match self.owner {
-                Some(owner) => uu_ffi::units_on_in(owner, &tiles, &mut units),
-                None => uu_ffi::units_on(&tiles, &mut units),
-            };
-            // The random draw is required even when the list is empty.
-            let random = stream.generate();
-            Some((units, random))
         }
 
         fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {

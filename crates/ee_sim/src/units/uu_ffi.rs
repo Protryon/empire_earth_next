@@ -370,34 +370,54 @@ pub fn footprint_tiles(unit: u64, tiles: &mut Vec<Tile>) {
 }
 
 pub fn resource_spots_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    resource_spots_if_in(owner, unit, tiles, |_| true);
+    owner.inspect(|world| ResourceSearch::read(world, unit)).append(tiles);
 }
 
 pub fn resource_spots(unit: u64, tiles: &mut Vec<Tile>) {
     resource_spots_in(&crate::astar::world_view::RegisteredWorld, unit, tiles);
 }
 
-/// A cancelled search emits no capture and consumes no random draw.
-pub(super) fn resource_spots_if_in(
-    owner: &dyn GameWorld,
-    unit: u64,
-    tiles: &mut Vec<Tile>,
-    enabled: impl FnOnce(&crate::World) -> bool,
-) -> bool {
-    let Some((map, record, recording)) = super::uu_cases::read_records_in(owner, |reader| {
-        enabled(reader.0).then(|| (reader.map_handle(), reader.record(unit), Session::from_world(reader.0)))
-    }) else {
-        return false;
-    };
-    let n = Note::for_session(44, Some(recording));
-    n.i(recorded_id(&record)).t(tiles);
-    uu::resource_spots(&mut Game, record, map, tiles);
-    n.t(tiles);
-    true
+/// Snapshot the released resource during the worker update. Tile traversal
+/// can call back into the game, so it runs after releasing the world borrow.
+pub(super) struct ResourceSearch {
+    map: u64,
+    record: uu::UuView,
+    recording: Session<'static>,
 }
 
-pub(super) fn resource_spots_if(unit: u64, tiles: &mut Vec<Tile>, enabled: impl FnOnce(&crate::World) -> bool) -> bool {
-    resource_spots_if_in(&crate::astar::world_view::RegisteredWorld, unit, tiles, enabled)
+impl ResourceSearch {
+    fn read(world: &crate::World, unit: u64) -> Self {
+        let mut reader = super::uu_cases::View(world);
+        Self { map: reader.map_handle(), record: reader.record(unit), recording: Session::from_world(world) }
+    }
+
+    /// The outer option indicates that there was a resource to release.
+    /// A cancelled search emits no capture and consumes no random draw.
+    pub(super) fn release(mut step: super::step::UnitStep<'_>) -> Option<Option<Self>> {
+        let resource = step.release_resource()?;
+        Some((resource != 0 && !step.world.shared.shutting_down()).then(|| Self::read(step.world, resource)))
+    }
+
+    fn append(self, tiles: &mut Vec<Tile>) {
+        let n = Note::for_session(44, Some(self.recording));
+        n.i(recorded_id(&self.record)).t(tiles);
+        uu::resource_spots(&mut Game, self.record, self.map, tiles);
+        n.t(tiles);
+    }
+
+    pub(super) fn waiting_worker(self, owner: Option<&dyn GameWorld>) -> u64 {
+        use super::uu_body::{game::Game as WorkerHost, waiting_gatherer};
+        let resource = self.record.obj();
+        let mut tiles = Vec::new();
+        self.append(&mut tiles);
+        let mut units = Vec::new();
+        let (mut host, stream) = match owner {
+            Some(owner) => (WorkerHost::for_owner(owner, ()), units_on_in(owner, &tiles, &mut units)),
+            None => (WorkerHost::new(()), units_on(&tiles, &mut units)),
+        };
+        // Draw once even when the list is empty.
+        waiting_gatherer(&mut host, resource, units, stream.generate())
+    }
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
