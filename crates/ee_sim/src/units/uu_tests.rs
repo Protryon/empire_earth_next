@@ -953,6 +953,7 @@ fn free_farm_resolves_tile_link_and_worker_count_in_one_arena() {
     farm.complex.mIsBuilt = true;
     let (key, f) = world.units_mut().insert(farm, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     piece.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
     piece.unit.mComplexUnit = Some(key);
     let (_, u) = world.units_mut().insert(piece, false);
@@ -1007,6 +1008,7 @@ fn a_plain_piece_only_inherits_foundation_through_its_link() {
     building.complex.mIsFoundation = true;
     let (key, building) = world.units_mut().insert(building, true);
     let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     piece.unit.mComplexUnit = Some(key);
     let (_, piece) = world.units_mut().insert(piece, false);
     let linked = unit_record(&world, piece);
