@@ -16,9 +16,11 @@ use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::units::unit_save_views::{self as views, Collection, RetainedLink};
 use crate::world::game_hooks::GameWorld;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
 use crate::world::view::UnitView;
 use ee_base::fs::FsFile;
 use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
@@ -33,15 +35,15 @@ struct Context<'a> {
 }
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
-pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
-    let (kind, snapshot) = rec::with_unit_in(owner, u, |record| {
-        (record.rts.mObjectKind.mValue, (!load).then(|| UnitSnapshot::capture(record)))
-    })
-    .expect("unit file");
-    let depth = i32::from(kind);
+pub(super) fn transfer_unit(owner: &dyn GameWorld, u: u64, archive: SaveFile, snapshot: Option<&UnitSnapshot>) -> i32 {
+    let depth = match snapshot {
+        Some(saved) => saved.depth(),
+        None => rec::with_unit_in(owner, u, |record| i32::from(record.rts.mObjectKind.mValue)).expect("unit file"),
+    };
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
-    let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
+    let spare = (snapshot.is_none() && is_complex)
+        .then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
     let mut ctx = Context { owner, unit: u, file, major, minor, spare, source: archive.source };
     let input = EeUnitsUnitSaveIn {
         major,
@@ -88,28 +90,12 @@ impl RecordQuery for Maximum {
 }
 
 #[derive(Clone, Copy)]
-enum SavedFloat {
-    Scale,
-    Contact(usize),
-}
-impl RecordQuery for SavedFloat {
+struct SavedScale;
+impl RecordQuery for SavedScale {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| match self {
-            Self::Scale => u.model_scale_in(world),
-            Self::Contact(axis) => u.contact_location()[axis],
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CollisionTile;
-impl RecordQuery for CollisionTile {
-    type Value = Option<(i64, i64)>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| u.collision_tile())
+        u.is_complex().then(|| u.model_scale_in(world))
     }
 }
 
@@ -185,13 +171,7 @@ impl Writer for Context<'_> {
         key.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        SavedFloat::Scale.live_in(self.owner, self.unit).unwrap_or_default()
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        CollisionTile.live_in(self.owner, self.unit).unwrap_or_default()
-    }
-    fn contact(&mut self, axis: usize) -> f32 {
-        SavedFloat::Contact(axis).live_in(self.owner, self.unit).unwrap_or_default()
+        SavedScale.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -244,9 +224,7 @@ impl Writer for Context<'_> {
             crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
         })
     }
-    fn save_ignored_targets(&mut self) -> i32 {
-        let targets =
-            rec::with_unit_in(self.owner, self.unit, |u| u.complex.mIgnoredTargets.clone()).unwrap_or_default();
+    fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
         dop_save::ignored(self, targets.len(), |i| targets[i])
     }
     fn save_path(&mut self) -> i32 {
@@ -261,37 +239,30 @@ impl Writer for Context<'_> {
         let (x, y) = goal.unwrap_or_default();
         ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
-    fn save_projectile_start(&mut self) -> i32 {
-        let pt = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();
+    fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
     fn save_location(&mut self) -> i32 {
         let loc = rec::with_unit_in(self.owner, self.unit, |u| u.physical_model.location).unwrap_or_default();
         ee_data::value_codecs::transform_save(&loc, &mut self.file.file())
     }
-    fn save_angular_velocity(&mut self) -> i32 {
-        let v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32 {
         ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
-    fn save_orientation(&mut self) -> i32 {
-        let v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mOrientation).unwrap_or_default();
+    fn save_orientation(&mut self, v: GeOrientation) -> i32 {
         ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
-    fn save_pair(&mut self) -> i32 {
-        let p = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mU0DC).unwrap_or_default();
+    fn save_pair(&mut self, p: U2DPointFloat) -> i32 {
         let mut pair = [p.x, p.y];
         ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, true)
     }
-    fn save_color(&mut self) -> i32 {
-        let c = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mColor).unwrap_or_default();
+    fn save_color(&mut self, c: GeColor) -> i32 {
         ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.file.file())
     }
-    fn save_fire_effect(&mut self) -> i32 {
-        let v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
+    fn save_fire_effect(&mut self, v: u32) -> i32 {
         self.write_ulong(v)
     }
-    fn save_last_map_position(&mut self) -> i32 {
-        let pt = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
+    fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
 }

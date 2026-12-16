@@ -251,8 +251,8 @@ pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     )
 }
 
-pub trait UnitArchive: PlayerSaveHost {
-    fn write_unit(&mut self, unit: u64) -> i32;
+trait UnitArchive: PlayerSaveHost {
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32;
 }
 
 /// File primitives shared by the save readers and writers.
@@ -830,9 +830,9 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
 }
 
 /// The unit selected during the bucket walk, including the class fields
-/// needed to emit its header before the nested unit save.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
+    snapshot: Box<super::unit_save::UnitSnapshot>,
     pub handle: u64,
     unit_type: u32,
     complex: bool,
@@ -842,14 +842,19 @@ impl SavedUnit {
     pub(super) fn read(world: &crate::World, handle: u64) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
         let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
-        Self { handle, unit_type: class.fields.mUnitType, complex: u.unit.mComplexUnit.is_some() }
+        Self {
+            handle,
+            snapshot: Box::new(super::unit_save::UnitSnapshot::capture(u)),
+            unit_type: class.fields.mUnitType,
+            complex: u.unit.mComplexUnit.is_some(),
+        }
     }
 }
 
 /// `EEPlayer::SaveUnit`: the type, whether it is saved (not a path point before 0.254's live state), whether it is
 /// complex, then the unit's own save.
-fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: SavedUnit, major: u32, minor: u32) -> i32 {
-    let SavedUnit { handle, unit_type, complex } = unit;
+fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: &SavedUnit, major: u32, minor: u32) -> i32 {
+    let (unit_type, complex) = (unit.unit_type, unit.complex);
     let mut result = h.write_ulong(unit_type);
     if result != OK {
         return result;
@@ -861,7 +866,7 @@ fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: SavedUnit, major: u32, mi
     }
     result = h.write_bool(complex);
     if result == OK {
-        result = h.write_unit(handle);
+        result = h.write_unit(unit);
     }
     result
 }
@@ -937,7 +942,7 @@ pub(super) fn save_player_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
-    unit: SavedUnit,
+    unit: &SavedUnit,
 ) -> i32 {
     let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
     save_unit(&mut h, unit, file.major, file.minor)
