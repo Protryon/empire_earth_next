@@ -296,19 +296,6 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     }
 }
 
-/// Keep the initial ally order across reentrant event callbacks.
-#[cfg(not(test))]
-pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
-    use super::player_lists::{player_list, PlayerList};
-    player_list(owner, sender, PlayerList::Allies)
-}
-
-/// Resolve the current player again after the flare has been shown.
-#[cfg(not(test))]
-pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, tile: (i32, i32)) {
-    owner.update(|w| crate::ai::units_events::receive_flare(w, player, from, tile));
-}
-
 #[cfg(not(test))]
 pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::cu_records::RecordQuery;
