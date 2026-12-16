@@ -2054,11 +2054,11 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 ///
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
-fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
+fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
     let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
-    let (module, name) =
-        with_next_mut(scripts.owner, me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
+    let module = cstr(script);
+    let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
         with_next_mut(scripts.owner, me, |s| {
@@ -2105,7 +2105,8 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
     let (id, state) = LiveNext::ensure(scripts.owner, me);
-    let (need_open, ok_early) = state.apply(|s| {
+    use std::ops::ControlFlow::{Break, Continue};
+    let script = state.apply(|s| {
         if s.script.is_empty() {
             s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
@@ -2117,19 +2118,19 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
                     ),
                 );
                 s.failed = true;
-                return (false, false);
+                return Break(false);
             }
         }
         if s.lua.is_some() || s.failed {
-            return (false, true);
+            return Break(true);
         }
-        s.bind_manifest(scripts.catalog);
-        (true, true)
+        Continue(s.bind_script(scripts.catalog))
     });
-    if !need_open {
-        return ok_early;
-    }
-    if !open(session, me, id, scripts) {
+    let script = match script {
+        Break(ok) => return ok,
+        Continue(script) => script,
+    };
+    if !open(session, me, id, scripts, &script) {
         with_next_mut(scripts.owner, me, |s| {
             engine_log(
                 session,
@@ -2202,13 +2203,12 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
         if s.lua.is_some() {
             return Break(take_step(s));
         }
-        s.bind_manifest(scripts.catalog);
-        Continue(())
+        Continue(s.bind_script(scripts.catalog))
     });
     let step = match ready {
         Break(step) => step,
-        Continue(()) if open(session, me, id, scripts) => with_next_mut(scripts.owner, me, take_step),
-        Continue(()) => {
+        Continue(script) if open(session, me, id, scripts, &script) => with_next_mut(scripts.owner, me, take_step),
+        Continue(_) => {
             with_next_mut(scripts.owner, me, |s| s.failed = true);
             return;
         }
