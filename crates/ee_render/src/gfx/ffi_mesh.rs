@@ -39,37 +39,6 @@ impl FarmTerrain for CppFarmTerrain {
     }
 }
 
-/// The terrain under a volcano, as callbacks over `context` (the `EEMap`).
-#[derive(Clone, Copy)]
-pub struct EeGfxVolcanoTerrain {
-    pub context: *mut c_void,
-    /// `mTerrainMesh.GetZ(x, y)`
-    pub z: fn(context: *mut c_void, x: u32, y: u32) -> f32,
-    /// `EETerrainTable::Get(mTerrainMesh.GetTextureSetID(x, y))->mColor`
-    pub color: fn(context: *mut c_void, x: u32, y: u32) -> EeGfxColor,
-    /// `mTerrainMesh.GetIsValidTile(x, y)`
-    pub valid_tile: fn(context: *mut c_void, x: u32, y: u32) -> bool,
-    /// `GetVertexColor(x, y, corner)`
-    pub light: fn(context: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor,
-}
-
-struct CppVolcanoTerrain(EeGfxVolcanoTerrain);
-
-impl VolcanoTerrain for CppVolcanoTerrain {
-    fn z(&mut self, x: u32, y: u32) -> f32 {
-        (self.0.z)(self.0.context, x, y)
-    }
-    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
-        (self.0.color)(self.0.context, x, y)
-    }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        (self.0.valid_tile)(self.0.context, x, y)
-    }
-    fn light(&mut self, x: i32, y: i32, corner: i32) -> EeGfxColor {
-        (self.0.light)(self.0.context, x, y, corner)
-    }
-}
-
 /// `EEE3DVolcano::BuildModel`'s image: `pixels` is the locked image, `row` pixels a row (19 rows of at least 19),
 /// into `colors` and `heights` (`mHeights`) of a mesh `side` vertices a side; returns the writes dropped.
 pub fn ee_gfx_volcano_image(
@@ -88,14 +57,14 @@ pub fn ee_gfx_volcano_image(
 pub fn ee_gfx_volcano_build(
     area: &EeGfxVolcanoArea,
     colors: &[EeGfxColor],
-    terrain: EeGfxVolcanoTerrain,
+    terrain: &mut impl VolcanoTerrain,
     points: &mut [Ge3DPoint],
     heights: &mut [f32],
     vertices: &mut [EeGfxMeshVertex],
     triangles: &mut [EeGfxMeshTriangle],
 ) -> EeGfxVolcanoBuilt {
     let mut mesh = Mesh::new(vertices, triangles);
-    volcano::build(area, colors, &mut CppVolcanoTerrain(terrain), points, heights, &mut mesh)
+    volcano::build(area, colors, terrain, points, heights, &mut mesh)
 }
 
 // ---- the effect manager's capture (effect_store.rs, ffi_manager.rs)
