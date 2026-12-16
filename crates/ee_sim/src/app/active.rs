@@ -204,10 +204,12 @@ pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
         }
     }
     let lists = Lists::Session(owner);
-    drain(owner, Phase::Births(Transfers::default()));
+    let mut births = Transfers::default();
+    let (after_births, swaps) = drain(owner, |world| births.births(world, true), swap_notifications);
     lists.flush_swaps(
+        &swaps,
         |swaps| {
-            for slot in 1..owner.inspect(player_limit) {
+            for slot in 1..after_births {
                 if let Some(handle) = player(slot) {
                     player_kind::units_swapped(owner, handle, swaps);
                 }
@@ -242,11 +244,14 @@ struct Transfers {
     deactivate: Option<std::vec::IntoIter<u32>>,
 }
 
-#[cfg(not(test))]
-enum Phase {
-    Births(Transfers),
-    Tick(Transfers),
-    Clear(ClearLists),
+/// Capture only the notification batch. Each recipient is looked up again
+/// when its turn arrives, and the live queue can grow during notification.
+fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
+    let swaps = &world.active_lists.swaps;
+    if swaps.is_empty() {
+        return (0, Vec::new());
+    }
+    (player_limit(world), swaps.clone())
 }
 
 #[derive(Debug, PartialEq)]
@@ -369,24 +374,33 @@ impl ClearLists {
 }
 
 #[cfg(not(test))]
-fn drain(owner: &dyn crate::world::game_hooks::GameWorld, mut phase: Phase) {
-    while let Some(last) = owner.update(|world| match &mut phase {
-        Phase::Births(pending) => pending.births(world, true),
-        Phase::Tick(pending) => pending.tick(world),
-        Phase::Clear(clear) => clear.resume(world),
-    }) {
-        owner.release_generation(last.handle, last.generation);
+fn drain<T>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    mut resume: impl FnMut(&mut crate::World) -> Option<LastHolder>,
+    finish: impl Fn(&crate::World) -> T,
+) -> T {
+    use std::ops::ControlFlow::{Break, Continue};
+    loop {
+        match owner.update(|world| match resume(world) {
+            Some(last) => Continue(last),
+            None => Break(finish(world)),
+        }) {
+            Continue(last) => owner.release_generation(last.handle, last.generation),
+            Break(result) => return result,
+        }
     }
 }
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    drain(owner, Phase::Tick(Transfers::default()));
+    let mut pending = Transfers::default();
+    drain(owner, |world| pending.tick(world), |_| ());
 }
 
 #[cfg(not(test))]
 pub fn clear_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    drain(owner, Phase::Clear(ClearLists::default()));
+    let mut clear = ClearLists::default();
+    drain(owner, |world| clear.resume(world), |_| ());
 }
 
 impl<'a> Lists<'a> {
@@ -407,12 +421,16 @@ impl<'a> Lists<'a> {
 
     /// Keep the queue visible to swap-kind queries until notifications
     /// and releases have run. Either may enqueue more swaps.
-    pub fn flush_swaps(&self, mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
-        let swaps = self.with_lists(|lists, _, _| lists.swaps.clone());
+    fn flush_swaps(
+        &self,
+        swaps: &[[usize; 2]],
+        mut notify: impl FnMut(&[[usize; 2]]),
+        mut apply: impl FnMut(usize, usize),
+    ) {
         if swaps.is_empty() {
             return;
         }
-        notify(&swaps);
+        notify(swaps);
         let mut index = 0;
         while let Some([old, new]) = self.with_lists(|lists, _, _| lists.swaps.get(index).copied()) {
             apply(old, new);
@@ -711,7 +729,11 @@ mod swap_tests {
         let lists = Lists::InWorld(&w);
         lists.queue_swap(handle, handle);
         assert_eq!(w.borrow().units().holders(key), Some(3));
+        w.borrow_mut().set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
+        let (limit, batch) = swap_notifications(&w.borrow());
+        assert_eq!(limit, 4);
         lists.flush_swaps(
+            &batch,
             |pairs| assert_eq!(pairs, [[handle as usize; 2]]),
             |_, _| {
                 let mut w = w.borrow_mut();
@@ -729,7 +751,9 @@ mod swap_tests {
         let active = Lists::Local { lists: &lists, order: &order };
         lists.borrow_mut().swaps.push([1, 2]);
         let mut seen = Vec::new();
+        let batch = lists.borrow().swaps.clone();
         active.flush_swaps(
+            &batch,
             |pairs| {
                 assert_eq!(pairs, [[1, 2]]);
                 lists.borrow_mut().swaps.push([2, 3]);
