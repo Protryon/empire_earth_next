@@ -49,10 +49,10 @@ impl PlayerHost for World {
     fn extra_population(&mut self, _: i64) -> i32 {
         self.extra
     }
-    fn hero_count(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: bool, _: bool) -> i32 {
+    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
         self.heroes
     }
-    fn can_afford(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: u64, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }

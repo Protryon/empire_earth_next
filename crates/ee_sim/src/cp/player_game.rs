@@ -483,24 +483,19 @@ pub struct AffordQuery {
 }
 
 pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, query: AffordQuery) -> bool {
-    let (player_id, has_tree, difficulty, session, epoch) = super::Owner::Player(player)
+    super::Owner::Player(player)
         .read_for(owner, |world, p| {
-            let difficulty =
-                crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
-            (
-                p.raw_id() as u64,
-                p.objects.mTechnologies.is_some(),
-                difficulty,
-                p.ai_session().clone(),
-                is_node_epoch(world, query.node),
-            )
+            free_epoch(world, p, query.node) || crate::units::player_econ::game::affordable(world, player, query)
         })
-        .expect("ee_sim::cp: null player handle");
-    if epoch && has_tree && session.switches().cheat_on(player_id, difficulty, ops::CHEAT_EPOCHS as i32) {
-        return true;
+        .expect("ee_sim::cp: null player handle")
+}
+
+pub(crate) fn free_epoch(world: &crate::World, player: &crate::world::Player, node: u64) -> bool {
+    if player.objects.mTechnologies.is_none() || !is_node_epoch(world, node) {
+        return false;
     }
-    let Some(refs) = crate::units::player::refs_of(owner, player) else { return false };
-    refs.base_can_afford(owner, query.node, query.unit_type, query.count)
+    let difficulty = crate::world::WorldView::from_world(world).map_or(0, |w| w.lobby_options().get().mDifficulty);
+    player.ai_session().switches().cheat_on(player.raw_id() as u64, difficulty, ops::CHEAT_EPOCHS as i32)
 }
 
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
@@ -1969,16 +1964,7 @@ fn count_own(cp: &Cp<'_>, unit_type: i32) -> i32 {
     r
 }
 
-pub fn hero_count_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    by_class: bool,
-    requests: bool,
-) -> i32 {
-    super::Owner::Player(player).read_for(owner, |w, owner| count_heroes_in(w, owner, by_class, requests)).unwrap_or(0)
-}
-
-fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
+pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {
     let hero = |class: i64| {
         class > 0
             && u16::try_from(class)

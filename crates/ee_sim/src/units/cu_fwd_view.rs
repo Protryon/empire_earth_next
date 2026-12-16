@@ -300,8 +300,15 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player_kind::pay(self.world_owner(), player, node, kind, 1.0);
     }
     fn hero_count(&mut self, unit: u64) -> i32 {
-        crate::units::player::refs_of(self.world_owner(), owner_in(self.world_owner(), unit))
-            .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
+        use super::player::PlayerQuery;
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.world_owner(), |target| {
+            let player = super::cu_view::LocalOwnership.resolve(target.world, unit).owner;
+            if player == 0 {
+                return 0;
+            }
+            super::player_econ::game::Heroes(super::player_units::HeroTotal { living: true, orders: true })
+                .read(target.world, player)
+        })
     }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
