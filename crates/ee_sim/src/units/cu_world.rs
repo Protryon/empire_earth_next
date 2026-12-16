@@ -1066,7 +1066,7 @@ pub(super) fn clear_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// A detached list still owns each peer reference. We can unlink its
 /// first reciprocal contact immediately, but releasing either reference
 /// may change every later peer, even recursively clearing a pending list.
-struct ContactDrain {
+pub(super) struct ContactDrain {
     first: u64,
     reciprocal: bool,
     pending: std::vec::IntoIter<u64>,
@@ -1083,14 +1083,14 @@ impl ContactDrain {
 impl crate::units::step::UnitStep<'_> {
     // A handle can remain allocated after its player has removed it from
     // the ID bucket. Check membership immediately before detaching.
-    fn detach_loaded_contacts(self, saved_id: u32) -> Option<ContactDrain> {
+    fn detach_loaded_contacts(mut self, saved_id: u32) -> Option<ContactDrain> {
         if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
             return None;
         }
         self.detach_contacts()
     }
 
-    fn detach_contacts(self) -> Option<ContactDrain> {
+    pub(super) fn detach_contacts(&mut self) -> Option<ContactDrain> {
         let peers = self.world.units_mut().get_mut(self.key?)?.take_contacts();
         ContactDrain::begin(peers, |peer| {
             self.world.units_mut().get_by_handle_mut(peer).is_some_and(|other| other.remove_contact(self.handle))
@@ -1101,7 +1101,7 @@ impl crate::units::step::UnitStep<'_> {
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.detach_contacts());
+    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| step.detach_contacts());
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
@@ -1115,7 +1115,7 @@ pub(crate) fn clear_loaded_contacts(owner: &dyn crate::world::game_hooks::GameWo
     release_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, drain);
 }
 
-fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
+pub(super) fn release_contacts(h: &mut (impl CuHost + ?Sized), unit: u64, drain: Option<ContactDrain>) {
     let Some(ContactDrain { first, reciprocal, pending }) = drain else { return };
     if reciprocal {
         h.dereference(first, unit);

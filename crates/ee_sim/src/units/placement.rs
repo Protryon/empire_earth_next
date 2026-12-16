@@ -366,6 +366,23 @@ impl PlacementEntry {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// Publish the chain before touching contacts. With no previous holders
+    /// the new links can be built immediately, otherwise releases run first.
+    pub(super) fn place_and_refresh(mut self, anchor: usize, x: i32) -> Option<super::cu_world::ContactDrain> {
+        Change::Place { anchor, x }.apply_in(self.world, self.handle);
+        let u = self.world.units().get(self.key?)?;
+        if u.unit.mHitPoints <= 0 || u.complex.mIsCollidable == 0 {
+            return None;
+        }
+        let drain = self.detach_contacts();
+        if drain.is_none() {
+            super::cu_body::find_contacts_in(self.world, self.handle);
+        }
+        drain
+    }
+}
+
 #[cfg(not(test))]
 fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, entry: PlacementEntry) {
     use super::uck_dispatch::game;
@@ -392,14 +409,12 @@ fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, entry: Placement
         game::region_membership(owner, class, unit, true);
         super::host_fwd::update_influence_in(owner, unit, crate::cp::influence::InfluenceChange::Place);
     }
-    // Publish chain and store membership before either contact callback.
-    let contacts = owner.update(|world| {
-        Change::Place { anchor, x }.apply_in(world, unit);
-        world.units().get_by_handle(unit).is_some_and(|u| u.unit.mHitPoints > 0 && u.complex.mIsCollidable != 0)
-    });
-    if contacts {
-        crate::units::cu_world::clear_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
-        crate::units::cu_body::find_contacts(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+    use super::step::UnitStep;
+    let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));
+    if drain.is_some() {
+        super::cu_world::release_contacts(&mut super::cu_body::game::Game::for_owner(owner), unit, drain);
+        // A final release can remove the actor or move another unit onto its tile.
+        UnitStep::for_owner(owner, unit, |step| super::cu_body::find_contacts_in(step.world, step.handle));
     }
 }
 
