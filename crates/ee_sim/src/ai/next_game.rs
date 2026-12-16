@@ -57,17 +57,6 @@ pub(crate) fn ensure_next_state(player: &mut crate::world::Player) {
     LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects);
 }
 
-pub fn select_next_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) {
-    owner.update(|world| {
-        let player = world.player_by_handle_mut(me.0).expect("registered player");
-        player.computer_mut().expect("computer player").objects.mEngine = ENGINE_NEXT;
-    });
-}
-
-pub fn engine_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> u8 {
-    me.read_for(owner, |_, (_, objects)| objects.mEngine).expect("registered computer player")
-}
-
 /// A state already resolved for the immediate next operation. No call into
 /// Lua or game code may intervene between resolution and use.
 struct LiveNext(crate::cp::objects::CpNextStateHandle);
@@ -93,15 +82,11 @@ impl LiveNext {
         (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
     }
 
-    fn active_in(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
-        (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
-    }
-
-    fn active_for(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Self> {
+    fn existing_for(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Self> {
         if me.is_null() {
             return None;
         }
-        me.read_for(owner, |_, (_, objects)| Self::active_in(objects)).expect("registered computer player")
+        me.read_for(owner, |_, (_, objects)| Self::existing(objects)).expect("registered computer player")
     }
 
     /// Save and shadow verification both leave the player borrow before
@@ -126,16 +111,16 @@ impl LiveNext {
 }
 
 pub fn engine_ai_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
-    LiveNext::active_for(owner, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+    LiveNext::existing_for(owner, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
 pub(super) fn capabilities_of(player: &crate::world::Player) -> Option<Capabilities> {
-    LiveNext::active_in(&player.computer().expect("computer player").objects)?.apply(|s| s.capabilities)
+    LiveNext::existing(&player.computer().expect("computer player").objects)?.apply(|s| s.capabilities)
 }
 
 /// The persisted id selects capabilities even when a script override is active.
 pub(super) fn capabilities_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Capabilities> {
-    LiveNext::active_for(owner, me)?.apply(|s| s.capabilities)
+    LiveNext::existing_for(owner, me)?.apply(|s| s.capabilities)
 }
 
 pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
@@ -147,7 +132,7 @@ pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
     }
 }
 
-use crate::ai::units_state::{Retirement, ENGINE_NEXT};
+use crate::ai::units_state::Retirement;
 
 #[path = "next_host.rs"]
 pub mod next_host;
@@ -2442,10 +2427,9 @@ impl crate::cp::Change for NearbyEnemy<'_, '_> {
     type Output = bool;
     fn apply_in(self, world: &mut crate::World) -> bool {
         let Self(g, map, [x, y]) = self;
-        let active = g.me.player().computer().expect("computer player").objects.mEngine == ENGINE_NEXT;
         let (_, state) = LiveNext::for_player(world, g.me_ptr);
         state.apply(|s| {
-            if active && s.capabilities.is_some_and(|c| c.sees_all) {
+            if s.capabilities.is_some_and(|c| c.sees_all) {
                 crate::ai::units_bind::world_ops::enemy_near_all(world, g, &map, x, y) > 0
             } else {
                 site_threat(world, s, x, y, false).0 != 0
