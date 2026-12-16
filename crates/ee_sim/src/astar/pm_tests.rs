@@ -77,7 +77,11 @@ impl Fake {
         let mut work = Work::first(manager, time);
         while let Some(current) = work {
             let resume = match current.run(manager, self) {
-                std::ops::ControlFlow::Break(time) => {
+                std::ops::ControlFlow::Break(PathEdit::Report { unit, remaining }) => {
+                    self.session().update(|world| crate::cp::player_ops::unit_stranded(world, unit));
+                    Resume::AfterStranded(remaining)
+                }
+                std::ops::ControlFlow::Break(PathEdit::Rebuild(time)) => {
                     self.calls += 1;
                     manager.finish_repair(time, false);
                     return;
@@ -134,7 +138,6 @@ impl PathHost for Fake {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
     }
-    fn unit_stranded(&mut self, _unit: u64) {}
 }
 fn unit(id: u64) -> u64 {
     UNIT + id
@@ -359,6 +362,36 @@ fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
     let resumed = Resume::AfterStranded(vec![17].into_iter());
     let clock = PathClock { time: 51, ..Default::default() };
     assert!(matches!(resumed.read(&world, &mut manager, clock), Some(Work::Rebuild(51))));
+}
+
+#[test]
+fn stranded_report_uses_the_controller_installed_after_cancellation() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let mut w = crate::World::new();
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    let mut ai = Box::new(crate::world::Player::new_computer());
+    ai.kind.mKind = EeUnitsPlayerKindTag::Computer;
+    ai.computer_mut().unwrap().fields.mLists = Some(Box::default());
+    w.set_player(player, ai);
+    let mut obj = Box::new(crate::world::Unit::new(true));
+    obj.rts.mUnitID = 56;
+    let (id, unit) = w.units_mut().insert(obj, false);
+    let mut manager = PathManager::default();
+    let mut pending = None;
+    let report = PathReport {
+        unit,
+        schedule: PathSchedule {
+            manager: &mut manager,
+            work: &mut pending,
+            scope: None,
+            resume: Some(Resume::AfterStranded(vec![76].into_iter())),
+        },
+    };
+    w.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(player);
+    report.prepare(&mut w);
+    assert_eq!(w.units().holders(id), Some(2));
+    assert_eq!(w.player(player).unwrap().computer().unwrap().fields.lists().kill, [56]);
+    assert!(pending.is_none());
 }
 
 #[test]

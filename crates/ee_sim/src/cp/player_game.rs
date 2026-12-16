@@ -741,12 +741,6 @@ impl SwapNotifications {
     }
 }
 
-pub(crate) fn unit_stranded_in(cp: Cp<'_>, unit: u64) {
-    let s = cp.scope(cpev::UNIT_STRANDED);
-    s.u(unit);
-    cp.notify(pk::Stranded { player: cp.me(), unit });
-}
-
 /// One defender's CPEV stays open across naval orders and citizen
 /// reactions. Attacker credit and alerts follow the final reaction.
 pub(crate) struct DamageTaken {

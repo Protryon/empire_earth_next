@@ -1110,6 +1110,9 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
                 PathPhase::Read(schedule) => {
                     frame.owner.inspect(std::panic::Location::caller(), |world| schedule.prepare(world))
                 }
+                PathPhase::Stranded(report) => {
+                    frame.owner.update(std::panic::Location::caller(), |world| report.prepare(world))
+                }
                 PathPhase::Repair(mut repair) => {
                     while let Some(next) =
                         frame.owner.update(std::panic::Location::caller(), |world| repair.advance(world)).commit()

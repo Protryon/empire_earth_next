@@ -132,7 +132,6 @@ pub trait PathHost:
     + crate::astar::pm_host::PathUnits
 {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
-    fn unit_stranded(&mut self, unit: u64);
 }
 /// `EEPathManagerNode`: a search in progress.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1634,13 +1633,6 @@ impl PathHost for PathServices<'_> {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         endpoints_with(self.owner, map, tiles, self.closest_tile)
     }
-
-    fn unit_stranded(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        crate::units::player_kind::unit_stranded(self.owner, unit);
-        #[cfg(test)]
-        let _ = unit;
-    }
 }
 /// The simulation owns the queues. A running call takes them out of this
 /// slot, returning them temporarily when the host can call the manager back.
@@ -1776,6 +1768,11 @@ enum Resume {
     AfterStranded(std::vec::IntoIter<i32>),
 }
 
+enum PathEdit {
+    Report { unit: u64, remaining: std::vec::IntoIter<i32> },
+    Rebuild(u32),
+}
+
 impl Work {
     fn first(m: &PathManager, time: u32) -> Option<Self> {
         if m.auto_paths.is_empty() {
@@ -1797,7 +1794,7 @@ impl Work {
         (m.updating_regions && m.auto_paths.is_empty() && m.next_region_time <= time).then_some(Self::Rebuild(time))
     }
 
-    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<u32, Option<Resume>> {
+    fn run(self, m: &mut PathManager, host: &mut dyn PathHost) -> std::ops::ControlFlow<PathEdit, Option<Resume>> {
         use std::ops::ControlFlow::{Break, Continue};
         Continue(match self {
             Self::Graphs => {
@@ -1811,10 +1808,9 @@ impl Work {
             }
             Self::Stranded { unit, remaining } => {
                 m.cancel_paths(host, unit, true);
-                m.during_callback(|| host.unit_stranded(unit));
-                (!remaining.as_slice().is_empty() || m.updating_regions).then_some(Resume::AfterStranded(remaining))
+                return Break(PathEdit::Report { unit, remaining });
             }
-            Self::Rebuild(time) => return Break(time),
+            Self::Rebuild(time) => return Break(PathEdit::Rebuild(time)),
         })
     }
 }
@@ -1859,6 +1855,7 @@ impl Resume {
 #[must_use]
 pub enum PathPhase<'a, 'owner> {
     Read(PathSchedule<'a, 'owner>),
+    Stranded(PathReport<'a, 'owner>),
     Repair(SectorRepair<'a>),
 }
 
@@ -1911,6 +1908,22 @@ pub struct PathSchedule<'a, 'owner> {
     resume: Option<Resume>,
 }
 
+/// Cancelling paths can change the owner of the stranded unit. Notify its
+/// current computer player, then check the remaining IDs in the same world.
+#[must_use]
+pub struct PathReport<'a, 'owner> {
+    unit: u64,
+    schedule: PathSchedule<'a, 'owner>,
+}
+
+impl PathReport<'_, '_> {
+    pub fn prepare(self, world: &mut crate::World) {
+        let Self { unit, schedule } = self;
+        schedule.manager.during_callback(|| crate::cp::player_ops::unit_stranded(world, unit));
+        schedule.prepare(world);
+    }
+}
+
 impl PathSchedule<'_, '_> {
     pub fn prepare(self, world: &crate::World) {
         *self.work = self.resume.and_then(|resume| resume.read(world, self.manager, PathClock::read(world)));
@@ -1949,7 +1962,18 @@ impl<'a> PathUpdate<'a> {
         let resume = if let Some(work) = self.work.take() {
             match work.run(&mut self.running.manager, &mut self.host) {
                 std::ops::ControlFlow::Continue(resume) => resume,
-                std::ops::ControlFlow::Break(time) => {
+                std::ops::ControlFlow::Break(PathEdit::Report { unit, remaining }) => {
+                    return Some(PathPhase::Stranded(PathReport {
+                        unit,
+                        schedule: PathSchedule {
+                            manager: &mut self.running.manager,
+                            work: &mut self.work,
+                            scope: self.scope.as_mut(),
+                            resume: Some(Resume::AfterStranded(remaining)),
+                        },
+                    }));
+                }
+                std::ops::ControlFlow::Break(PathEdit::Rebuild(time)) => {
                     return Some(PathPhase::Repair(SectorRepair {
                         published: Published::new(&self.running.slot, &mut self.running.manager),
                         time,

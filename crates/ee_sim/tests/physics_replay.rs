@@ -211,6 +211,7 @@ impl Driver {
                 use ee_sim::astar::pm::PathPhase;
                 match phase {
                     PathPhase::Read(schedule) => owner.inspect(|world| schedule.prepare(world)),
+                    PathPhase::Stranded(report) => owner.update(|world| report.prepare(world)),
                     PathPhase::Repair(mut repair) => {
                         while let Some(next) = owner.update(|world| repair.advance(world)).commit() {
                             repair = next;

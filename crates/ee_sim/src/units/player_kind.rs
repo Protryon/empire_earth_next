@@ -271,14 +271,6 @@ impl super::player::PlayerMutation for Stranded {
 }
 
 #[cfg(not(test))]
-pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let Some(recipient) = cp::recipient(owner, Recipient::Unit(unit), |_, _| ()) else { return };
-    if let Some((cp, ())) = recipient.computer {
-        cp::unit_stranded_in(cp, unit);
-    }
-}
-
-#[cfg(not(test))]
 pub use crate::cp::player_game::{epoch_media, pay, pay_improvement};
 
 /// Computer players maintain resource centres instead of refreshing town patrols.
