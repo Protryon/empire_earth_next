@@ -829,7 +829,7 @@ pub fn pch_load(
     }
     // the chunk's contagion manager and the open file (EEContagionManager::Load)
     pch(helper).contagion_manager().load(
-        &mut crate::gamecpp::calamity_io::GameContagion(owner),
+        &mut crate::gamecpp::calamity_io::contagion(owner),
         file.0 as u64,
         major,
         minor,
@@ -895,7 +895,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
     let ids: Vec<u64> = list.iter().map(|&c| c as u64).collect();
     pch(helper).calamities = Some(list);
     // the chunk's contagion manager (EEContagionManager::RestorePointers)
-    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::GameContagion(owner), &ids);
+    pch(helper).contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &ids);
     0
 }
 
@@ -930,7 +930,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf) -> i32 {
     }
     // Snapshot before file operations and unit lookups reenter the world.
     source.inspect(std::panic::Location::caller(), |world| world.contagions.clone()).save(
-        &mut crate::gamecpp::calamity_io::GameContagion(source),
+        &mut crate::gamecpp::calamity_io::contagion(source),
         file.0 as u64,
         ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
         &list,
