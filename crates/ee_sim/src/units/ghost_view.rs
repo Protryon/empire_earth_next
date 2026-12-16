@@ -256,7 +256,7 @@ mod live {
             })
         }
         fn release(&mut self, unit: u64) {
-            crate::units::cu_fwd_view::release_unit_ref(unit);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
         }
         fn cursor_tile(&self) -> [i32; 2] {
             let mut out = [0; 2];

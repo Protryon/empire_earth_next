@@ -175,7 +175,7 @@ impl MoveHost for ClsGame<'_> {
     fn clear_last_attacker(&mut self, unit: u64) {
         let attacker = self.last_attacker(unit);
         if attacker != 0 {
-            crate::units::cu_fwd_view::unit_dereference(attacker);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, attacker);
         }
         self.edit_cx(unit, |cx| cx.mLastAttacker = None);
     }

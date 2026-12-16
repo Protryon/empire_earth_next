@@ -2,7 +2,7 @@
 use ee_game::{gamecpp::sim_calls, sim_world};
 use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields};
-use ee_sim::units::cu_fwd_view::{unit_dereference, unit_reference};
+use ee_sim::units::cu_fwd_view::{release_unit_ref_in, unit_reference_in};
 use ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 
@@ -22,7 +22,7 @@ fn shutdown_releases_retained_pool_entries() {
     sim_world::write_lock();
     assert!(sim_world::with_world_mut(|world| world.units_mut().set_pool_size(2, 1)));
     let released = create_complex(cell);
-    unit_dereference(released);
+    release_unit_ref_in(cell, released);
     let areas = sim_world::with_world(|world| {
         assert!(world.units().is_empty());
         world.shared.areas.clone()
@@ -31,7 +31,7 @@ fn shutdown_releases_retained_pool_entries() {
     // releases the earlier unit before the pool reaches that slot.
     ee_sim::units::eu_more::game::new_unit(cell);
     let owner = create_complex(cell);
-    unit_reference(owner);
+    unit_reference_in(cell, owner);
     let retained = create_complex(cell);
     let template = areas.templates.insert(AreaEffectTemplateHead {
         count: EeAreaEffectCount { mReferenceCount: 2 },

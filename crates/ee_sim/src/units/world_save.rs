@@ -966,12 +966,7 @@ fn saved_goal_target(world: &crate::World, id: u32, live: u64, complex: bool) ->
 }
 
 #[cfg(not(test))]
-pub(super) fn restore_goal_target(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    id: u32,
-    complex: bool,
-) -> u64 {
-    let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+pub(super) fn restore_goal_target(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, complex: bool) -> u64 {
     let request =
         owner.inspect(|world| saved_goal_target(world, id, super::uu_cases::world_unit_in(world, id), complex));
     // A constructor may reenter. Only the owned request leaves the read.

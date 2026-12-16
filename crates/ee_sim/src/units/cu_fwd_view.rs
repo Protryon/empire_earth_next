@@ -21,27 +21,20 @@ pub(crate) fn p(h: u64) -> *mut c_void {
 }
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
-pub(crate) fn add_unit_ref(unit: u64) {
-    unit_reference(unit);
-}
-
 pub(crate) fn add_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    UnitStep::for_owner(owner, unit, |mut step| {
-        step.retain();
-    });
+    unit_reference_in(owner, unit);
 }
 
 /// Retain the unit and return the same arena generation the holder protects.
+pub fn unit_reference_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<crate::ids::UnitId> {
+    UnitStep::for_owner(owner, unit, |mut step| step.retain())
+}
+
 pub fn unit_reference(unit: u64) -> Option<crate::ids::UnitId> {
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit, |mut step| step.retain())
+    unit_reference_in(&crate::astar::world_view::RegisteredWorld, unit)
 }
 
-/// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
-/// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
-pub(crate) fn release_unit_ref(unit: u64) {
-    let _ = release_and_read(unit, |_, _| ());
-}
-
+/// Decrement the arena holder count. The final release dispatches to the unit's class.
 pub fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     let _ = release_and_read_in(owner, unit, |_, _| ());
 }
@@ -69,17 +62,10 @@ pub(crate) fn release_and_read_in<R>(
     None
 }
 
-pub(crate) fn release_and_read<R>(
-    unit: u64,
-    inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
-) -> Option<R> {
-    release_and_read_in(&crate::astar::world_view::RegisteredWorld, unit, inspect)
-}
-
 /// `RTSUnit::Dereference()` on a unit: decrements the arena holder count, or at the last holder invokes the virtual
 /// `LastDereference` of its class (H6: dying units remain readable until the last holder releases).
 pub fn unit_dereference(unit: u64) {
-    release_unit_ref(unit);
+    release_unit_ref_in(&crate::astar::world_view::RegisteredWorld, unit);
 }
 
 pub(crate) fn is_complex_in(w: &crate::World, unit: u64) -> bool {
