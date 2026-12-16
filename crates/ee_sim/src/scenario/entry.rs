@@ -452,58 +452,41 @@ pub mod game {
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
-    pub(crate) fn ee_scenario_en_find_placement<G: ScenarioGame>(
+    pub(crate) fn find_placement<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        o: *mut c_void,
+        search: placement::Search,
         unit_type: u32,
-        x: &mut f32,
-        y: &mut f32,
-        try_random: bool,
+        point: &mut ee_base::math::types::Ge2DPoint,
     ) -> bool {
-        let mut location = [*x, *y];
-        let r = if !scene.capturing() {
-            find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random)
-        } else {
-            let s = scene.seed();
-            let r = find_placement_uncaptured::<G>(scene, o, unit_type, &mut location, try_random);
-            let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
-            cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, try_random, r, [px, py], s);
-            r
-        };
-        *x = location[0];
-        *y = location[1];
-        r
+        let mut location = [point.x, point.y];
+        let found = attempt_placement::<G>(scene, search, unit_type, &mut location, true);
+        [point.x, point.y] = location;
+        found
     }
 
-    fn find_placement_uncaptured<G: ScenarioGame>(
+    fn attempt_placement<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        o: *mut c_void,
+        search: placement::Search,
         unit_type: u32,
         location: &mut [f32; 2],
         random: bool,
     ) -> bool {
-        let (obj_fields, record) = scene.records(|records| {
-            let lists = records.lists();
-            let fields = lists.object_by_id(elem_id(o)).expect("live object").mFields;
-            let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
-            (fields, area)
-        });
+        let seed = scene.capturing().then(|| scene.seed());
         let mut ctx = EeScenarioHostContext::default();
-
         let mut h = host::<G>(&mut ctx, scene);
         let result =
-            placement::find_placement(&mut h, &obj_fields, record.as_ref(), unit_type as u32, random, location);
-        if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
-            if !scene.capturing() {
-                return find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
-            }
-            let s = scene.seed();
-            let r = find_placement_uncaptured::<G>(scene, o, unit_type, location, false);
-            let (px, py) = if r { (location[0], location[1]) } else { (0.0, 0.0) };
-            cap::ee_scenario_cap_placement::<G>(scene, o, unit_type, false, r, [px, py], s);
-            return r;
+            placement::find_placement(&mut h, &search.fields, search.area.as_ref(), unit_type, random, location);
+        let found = if result == placement::EE_SCENARIO_PLACEMENT_RETRY {
+            let retry = scene.records(|records| placement::Search::read(&records.lists(), search.object));
+            attempt_placement::<G>(scene, retry, unit_type, location, false)
+        } else {
+            result == placement::EE_SCENARIO_PLACEMENT_FOUND
+        };
+        if let Some(seed) = seed {
+            let position = if found { *location } else { [0., 0.] };
+            cap::ee_scenario_cap_placement::<G>(scene, search.object, unit_type, random, found, position, seed);
         }
-        result == placement::EE_SCENARIO_PLACEMENT_FOUND
+        found
     }
 
     /// Rename the object and the generated conditions of the published manager.

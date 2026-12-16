@@ -837,21 +837,19 @@ pub fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32)
 }
 
 /// SMFP: a placement.
-#[allow(clippy::too_many_arguments)]
 pub fn placement<W: CaptureWorld>(
     w: &mut W,
-    object: u64,
+    object: ScenarioElementId,
     unit_type: u32,
     random: bool,
     result: bool,
-    x: f32,
-    y: f32,
+    [x, y]: [f32; 2],
     seed: u32,
 ) {
     let manager = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMFP", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
         r.u32(unit_type as u32);
         r.u32(b(random) | (b(result) << 1));
         r.f32(x);

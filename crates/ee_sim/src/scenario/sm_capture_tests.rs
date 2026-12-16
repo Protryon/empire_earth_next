@@ -188,6 +188,18 @@ fn interleaved_worlds_keep_separate_record_streams() {
 }
 
 #[test]
+fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
+    let mut table = Table { seed: 9, ..Default::default() };
+    let id = ScenarioElementId::from_parts(3, 1);
+    placement(&mut table, id, 41, false, true, [3.5, -1.0], 7);
+    placement(&mut table, id, 41, true, true, [3.5, -1.0], 2);
+    for (record, flags, seed) in [(&table.committed[0], 2, 7), (&table.committed[1], 3, 2)] {
+        assert_eq!(record.tag, u32::from_le_bytes(*b"SMFP"));
+        assert_eq!(words(record), [u32::MAX, 41, flags, 3.5f32.to_bits(), (-1.0f32).to_bits(), seed, 9]);
+    }
+}
+
+#[test]
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
     players(&mut w, CaptureScope::Scenario, 1, false, 2, None, 17);

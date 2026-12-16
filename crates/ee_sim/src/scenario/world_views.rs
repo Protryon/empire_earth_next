@@ -403,6 +403,10 @@ impl<'a> ScenarioRecords<'a> {
         units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
     }
 
+    pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
+        super::placement_effects::CreationView::new(self.world)
+    }
+
     pub(super) fn catalog(&self) -> Catalog<'a> {
         Catalog(self.world)
     }

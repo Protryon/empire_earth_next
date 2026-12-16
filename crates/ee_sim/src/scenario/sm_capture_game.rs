@@ -6,8 +6,6 @@
 // c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
@@ -94,13 +92,6 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     }
 }
 
-fn h(p: *const c_void) -> u64 {
-    p as usize as u64
-}
-
-// SAFETY (every function below): the C++ hooks pass live objects of the documented classes, on the simulation
-// thread, while the capture records.
-
 /// SMCE for the condition selected before evaluation.
 pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
@@ -168,17 +159,17 @@ pub(crate) fn ee_scenario_cap_tokens<G: ScenarioGame>(
     sm_capture::tokens(&mut Game::<G>::new(scene), text, result, seed);
 }
 
-/// SMFP (`object` an `EESMObject*`).
+/// SMFP.
 pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    object: *const c_void,
+    object: crate::ids::ScenarioElementId,
     unit_type: u32,
     random: bool,
     result: bool,
-    [x, y]: [f32; 2],
+    position: [f32; 2],
     seed: u32,
 ) {
-    sm_capture::placement(&mut Game::<G>::new(scene), h(object), unit_type, random, result, x, y, seed);
+    sm_capture::placement(&mut Game::<G>::new(scene), object, unit_type, random, result, position, seed);
 }
 
 /// Capture against the same published scenario as the operation itself.
