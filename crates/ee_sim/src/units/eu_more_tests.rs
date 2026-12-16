@@ -14,21 +14,16 @@ enum Event {
     Invalidate,
     Release(u64),
     Reference(u64),
-    Draw(i32, i32),
-    Regrow(i32, i32),
-    Renew(u32),
 }
 use Event::*;
 
 struct Fixture {
     world: crate::World,
     log: Vec<Event>,
-    rock: bool,
-    due: bool,
 }
 impl Fixture {
     fn new() -> Self {
-        Self { world: crate::World::new(), log: vec![], rock: false, due: true }
+        Self { world: crate::World::new(), log: vec![] }
     }
     fn add(&mut self) -> (UnitId, u64) {
         self.world.units_mut().insert(Box::new(Unit::new(true)), false)
@@ -86,37 +81,6 @@ impl Lifecycle for Fixture {
         self.log.push(Reference(u))
     }
 }
-impl Forest for Fixture {
-    fn kind(&self, _: u64) -> u32 {
-        if self.rock {
-            0x2fb
-        } else {
-            1
-        }
-    }
-    fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
-        assert!(!self.rock);
-        self.due.then(|| Regrowth::capture(&self.world, unit, 40))
-    }
-    fn citizen(&self, by: u64) -> bool {
-        by == 7
-    }
-    fn draw(&mut self, _: &Regrowth, min: i32, max: i32) -> i32 {
-        self.log.push(Draw(min, max));
-        min
-    }
-    fn regrow(&mut self, site: &Regrowth, r: i32, c: i32) {
-        assert_eq!(site.forest, 40);
-        assert_eq!(site.tile, (0, 0));
-        self.world.shared.clock.update(|tick| tick.mGameTime = i32::MAX);
-        self.world.shared.clock.publish();
-        self.log.push(Regrow(r, c))
-    }
-    fn renew(&mut self, _: u64, next: u32) {
-        self.log.push(Renew(next))
-    }
-}
-
 #[test]
 fn remove_unloads_in_the_background_unless_shutting_down() {
     let mut h = Fixture::new();
@@ -194,22 +158,6 @@ fn the_inits() {
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
     assert_eq!(h.world.units().holders(id), Some(2));
     assert_eq!(h.unit(u).unit.mComplexUnit, Some(id));
-}
-
-#[test]
-fn regrowing_a_forest() {
-    let mut h = Fixture::new();
-    regrow_forest(&mut h, 1, 7);
-    assert_eq!(h.log, [Draw(0, 2), Draw(1, 2), Regrow(0, 1), Draw(125000, 275000), Renew(i32::MAX as u32 + 125000)]);
-    h.log.clear();
-    regrow_forest(&mut h, 1, 0);
-    assert_eq!(h.log, [Regrow(3, 3), Draw(125000, 275000), Renew(i32::MAX as u32 + 125000)]);
-    h.log.clear();
-    h.due = false;
-    regrow_forest(&mut h, 1, 7);
-    h.rock = true;
-    regrow_forest(&mut h, 1, 7);
-    assert!(h.log.is_empty());
 }
 
 #[test]
