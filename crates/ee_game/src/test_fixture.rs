@@ -105,10 +105,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(ee_sim::units::cu_world::can_delete(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                c.h,
-            ))
+            owner.inspect(std::panic::Location::caller(), |world| {
+                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+            })
         }
         Op::Distance => {
             if c.h == 0 {
