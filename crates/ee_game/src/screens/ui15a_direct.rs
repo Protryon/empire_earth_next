@@ -1136,17 +1136,12 @@ pub(crate) fn mf_gate_update(call: &FormCallHead) {
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
-    super::uit_pick::ground_tile(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), x, y, true);
+    super::uit_pick::ground_tile(crate::rts::mouse::position(), x, y, true);
 }
 
 pub(crate) fn gate_preview_at_mouse(rec: &FormCallHead, direction: EeScreensShimLongOut) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_gate_at(
-        owner,
-        session,
-        ee_render::gfx::input_views::mouse_position().unwrap_or_default(),
-        direction.0,
-    );
+    sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0);
 }
 
 pub(crate) fn mf_info_has_button(call: &FormCallHead) -> bool {
@@ -1240,7 +1235,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 
 pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
-    sys::preview_at(owner, session, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
+    sys::preview_at(owner, session, crate::rts::mouse::position());
 }
 
 pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {

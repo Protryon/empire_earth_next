@@ -1079,7 +1079,7 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
-    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
+    let p = crate::rts::mouse::position();
     rec.run_action(|o| &mut o.mScroll, |a| a.scroll_update((p.x, p.y)));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant

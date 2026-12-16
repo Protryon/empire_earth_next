@@ -686,7 +686,7 @@ pub(crate) fn player_class_media(
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+    crate::rts::mouse::with(|m| m.set_position(ee_base::records::Ge2DPoint { x, y }));
 }
 
 /// Quits the data preloading thread.

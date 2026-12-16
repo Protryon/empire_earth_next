@@ -103,6 +103,15 @@ impl MouseSignals {
     pub fn set_shift_mode(&self, shift: bool) {
         self.shift.store(shift, Ordering::Relaxed);
     }
+    /// The pointer pass's reads, together: the position, the pointer and overlay pictures, the shift mode.
+    pub fn pointer_state(&self) -> ([f32; 2], u32, u32, bool) {
+        let at = self.position();
+        ([at.x, at.y], self.pointer().max(0) as u32, self.overlay().max(0) as u32, self.shift_mode())
+    }
+    /// The position put back as it was (the simulation fixture's: it may lie outside the current bounds).
+    pub fn restore_position(&self, position: Ge2DPoint) {
+        self.motion.lock().unwrap().position = position;
+    }
 }
 
 static MOUSE: Mutex<Option<Arc<MouseSignals>>> = Mutex::new(None);

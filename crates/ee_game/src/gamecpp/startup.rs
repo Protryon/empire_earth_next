@@ -1441,8 +1441,8 @@ pub fn ee_gamecpp_startup_game_objects(
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds();
     super::mouse_set_position_xy(512.0, 384.0);
-    ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_pref(|p| p.mMouseSensitivity));
-    ee_render::gfx::input_views::set_mouse_pointer(0);
+    crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_pref(|p| p.mMouseSensitivity)));
+    crate::rts::mouse::with(|m| m.set_pointer(0));
     crate::gamecpp::sim_calls::create_unit_classes(cell);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.
