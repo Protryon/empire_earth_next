@@ -36,7 +36,7 @@ impl UnitChanges for World {
     fn activate(&mut self, unit: u64) {
         self.log.push(format!("activate {unit}"));
     }
-    fn placed(&mut self, unit: u64) {
+    fn placed(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("placed {unit}"));
     }
     fn reset_deaths(&mut self, unit: u64) {
@@ -160,10 +160,10 @@ impl PlayerHost for World {
     fn allow(&mut self, tech: i64, on: bool) {
         self.log.push(format!("allow {tech} {on}"));
     }
-    fn set_available(&mut self, tech: i32, on: bool) {
+    fn set_available(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32, on: bool) {
         self.log.push(format!("available {tech} {on}"));
     }
-    fn research(&mut self, tech: i32) {
+    fn research(&mut self, _: &dyn crate::world::game_hooks::GameWorld, tech: i32) {
         self.log.push(format!("research {tech}"));
     }
     fn local(&self) -> bool {
@@ -277,8 +277,8 @@ fn add_unit_counts_population_vital_units_and_the_first_capitol() {
     w.units = vec![capitol, king];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.add_unit(1, false);
-        p.add_unit(2, true);
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false);
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2, true);
     });
     assert_eq!(r.saved.mPopulationCount, 2);
     assert_eq!(r.saved.mEndOfGameCount, 1, "the king (not a land building) is vital");
@@ -306,7 +306,9 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
     let mut w = World { players: 3, citizens: vec![TYPE_CAPITOL], obsolete: true, ..Default::default() };
     w.units = vec![unit(TYPE_CAPITOL)];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.add_unit(1, false));
+    r.run(&mut w, |p| {
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+    });
     let allows: Vec<&String> = w.log.iter().filter(|l| l.starts_with("allow ")).collect();
     assert_eq!(allows, ["allow 1025 true", "allow 1053 false"]);
     assert!(!w.log.iter().any(|l| l.starts_with("reset_deaths ")), "no complex unit: no statistic");
@@ -318,7 +320,9 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
         ..Default::default()
     };
     w.units = vec![unit(TYPE_CAPITOL)];
-    r.run(&mut w, |p| p.add_unit(1, false));
+    r.run(&mut w, |p| {
+        p.add_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
+    });
     assert_eq!(r.saved.mNumCapitols, 2);
     assert!(!w.log.iter().any(|l| l.starts_with("allow ")));
 }

@@ -231,10 +231,11 @@ pub fn can_produce(
 
 /// `UnitPlaced(unit)`.
 #[cfg(not(test))]
-pub fn unit_placed(p: u64, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_placed(p, unit),
-        _ => own_unit_placed(p, unit),
+pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
+    if computer_in(owner, p) {
+        cp::unit_placed_in(owner, p, unit);
+    } else {
+        own_unit_placed(p, unit);
     }
 }
 

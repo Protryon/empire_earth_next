@@ -287,7 +287,7 @@ impl PlayerRecordIo for PlayerRecord<'_> {
         save_units(self.owner, self.player, self.file)
     }
     fn add_pending(&mut self) {
-        crate::units::player_units::add_pending_units(self.player, true, false);
+        crate::units::player_units::add_pending_units(self.owner, self.player, true, false);
     }
 }
 

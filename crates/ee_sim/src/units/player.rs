@@ -113,14 +113,14 @@ pub trait PlayerHost {
     fn availability_flag(&mut self, node: u64) -> bool {
         self.live().read(NodeAvailabilityFlag(crate::ids::TechNodeId::from_raw(node).expect("a live tech node")))
     }
-    fn set_available(&mut self, tech: i32, on: bool) {
-        if let Some(tree) = self.live().read(PlayerTree) {
-            tree.walk().set_node_available(tech, on);
+    fn set_available(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, tech: i32, on: bool) {
+        if let Some(tree) = owner.inspect(|world| PlayerTree.read(world, self.live().player as u64)) {
+            tree.walk_in(owner).set_node_available(tech, on);
         }
     }
-    fn research(&mut self, tech: i32) {
-        if let Some(tree) = self.live().read(PlayerTree) {
-            tree.walk().research(tech, None);
+    fn research(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, tech: i32) {
+        if let Some(tree) = owner.inspect(|world| PlayerTree.read(world, self.live().player as u64)) {
+            tree.walk_in(owner).research(tech, None);
         }
     }
     fn allow(&mut self, tech: i64, on: bool) {

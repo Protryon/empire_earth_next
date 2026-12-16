@@ -1224,7 +1224,7 @@ pub mod game {
             x.into(),
             y.into(),
             |_, player| {
-                crate::units::player_units::add_pending_units(player, false, true);
+                crate::units::player_units::add_pending_units(owner, player, false, true);
                 crate::units::placement::flush_in(owner);
             },
         )

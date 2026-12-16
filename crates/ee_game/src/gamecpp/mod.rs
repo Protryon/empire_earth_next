@@ -234,7 +234,7 @@ pub enum EeGameCpp {
     MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
-    PlAddPendingUnits,
+
     PlLoadButtons,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
@@ -574,10 +574,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             0
         }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
-        O::PlAddPendingUnits => {
-            app_direct_ops::pl_add_pending_units(p, a0 != 0, a1 != 0);
-            0
-        }
+
         O::PlLoadButtons => {
             player_class_media(p, a0 as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
             0

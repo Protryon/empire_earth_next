@@ -224,10 +224,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
             let _world = WorldWriteIfUnlocked::acquire();
             h(O::PlUnloadClassButtons, p[1] as _, &[a[0] as i32 as i64]);
         }
-        EE_SCREENS_SELTX_ADD_PENDING => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlAddPendingUnits, p[1] as _, &[0, 0]);
-        }
+
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
             ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), player as u64);
@@ -295,6 +292,10 @@ pub(crate) fn run_worker(
             if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
                 let _world = WorldWriteIfUnlocked::acquire();
                 ee_sim::units::placement::flush_in(owner);
+                0
+            } else if op == EE_SCREENS_SELTX_ADD_PENDING {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_units::add_pending_units(owner, p[1] as u64, false, false);
                 0
             } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
                 let _world = WorldWriteIfUnlocked::acquire();

@@ -753,7 +753,7 @@ mod reading_tests {
                     }
                     (player, out)
                 });
-                ee_sim::units::player_units::add_pending_units(player, true, false);
+                ee_sim::units::player_units::add_pending_units(crate::sim_world::cell(), player, true, false);
                 let world = ee_sim::world::game_hooks::with_world_mut(|w| std::mem::replace(w, ee_sim::World::new()));
                 (TestOwner::new(world), handles)
             })

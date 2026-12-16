@@ -777,7 +777,7 @@ fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::
         let player = frame.player_at(i);
         if player != 0 {
             // `AddPendingUnits(false, true)`
-            ee_sim::units::player_units::add_pending_units(player as u64, false, true);
+            ee_sim::units::player_units::add_pending_units(frame.owner, player as u64, false, true);
         }
     }
     ee_sim::app::active::Lists::Session(frame.owner).queue_born(|unit| crate::gamecpp::unit_dereference(unit as P));

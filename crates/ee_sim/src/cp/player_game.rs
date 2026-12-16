@@ -628,14 +628,6 @@ pub fn unit_placed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     }
 }
 
-/// `UnitPlaced`: the player's, the script's event, the placement while active.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `unit` is a live complex unit.
-pub fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
-    unit_placed_in(&crate::astar::world_view::RegisteredWorld, player, unit);
-}
-
 pub fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNIT_COMPLETED);
