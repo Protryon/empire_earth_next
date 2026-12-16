@@ -272,6 +272,7 @@ pub trait PathLayout {
 /// Only immutable data can be inspected together. Release all records before
 /// changing membership, dispatching commands or refreshing an upgrade.
 pub trait GroupRecords {
+    fn player_id(&self, player: u64) -> u32;
     /// Compute accepted positions while the source units still belong to this selection.
     fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;
@@ -433,7 +434,6 @@ pub trait GroupHost {
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
         self.inspect(|_, records| records.saved_group_at(player, index))
     }
-    fn player_id(&mut self, player: u64) -> u32;
     /// the list emptied; its first entry `group` erased
     fn player_groups_clear(&mut self, player: u64, list: GroupList);
     fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64);
@@ -447,7 +447,7 @@ pub trait GroupHost {
     /// `delete goal`
     fn delete_goal(&mut self, goal: u64);
     /// the goal is a location goal using group movement (`SetGoal`)
-    fn goal_moves_together(&mut self, goal: u64) -> bool;
+    fn goal_moves_together(world: &World, goal: u64) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
     fn refresh_outlines(&mut self, group: G, changed: Option<u64>);
 }
@@ -480,6 +480,11 @@ fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Outp
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
     apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as usize as G
+}
+
+pub(super) fn new_split_group(world: &mut World, parent: u64) -> u64 {
+    let player = player_of_in(world, parent);
+    NewGroup::Owned { player, kind: GroupKind::Active, index: 0 }.apply_in(world)
 }
 
 pub(super) fn update_group_speeds(world: &mut crate::World, group: u64) {
@@ -798,16 +803,22 @@ pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 /// selection adds a valid unit not in it yet (`AddIfAbsent(unit, true)`); an active group takes it as a member
 /// without moving it out of its old group (`AddMember(unit, false)`).
 pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    match h.inspect(|world, _| group_in(world, g).kind) {
+    let kind = h.inspect(|world, records| {
+        let group = group_in(world, g);
+        match group.kind {
+            GroupKind::Saved if records.snapshot(unit).hit_points <= 0 => None,
+            GroupKind::Selected if !records.snapshot(unit).valid || group.units.contains(&unit) => None,
+            kind => Some(kind),
+        }
+    });
+    let Some(kind) = kind else { return };
+    match kind {
         GroupKind::Saved => {
-            if h.unit(unit).hit_points <= 0 {
-                return;
-            }
             if let Some((owner, index)) = h.append_member(raw_of(g), unit, false, false).refresh {
                 h.post_saved_group(&owner, index);
             }
         }
-        GroupKind::Selected => add_if_absent(h, g, unit, true),
+        GroupKind::Selected => add_selected(h, g, unit, true),
         GroupKind::Active => add_member(h, g, unit, false),
     }
 }
@@ -1420,15 +1431,14 @@ fn request_path<H: GroupHost>(h: &mut H, g: G, to: (i64, i64), cluster: &Cluster
     let Some((&first, tail)) = cluster.units.split_first() else {
         return;
     };
-    let (from, ids, player) = h.inspect(|world, records| {
+    let (from, ids, player_id) = h.inspect(|world, records| {
         let start = records.snapshot(first);
         let mut ids = Vec::with_capacity(cluster.units.len());
         ids.extend(tail.iter().rev().map(|&u| records.snapshot(u).id as i32));
         ids.push(start.id as i32);
         let player = world.groups().get_raw(raw_of(g)).expect("live group handle").player;
-        ((start.tile_x, start.tile_y), ids, player)
+        ((start.tile_x, start.tile_y), ids, records.player_id(player))
     });
-    let player_id = h.player_id(player);
     let path = h.path_request(player_id, from, to, &cluster.flags);
     if path != 0 {
         h.path_reference(path);
@@ -1870,9 +1880,13 @@ pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
 /// `AddIfAbsent(unit, sort)`: a valid unit not selected yet added; the saved group forgotten.
 pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
     if h.inspect(|world, records| records.snapshot(unit).valid && !contains(world, g, unit)) {
-        add_unit(h, g, unit, sort);
-        set_saved_group_in(h, raw_of(g), 0);
+        add_selected(h, g, unit, sort);
     }
+}
+
+fn add_selected<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
+    add_unit(h, g, unit, sort);
+    set_saved_group_in(h, raw_of(g), 0);
 }
 
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.
@@ -2096,9 +2110,8 @@ pub fn set_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool) {
 }
 
 pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool, action: Option<i32>) {
-    let together = h.goal_moves_together(goal);
-    apply_group_mutation(
-        h,
+    h.update_world(|world| {
+        let together = H::goal_moves_together(world, goal);
         GroupOrder {
             group: raw_of(g),
             goal: Some(goal),
@@ -2106,9 +2119,10 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
             together: Some(together),
             action,
             ..Default::default()
-        },
-    )
-    .expect("live group handle");
+        }
+        .apply_in(world)
+        .expect("live group handle");
+    });
 }
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.

@@ -14,11 +14,11 @@ impl Order<'_> {
         self.world.units().handle_of_opt(self.unit().and_then(|unit| unit.unit.mComplexUnit))
     }
 
-    fn target(&self, id: u32) -> u64 {
+    pub(super) fn target(&self, id: u32) -> u64 {
         self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
     }
 
-    fn class(&self, handle: u64) -> u64 {
+    pub(super) fn class(&self, handle: u64) -> u64 {
         self.world
             .units()
             .get_by_handle(handle)

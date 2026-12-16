@@ -161,6 +161,12 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     assert_eq!(functor.infect_in(&mut world, victim, unit, Cast::default()), AfterInfection::Morale);
     let effect = |graphic| Output::Effect { request: unit_effect(unit, graphic), reserved: None };
     assert_eq!(world.take_outputs().unwrap(), [effect(71), effect(72)]);
+    assert_eq!(victim.finish_in(&mut world, AfterInfection::Plague, None), None);
+    assert!(!world.units().get(id).unwrap().complex.mIsDeletable);
+    let before = world.units().get(id).unwrap().complex.mNegativeMorale;
+    assert_eq!(victim.finish_in(&mut world, AfterInfection::Morale, None), None);
+    assert_eq!(world.units().get(id).unwrap().complex.mNegativeMorale, before.wrapping_add(1));
+    assert_eq!(victim.finish_in(&mut world, AfterInfection::MindControl, None), Some(FollowUp::Disable(unit)));
 }
 
 #[test]
@@ -182,7 +188,12 @@ fn fire_reads_live_health_and_skips_a_second_ignition() {
     );
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert!(!cx.mIsDeletable);
-    cx.mFireEffect.mValue = 65;
+    let after = AfterInfection::Fire { damage: 20, ignite: Some(unit) };
+    assert_eq!(
+        victim.finish_in(&mut world, after, Some(crate::world::effects::EffectHandle(65))),
+        Some(FollowUp::Hit(20))
+    );
+    assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 65);
     assert_eq!(
         fire.infect_in(&mut world, victim, unit, Cast::default()),
         AfterInfection::Fire { damage: 20, ignite: None }

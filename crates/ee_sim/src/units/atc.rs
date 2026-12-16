@@ -233,9 +233,50 @@ fn run<P: Phase>(owner: &dyn GameWorld, control: AtcRef, mut phase: P) -> P::Out
     loop {
         match owner.update(|world| phase.advance(&mut Traffic { world, control, planes: &mut Planes })) {
             Continue(result) => return result,
-            Break(Action::Release(unit)) => atc_views::release(owner, unit),
-            Break(Action::Kill { unit, complex }) => atc_views::kill(owner, unit, complex),
-            Break(Action::Reroute(plane, target)) => atc_views::reroute(owner, plane, target),
+            Break(action) => action.deliver(owner),
+        }
+    }
+}
+
+impl Action {
+    fn deliver(self, owner: &dyn GameWorld) {
+        match self {
+            Self::Release(unit) => atc_views::release(owner, unit),
+            Self::Kill { unit, complex } => atc_views::kill(owner, unit, complex),
+            Self::Reroute(plane, target) => atc_views::reroute(owner, plane, target),
+        }
+    }
+}
+
+/// A controller keeps its generation across callbacks. Resolve the next
+/// controller from the current player only after finishing this one.
+struct PlayerTraffic<P> {
+    player: super::player::PlayerLookup,
+    index: usize,
+    active: Option<(AtcRef, P)>,
+}
+
+impl<P: Phase<Output = ()>> PlayerTraffic<P> {
+    fn advance(&mut self, world: &mut crate::World, create: impl Fn() -> P) -> ControlFlow<Action> {
+        loop {
+            if let Some((control, phase)) = &mut self.active {
+                phase.advance(&mut Traffic { world, control: *control, planes: &mut Planes })?;
+                self.active = None;
+            }
+            if self.index == super::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
+                return Continue(());
+            }
+            let id =
+                super::player::with_player_in(world, self.player, |pl| pl.objects.mAirTraffic[self.index]).flatten();
+            self.index += 1;
+            self.active = id.map(|id| (AtcRef(id), create()));
+        }
+    }
+
+    fn run(owner: &dyn GameWorld, player: super::player::PlayerLookup, create: impl Fn() -> P) {
+        let mut traffic = Self { player, index: 0, active: None };
+        while let Break(action) = owner.update(|world| traffic.advance(world, &create)) {
+            action.deliver(owner);
         }
     }
 }
@@ -1000,11 +1041,37 @@ impl super::player::PlayerMutation for &mut RetireControl {
     }
 }
 
-pub(super) fn delete(owner: &dyn GameWorld, player: u64, index: usize) {
-    let mut state = RetireControl { player, index, controller: None, slot: 0 };
-    while let Some(id) = owner.update(|w| state.apply_in(w)) {
-        run(owner, AtcRef(id), ReleaseSlot::new(state.slot));
-        state.slot += 1;
+/// Deleting an airport can release a unit's last reference. Empty slots
+/// and controls can be retired immediately without leaving the world.
+pub(super) struct RetireTraffic(RetireControl);
+pub(super) struct AirportRelease {
+    controller: AtcRef,
+    slot: usize,
+}
+
+impl AirportRelease {
+    pub(super) fn release(self, owner: &dyn GameWorld) {
+        run(owner, self.controller, ReleaseSlot::new(self.slot));
+    }
+}
+
+impl RetireTraffic {
+    pub(super) fn new(player: u64) -> Self {
+        Self(RetireControl { player, index: 0, controller: None, slot: 0 })
+    }
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<AirportRelease> {
+        let state = &mut self.0;
+        while state.index < super::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
+            if let Some(id) = state.apply_in(world) {
+                let slot = state.slot;
+                state.slot += 1;
+                return Some(AirportRelease { controller: AtcRef(id), slot });
+            }
+            state.index += 1;
+            state.controller = None;
+            state.slot = 0;
+        }
+        None
     }
 }
 
@@ -1043,15 +1110,18 @@ pub fn host_queue_position(owner: &dyn GameWorld, p: AtcId, unit: Unit, queue: A
 pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: Unit) {
     run(owner, AtcRef(p), Request::new(airport, unit, None));
 }
-pub fn host_repair_pointers(owner: &dyn GameWorld, p: AtcId) -> i32 {
-    owner.update(|world| Traffic { world, control: AtcRef(p), planes: &mut Planes }.repair());
-    0
+/// Pointer repair only retains units. No callback can change the controls.
+pub(super) fn repair_player(world: &mut crate::World, player: u64) {
+    let Some(pl) = world.player_by_handle(player) else { return };
+    for id in pl.objects.mAirTraffic.into_iter().flatten() {
+        Traffic { world, control: AtcRef(id), planes: &mut Planes }.repair();
+    }
 }
 pub fn host_find_nearest_airport(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> Unit {
     owner.inspect(|world| find_nearest_airport(world, AtcRef(p), &Planes, unit))
 }
-pub fn host_update(owner: &dyn GameWorld, p: AtcId) {
-    run(owner, AtcRef(p), Airports::default());
+pub(super) fn update_player(owner: &dyn GameWorld, player: u64) {
+    PlayerTraffic::run(owner, super::player::PlayerLookup::SlotOf(player), Airports::default);
 }
 
 // ---- external C ABI entry points
@@ -1065,8 +1135,8 @@ pub fn ee_units_atc_dump(owner: &dyn GameWorld, p: AtcId, line: impl FnMut(Strin
     dump(owner, AtcRef(p), &Planes, line);
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
-pub fn ee_units_atc_replace(owner: &dyn GameWorld, p: AtcId, swaps: &[(u64, u64)]) {
-    run(owner, AtcRef(p), Swaps { remaining: swaps, sweep: None });
+pub(super) fn replace_player_units(owner: &dyn GameWorld, player: u64, swaps: &[(u64, u64)]) {
+    PlayerTraffic::run(owner, player.into(), || Swaps { remaining: swaps, sweep: None });
 }
 
 impl EeUnitsAtc {

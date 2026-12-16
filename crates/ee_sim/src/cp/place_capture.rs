@@ -83,7 +83,7 @@ fn with_player_in<R>(
     player: u64,
     f: impl FnOnce(&Player) -> R,
 ) -> Option<R> {
-    owner.inspect(|w| super::Owner::Installed(player).select_in(w).map(f))
+    super::Owner::Installed(player).read_for(owner, |_, player| f(player))
 }
 
 impl EeCpPlaceScope {
@@ -159,7 +159,7 @@ pub(crate) fn scope_end_in(
 
 impl EeCpPlaceScope {
     pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let id = world.inspect(|w| crate::cp::read_unit_in(w, unit, |_, u| u.id())).unwrap_or(0xffff_fffe);
+        let id = super::LiveUnit(unit.into()).read_for(world, |_, u| u.id()).unwrap_or(0xffff_fffe);
         self.word(id);
     }
 

@@ -36,7 +36,6 @@ pub(super) enum PlayerEdit {
     WonderTimer { unit: u64, add: bool },
     TerrainVisibility { player: u64 },
     ShareBonus { remove: bool },
-    Sight { unit: u64, value: Option<f32> },
 }
 
 impl PlayerMutation for PlayerEdit {
@@ -82,14 +81,6 @@ impl PlayerMutation for PlayerEdit {
                     bonus.mFloatValue2,
                     limit,
                 );
-            }
-            Self::Sight { unit, value } => {
-                let units = world.units_mut();
-                let src = units.get_by_handle(unit)?;
-                let cx = src.unit.mComplexUnit;
-                if let Some(u) = cx.and_then(|id| units.get_mut(id)) {
-                    u.complex.mSight = value.unwrap_or(0.0);
-                }
             }
         }
         Some(())
@@ -256,20 +247,16 @@ impl Areas for OwnedPlayerAreas<'_> {
         }
     }
     fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64 {
-        let Some((holder, random)) = self.owner.inspect(|w| {
+        let Some((preferred, random)) = self.owner.inspect(|w| {
             let h = super::player_units::UnitQuery::Unit(unit).resolve(w)?;
             let holder =
                 crate::world::UnitView::from_world_handle(w, h).map_or(0, |u| w.units().handle_of_opt(u.holder_id()));
-            Some((holder, w.shared.random.clone()))
+            let preferred = super::player_areas::holders_herd(candidates, holder, |herd, unit| herd_has(w, herd, unit));
+            Some((preferred, w.shared.random.clone()))
         }) else {
             return candidates.first().copied().unwrap_or(0);
         };
-        super::player_areas::select_herd(
-            candidates,
-            holder,
-            |herd, member| herd_game::has_unit_in(self.owner, herd, member),
-            |hi| random.generate_int(0, hi),
-        )
+        super::player_areas::choose_herd(candidates, preferred, |hi| random.generate_int(0, hi))
     }
     fn tiles(&self, area: u64) -> i32 {
         self.owner.inspect(|w| {

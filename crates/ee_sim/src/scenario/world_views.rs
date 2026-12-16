@@ -34,7 +34,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 }
 
 /// Resolves a unit's complex unit `(handle, UnitId)` from its [`crate::ids::UnitId`] against `w`.
-#[cfg(not(test))]
 pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Option<(u64, crate::ids::UnitId)> {
     let cid = w.units().get(id)?.unit.mComplexUnit?;
     let ch = w.units().handle_of(cid)?;
@@ -204,6 +203,9 @@ pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeSt
     let s = u.stats().map(|s| &s.upgrade().fields);
     Some(ChangeState {
         complex: c.is_some(),
+        complex_handle: c.map_or(0, |unit| unit.handle()),
+        owner: crate::units::rec::player_handle_in(world, u.player_id()),
+        population: c.map_or(0, |unit| unit.complex_fields().mGarrisonPopulation as i64),
         hp: u.hit_points() as i32,
         max_hp: u.stats().map_or(0, |s| s.max_hit_points() as i32),
         resource: u.class_in(world).is_some_and(|c| c.category() == 1),
@@ -230,8 +232,9 @@ pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeSt
 
 /// Only the direct assignments from EEChangeUnit. Virtual actions stay with
 /// the host, outside the mutable World borrow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum UnitEdit {
+    Scale(f32),
     ResourceAmount(i32),
     ResourceType(u32),
     FlightTime(i32),
@@ -273,6 +276,7 @@ impl UnitEdit {
                     *slot = value;
                 }
             }
+            Self::Scale(scale) => units.get_mut(complex(id?)?)?.physical_model.scale = scale,
             Self::Ammunition(n) => units.get_mut(complex(id?)?)?.complex.mAmmunition = n,
             Self::ReloadTimer(t) => units.get_mut(complex(id?)?)?.complex.mReloadTimer = t,
             Self::Power(n) => units.get_mut(complex(id?)?)?.complex.mPower = n,

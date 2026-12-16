@@ -1,5 +1,4 @@
 use super::*;
-use crate::tech::contagion::EE_CONTAGION_SKIPS_SPREAD;
 use crate::tech::contagion_save::ContagionNumber;
 use crate::world::game_hooks::WorldStore;
 
@@ -59,12 +58,12 @@ impl<W: ContagionIo> ContagionSession<'_, W> {
     pub(super) fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
         self.io.log().push(format!("update {elapsed}"));
     }
-    pub(super) fn can_infect(&mut self, _functor: u64, _unit: u64) -> bool {
-        true
-    }
 }
 
 impl ContagionIo for Log {
+    fn functor(&self, _: u64) -> crate::tech::contagion_functor::ContagionFunctor {
+        Default::default()
+    }
     fn class_flags(&mut self, _: u64) -> u32 {
         0x20
     }
@@ -111,7 +110,10 @@ impl ContagionIo for Log {
 }
 
 fn world() -> (WorldStore, [u64; 4]) {
+    use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
     let mut w = crate::World::new();
+    // The fixture's default functor uses slot zero, a set with no exclusions.
+    ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut w);
     for (id, other) in [(1, 2), (2, 1)] {
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mPlayerID = id;
@@ -399,7 +401,8 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
     use crate::world::outputs::Output;
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
-    assert!(!w.immune(u[0]));
+    let record = w.unit(u[0]);
+    assert!(!w.immune(record));
     arena.update(|world| {
         let records = &world.shared.areas;
         let template = records.templates.insert(AreaEffectTemplateHead {
@@ -420,7 +423,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             .items
             .push(AreaEffectHandle::from_raw(effect).unwrap());
     });
-    assert!(w.immune(u[0]));
+    assert!(w.immune(record));
     assert_eq!(w.io.log, ["event 4 17 2"]);
     assert_eq!(
         arena.update(crate::World::take_outputs).unwrap(),
@@ -432,4 +435,105 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
             reserved: None,
         }]
     );
+}
+
+#[test]
+fn spread_waits_past_the_boundary_and_drops_dead_units_without_skipping_the_next() {
+    let (arena, u) = world();
+    let mut w = ContagionSession::new(&arena, Log::default());
+    let mut h = EeContagionHelper::new(50, 9);
+    for index in [0, 1, 3] {
+        assert!(h.add_unit(&mut w, u[index], false));
+    }
+    arena.update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().unit.mHitPoints = 0);
+    let mut p = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
+    let random = ee_base::random::RandomStream::default();
+    h.fields.mTimeSinceLastSpread = 950.;
+    h.fields.mTimeSinceLastUpdate = 50.;
+    h.update(&mut w, &p, 50., &random);
+    assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1000., 100.));
+    assert_eq!(
+        w.io.log,
+        [
+            "event 10 0 0",
+            "update 50",
+            "event 5 17 0",
+            "apply 1 50",
+            "event 6 34 0",
+            "cure 2",
+            "event 5 68 0",
+            "apply 4 50",
+        ]
+    );
+    w.io.log.clear();
+    h.update(&mut w, &p, 1., &random);
+    assert_eq!((h.fields.mTimeSinceLastSpread, h.fields.mTimeSinceLastUpdate), (1., 0.));
+    assert_eq!(w.io.log[0], "event 2 0 0");
+    p.spread_time = 0;
+    w.io.log.clear();
+    h.update(&mut w, &p, 0., &random);
+    assert_eq!(w.io.log[0], "event 2 0 0");
+}
+
+#[test]
+fn candidates_are_recorded_in_order_before_any_new_infection() {
+    let (arena, u) = world();
+    let mut w = ContagionSession::new(&arena, Log::default());
+    let mut h = EeContagionHelper::new(50, 9);
+    assert!(h.add_unit(&mut w, u[0], false));
+    h.fields.mTimeSinceLastSpread = 100.;
+    h.fields.mTimeSinceLastUpdate = 400.;
+    arena.update(|world| {
+        world.units_mut().get_by_handle_mut(u[1]).unwrap().physical_model.location.m[0][3] = 3.;
+    });
+    w.nearby = vec![0, u[1], u[3], u[1]];
+    let p = EeContagionParams {
+        spread_time: 100,
+        chance: 3.,
+        radius: 3.,
+        flags: EE_CONTAGION_ALLIES_ONLY | EE_CONTAGION_BLOCKED_BY_IMMUNITY,
+    };
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(42);
+    h.update(&mut w, &p, 1., &random);
+    let mut expected = ee_base::random::EeURandom { seed: 42, ..Default::default() };
+    expected.generate();
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(h.units, [u[0], u[1]]);
+    assert_eq!(
+        w.io.log,
+        [
+            "event 1 0 0",
+            "event 3 34 7",
+            "event 3 68 1",
+            "event 3 34 7",
+            "event 4 34 1",
+            "infect 2",
+            "event 4 34 3",
+            "event 10 0 0",
+            "update 1",
+            "event 5 17 0",
+            "apply 1 1",
+            "event 5 34 0",
+            "apply 2 1",
+        ]
+    );
+    assert_eq!(h.fields.mTimeSinceLastUpdate, 0.);
+}
+
+#[test]
+fn a_missing_functor_set_rejects_candidates_before_the_draw() {
+    let (arena, u) = world();
+    arena.update(crate::app::unit_sets::clear_in);
+    let mut w = ContagionSession::new(&arena, Log::default());
+    let mut h = EeContagionHelper::new(50, 9);
+    assert!(h.add_unit(&mut w, u[0], false));
+    w.nearby = vec![u[1]];
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(73);
+    h.update(&mut w, &EeContagionParams::default(), 10., &random);
+    assert_eq!(random.seed(), 73);
+    assert_eq!(w.io.log[1], "event 3 34 0");
+    assert_eq!(h.units, [u[0]]);
 }

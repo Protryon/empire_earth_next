@@ -220,6 +220,11 @@ pub(super) fn is_passable_by(
     !unit.complex.mIsLocked
 }
 
+pub enum PlanetDestination {
+    Tile([i64; 2]),
+    Planet(i64),
+}
+
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
@@ -229,7 +234,7 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
     s.h.is_space_map(s.unit)
         && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
-        && s.h.continent_non_space(s.unit) != s.h.tile_continent_non_space(x, y)
+        && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]))
 }
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
@@ -244,7 +249,7 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet);
-        return i64::from(s.h.continent_non_space(s.unit)) != planet;
+        return s.h.other_planet(s.unit, PlanetDestination::Planet(planet));
     }
     true
 }
@@ -444,6 +449,11 @@ impl super::cu_records::RecordQuery for NearestTown {
     }
 }
 
+/// A changed tile only affects waypoint height for fliers and the SP15.
+pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
+    field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+}
+
 /// `MoveToLocation(x, y, update_tiles)`: the unit to the tile under a point, its contacts, flight height and swim
 /// animation refreshed.
 pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
@@ -459,16 +469,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         clear_contacts(s.h, unit);
         crate::units::cu_body::find_contacts(s.h, unit);
     }
-    if old_tile != s.h.unit_tile(s.unit)
-        && s.h.waypoint_count(s.unit) != 0
-        && (s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0
-            || s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_SP15_SPACE_FIGHTER)
-    {
-        // the original's local point (units round 14: the body's floats, was a C++ scratch static)
-        let mut point = [0.0f32; 4];
-        s.h.next_waypoint_point(s.unit, &mut point);
-        s.h.set_height_at_point(unit, [point[0], point[1], point[2]]);
-    }
+    s.h.follow_waypoint(unit, old_tile);
     match s.h.swim_animation(s.unit) {
         Some((false, ANIMATION_WALK)) => s.h.set_animation_state(s.unit, ANIMATION_SWIM),
         Some((true, ANIMATION_SWIM)) => s.h.set_animation_state(s.unit, ANIMATION_WALK),

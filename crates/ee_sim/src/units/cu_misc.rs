@@ -184,10 +184,19 @@ impl CamouflageCommand {
 }
 
 impl crate::units::cu_records::RecordQuery for CamouflageCommand {
-    type Value = CamouflageClock;
+    type Value = (CamouflageClock, u32);
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         let current = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-        self.transition(current, |action| crate::units::script::action_kind_in(&world.scripts, action).unwrap_or(0))
+        let transition = self
+            .transition(current, |action| crate::units::script::action_kind_in(&world.scripts, action).unwrap_or(0));
+        use ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming;
+        let timing = || world.data.entry(kWorldCamouflageTiming as u32);
+        let duration = match transition {
+            CamouflageClock::Keep => 0,
+            CamouflageClock::EnterIdle => timing().mLongValue as u32,
+            CamouflageClock::LeaveIdle => timing().mLongValue2,
+        };
+        (transition, duration)
     }
     #[cfg(test)]
     fn recorded(
@@ -197,20 +206,23 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
         assert!(peer.is_none());
-        self.transition(read(Trace::CommandType, 0, 0) as u32, |action| read(Trace::ScriptAction, action, 0) as u32)
+        let transition = self
+            .transition(read(Trace::CommandType, 0, 0) as u32, |action| read(Trace::ScriptAction, action, 0) as u32);
+        let duration = match transition {
+            CamouflageClock::Keep => 0,
+            CamouflageClock::EnterIdle => read(Trace::CamouflageTiming, 0, 0) as u32,
+            CamouflageClock::LeaveIdle => read(Trace::CamouflageTiming2, 0, 0) as u32,
+        };
+        (transition, duration)
     }
 }
 
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
-    let camouflaged = h.has_camouflage(unit) && h.camouflage_set(unit) != 0 && {
-        let set = h.camouflage_set(unit);
-        h.read_record(unit, Query::SetHasType(set)) != 0
-    };
-    if !camouflaged {
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
-        h.write_record(unit, Change::Field(Field::U32C(0)));
+    let set = if h.has_camouflage(unit) { h.camouflage_set(unit) } else { 0 };
+    if set == 0 || h.read_record(unit, Query::SetHasType(set)) == 0 {
+        h.write_records(unit, [Change::Field(Field::CamouflageTimer(0)), Change::Field(Field::U32C(0))]);
         return;
     }
     if (h.read_record(unit, Query::VitalBuildings) as i32) < 1 {
@@ -218,25 +230,24 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action
         if cloaked && h.cloaked_enemy(unit) {
             h.show_on_minimap(unit);
         }
-        h.write_record(unit, Change::Field(Field::ClearCloakable));
-        h.write_record(unit, Change::Field(Field::ClearCloaked));
-        h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
-        h.write_record(unit, Change::Field(Field::U32C(0)));
+        h.write_records(
+            unit,
+            [
+                Change::Field(Field::ClearCloakable),
+                Change::Field(Field::ClearCloaked),
+                Change::Field(Field::CamouflageTimer(0)),
+                Change::Field(Field::U32C(0)),
+            ],
+        );
         return;
     }
-    match h.read_record(unit, action) {
-        CamouflageClock::Keep => {}
-        CamouflageClock::LeaveIdle => {
-            h.write_record(unit, Change::Field(Field::CamouflageTimer(0)));
-            let timing = h.camouflage_timing2(unit);
-            h.write_record(unit, Change::Field(Field::U32C(timing)));
-        }
-        CamouflageClock::EnterIdle => {
-            let timing = h.camouflage_timing(unit);
-            h.write_record(unit, Change::Field(Field::CamouflageTimer(timing)));
-            h.write_record(unit, Change::Field(Field::U32C(0)));
-        }
-    }
+    let (transition, duration) = h.read_record(unit, action);
+    let (timer, delay) = match transition {
+        CamouflageClock::Keep => return,
+        CamouflageClock::LeaveIdle => (0, duration),
+        CamouflageClock::EnterIdle => (duration, 0),
+    };
+    h.write_records(unit, [Change::Field(Field::CamouflageTimer(timer)), Change::Field(Field::U32C(delay))]);
 }
 
 impl super::step::UnitStep<'_> {

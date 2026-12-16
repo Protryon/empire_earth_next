@@ -1832,6 +1832,21 @@ pub(crate) mod game {
     pub(crate) use SessionGame as Game;
 
     impl<'a> SessionGame<'a> {
+        /// Resolve model and class from the same unit, then release World before
+        /// taking the graphics lock or advancing a turret.
+        pub(crate) fn update_turrets(&mut self, unit: u64) {
+            let (model, class) = self.records.owner.inspect(|world| {
+                let entry = world.units().get_by_handle(unit);
+                let model = crate::units::host_fwd::UnitModel::linked(world, entry);
+                let class =
+                    entry.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
+                (model, class)
+            });
+            if model.assets.graphics.turret_count(model.handle) != 0 {
+                crate::units::uc_anim::turn_turrets(self, class, unit);
+            }
+        }
+
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
             Self {
                 records: crate::units::eu_more::Game::for_owner(owner),

@@ -796,7 +796,7 @@ impl HeroCounts {
     }
 }
 
-struct RecountHeroes(u64);
+pub(super) struct RecountHeroes(pub(super) u64);
 impl PlayerMutation for RecountHeroes {
     type Output = ();
     fn apply_in(self, w: &mut crate::World) {
@@ -852,7 +852,7 @@ impl HeroCounts {
 /// The limit has already been published. Population reads no host data
 /// and calls no player methods, so the whole roster can be recounted in
 /// slot order without releasing the world between a scan and its writes.
-struct RecountRoster<'a>(&'a [u64]);
+pub(super) struct RecountRoster<'a>(pub(super) &'a [u64]);
 
 impl PlayerMutation for RecountRoster<'_> {
     type Output = ();

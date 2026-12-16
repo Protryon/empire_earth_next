@@ -33,6 +33,7 @@ pub(super) enum UnitEdit {
     Herd(Option<HerdHandle>),
     EraseHeld(usize),
     PhysicsAction(u32),
+    #[cfg(test)]
     ProductionTime(i32),
     TurretAngle(usize, f32),
     WeaponTag(u32),
@@ -111,6 +112,7 @@ impl UnitEdit {
                 x.mHeldUnits.remove(i);
             }
             Self::PhysicsAction(v) => x.mCurrentPhysicsAction = v,
+            #[cfg(test)]
             Self::ProductionTime(v) => x.mProductionTime = v,
             Self::TurretAngle(i, v) => x.mTurretAngles[i] = v,
             Self::WeaponTag(v) => x.mWeaponTagPoint = v,

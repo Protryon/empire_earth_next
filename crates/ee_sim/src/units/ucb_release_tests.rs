@@ -18,6 +18,7 @@ pub(crate) struct Building {
     disabled: bool,
     turned: bool,
     power: Option<(u64, u64)>,
+    healing: Option<(u64, u64)>,
     converting: bool,
     ended: Option<(u64, u64)>,
     mine: Option<(u64, u64)>,
@@ -37,8 +38,9 @@ impl BuildingActions for Mock {
     fn regenerate_power(&mut self, class: u64, unit: u64) {
         self.building.power = Some((class, unit));
     }
-    fn work(&mut self, _: u64, _: u64) {
-        unreachable!()
+    fn update_healing(&mut self, class: u64, unit: u64) {
+        assert!(self.building.power.is_none());
+        self.building.healing = Some((class, unit));
     }
 }
 impl UcbRust for Mock {
@@ -125,13 +127,6 @@ impl UcbRust for Mock {
     fn turn_turrets(&mut self, _: u64) {
         self.building.turned = true;
     }
-    fn is_medic(&mut self, _: u64) -> bool {
-        false
-    }
-    fn heal_search(&mut self, _: u64) {
-        unreachable!()
-    }
-
     fn regenerates(&mut self, _: u64) -> bool {
         false
     }
@@ -295,6 +290,7 @@ fn an_armed_building_ticks_and_rots() {
 fn a_converting_temple_keeps_its_conversion_effects() {
     let mut h = Mock::default().with_command(ACTION_CONVERT_ENEMY_UNIT);
     assert!(priest_update(&mut h, 1, 2));
+    assert_eq!(h.building.healing, Some((1, 2)));
     assert_eq!(h.building.power, Some((1, 2)));
     assert!(h.building.ended.is_none());
     let mut h = Mock::default();

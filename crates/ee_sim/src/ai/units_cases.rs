@@ -16,7 +16,7 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
         return false;
     }
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((upg, costs)) = g
+    let Some((upg, costs, scale, modifier)) = g
         .world_owner()
         .inspect(|world| {
             owner.read_in(world, |world, player| {
@@ -28,32 +28,25 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
                     return None;
                 }
                 let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
-                Some((upgrade, costs))
+                let handle = player.objects.upgrades.get(ty as usize).copied().unwrap_or(0);
+                let scale = world.upgrade(handle).map_or(0.0, |u| u.fields.mCostScale);
+                Some((upgrade, costs, scale, player.computer().map(|cp| cp.fields.cost_scale())))
             })
         })
         .flatten()
     else {
         return false;
     };
-    let upgrade = g.me.player().objects.upgrades.get(ty as usize).copied().unwrap_or(0);
+    // Keep the economy capture outside the technology read.
     out.level = crate::units::player::refs_of(g.world_owner(), g.me_ptr.0)
         .map_or(0, |refs| refs.economy(|e| e.level(ty as u32, imp as i32)));
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
-    out.cost = g
-        .world_owner()
-        .inspect(|world| {
-            crate::cp::Owner::Player(g.me_ptr.0).read_in(world, |world, player| {
-                let scale = world.upgrade(upgrade).map_or(0.0, |u| u.fields.mCostScale);
-                let cp = player.computer();
-                std::array::from_fn(|i| {
-                    let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
-                    cp.map_or(0, |p| p.fields.scale_cost(value as i32))
-                })
-            })
-        })
-        .unwrap_or_default();
+    out.cost = std::array::from_fn(|i| {
+        let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
+        modifier.map_or(0, |adjust| adjust.apply(value))
+    });
     true
 }
 
@@ -104,27 +97,24 @@ fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
     let kind = message.kind as u8;
     let mut fields = message.fields();
     let mut record = Record::new(kind, &mut fields);
-    let sender = (1..g.world.num_players())
-        .filter_map(|i| g.world.player(i as usize))
-        .find(|p| p.slot() == slot)
-        .map_or(0, |p| p.handle());
+    let sender = (1..g.world.num_players()).filter_map(|i| g.world.player(i as usize)).find(|p| p.slot() == slot);
 
     if let Some(order) = decode_order(&record, kind) {
-        let player = match order {
-            Order::BuildWall { .. } => g.world.player(record.i32(4) as usize).map_or(0, |p| p.handle()),
+        let actor = match order {
+            Order::BuildWall { .. } => g.world.player(record.i32(4) as usize),
             _ => sender,
         };
+        let player = actor.map_or(0, |p| p.handle());
         let group = match order {
             Order::SetRallyGoal { .. } | Order::HackNewUnit { .. } => 0,
-            _ => {
-                owner.inspect(|world| world.player_by_handle(player).map_or(0, |p| p.objects.mActiveGroup.raw() as u64))
-            }
+            _ => actor.map_or(0, |p| p.player().objects.mActiveGroup.raw() as u64),
         };
         // No outbound record survives this order, so there is no path or
         // created class to write back into the network message store.
         crate::units::ffi::unit_order(owner, player, group, order);
         return;
     }
+    let sender = sender.map_or(0, |p| p.handle());
     match message.kind {
         kMessageChangeFormation => crate::ai::command_improve::change_formation(owner, sender, &record),
         kMessageImproveUnit => {
