@@ -148,7 +148,9 @@ def test_ranges(code, source):
         pos = end
         while extra := NEXT_ATTR.match(code, pos):
             pos = end_of(code, extra.end() - 1, '')
-        stop = end_of(code, pos, ';{')
+        # A cfg-gated enum variant can end at the enclosing brace without
+        # a semicolon. Never consume the following production item.
+        stop = end_of(code, pos, ';{}')
         if code[stop:stop + 1] == '{':
             stop = end_of(code, stop, '')
         yield m.start(), stop

@@ -115,14 +115,40 @@ class CensusTests(unittest.TestCase):
         files = (('ee_sim', path, text) for path, text in sim['sources'](sim['ROOT']))
         self.assertEqual(list(scanner['world_sites'](files)), [])
 
-    def test_session_only_exposes_borrow_operations(self):
-        code = sim['clean']((sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text(encoding='utf-8'))
+    def production_methods(self, trait):
+        source = (sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text(encoding='utf-8')
+        code = sim['clean'](source)
         self.assertNotRegex(code, r'\bstruct\s+GameHooks\b')
-        owner = re.search(r'\btrait\s+GameWorld\b[^{;]*\{', code)
+        owner = re.search(rf'\btrait\s+{trait}\b[^{{;]*\{{', code)
         self.assertIsNotNone(owner)
         start = owner.end() - 1
         end = sim['end_of'](code, start, '')
-        self.assertEqual(set(re.findall(r'\bfn\s+(\w+)', code[start + 1:end - 1])), {'read', 'write'})
+        fixtures = list(sim['test_ranges'](code, source))
+        methods = re.compile(r'\bfn\s+\w+[^;{]*[;{]')
+        return [''.join(m[0].split()) for m in methods.finditer(code, start + 1, end - 1)
+                if not sim['inside'](m.start(), fixtures)]
+
+    def test_fixture_variant_does_not_hide_a_following_production_static(self):
+        sites = rows('''
+            enum Access {
+                Live,
+                #[cfg(any(test, feature = "test-world"))]
+                Fixture,
+            }
+            static STATE: Mutex<u32> = Mutex::new(0);
+        ''')
+        self.assertEqual(sim['summarize'](sites)['production']['mutable'], 1)
+
+    def test_game_owner_only_selects_the_store(self):
+        # An owner must never receive a gameplay closure to run, repeat or skip.
+        self.assertEqual(self.production_methods('GameWorld'), [
+            "fnaccess(&self,caller:&'staticLocation<'static>)->Access<'_>;",
+        ])
+
+    def test_output_sink_only_receives_a_batch(self):
+        self.assertEqual(self.production_methods('OutputSink'), [
+            "fndeliver(&self,batch:OutputBatch<'_>);",
+        ])
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
