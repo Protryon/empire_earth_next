@@ -516,7 +516,10 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+        if self.tile_at(tile) != 0 {
+            return tile;
+        }
         self.projections_to_tile.push(point);
         [0, 0]
     }

@@ -889,16 +889,12 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     let index = launch_index(&input);
     let out = chained_launch(h, unit, &mut input, index, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
-    let mut x = i64::from(out.tile[0]);
-    let mut y = i64::from(out.tile[1]);
-    if h.tile_at([x as i32, y as i32]) == 0 {
-        [x, y] = h.closest_launch_tile(position(&t)).map(i64::from);
-    }
+    let tile = h.launch_tile(out.tile, position(&t));
     let special = h.special_shot(unit, out.flaming != 0);
     if special != SpecialShot::Ordinary {
         if let SpecialShot::Flaming { class, player } = special {
             shot_class = class;
-            created = h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], player);
+            created = h.spawn_on_tile(shot_class, Some(unit), tile, player);
         }
         if !h.can_attack_target(unit, target) {
             h.start_unit_action(unit, ACTION_IDLE);
@@ -907,11 +903,11 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = h.move_unit_to(cargo, [x as i32, y as i32]);
+        shot_class = h.move_unit_to(cargo, tile);
     }
     if created == 0 {
         let (projectile, id) = h.projectile_spawn(class, unit);
-        created = h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
+        created = h.spawn_on_tile(projectile, Some(unit), tile, id);
         shot_class = h.projectile_class(class);
     }
     if h.paratrooper_bomber(unit) {

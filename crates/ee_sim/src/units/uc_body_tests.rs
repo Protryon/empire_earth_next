@@ -850,5 +850,6 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
     map.set_grid_slot(1, 1, Some(id));
     world.install_map(map);
     assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
+    assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
     assert!(placement_tile(&world, [0, 0]).is_none());
 }
