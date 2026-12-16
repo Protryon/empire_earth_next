@@ -961,17 +961,19 @@ pub(crate) mod game {
             crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at)
         }
         fn position_passenger(&mut self, unit: u64, id: u32, matrix: &mut GeTransformation, position: &mut [f32; 3]) {
-            let (points, _) = self.weapon_points(unit);
-            let Some((exit, assets)) =
-                self.map_records(|world| Some((PassengerExit::read(world, unit, id)?, world.shared.clone())))
-            else {
+            let Some((exit, model)) = self.map_records(|world| {
+                let exit = PassengerExit::read(world, unit, id)?;
+                let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                Some((exit, model))
+            }) else {
                 return;
             };
-            if let Some(tag) = points.and_then(|_| self.tags.first().copied()) {
+            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+            if let Some(&tag) = part.points.first() {
                 if let Some(scale) = exit.carrier_scale {
                     crate::geom::graphic::scale(matrix, scale);
                 }
-                let point = matrix.apply_point(assets.models.tag_chain(tag, exit.frame).offset());
+                let point = matrix.apply_point(model.assets.models.tag_chain(tag, exit.frame).offset());
                 *position = [point.x, point.y, point.z];
             }
             if let Some((scale, cruise)) = exit.flight {

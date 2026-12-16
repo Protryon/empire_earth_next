@@ -87,7 +87,8 @@ impl UcbRust for Mock {
         self.building.exit
     }
     fn position_passenger(&mut self, unit: u64, id: u32, _: &mut GeTransformation, position: &mut [f32; 3]) {
-        let (points, _) = self.weapon_points(unit);
+        self.tag_reads.push(unit);
+        let points = self.weapon_count;
         let cargo = self.building.passengers.iter().find(|p| p.1.id == id as i32).unwrap().0;
         if points.is_some() {
             assert_eq!((unit, cargo), (2, 70));

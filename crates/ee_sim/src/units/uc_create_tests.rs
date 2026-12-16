@@ -261,11 +261,12 @@ fn transform_chains_are_owned_by_each_launch() {
     let mut mock =
         Mock { launch_tag: Some(TagChain { point: [0.0, 0.0, 3.0], transforms: vec![lift] }), ..Default::default() };
     let mut first = EeCombatLaunchIn { location: identity, point_count: 1, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut first, 0, TAG_CBLS, Default::default());
+    let chain = mock.launch_tag.take();
+    let result = chained_launch(&mut mock, &mut first, chain, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 5.0);
     assert_eq!(first.chain, 1);
     let mut second = EeCombatLaunchIn { location: identity, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut second, -1, TAG_CBLS, Default::default());
+    let result = chained_launch(&mut mock, &mut second, None, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 0.5);
     assert_eq!(second.chain, 0);
 }
@@ -386,6 +387,11 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     assert_eq!(shot.unit_type, UNIT_TYPE_SP15_CAPITAL_SHIP);
     assert!(shot.has_special && shot.bomb && shot.building && !shot.special);
     assert_eq!((shot.scale, shot.tag, shot.location.m[1][3]), (0.75, 3, 3.25));
+    let prepared = shot.prepare(4, Default::default(), |index| {
+        assert_eq!(index, 3);
+        Some(TagChain { point: [1., 2., 3.], transforms: Vec::new() })
+    });
+    assert_eq!(prepared.chain.unwrap().point, [1., 2., 3.]);
     assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(true), SpecialShot::Ordinary);
     world.units_mut().get_mut(key).unwrap().complex.mIsSpecialAttack = true;
     assert_eq!(UnitStep::new(&mut world, handle, false).special_shot(false), SpecialShot::Special);

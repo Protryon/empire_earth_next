@@ -254,7 +254,7 @@ impl TagChain {
 /// Turret geometry can be refreshed during model access. Read the transform,
 /// upgrade and angle together after selecting the part.
 pub struct TurretLaunch {
-    pub tag: u32,
+    pub chain: Option<TagChain>,
     pub location: GeTransformation,
     pub scale: f32,
     pub yaw: f32,
@@ -271,13 +271,11 @@ impl TurretLaunch {
 
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcHost {
-    /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
-    fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace);
-    /// Select the weapon's turret and retain its model points for the following launch.
+    /// Resolve the model points and launcher fields from the same unit generation.
+    fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource;
     fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch>;
     fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64;
     fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32);
-    fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
 /// The unit and class passed to a group of related operations.
@@ -767,13 +765,12 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
 /// Launch and capture the same owned chain, from the local tag to its parents.
 fn chained_launch<H: UcCreateRust + ?Sized>(
     h: &mut H,
-    unit: u64,
     input: &mut EeCombatLaunchIn,
-    index: i32,
+    point: Option<TagChain>,
     tag: u64,
     trace: FormulaTrace,
 ) -> EeCombatLaunchOut {
-    let chain = if let Some(tag) = usize::try_from(index).ok().and_then(|index| h.tag_chain(unit, index)) {
+    let chain = if let Some(tag) = point {
         input.point = tag.point;
         tag.transforms
     } else {
@@ -800,6 +797,41 @@ pub struct Shot {
     pub tag: u32,
     pub location: GeTransformation,
     pub scale: f32,
+}
+
+pub struct LaunchSource {
+    input: EeCombatLaunchIn,
+    projectile: u64,
+    chain: Option<TagChain>,
+    trace: FormulaTrace,
+}
+
+impl Shot {
+    pub(super) fn prepare(
+        self,
+        count: usize,
+        trace: FormulaTrace,
+        select: impl FnOnce(usize) -> Option<TagChain>,
+    ) -> LaunchSource {
+        let input = EeCombatLaunchIn {
+            kind: LAUNCH_KIND_SHOT,
+            special: i32::from(self.special),
+            has_special: i32::from(self.has_special),
+            capital: i32::from(
+                self.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || self.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO,
+            ),
+            legionnaire: i32::from(self.unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE),
+            point_count: count as i32,
+            weapon_index: self.tag as i32,
+            building: i32::from(self.building),
+            turn: i32::from(!self.bomb),
+            location: flatten(&self.location),
+            scale: self.scale,
+            ..Default::default()
+        };
+        let chain = usize::try_from(launch_index(&input)).ok().and_then(select);
+        LaunchSource { input, projectile: self.projectile, chain, trace }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -869,26 +901,10 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     location: [f32; 3],
     cargo: u64,
 ) {
-    let mut input = EeCombatLaunchIn::default();
     let mut created = 0u64;
-    let (points, trace) = h.weapon_points(unit);
-    let shot = h.shot(class, unit);
-    let mut shot_class = shot.projectile;
-    input.kind = LAUNCH_KIND_SHOT;
-    input.special = i32::from(shot.special);
-    input.has_special = i32::from(shot.has_special);
-    input.capital =
-        i32::from(shot.unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || shot.unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
-    input.legionnaire = i32::from(shot.unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
-    input.point_count = points.unwrap_or_default() as i32;
-    input.weapon_index = shot.tag as i32;
-    input.building = i32::from(shot.building);
-    input.turn = i32::from(!shot.bomb);
-    input.location = flatten(&shot.location);
-    input.scale = shot.scale;
+    let LaunchSource { mut input, projectile: mut shot_class, chain, trace } = h.prepare_launch(class, unit);
     input.target = location;
-    let index = launch_index(&input);
-    let out = chained_launch(h, unit, &mut input, index, TAG_CBLS, trace);
+    let out = chained_launch(h, &mut input, chain, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
     let tile = h.launch_tile(out.tile, position(&t));
     let special = h.special_shot(unit, out.flaming != 0);
@@ -930,7 +946,7 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     location: [f32; 3],
 ) {
     let mut input = EeCombatLaunchIn::default();
-    let Some(TurretLaunch { tag: index, location: here, scale, yaw, trace }) = h.turret_launch(unit) else {
+    let Some(TurretLaunch { chain, location: here, scale, yaw, trace }) = h.turret_launch(unit) else {
         launch_shot(h, class, unit, target, location, 0);
         return;
     };
@@ -938,7 +954,7 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     input.location = flatten(&here);
     input.scale = scale;
     input.yaw = yaw;
-    let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT, trace);
+    let out = chained_launch(h, &mut input, chain, TAG_CBLT, trace);
     let t = unflatten(&out.launch);
     let (projectile, id) = h.projectile_spawn(class, unit);
     let shot = h.spawn_at(projectile, Some(unit), t.m, id);
@@ -1028,22 +1044,17 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
 
-    impl crate::units::uc_body::game::SessionGame<'_> {
-        pub(in crate::units) fn tag_chain_at(&self, unit: u64, index: usize) -> Option<TagChain> {
-            // Both launch paths selected the weapon mounts before computing
-            // their index. Use the same list for the launch as for the count.
-            let tag = *self.tags.get(index)?;
-            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
-            Some(model.assets.models.tag_chain(tag, model.frame))
-        }
-    }
-
     impl UcCreateRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
-            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
+        fn prepare_launch(&mut self, class: u64, unit: u64) -> LaunchSource {
+            let (model, shot) = self.records.records(|world| {
+                let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                let shot = crate::units::step::UnitStep::for_tick(world, unit).shot(class);
+                (model, shot)
+            });
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-            self.tags = part.points;
-            (part.tag_count.map(|_| self.tags.len()), FormulaTrace::for_session(&model.assets))
+            shot.prepare(part.points.len(), FormulaTrace::for_session(&model.assets), |index| {
+                Some(model.assets.models.tag_chain(*part.points.get(index)?, model.frame))
+            })
         }
         fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).inherit_motion(shot))
@@ -1058,26 +1069,19 @@ pub mod game {
             })
         }
         fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
-            let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation,
-                crate::geom::graphic::Tags::WeaponWithTurrets,
-            );
-            let turret = part.turret_for(model.weapon_tag);
-            self.tags = part.points;
-            let part = turret?;
-            let (location, scale, yaw) = self.records.records(|world| TurretLaunch::read(world, unit, part as usize));
-            Some(TurretLaunch {
-                tag: model.weapon_tag as u32,
-                location,
-                scale,
-                yaw,
-                trace: FormulaTrace::for_session(&model.assets),
+            self.map_records(|world| {
+                let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                let part = model.assets.graphics.part(
+                    model.handle,
+                    model.animation,
+                    crate::geom::graphic::Tags::WeaponWithTurrets,
+                );
+                let turret = part.turret_for(model.weapon_tag)?;
+                let (location, scale, yaw) = TurretLaunch::read(world, unit, turret as usize);
+                let chain =
+                    part.points.get(model.weapon_tag).map(|&tag| model.assets.models.tag_chain(tag, model.frame));
+                Some(TurretLaunch { chain, location, scale, yaw, trace: FormulaTrace::for_session(&model.assets) })
             })
-        }
-        fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
-            self.tag_chain_at(unit, index)
         }
     }
 
