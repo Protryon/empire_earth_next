@@ -104,7 +104,6 @@ pub trait Queries {
     fn find_drop_location(&mut self, unit: u64, target: u64, point: &mut [f32; 3]) -> u64;
     fn hit_distance_squared(&mut self, unit: u64, target: u64, x: f32, y: f32) -> f32;
     fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool;
-    fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     #[cfg(test)]
     fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
@@ -472,9 +471,6 @@ mod game {
         fn is_seen_by(&mut self, unit: u64, player: Option<u64>, explored: bool) -> bool {
             with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
-        fn in_reach(&mut self, unit: u64, target: u64) -> bool {
-            with_stored_query_for(self.world, unit, 0, |h| crate::combat::reads::in_reach(h, unit, target))
-        }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
             capture_read_for(
@@ -558,13 +554,21 @@ pub(crate) fn seen_by_current(owner: &dyn crate::world::game_hooks::GameWorld, u
 
 /// `EECombatIsInReach(unit, target)`
 #[cfg(not(test))]
-pub fn cgq_in_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    game::Game::for_owner(owner).in_reach(unit, target)
+pub(crate) fn cgq_in_reach(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    target: u64,
+    scope: CaptureScope,
+) -> bool {
+    super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+        let weapon = h.read_records(|w| super::reads::WeaponReach::read(w, unit, target));
+        weapon.resolve(h, unit, target, scope)
+    })
 }
 
 /// Keep the original target across both reachability callbacks. They can
 /// change its complex unit, the attacker's ignore list and the goal counters.
-struct ReachCheck {
+pub(super) struct ReachCheck {
     unit: u64,
     goal: u64,
     target: u64,
@@ -572,7 +576,7 @@ struct ReachCheck {
 }
 
 impl ReachCheck {
-    fn read(record: super::goal_objects::GoalRecord<'_>, unit: u64, goal: u64) -> Self {
+    pub(super) fn read(record: super::goal_objects::GoalRecord<'_>, unit: u64, goal: u64) -> Self {
         let melee = super::store::unit_of_in(record.world, unit)
             .is_some_and(|r| u32::from(r.class_flags) & super::reads::EE_COMBAT_CLASS_MELEE != 0);
         Self { unit, goal, target: record.attack().target, melee }
@@ -618,19 +622,25 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
 }
 
 #[cfg(not(test))]
-pub(crate) fn still_reachable_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, goal: u64) -> bool {
-    use crate::units::goal_obj::{read_goal, GoalMutation};
-    let check = read_goal(owner, goal, |record| ReachCheck::read(record, unit, goal));
-    let route = if !check.melee
-        || crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::for_owner(owner), unit, check.target)
-    {
-        Some(super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
-            super::world::attack_reachable(h, unit, super::world::PathTarget::ComplexOf(check.target))
-        }))
-    } else {
-        None
-    };
-    (check, route).commit_for(owner)
+impl ReachCheck {
+    pub(super) fn resolve(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        use crate::units::goal_obj::GoalMutation;
+        let unit = self.unit;
+        let check = self;
+        let route = if !check.melee
+            || crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::for_owner(owner),
+                unit,
+                check.target,
+            ) {
+            Some(super::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+                super::world::attack_reachable(h, unit, super::world::PathTarget::ComplexOf(check.target))
+            }))
+        } else {
+            None
+        };
+        (check, route).commit_for(owner)
+    }
 }
 
 #[cfg(not(test))]
@@ -720,9 +730,6 @@ mod tests {
             0.0
         }
         fn is_seen_by(&mut self, _: u64, _: Option<u64>, _: bool) -> bool {
-            false
-        }
-        fn in_reach(&mut self, _: u64, _: u64) -> bool {
             false
         }
         fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {
