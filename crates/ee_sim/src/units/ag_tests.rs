@@ -36,6 +36,8 @@ struct Mock {
     slots: Vec<Slot>,
     next: u64,
     log: Vec<String>,
+    plan_reads: std::cell::Cell<usize>,
+    disable_on_action: Option<u64>,
     can_attack: bool,
     convert_on_check: Option<u64>,
     can_get_to: bool,
@@ -182,6 +184,7 @@ impl AgRecords for Mock {
 impl AgHost for Mock {
     type Records = Self;
     fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R {
+        self.plan_reads.set(self.plan_reads.get() + 1);
         phase(self)
     }
     fn remove(&mut self, g: u64, u: u64) {
@@ -288,6 +291,9 @@ impl AgHost for Mock {
     }
     fn act(&mut self, u: u64, action: i32) {
         self.say(format!("act {u} {action}"));
+        if let Some(next) = self.disable_on_action.take() {
+            self.set(next, |s| s.commandable = 0);
+        }
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
         self.say(format!("squadron {u} {goal} {flag} {queued}"));
@@ -417,6 +423,24 @@ fn keep_filters_remove_in_index_order() {
     m.set(b, |u| u.max_velocity = 0.0);
     keep_mobile(&mut m, g);
     assert!(m.groups[&g].units.is_empty());
+}
+
+#[test]
+fn planning_skips_ineligible_members_until_an_action_changes_the_next_one() {
+    let mut m = Mock::new();
+    let goal = m.goal(MockGoal::default());
+    let [skip, first, changed, last] = [0., 1., 2., 3.].map(|x| m.soldier(x, 0.));
+    for unit in [first, changed, last] {
+        m.set(unit, |s| s.can_attack_ground = 1);
+    }
+    let group = m.group_of(&[skip, first, changed, last], goal, ACTION_ATTACK_LOCATION);
+    m.disable_on_action = Some(changed);
+    plan(&mut m, group);
+    assert_eq!(m.plan_reads.get(), 2);
+    assert!(m.has(&format!("act {first} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(m.has(&format!("act {last} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(!m.has(&format!("act {changed} {ACTION_PREPARE_TO_MOVE}")));
+    assert!(!m.has(&format!("act {skip} {ACTION_PREPARE_TO_MOVE}")));
 }
 
 #[test]
