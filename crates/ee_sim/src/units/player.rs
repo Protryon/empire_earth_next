@@ -110,17 +110,34 @@ pub trait PlayerHost {
     fn available(&mut self, node: u64) -> bool {
         self.live().read(NodeAvailable(crate::ids::TechNodeId::from_raw(node).expect("live node")))
     }
-    fn availability_flag(&mut self, node: u64) -> bool {
-        self.live().read(NodeAvailabilityFlag(crate::ids::TechNodeId::from_raw(node).expect("a live tech node")))
-    }
-    fn set_available(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, tech: i32, on: bool) {
-        if let Some(tree) = owner.inspect(|world| PlayerTree.read(world, self.live().player as u64)) {
-            tree.walk_in(owner).set_node_available(tech, on);
-        }
-    }
-    fn research(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, tech: i32) {
-        if let Some(tree) = owner.inspect(|world| PlayerTree.read(world, self.live().player as u64)) {
+    /// Grant the unit's technology temporarily. Availability and research
+    /// can change both the unit and the player's tree, so each subsequent
+    /// phase starts with current records.
+    fn unit_technology(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let player = self.live().player as u64;
+        let Some((tree, tech, restore)) = owner.inspect(|world| {
+            let tree = PlayerTree.read(world, player)?;
+            let tech = super::player_views::unit_info(world, unit).technology;
+            let restore =
+                PlayerNode(tech).read(world, player).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
+            Some((tree, tech, restore))
+        }) else {
+            return;
+        };
+        tree.walk_in(owner).set_node_available(tech, true);
+        if let Some(tree) = owner.inspect(|world| {
+            let info = super::player_views::unit_info(world, unit);
+            if info.complex == 0 || !info.built || super::player_views::Players.read(world, player) == 0 {
+                return None;
+            }
+            PlayerTree.read(world, player)
+        }) {
             tree.walk_in(owner).research(tech, None);
+        }
+        if restore {
+            if let Some(tree) = self.live().read(PlayerTree) {
+                tree.walk_in(owner).set_node_available(tech, false);
+            }
         }
     }
     fn allow(&mut self, tech: i64, on: bool) {
@@ -201,8 +218,7 @@ pub trait PlayerHost {
     fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64, on: bool) {
         #[cfg(not(test))]
         {
-            let complex = session.inspect(|w| super::rec::complex_handle_in(w, unit));
-            super::unit_calls::game::sight_here_in(session, complex, on);
+            super::unit_calls::game::sight_here_in(session, unit, on);
         }
         #[cfg(test)]
         {
@@ -241,10 +257,12 @@ pub trait PlayerHost {
             .flatten()
             .unwrap_or(false)
     }
-    fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
-        self.live()
-            .owner
-            .update(|w| ChangeLevel { player: self.live().player as u64, unit_type, improvement, delta }.apply_in(w));
+    /// A level edit returns the old and new maximum only when hit points
+    /// need a second pass through the unit callbacks.
+    fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
+        let session = self.live();
+        let change = ChangeLevel { player: session.player as u64, unit_type, improvement, delta };
+        session.owner.update(|world| change.apply_in(world))
     }
     fn share_bonus(&mut self, remove: bool) {
         #[cfg(not(test))]
@@ -1366,15 +1384,30 @@ struct ChangeLevel {
 }
 
 impl PlayerMutation for ChangeLevel {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        let Ok(index) = usize::try_from(self.unit_type) else { return };
-        let Some(&handle) = world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(index)) else {
-            return;
-        };
-        let Some((upgrade, classes, data)) = world.upgrade_with_data_mut(handle) else { return };
-        let (base, projectile) = upgrade.linked_classes(classes);
-        super::improvement::change_level_with_classes(data, upgrade, base, projectile, self.improvement, self.delta);
+    type Output = Option<(i32, i32)>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        use super::player_upgrades::UpgradeStats;
+        let index = usize::try_from(self.unit_type).ok()?;
+        let [base, flight, power, old] = UpgradeStats(index).read(world, self.player)?;
+        let handle = *world.player_by_handle(self.player)?.objects.upgrades.get(index)?;
+        let (upgrade, classes, data) = world.upgrade_with_data_mut(handle)?;
+        let (class, projectile) = upgrade.linked_classes(classes);
+        super::improvement::change_level_with_classes(data, upgrade, class, projectile, self.improvement, self.delta);
+        match self.improvement {
+            8 => {
+                let capacity = if base > 0 { flight } else { power };
+                let stats = UpgradeStats(index).read(world, self.player).unwrap_or_default();
+                super::player_units::Capacity::from_stats(stats).rescale(
+                    world,
+                    self.player,
+                    self.unit_type as u32,
+                    capacity,
+                );
+                None
+            }
+            9 if old != 0 => Some((old, upgrade.fields.mMaxHitPoints)),
+            _ => None,
+        }
     }
 }
 
@@ -1436,14 +1469,6 @@ impl PlayerQuery for NodeAvailable {
     type Output = bool;
     fn read(self, w: &crate::World, _: u64) -> bool {
         w.tech().is_available(self.0)
-    }
-}
-
-struct NodeAvailabilityFlag(crate::ids::TechNodeId);
-impl PlayerQuery for NodeAvailabilityFlag {
-    type Output = bool;
-    fn read(self, w: &crate::World, _: u64) -> bool {
-        w.tech().fields(self.0).mIsAvailable
     }
 }
 

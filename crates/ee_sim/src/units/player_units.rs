@@ -77,6 +77,30 @@ pub enum Capacity {
 }
 
 impl Capacity {
+    pub(super) fn from_stats([base, flight, power, _]: [i32; 4]) -> Self {
+        if base > 0 {
+            Self::Flight(flight)
+        } else {
+            Self::Power(power)
+        }
+    }
+
+    /// Updating flight time and power never triggers callbacks. The saved
+    /// class and all matching complex units change under the same borrow.
+    pub(super) fn rescale(self, world: &mut crate::World, player: u64, ty: u32, old: i32) {
+        use super::player::PlayerQuery;
+        if old == 0 {
+            return;
+        }
+        for (_, info) in ImprovedUnits(ty).read(world, player) {
+            let Some(unit) = super::rec::unit_mut_in(world, info.complex) else { continue };
+            let field = match self {
+                Self::Flight(_) => &mut unit.complex.mFlightTime,
+                Self::Power(_) => &mut unit.complex.mPower,
+            };
+            *field = self.scale(*field, old);
+        }
+    }
     pub(super) fn scale(self, value: i32, old: i32) -> i32 {
         let (Self::Flight(new) | Self::Power(new)) = self;
         trunc_long(value as f32 / old as f32 * new as f32)
@@ -113,7 +137,6 @@ pub trait UnitChanges {
     fn wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool);
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
-    fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
     fn hit_points(&mut self, unit: u64, value: i32);
 }
 
@@ -212,9 +235,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         } else {
             wonders.lower(owner, 1)
         }
-    }
-    fn rescale(&mut self, unit: u64, old: i32, target: Capacity) {
-        self.owner.update(|w| super::player_native::PlayerEdit::Capacity { unit, old, target }.apply_in(w));
     }
     fn hit_points(&mut self, unit: u64, value: i32) {
         super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
@@ -521,7 +541,7 @@ pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, p
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
 pub fn kill_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<Roster>, unit: u64, force: bool) {
-    owner.update(|w| crate::units::player_native::PlayerEdit::Kill { player: player.into(), unit, force }.apply_in(w));
+    owner.update(|w| queue_kill_in(w, player, unit, force));
 }
 
 pub(crate) fn queue_kill_in(world: &mut crate::World, player: impl Into<Roster>, unit: u64, force: bool) -> Option<()> {
@@ -985,17 +1005,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if complex != 0 && self.unit(complex).starts_active() {
             self.h.changes().activate(complex);
         }
-        let tech = self.unit(x).technology;
-        let node = self.h.node(tech);
-        let was_unavailable = node != 0 && !self.h.availability_flag(node);
-        self.h.set_available(owner, tech, true);
-        let u = self.unit(x);
-        if u.complex != 0 && u.built && self.h.player_count() > 0 {
-            self.h.research(owner, tech);
-        }
-        if was_unavailable {
-            self.h.set_available(owner, tech, false);
-        }
+        self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
         let u = self.unit(x);
         if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
@@ -1474,9 +1484,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.improved_units(unit_type)
     }
     fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit_type: u32, on: bool) {
-        for (x, u) in self.units_of(unit_type) {
+        for (_, u) in self.units_of(unit_type) {
             if u.complex != 0 {
-                self.h.complex_sight(session, x, on);
+                self.h.complex_sight(session, u.complex, on);
             }
         }
     }
@@ -1490,52 +1500,26 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         improvement: i32,
         lower: bool,
     ) {
-        let Some([class_flight, flight, power, hit_points]) = self.h.upgrade_values(unit_type) else { return };
         let ty = unit_type as u32;
-        let mut old: i32 = 0;
-        let update = match improvement {
-            8 => {
-                old = if class_flight > 0 { flight } else { power };
-                true
+        if improvement == 11 {
+            if self.h.upgrade_values(unit_type).is_none() {
+                return;
             }
-            9 => {
-                old = hit_points;
-                true
-            }
-            11 => {
-                self.complex_sight(session, ty, false);
-                true
-            }
-            _ => false,
-        };
-        self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 });
-        if !update {
-            return;
+            self.complex_sight(session, ty, false);
         }
-        let [class_flight, flight, power, hit_points] = self.h.upgrade_values(unit_type).unwrap_or_default();
-        match improvement {
-            8 if old != 0 => {
-                let target = if class_flight > 0 { Capacity::Flight(flight) } else { Capacity::Power(power) };
-                for (_, u) in self.units_of(ty) {
-                    if u.complex == 0 {
-                        continue;
-                    }
-                    self.h.changes().rescale(u.complex, old, target);
+        if let Some((old, hit_points)) = self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 }) {
+            for (x, _) in self.units_of(ty) {
+                let u = self.unit(x);
+                if u.hit_points <= 0 || (u.complex != 0 && !u.built) {
+                    continue;
                 }
+                let scaled = u.hit_points as f32 / old as f32 * hit_points as f32;
+                let value = trunc_long(crate::units::load::um_ceil(scaled) as f32);
+                self.h.changes().hit_points(x, value);
             }
-            9 if old != 0 => {
-                for (x, _) in self.units_of(ty) {
-                    let u = self.unit(x);
-                    if u.hit_points <= 0 || (u.complex != 0 && !u.built) {
-                        continue;
-                    }
-                    let scaled = u.hit_points as f32 / old as f32 * hit_points as f32;
-                    let value = trunc_long(crate::units::load::um_ceil(scaled) as f32);
-                    self.h.changes().hit_points(x, value);
-                }
-            }
-            11 => self.complex_sight(session, ty, true),
-            _ => {}
+        }
+        if improvement == 11 {
+            self.complex_sight(session, ty, true);
         }
     }
 
