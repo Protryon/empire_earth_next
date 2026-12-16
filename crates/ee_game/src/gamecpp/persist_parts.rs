@@ -841,7 +841,7 @@ pub fn pch_repair(helper: P) -> i32 {
         super::calamity_objects::calamity_set_unit(calamity, caster, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::load_class_media(class, crate::gamecpp::records::g_player(0), false);
+                crate::gamecpp::calamity_objects::load_class_media(class, crate::gamecpp::records::g_player(0), None);
             } else {
                 error = 9;
             }
@@ -849,7 +849,7 @@ pub fn pch_repair(helper: P) -> i32 {
             crate::gamecpp::calamity_objects::load_class_media(
                 class,
                 crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
-                false,
+                None,
             );
         }
         if cal(calamity).mHasTargetUnit {

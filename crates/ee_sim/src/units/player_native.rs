@@ -137,7 +137,7 @@ impl PlayerMutation for PlayerEdit {
 }
 
 use super::patrol_group;
-use super::player::{EeUnitsPlayerRefs, PlayerQuery};
+use super::player::PlayerQuery;
 use super::player_areas::{
     AreaKind,
     AreaKind::{Herd, Town},
@@ -210,6 +210,15 @@ impl OwnedPlayerAreas<'_> {
 }
 
 impl Areas for OwnedPlayerAreas<'_> {
+    fn next_unit_info(&self, previous: u64) -> Option<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        self.owner.inspect(|world| {
+            let unit = super::player_units::next_unit_in(world, self.player, previous)?;
+            (unit != 0).then(|| (unit, super::player_views::unit_info(world, unit)))
+        })
+    }
+    fn complex_of(&self, unit: u64) -> super::player_units::EeUnitsPlayerUnit {
+        self.owner.inspect(|world| super::player_views::unit_info(world, unit))
+    }
     fn count(&self, kind: AreaKind) -> usize {
         self.owner.inspect(|w| {
             super::player::with_player_in(w, self.player, |pl| pl.lists.as_deref().map(|l| l[kind.list()].len()))
@@ -366,7 +375,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         self.query(LastPoint(group))
     }
     fn remove_point(&mut self, group: u64, point: u64) {
-        patrol_group::game_remove(group, point);
+        patrol_group::game_remove(self.owner, group, point);
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);
@@ -393,110 +402,5 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn set_patrol(&mut self, goal: u64, group: u64) {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolSetGroup, (group, 0));
-    }
-}
-
-impl EeUnitsPlayerRefs {
-    fn registered_areas(&self) -> OwnedPlayerAreas<'static> {
-        OwnedPlayerAreas { owner: &crate::astar::world_view::RegisteredWorld, player: self.player as u64 }
-    }
-}
-
-impl Areas for EeUnitsPlayerRefs {
-    fn count(&self, kind: AreaKind) -> usize {
-        self.registered_areas().count(kind)
-    }
-    fn at(&self, kind: AreaKind, index: usize) -> u64 {
-        self.registered_areas().at(kind, index)
-    }
-    fn town_unit(&self, unit: u64) -> bool {
-        self.registered_areas().town_unit(unit)
-    }
-    fn animal(&self, unit: u64) -> bool {
-        self.registered_areas().animal(unit)
-    }
-    fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool {
-        self.registered_areas().can_take(kind, area, unit)
-    }
-    fn herd_has(&self, herd: u64, unit: u64) -> bool {
-        self.registered_areas().herd_has(herd, unit)
-    }
-    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool {
-        self.registered_areas().add(kind, area, unit)
-    }
-    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
-        self.registered_areas().remove(kind, area, unit)
-    }
-    fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64 {
-        self.registered_areas().choose_herd(unit, candidates)
-    }
-    fn tiles(&self, area: u64) -> i32 {
-        self.registered_areas().tiles(area)
-    }
-    fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool {
-        self.registered_areas().town_contains(town, tile)
-    }
-    fn area_tile(&mut self, unit: u64) -> (i32, i32) {
-        self.registered_areas().area_tile(unit)
-    }
-    fn assignment_tile(&self, unit: u64) -> (i32, i32) {
-        self.registered_areas().assignment_tile(unit)
-    }
-    fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
-        self.registered_areas().create(kind, unit)
-    }
-    fn publish(&mut self, area: u64) {
-        self.registered_areas().publish(area)
-    }
-    fn append(&mut self, kind: AreaKind, area: u64) {
-        self.registered_areas().append(kind, area)
-    }
-    fn unregister(&mut self, area: u64) {
-        self.registered_areas().unregister(area)
-    }
-    fn erase(&mut self, kind: AreaKind, index: usize) {
-        self.registered_areas().erase(kind, index)
-    }
-    fn delete(&mut self, kind: AreaKind, area: u64) {
-        self.registered_areas().delete(kind, area)
-    }
-    fn merge_members(&mut self, town: u64, old: u64) {
-        self.registered_areas().merge_members(town, old)
-    }
-    fn group(&self, town: u64) -> u64 {
-        self.registered_areas().group(town)
-    }
-    fn refresh(&mut self, town: u64) {
-        self.registered_areas().refresh(town)
-    }
-    fn last_point(&self, group: u64) -> u64 {
-        self.registered_areas().last_point(group)
-    }
-    fn remove_point(&mut self, group: u64, point: u64) {
-        self.registered_areas().remove_point(group, point)
-    }
-    fn unpatrol(&mut self, point: u64) {
-        self.registered_areas().unpatrol(point)
-    }
-    fn kill(&mut self, point: u64) {
-        self.registered_areas().kill(point)
-    }
-    fn queue_kill(&mut self, point: u64) {
-        self.registered_areas().queue_kill(point)
-    }
-    fn retain(&mut self, group: u64) {
-        self.registered_areas().retain(group)
-    }
-    fn release(&mut self, group: u64) {
-        self.registered_areas().release(group)
-    }
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)> {
-        self.registered_areas().next_patrol(previous)
-    }
-    fn patrol_group(&self, goal: u64) -> u64 {
-        self.registered_areas().patrol_group(goal)
-    }
-    fn set_patrol(&mut self, goal: u64, group: u64) {
-        self.registered_areas().set_patrol(goal, group)
     }
 }

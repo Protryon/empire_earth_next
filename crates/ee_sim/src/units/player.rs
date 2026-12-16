@@ -344,13 +344,15 @@ pub trait PlayerHost {
             panic!("unexpected payment {class} {index}");
         }
     }
-    fn produce(&mut self, source: u64, made: usize) -> bool {
-        let Some((class, complex, unit)) = self.live().read(super::player_upgrades::Production { source, made }) else {
+    fn produce(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
+        let Some((class, complex, unit)) = owner.inspect(|world| {
+            super::player_upgrades::Production { source, made }.query_in(world, self.live().player as u64)
+        }) else {
             return false;
         };
         #[cfg(not(test))]
         return super::uc_produce::produce_unit(
-            &mut super::uc_body::game::Game::for_owner(&crate::astar::world_view::RegisteredWorld),
+            &mut super::uc_body::game::Game::for_owner(owner),
             class,
             complex,
             unit,
@@ -368,12 +370,6 @@ pub trait PlayerHost {
         scenario_for_player(self.live().player as u64)
     }
 
-    #[cfg(test)]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
-        panic!("unexpected area operation")
-    }
-    #[cfg(not(test))]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas;
     fn next_unit(&mut self, previous: u64) -> u64 {
         super::player_units::UnitQuery::Next { player: self.live().player as u64, previous }
             .read(|_, unit| unit)
@@ -1513,11 +1509,6 @@ impl PlayerHost for EeUnitsPlayerRefs {
     }
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         self.read(super::player_units::ImprovedUnits(unit_type))
-    }
-
-    #[cfg(not(test))]
-    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
-        self
     }
 }
 

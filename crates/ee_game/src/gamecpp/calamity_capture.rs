@@ -386,7 +386,7 @@ pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Cala
     r.i32(super::calamity_io_call(db, k, file, false));
     file_bytes(&mut r, file);
     super::mem_file_rewind(file);
-    let copy = super::calamity_objects::calamity_new(0, 0, false);
+    let copy = super::calamity_objects::blank_calamity();
     // SAFETY: as above
     r.i32(super::calamity_io_call(db, copy, file, true));
     loaded_state(&mut r, copy);

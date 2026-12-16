@@ -42,19 +42,19 @@ impl UnitChanges for World {
     fn reset_deaths(&mut self, unit: u64) {
         self.log.push(format!("reset_deaths {unit}"));
     }
-    fn join_town(&mut self, unit: u64) {
+    fn join_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("join_town {unit}"));
     }
-    fn join_herd(&mut self, unit: u64) {
+    fn join_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("join_herd {unit}"));
     }
-    fn leave_town(&mut self, unit: u64) {
+    fn leave_town(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("leave_town {unit}"));
     }
-    fn leave_herd(&mut self, unit: u64) {
+    fn leave_herd(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("leave_herd {unit}"));
     }
-    fn remove_site(&mut self, unit: u64) {
+    fn remove_site(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("remove_site {unit}"));
     }
     fn lost(&mut self, unit: u64) {
@@ -191,7 +191,7 @@ impl PlayerHost for World {
             self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
         })
     }
-    fn produce(&mut self, source: u64, made: usize) -> bool {
+    fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
         self.log.push(format!("produce {source} {made}"));
         self.produces.remove(0)
     }
@@ -329,6 +329,7 @@ fn add_unit_with_the_settlement_obsolete_allows_the_town_center() {
 
 #[test]
 fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
@@ -340,23 +341,22 @@ fn unit_placed_counts_heroes_and_teleporters_and_joins_the_town_and_herd() {
     w.units = vec![hero, gate];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1);
-        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2);
+        p.unit_placed(owner, 1);
+        p.unit_placed(owner, 2);
     });
     assert_eq!((r.fields.mNumHeroes, r.fields.mNumTeleporters), (1, 1));
     assert_eq!(w.log, ["join_town 1", "join_herd 1", "join_town 2", "join_herd 2", "wall 2 false"]);
     // while loading nothing
     w.state.loading = true;
     w.log.clear();
-    r.run(&mut w, |p| {
-        p.unit_placed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1)
-    });
+    r.run(&mut w, |p| p.unit_placed(owner, 1));
     assert!(w.log.is_empty());
     assert_eq!(r.fields.mNumHeroes, 1);
 }
 
 #[test]
 fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, interface: true, ..Default::default() },
         citizens: vec![TYPE_TOWN_CENTER],
@@ -373,9 +373,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     r.saved.mEndOfGameCount = 1;
     r.saved.mNumVitalBuildings = 1;
     r.saved.mNumCapitols = 1;
-    r.run(&mut w, |p| {
-        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, false)
-    });
+    r.run(&mut w, |p| p.unit_taken(owner, 1, false));
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (4, 0, 0));
     assert_eq!(r.saved.mNumCapitols, 0);
     assert_eq!(
@@ -395,6 +393,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
 
 #[test]
 fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         ..Default::default()
@@ -411,21 +410,20 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     w.units = vec![tree, wall];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, true);
-        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 2, true);
+        p.unit_taken(owner, 1, true);
+        p.unit_taken(owner, 2, true);
     });
     assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
-    r.run(&mut w, |p| {
-        p.unit_taken(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1, true)
-    });
+    r.run(&mut w, |p| p.unit_taken(owner, 1, true));
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World {
         state: crate::units::player::PlayState { game_screen: true, ..Default::default() },
         players: 3,
@@ -438,9 +436,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| {
-        p.unit_completed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1)
-    });
+    r.run(&mut w, |p| p.unit_completed(owner, 1));
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
@@ -642,13 +638,14 @@ fn an_improvement_rescales_the_units_of_its_type() {
 
 #[test]
 fn the_slavery_power_makes_a_citizen_every_interval() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { draws: vec![0.7, 0.2], produces: vec![false, true], ..Default::default() };
     w.units = vec![unit(TYPE_TOWN_CENTER), unit(TYPE_CAPITOL)];
     w.order = vec![1, 2];
     let mut r = Records::new();
     r.saved.mFreeUnitInterval = 2;
     // without the power nothing counts
-    r.run(&mut w, |p| p.update_free_unit_power());
+    r.run(&mut w, |p| p.update_free_unit_power(owner));
     assert_eq!(r.saved.mFreeUnitCounter, 0);
     struct Slavery(World);
     impl PlayerHost for Slavery {
@@ -661,8 +658,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         fn local(&self) -> bool {
             true
         }
-        fn produce(&mut self, source: u64, made: usize) -> bool {
-            self.0.produce(source, made)
+        fn produce(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
+            self.0.produce(_owner, source, made)
         }
 
         fn play_slavery_sound(&mut self) {
@@ -686,8 +683,8 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
             stats: Some(&r.stats),
         },
     };
-    p.update_free_unit_power();
-    p.update_free_unit_power();
+    p.update_free_unit_power(owner);
+    p.update_free_unit_power(owner);
     *r.saved = saved.take();
     *r.fields = fields.take();
     // the capitol first (a male citizen: refused), then the town center (a female one)

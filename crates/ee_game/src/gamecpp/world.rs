@@ -491,7 +491,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
                     continue;
                 }
                 ee_sim::units::player_rest::remove_ally(
-                    &mut ee_sim::units::player_rest::game::Game,
+                    &mut ee_sim::units::player_rest::game::Lists(owner),
                     player(w, i) as u64,
                     old as u64,
                 );

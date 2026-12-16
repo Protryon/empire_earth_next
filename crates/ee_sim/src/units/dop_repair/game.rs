@@ -39,7 +39,7 @@ impl GoalRepair for Repair<'_> {
     }
     fn repatrol(&mut self) {
         crate::units::player_rest::add_to_repatrol(
-            &mut crate::units::player_rest::game::Game,
+            &mut crate::units::player_rest::game::Lists(self.owner),
             self.player(),
             self.unit,
         );

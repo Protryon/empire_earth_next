@@ -45,7 +45,7 @@ pub trait PatrolGroupHost {
         self.set_points(group, &[]);
         points
     }
-    fn remove_point(&mut self, group: u64, unit: u64) -> bool {
+    fn remove_point(&mut self, _: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) -> bool {
         let mut points = self.points(group);
         let empty = remove_first(&mut points, unit);
         self.set_points(group, &points);
@@ -75,7 +75,7 @@ pub trait PatrolGroupHost {
     /// the unit's `Kill(1, 0, 0)` (when `kill`), then its player's `KillUnit(unit, false)`
     fn kill_unit(&mut self, unit: u64, kill: bool);
     /// the unit's player's `RemovePatrolGroup(group)` (may free the group: nothing reads it after)
-    fn remove_from_player(&mut self, unit: u64, group: u64);
+    fn remove_from_player(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, group: u64);
     /// the player's `TrySelectUnit(unit, flag)`
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool;
     /// The world's complex unit of an ID (0 for none).
@@ -235,9 +235,14 @@ pub fn insert_point(group: u64, point: [f32; 3], player: u32, after: u64, host: 
 }
 
 /// `RemoveUnit` (0x160b72): drops the point; the player releases the group once it has none.
-pub fn remove_unit(group: u64, unit: u64, host: &mut dyn PatrolGroupHost) {
-    if host.remove_point(group, unit) {
-        host.remove_from_player(unit, group);
+pub fn remove_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    unit: u64,
+    host: &mut dyn PatrolGroupHost,
+) {
+    if host.remove_point(owner, group, unit) {
+        host.remove_from_player(owner, unit, group);
     }
 }
 
@@ -800,8 +805,8 @@ impl PatrolGroupHost for Ffi {
     fn take_points(&mut self, group: u64) -> Vec<u64> {
         TakePoints(group).apply()
     }
-    fn remove_point(&mut self, group: u64, unit: u64) -> bool {
-        RemovePoint { group, unit }.apply()
+    fn remove_point(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) -> bool {
+        owner.update(|world| RemovePoint { group, unit }.apply_in(world))
     }
     fn close_route(&mut self, group: u64, points: &[u64]) {
         SetPoints { group, points: Some(points), close: true }.apply();
@@ -862,9 +867,9 @@ impl PatrolGroupHost for Ffi {
         }
         crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(unit), unit, false);
     }
-    fn remove_from_player(&mut self, unit: u64, group: u64) {
-        use super::player_lists::{with_lists_mut, PlayerList};
-        with_lists_mut(super::player_units::Roster::OwnerOf(unit), |lists| {
+    fn remove_from_player(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, group: u64) {
+        use super::player_lists::{with_lists_mut_in, PlayerList};
+        with_lists_mut_in(owner, super::player_units::Roster::OwnerOf(unit), |lists| {
             lists.remove(PlayerList::Patrols, group);
         });
         // Removing a route releases its reference even if it was already absent.
@@ -984,8 +989,8 @@ pub(super) fn last_in(groups: &PatrolGroups, group: u64) -> u64 {
 
 /// `RemoveUnit(unit)` (the last point gone releases the group from its player)
 #[cfg(not(test))]
-pub fn game_remove(group: u64, unit: u64) {
-    remove_unit(group, unit, &mut Ffi::default());
+pub fn game_remove(owner: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) {
+    remove_unit(owner, group, unit, &mut Ffi::default());
 }
 
 /// `Load(major, minor, file)`: the first read error

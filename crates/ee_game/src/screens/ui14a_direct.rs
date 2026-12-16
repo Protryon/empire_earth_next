@@ -515,20 +515,37 @@ pub(crate) fn end_cinematic_event_new() -> usize {
 }
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(player: u32, herds: i64) {
-    let p = r::g_player(player as usize);
-    ee_sim::units::player_rest::register(&mut ee_sim::units::player_rest::game::Game, p as u64, herds);
+    let world = r::PublishedWorld::capture();
+    let p = world.at(player as i64);
+    ee_sim::units::player_rest::register(
+        &mut ee_sim::units::player_rest::game::Lists(world.owner.expect("register areas for live player")),
+        p as u64,
+        herds,
+    );
 }
 pub(crate) fn player_register_herds(player: u32) {
     player_register(player, 1)
 }
 pub(crate) fn player_assign_herds(player: u32) {
-    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_herds()
+    use ee_sim::units::player_areas::Areas;
+    let world = r::PublishedWorld::capture();
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        owner: world.owner.expect("registered player"),
+        player: world.at(player as i64) as u64,
+    }
+    .assign_herds()
 }
 pub(crate) fn player_register_towns(player: u32) {
     player_register(player, 0)
 }
 pub(crate) fn player_assign_towns(player: u32) {
-    ee_sim::units::player::refs_of(r::g_player(player as usize) as u64).expect("registered player").assign_towns()
+    use ee_sim::units::player_areas::Areas;
+    let world = r::PublishedWorld::capture();
+    ee_sim::units::player_native::OwnedPlayerAreas {
+        owner: world.owner.expect("registered player"),
+        player: world.at(player as i64) as u64,
+    }
+    .assign_towns()
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut CppWide) {

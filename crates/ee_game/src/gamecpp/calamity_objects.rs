@@ -202,13 +202,9 @@ pub(super) fn empty_calamity() -> ee_sim::world::heads::CalamityHead {
     }
 }
 
-/// `new EECalamity(class, caster)` (`with_class`) or `new EECalamity()`: the object Rust-made as its head (game core
-/// round 25: the C++ class is its three records), six effect generations, the tile zero, then the constructor's body.
-pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
-    let head = Box::new(empty_calamity());
-    let c = Box::into_raw(head) as P;
-    calamity_construct(c, kl, caster_unit, with_class);
-    c
+/// Allocate a blank calamity for deserialization, without loading class assets.
+pub fn blank_calamity() -> P {
+    Box::into_raw(Box::new(empty_calamity())) as P
 }
 
 /// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
@@ -217,20 +213,8 @@ pub fn calamity_delete(c: P) {
         return;
     }
     calamity_destruct(c);
-    // SAFETY: made by `calamity_new` (the head is the whole object), deleted once
+    // SAFETY: made by `blank_calamity` (the head is the whole object), deleted once
     drop(super::take_boxed::<ee_sim::world::heads::CalamityHead>(c));
-}
-
-/// `EECalamity(class, caster)` (`with_class`) and `EECalamity()`: no units or sounds, Reset; the class, the caster
-/// (referenced), the class's media for the caster's player (nature without a caster).
-fn calamity_construct(c: P, kl: P, caster_unit: P, with_class: bool) {
-    if !with_class {
-        return;
-    }
-    super::records::cal_links(c).mClass = kl as *mut _;
-    calamity_set_unit(c, caster_unit, false);
-    let player = if caster_unit != 0 { unit_player(caster_unit) } else { crate::gamecpp::records::g_player(0) };
-    load_class_media(class_of(c), player, true);
 }
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
@@ -448,8 +432,18 @@ pub fn calamity_class_fields(index: &Calamities, kl: u64) -> Option<EeCalamityCl
 
 /// A new calamity of the class cast by the caster (referenced), at the location, Reset (the bases' CreateCalamity:
 /// 0xae578, 0xb6f21, 0xb70cc).
-fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) -> P {
-    let c = calamity_new(kl, caster_unit, true);
+fn new_calamity(
+    owner: &crate::sim_world::WorldCell,
+    kl: P,
+    caster_unit: P,
+    at: Option<Ge3DPoint>,
+    target_unit: P,
+) -> P {
+    let c = blank_calamity();
+    super::records::cal_links(c).mClass = kl as *mut _;
+    calamity_set_unit(c, caster_unit, false);
+    let player = if caster_unit != 0 { unit_player(caster_unit) } else { crate::gamecpp::records::g_player(0) };
+    load_class_media(class_of(c), player, Some(owner));
     if target_unit != 0 {
         calamity_set_unit(c, target_unit, true);
         let (x, y) = (rts(target_unit).mTileX, rts(target_unit).mTileY);
@@ -522,7 +516,7 @@ impl CalamityClass for GameClass {
             Destination::Location(point) => (Some(point), 0),
             Destination::Unit(unit) => (None, unit as P),
         };
-        let c = new_calamity(self.handle, request.caster as P, at, target);
+        let c = new_calamity(self.owner, self.handle, request.caster as P, at, target);
         cal(c).mPlayerNumber = request.player;
         calamity_add(self.owner, env, c);
     }
@@ -704,17 +698,20 @@ pub fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> i32 {
     id
 }
 
-pub fn load_class_media(kl: P, player: P, on_demand: bool) {
+pub fn load_class_media(kl: P, player: P, on_demand: Option<&crate::sim_world::WorldCell>) {
     use cc::ClassAsset::*;
     for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
         match asset {
-            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand),
+            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand.is_some()),
             Sound(sound) => {
                 super::media_load(sound as P, true);
             }
             Unit(index) => {
-                if on_demand {
-                    crate::gamecpp::gameops_direct::pl_load_class_media(player, &[i64::from(index)], &[]);
+                if let Some(owner) = on_demand {
+                    let owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+                    owner.update(|world| {
+                        ee_sim::units::player_rest::media_check(world, player as u64, index as i32, false)
+                    });
                 }
                 crate::preload::set_unit_class_media(player, i64::from(index));
             }

@@ -1402,8 +1402,9 @@ pub mod game {
                     crate::save_versions::EESaveHasLiveState(version.0, version.1)
                 }
                 fn add_to_town(&mut self, player: u64, unit: u64) {
-                    if let Some(refs) = player::refs_of(player) {
-                        player::with_ref(&refs, |p| p.add_unit_to_town(unit));
+                    use crate::units::player_areas::Areas;
+                    if player!=0 {
+                        native::OwnedPlayerAreas { owner: self.world_owner(), player }.add_unit_to_town(unit);
                     }
                 }
                 fn has_civ_points(&mut self, player: u64) -> bool {
@@ -1427,7 +1428,7 @@ pub mod game {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
                 }
                 fn register_herds(&mut self, player: u64) {
-                    player_rest::register(&mut player_rest::game::Game, player, 1);
+                    player_rest::register(&mut player_rest::game::Lists(self.world_owner()), player, 1);
                 }
                 fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
                     let _ = version;
@@ -1651,7 +1652,7 @@ pub mod game {
                     crate::units::patrol_group::game_repair(group);
                 }
                 fn adopt_town_patrol(&mut self, player: u64, town: u64) -> bool {
-                    crate::units::player_rest::adopt_town_patrol(&mut crate::units::player_rest::game::Game, player, town)
+                    crate::units::player_rest::adopt_town_patrol(&mut crate::units::player_rest::game::Lists(self.world_owner()), player, town)
                 }
             }
         };

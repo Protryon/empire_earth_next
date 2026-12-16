@@ -193,12 +193,7 @@ impl CreationEvent {
                 if buttons && assets.camera.free() {
                     return;
                 }
-                crate::units::player_rest::media_check(
-                    &mut crate::units::player_rest::game::Game,
-                    player,
-                    unit_type,
-                    buttons,
-                );
+                records.records(|world| crate::units::player_rest::media_check(world, player, unit_type, buttons));
             }
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.session_owner(), unit, foundation)

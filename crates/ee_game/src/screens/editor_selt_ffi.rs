@@ -199,13 +199,7 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
                 player as u64,
             );
         }
-        EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_rest::unload_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game,
-                player as u64,
-            );
-        }
+
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
             crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), true);
@@ -299,6 +293,13 @@ pub(crate) fn run_worker(
             if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
                 let _world = WorldWriteIfUnlocked::acquire();
                 ee_sim::units::placement::flush_in(owner);
+                0
+            } else if op == EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_rest::unload_all_class_media(
+                    &mut ee_sim::units::player_rest::game::Lists(owner),
+                    p[1] as u64,
+                );
                 0
             } else if op == EE_SCREENS_SELTX_ADD_PENDING {
                 let _world = WorldWriteIfUnlocked::acquire();

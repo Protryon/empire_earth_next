@@ -96,11 +96,11 @@ pub trait UnitChanges {
     fn activate(&mut self, unit: u64);
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn reset_deaths(&mut self, unit: u64);
-    fn join_town(&mut self, unit: u64);
-    fn join_herd(&mut self, unit: u64);
-    fn leave_town(&mut self, unit: u64);
-    fn leave_herd(&mut self, unit: u64);
-    fn remove_site(&mut self, unit: u64);
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
@@ -148,20 +148,25 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
             super::player_stats::series(self.player as u64, series).raise(1);
         }
     }
-    fn join_town(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.add_unit_to_town(unit));
+    fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_town(unit);
     }
-    fn join_herd(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.add_unit_to_herd(unit));
+    fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_herd(unit);
     }
-    fn leave_town(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.remove_unit_from_town(unit));
+    fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_town(unit);
     }
-    fn leave_herd(&mut self, unit: u64) {
-        super::player::with_ref(self, |p| p.remove_unit_from_herd(unit));
+    fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use super::player_areas::Areas;
+        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.remove_unit_from_herd(unit);
     }
-    fn remove_site(&mut self, unit: u64) {
-        super::player_lists::player_op(
+    fn remove_site(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        super::player_lists::player_op_in(
+            owner,
             self.player as u64,
             super::player_lists::PlayerList::Sites,
             super::player_lists::ListOp::Remove(unit),
@@ -1008,9 +1013,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
             }
             if !self.h.foundation(x) {
-                self.h.changes().join_town(u.complex);
+                self.h.changes().join_town(owner, u.complex);
             }
-            self.h.changes().join_herd(u.complex);
+            self.h.changes().join_herd(owner, u.complex);
             let unit_type = self.unit(x).unit_type;
             self.exploration_pulse(x, unit_type);
         }
@@ -1058,11 +1063,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         let u = self.unit(x);
         if u.complex != 0 && !self.h.play_state().clearing {
-            self.h.changes().leave_town(u.complex);
+            self.h.changes().leave_town(owner, u.complex);
         }
         let u = self.unit(x);
         if u.complex != 0 {
-            self.h.changes().leave_herd(u.complex);
+            self.h.changes().leave_herd(owner, u.complex);
         }
         let u = self.unit(x);
         if u.complex != 0 && self.unit(u.complex).ai_kind == AI_KIND_HERO {
@@ -1076,7 +1081,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_sub(1));
         }
         if u.wall && u.on_tile && u.complex != 0 && !u.built {
-            self.h.changes().remove_site(u.complex);
+            self.h.changes().remove_site(owner, u.complex);
         }
         let u = self.unit(x);
         if self.h.citizen_contains(u.unit_type) {
@@ -1141,13 +1146,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.changes().recompute();
         }
         if self.unit(c).wall {
-            self.h.changes().remove_site(c);
+            self.h.changes().remove_site(owner, c);
         }
         let state = self.h.play_state();
         if state.loading || !state.game_screen {
             return;
         }
-        self.h.changes().join_town(c);
+        self.h.changes().join_town(owner, c);
         let u = self.unit(c);
         if u.blocks_tile || u.category == CATEGORY_GATE {
             self.h.changes().wall(owner, c, u.category == CATEGORY_GATE);
@@ -1479,7 +1484,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UpdateFreeUnitPower`: with the slavery power, every `mFreeUnitInterval` calls a free citizen (male
     /// or female by a draw per producer tried) at the first capitol that makes one, else the first town center; the
     /// local player hears it and the interval grows by one.
-    pub fn update_free_unit_power(&mut self) {
+    pub fn update_free_unit_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         if !self.h.civ_power(POWER_SLAVERY) {
             return;
         }
@@ -1496,7 +1501,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             while x != 0 && !created {
                 if let Some(draw) = self.h.producer_draw(x, producer) {
                     let class = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    created = self.h.produce(x, class as usize);
+                    created = self.h.produce(owner, x, class as usize);
                 }
                 x = self.h.next_unit(x);
             }
