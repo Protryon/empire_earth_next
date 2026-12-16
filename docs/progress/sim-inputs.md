@@ -2,7 +2,7 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 96. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 98. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
