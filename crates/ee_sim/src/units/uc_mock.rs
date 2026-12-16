@@ -901,11 +901,11 @@ impl crate::units::uc_create::FarmHost for Mock {
     fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
         self.farm.map(|_| 0)
     }
-}
-impl UcCreateRust for Mock {
-    fn block_takes(&mut self, _player: u64, _unit_type: i32, _x: i32, _y: i32, _w: i32, _h: i32) -> bool {
+    fn block_takes(&mut self, _player: u64, _unit_type: i32, _at: [i32; 2], _size: i32) -> bool {
         self.takes
     }
+}
+impl UcCreateRust for Mock {
     fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
         self.tag_reads.push(unit);
         (self.weapon_count, Default::default())

@@ -91,7 +91,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
                 as i64
         }
         ScenarioRead::BlockTakes(a, b, c, d) => {
-            crate::units::uu_ffi::ee_units_uu_block_takes(0, a, b, c, d, d, 0) as i64
+            i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
         }
         ScenarioRead::UnitCanReachTile(a, b, c) => {
             let cu = scene.saved_unit(a, complex_in);

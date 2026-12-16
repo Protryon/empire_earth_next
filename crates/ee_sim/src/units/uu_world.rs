@@ -90,8 +90,15 @@ pub struct EeUnitsUuSoundView {
 pub trait InteractionHost: UuHost {
     /// `EEIsInGatherReach(distance, unit, target)` (ee_combat's reach over the classes)
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool;
+}
+
+pub trait StepAsideHost: UuHost {
     /// `complex->StepAside(player, class, x, y, force)`
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
+}
+
+/// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
+pub trait UuWorld: SearchHost {
     /// the active group's `GetNumUnits()` and `GetUnit(i)` (as its `EEUnit*`)
     fn group_len(&mut self, group: u64) -> i32;
     fn group_unit(&mut self, group: u64, i: i32) -> u64;
@@ -99,10 +106,6 @@ pub trait InteractionHost: UuHost {
     /// `mUnitClass->ActionChanged(unit)`)
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn restart_idle(&mut self, unit: u64);
-}
-
-/// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
-pub trait UuWorld: SearchHost {
     /// `complex->GetLineOfSight()` (EEComplexUnit's out-of-line reader)
     fn line_of_sight(&mut self, complex: u64) -> f32;
     /// `EEGetUnitsNear(center, radius, out)`
@@ -629,7 +632,7 @@ pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add
 /// on the tile) make way, unless (without `force`) they are another player's that is not an ally or are busy (not
 /// idle, waiting or gathering); harmless animals always do. A flier above its tile is left. Removed units and
 /// units without stats, class or tile are skipped (the port's guards).
-pub fn step_aside_from_site<H: InteractionHost + ?Sized>(
+pub fn step_aside_from_site<H: StepAsideHost + ?Sized>(
     h: &mut H,
     unit: u64,
     class: u64,
@@ -696,7 +699,7 @@ pub fn step_aside_from_site<H: InteractionHost + ?Sized>(
 /// builder at the first piece, the last at the last), then every builder steps along (the first forward, the last
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
-pub fn build_wall<H: InteractionHost + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
+pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
     let n = pieces.len() as i32;
     let units = h.group_len(group);
     if units <= 0 || n == 0 {

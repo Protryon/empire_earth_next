@@ -676,7 +676,7 @@ pub mod game {
             uh::wall_plan(&mut UhGame(self.owner), player.0 as usize as u64, technology, start, end)
         }
         fn wall_build(&mut self, group: HostRef, pieces: &[u64]) {
-            crate::units::uu_ffi::build_wall(group.0 as u64, pieces)
+            crate::units::uu_ffi::build_wall(self.owner, group.0 as u64, pieces)
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
             crate::units::ag::spread_around_tile(

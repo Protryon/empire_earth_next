@@ -1227,17 +1227,17 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             let new = replace_unit(u, player_id, class as P);
             cf(new).mIsPacked = true;
         }
-        UnitCommand::Unpack { class, player_id, owner } => {
+        UnitCommand::Unpack { class, player_id, owner: player } => {
             let new = replace_unit(u, player_id, class as P);
             let (x, y) = (rts(u).mTileX, rts(u).mTileY);
             // EEPlaceUnit(new, its class, player i2, the tile, true)
-            ee_sim::units::uu_ffi::ee_units_uu_step_aside(
+            ee_sim::units::uu_ffi::step_aside_in(
+                owner,
                 new as u64,
                 unit_class(new) as u64,
-                owner,
-                x as i32,
-                y as i32,
-                1,
+                player,
+                [x as i32, y as i32],
+                true,
             );
             cf(new).mIsPacked = false;
         }

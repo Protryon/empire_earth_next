@@ -2219,7 +2219,7 @@ impl BuildHost for OpHost<'_> {
         self.op(GoalOp::NearestSite, unit, 0) as u64
     }
     fn clear_site(&mut self, target: u64) {
-        crate::units::uu_direct::clear_site(target);
+        crate::units::uu_direct::clear_site(self.owner, target);
     }
     fn can_produce(&mut self, target: u64, outer: u64) -> bool {
         self.op(GoalOp::CanProduce, target, outer) != 0

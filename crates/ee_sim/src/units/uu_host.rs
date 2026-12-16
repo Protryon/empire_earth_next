@@ -403,24 +403,32 @@ impl super::uu_world::InteractionHost for Game {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_gather_reach(distance, unit, target)
     }
+}
+
+impl super::uu_world::StepAsideHost for Session<'_> {
+    fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
+        uu_world_ops::step_aside(&mut super::uu_cases::OwnedOps(self.0), complex, player, class, x, y, force);
+    }
+}
+impl super::uu_world::StepAsideHost for Game {
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
-    }
-    fn group_len(&mut self, group: u64) -> i32 {
-        group_read(group, |g| g.len() as i32)
-    }
-    fn group_unit(&mut self, group: u64, i: i32) -> u64 {
-        group_read(group, |g| g.unit_handle(i as usize))
-    }
-    fn add_build_target(&mut self, unit: u64, piece: u64) {
-        uu_world_ops::add_build_target(&mut Ops, unit, piece);
-    }
-    fn restart_idle(&mut self, unit: u64) {
-        uu_world_ops::restart_idle(&mut Ops, unit);
     }
 }
 
 impl UuWorld for Session<'_> {
+    fn group_len(&mut self, group: u64) -> i32 {
+        self.0.inspect(|w| w.groups().get_raw(group).map_or(0, |g| g.units.len() as i32))
+    }
+    fn group_unit(&mut self, group: u64, i: i32) -> u64 {
+        self.0.inspect(|w| w.groups().get_raw(group).and_then(|g| g.units.get(i as usize)).copied().unwrap_or(0))
+    }
+    fn add_build_target(&mut self, unit: u64, piece: u64) {
+        uu_world_ops::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece);
+    }
+    fn restart_idle(&mut self, unit: u64) {
+        uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
+    }
     fn line_of_sight(&mut self, complex: u64) -> f32 {
         // `GetLineOfSight()`: the stats' sight and the unit's own
         self.0.inspect(|w| {

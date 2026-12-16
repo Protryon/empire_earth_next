@@ -2826,7 +2826,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
                 if host_ops::can_place(g.world_owner(), me_ptr, unit_type, tx, ty)
-                    && (!margin || case_ops::block_takes(me_ptr.as_ptr(), unit_type, tx, ty, size))
+                    && (!margin || case_ops::block_takes(g.world_owner(), me_ptr.as_ptr(), unit_type, tx, ty, size))
                 {
                     found = Some((tx, ty));
                     break;
