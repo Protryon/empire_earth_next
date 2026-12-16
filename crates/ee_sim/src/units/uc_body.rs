@@ -1197,11 +1197,6 @@ pub trait UcHost {
             }
         }
     }
-    fn human_owner(&mut self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            target.owner().is_some_and(crate::world::Player::is_human)
-        })
-    }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }

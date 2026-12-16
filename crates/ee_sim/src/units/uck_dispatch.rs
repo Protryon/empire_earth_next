@@ -203,7 +203,7 @@ fn sound_kind(k: u64) -> SoundKind {
     }
 }
 
-fn class_kinds(world: &crate::World, class: u64) -> u64 {
+pub(super) fn class_kinds(world: &crate::World, class: u64) -> u64 {
     world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
 }
 
